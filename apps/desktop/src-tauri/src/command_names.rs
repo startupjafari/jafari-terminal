@@ -103,4 +103,8 @@ pub const COMMANDS: &[&str] = &[
     "window_controls",
     "session_host_probe",
     "profiles_import_ssh_config",
+    "server_capabilities",
+    "operations_list",
+    "operation_cancel",
+    "audit_list",
 ];

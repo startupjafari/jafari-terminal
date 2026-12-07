@@ -33,12 +33,13 @@ pub use error::{StorageError, StorageResult};
 pub use groups::{ConnectionGroup, GroupInput};
 pub use history::{HistoryEntry, HistoryStatus};
 pub use known_hosts::{HostKeyVerdict, KnownHost, PresentedKey};
-pub use profiles::{AuthMethod, SshProfile, SshProfileInput};
+pub use profiles::{AuthMethod, Environment, SshProfile, SshProfileInput};
 pub use settings::{SessionLogSettings, Settings, TerminalRenderer, TerminalSettings, Theme};
 pub use snippets::{Snippet, SnippetInput};
 pub use tunnels::{TunnelInput, TunnelProfile, TunnelType};
 pub use workspaces::{
-    LayoutNode, PaneSpec, SplitDirection, TabKind, TabLayout, Workspace, WorkspaceLayout,
+    LayoutNode, PaneSpec, ServerView, SplitDirection, TabKind, TabLayout, Workspace,
+    WorkspaceLayout,
 };
 
 /// Thread-safe handle to the application database.
@@ -231,6 +232,54 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(v, 1, "the backup keeps the pre-migration schema");
+    }
+
+    /// v5 → v6 on a file with real links: ADD COLUMN must not touch group,
+    /// jump or tunnel references (the FK trap of rebuilding a table).
+    #[test]
+    fn v6_keeps_profile_links_and_defaults_the_environment() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("jafari-terminal.sqlite");
+        {
+            let mut conn = Connection::open(&path).unwrap();
+            configure(&conn, true).unwrap();
+            migrations::apply_up_to(&mut conn, 5).unwrap();
+            conn.execute_batch(
+                "INSERT INTO connection_groups (id, name, color, icon, description, sort_order, created_at, updated_at)
+                   VALUES ('g1', 'Prod', '#ff0000', 'server', '', 99, 0, 0);
+                 INSERT INTO ssh_profiles (id, name, group_id, host, port, username, auth_method, key_path,
+                   jump_profile_id, keepalive_secs, keepalive_max, connect_timeout_secs, auto_reconnect,
+                   term_type, notes, created_at, updated_at)
+                   VALUES ('bastion', 'Bastion', 'g1', 'b.example.com', 22, 'u', 'agent', '', NULL, 30, 3, 15, 1, 'xterm-256color', '', 0, 0),
+                          ('web', 'Web', 'g1', 'w.example.com', 22, 'u', 'agent', '', 'bastion', 30, 3, 15, 1, 'xterm-256color', '', 0, 0);
+                 INSERT INTO tunnels (id, profile_id, name, kind, bind_host, bind_port, target_host, target_port, auto_start, created_at, updated_at)
+                   VALUES ('t1', 'web', 'db', 'local', '127.0.0.1', 5432, 'db', 5432, 0, 0, 0);",
+            )
+            .unwrap();
+        }
+        let (s, report) = Storage::open(&path).unwrap();
+        assert_eq!(report.schema_version_before, 5);
+        assert!(report.backup.is_some());
+        let web = s.get_profile("web").unwrap();
+        assert_eq!(web.group_id.as_deref(), Some("g1"));
+        assert_eq!(web.jump_profile_id.as_deref(), Some("bastion"));
+        assert_eq!(web.environment, Environment::None);
+        assert_eq!(s.list_tunnels().unwrap().len(), 1);
+        // The column takes only known values.
+        let mut input = SshProfileInput::new("Web", "w.example.com", "u");
+        input.environment = Environment::Production;
+        assert_eq!(
+            s.update_profile("web", input).unwrap().environment,
+            Environment::Production
+        );
+        assert!(
+            s.conn()
+                .execute(
+                    "UPDATE ssh_profiles SET environment = 'prod' WHERE id = 'web'",
+                    []
+                )
+                .is_err()
+        );
     }
 
     #[test]

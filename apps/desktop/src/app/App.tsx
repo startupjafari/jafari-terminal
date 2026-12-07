@@ -9,6 +9,9 @@ import { ConnectionEditors } from '../features/connections/editors';
 import { HistoryPanel } from '../features/connections/HistoryPanel';
 import { HomeView } from '../features/home/HomeView';
 import { startMetricsPolling } from '../features/metrics/store';
+import { useCapabilities } from '../features/server/capabilities';
+import { ConfirmOperationHost } from '../features/server/ConfirmOperation';
+import { useOperations } from '../features/server/operations';
 import { TunnelsView } from '../features/connections/TunnelsView';
 import { ServersView } from '../features/servers/ServersView';
 import { BroadcastDialog } from '../features/broadcast/Broadcast';
@@ -123,6 +126,8 @@ export function App() {
       .catch(fail);
     // WebViews mask the GPU name; the core knows whether GL is software.
     api.appInfo().then((info) => setSoftwareGlHint(info.softwareGl), fail);
+    // Operations already running (another window started them).
+    useOperations.getState().load().catch(fail);
     const initial = [
       useGroups.getState().load().catch(fail),
       useProfiles.getState().load().catch(fail),
@@ -143,10 +148,17 @@ export function App() {
         case 'sessionChanged':
           useSessions.getState().applyEvent(event);
           if (event.session.state !== 'connected') useBroadcast.getState().drop(event.session.id);
+          // Server Workspace: what the server can do, once per connection (ТЗ §25).
+          else if (event.session.kind.type === 'ssh')
+            void useCapabilities.getState().ensure(event.session.id);
           break;
         case 'sessionClosed':
           useSessions.getState().applyEvent(event);
           useBroadcast.getState().drop(event.id);
+          useCapabilities.getState().drop(event.id);
+          break;
+        case 'operationChanged':
+          useOperations.getState().apply(event.operation);
           break;
         case 'snippetsChanged':
           useSnippets.getState().load().catch(fail);
@@ -221,6 +233,7 @@ export function App() {
       <SnippetRunDialog />
       <BroadcastDialog />
       <LogConfirm />
+      <ConfirmOperationHost />
       <CloseConfirm />
       <AboutDialog />
       <ShortcutsDialog />

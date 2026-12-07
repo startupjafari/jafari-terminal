@@ -9,4 +9,5 @@ source target/ssh-fixture/env
 cargo test -p jafari-ssh --test openssh -- --test-threads=2 "$@"
 cargo test -p jafari-sftp --test openssh_sftp -- --test-threads=2 "$@"
 cargo test -p jafari-core --test sftp_over_session "$@"
+cargo test -p jafari-core --test remote_engine -- --test-threads=2 "$@"
 cargo test -p jafari-tunnels --test openssh "$@"

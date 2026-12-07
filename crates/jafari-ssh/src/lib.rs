@@ -934,6 +934,76 @@ impl Exec {
         }
         Ok((String::from_utf8_lossy(&out).into_owned(), code))
     }
+
+    /// Like [`Exec::output`], for the remote execution engine: optional
+    /// `stdin` (sent, then EOF — a sudo password never appears on the
+    /// command line), stdout and stderr kept apart, each bounded by `limit`
+    /// bytes, and `cancel`: when it completes first the command gets SIGTERM
+    /// and the channel is closed (OpenSSH delivers the signal from 8.1 on;
+    /// older servers still close the pipes).
+    pub async fn run<C>(
+        mut self,
+        stdin: Option<&[u8]>,
+        limit: usize,
+        cancel: C,
+    ) -> SshResult<ExecOutput>
+    where
+        C: std::future::Future<Output = ()>,
+    {
+        if let Some(bytes) = stdin {
+            self.ch
+                .data(bytes)
+                .await
+                .map_err(|e| SshError::Channel(e.to_string()))?;
+        }
+        // No more input: commands that read stdin (sudo -S, cat) do not wait.
+        let _ = self.ch.eof().await;
+        let mut out = ExecOutput::default();
+        let keep = |buf: &mut Vec<u8>, data: &[u8], truncated: &mut bool| {
+            let room = limit.saturating_sub(buf.len());
+            if data.len() > room {
+                *truncated = true;
+            }
+            buf.extend_from_slice(&data[..data.len().min(room)]);
+        };
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        tokio::pin!(cancel);
+        loop {
+            tokio::select! {
+                msg = self.ch.wait() => match msg {
+                    None | Some(ChannelMsg::Close) => break,
+                    Some(ChannelMsg::Data { data }) => keep(&mut stdout, &data, &mut out.truncated),
+                    Some(ChannelMsg::ExtendedData { data, .. }) => keep(&mut stderr, &data, &mut out.truncated),
+                    Some(ChannelMsg::ExitStatus { exit_status }) => out.exit_code = Some(exit_status),
+                    Some(ChannelMsg::ExitSignal { signal_name, .. }) => out.signal = Some(format!("{signal_name:?}")),
+                    Some(_) => {}
+                },
+                () = &mut cancel => {
+                    out.cancelled = true;
+                    let _ = self.ch.signal(russh::Sig::TERM).await;
+                    let _ = self.ch.close().await;
+                    break;
+                }
+            }
+        }
+        out.stdout = String::from_utf8_lossy(&stdout).into_owned();
+        out.stderr = String::from_utf8_lossy(&stderr).into_owned();
+        Ok(out)
+    }
+}
+
+/// What a command run by [`Exec::run`] produced.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExecOutput {
+    pub stdout: String,
+    pub stderr: String,
+    /// `None` when the command was killed by a signal or cancelled.
+    pub exit_code: Option<u32>,
+    pub signal: Option<String>,
+    /// Some output was dropped (more than the limit).
+    pub truncated: bool,
+    /// Stopped by the caller before it ended.
+    pub cancelled: bool,
 }
 
 /// What the remote shell produced.

@@ -271,9 +271,10 @@ describe('appShortcut', () => {
     }
   });
 
-  it('leaves the inspector unbound on Windows/Linux; the sidebar has no toggle (ADR-0020)', () => {
-    // The sidebar is always shown: its action is gone, a stored binding of it is ignored.
-    expect(actionById('toggleSidebar')).toBeUndefined();
+  it('leaves the inspector and the sidebar toggle unbound on Windows/Linux (ADR-0021)', () => {
+    // The sidebar collapses again (ТЗ §3), with no default chord: Ctrl+B stays the terminal's.
+    expect(actionById('toggleSidebar')?.action).toEqual({ type: 'toggleSidebar' });
+    expect(chordFor('toggleSidebar')).toBeNull();
     for (const os of ['windows', 'linux'] as const) {
       setOsForTesting(os);
       expect(chordFor('toggleInspector'), os).toBeNull();
@@ -281,7 +282,7 @@ describe('appShortcut', () => {
       // A chord of the user's own works.
       setCustomBindings({ toggleInspector: 'Ctrl+Alt+I', toggleSidebar: 'Ctrl+Alt+B' });
       expect(key('KeyI', { shiftKey: false, altKey: true })).toEqual({ type: 'toggleInspector' });
-      expect(key('KeyB', { shiftKey: false, altKey: true })).toBeNull();
+      expect(key('KeyB', { shiftKey: false, altKey: true })).toEqual({ type: 'toggleSidebar' });
       setCustomBindings({});
     }
     setOsForTesting('macos');

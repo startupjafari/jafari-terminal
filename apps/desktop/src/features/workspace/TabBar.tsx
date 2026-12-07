@@ -66,6 +66,10 @@ import {
 import { useProfileGroup } from './serverGroup';
 import { tabTitle } from './titles';
 import { WorkspaceMenu } from './WorkspaceMenu';
+import { EnvironmentBadge } from '../server/environment';
+import { activeOn, useOperations } from '../server/operations';
+import { tabMode } from '../server/mode';
+import { t } from '../../shared/i18n';
 
 const STATE_DOT: Record<string, string> = {
   connected: 'bg-success',
@@ -174,6 +178,18 @@ function terminalItems(store: Store, tab: TerminalTab): CtxItem[] {
     ssh?.state === 'connected' && {
       label: 'Открыть SFTP',
       action: () => openSftpTab({ sessionId: ssh.id }),
+    },
+    // Server Workspace modes (ТЗ §28): the classic terminal has no section bar,
+    // so its way back is here. The SSH connection is not touched.
+    ssh && {
+      label: tabMode(tab) === 'classic' ? t('mode.visual') : t('mode.classic'),
+      action: () =>
+        store.setServerView(
+          tab.id,
+          tabMode(tab) === 'classic'
+            ? { mode: 'visual' }
+            : { mode: 'classic', section: 'terminal' },
+        ),
     },
     session && {
       label: session.logging ? 'Остановить запись лога' : 'Записывать лог сессии…',
@@ -337,6 +353,7 @@ function TabStrip({ inTitleBar }: { inTitleBar: boolean }) {
   useSessions((s) => s.remoteTitles); // re-render on title changes
   const views = useFiles((s) => s.views);
   const profiles = useProfiles((s) => s.profiles);
+  const operations = useOperations((s) => s.byId);
   const view = useUi((s) => s.view);
   // The row is on screen in every view: a session tab is the selected one
   // only while the terminals view shows it, Домой while the home page is up.
@@ -483,6 +500,15 @@ function TabStrip({ inTitleBar }: { inTitleBar: boolean }) {
               const paneSession = layout.panes[p]?.sessionId;
               return paneSession ? !!sessions[paneSession]?.logging : false;
             });
+            const tabSessions = ids
+              .map((p) => layout.panes[p]?.sessionId)
+              .filter((x): x is string => !!x);
+            if (tab.kind === 'sftp' && tab.sessionId) tabSessions.push(tab.sessionId);
+            const busy = activeOn(operations, tabSessions);
+            const profileId = tabProfile(tab, pane, session);
+            const environment = profileId
+              ? profiles.find((p) => p.id === profileId)?.environment
+              : undefined;
             return (
               <div
                 key={tab.id}
@@ -584,6 +610,15 @@ function TabStrip({ inTitleBar }: { inTitleBar: boolean }) {
                   <span className="min-w-0 flex-1 truncate" title={title}>
                     {title}
                   </span>
+                )}
+                <EnvironmentBadge env={environment} />
+                {busy > 0 && (
+                  <span
+                    role="status"
+                    aria-label={`${t('ops.tabBusy')}: ${busy}`}
+                    title={`${t('ops.tabBusy')}: ${busy}`}
+                    className="size-3 shrink-0 animate-spin rounded-full border-2 border-primary border-t-transparent"
+                  />
                 )}
                 {logging && (
                   <span

@@ -1,0 +1,149 @@
+import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
+import { create } from 'zustand';
+import { LayoutDashboard, SquareTerminal, type LucideIcon } from 'lucide-react';
+import type { ServerCapabilities } from '@jafari-terminal/shared-types';
+
+import type { MessageKey } from '../../shared/i18n';
+import type { CapsEntry } from './capabilities';
+
+/**
+ * Section registry of the Server Workspace (ТЗ §3 «Панель инструментов
+ * подключённого сервера»). A section is listed here only once it works
+ * end to end — no placeholders (ТЗ §2). Later stages add Files, Docker,
+ * Services … with an `available` rule over the server's capabilities, so a
+ * server without Docker shows the section greyed with the reason.
+ */
+export interface SectionViewProps {
+  /** The SSH session the tab shows (connected). */
+  sessionId: string;
+}
+
+export interface SectionDef {
+  id: string;
+  label: MessageKey;
+  icon: LucideIcon;
+  /** Null for the terminal: the tab's own panes. Lazy: its own chunk (ТЗ §29). */
+  View: LazyExoticComponent<ComponentType<SectionViewProps>> | null;
+  /** Why the section cannot work on this server, or null when it can. */
+  unavailable?: (caps: ServerCapabilities) => MessageKey | null;
+  /** Needs capabilities known first (anything that runs commands). */
+  needsCapabilities: boolean;
+}
+
+export const SECTIONS: readonly SectionDef[] = [
+  {
+    id: 'terminal',
+    label: 'section.terminal',
+    icon: SquareTerminal,
+    View: null,
+    needsCapabilities: false,
+  },
+  {
+    id: 'overview',
+    label: 'section.overview',
+    icon: LayoutDashboard,
+    View: lazy(() => import('./OverviewSection')),
+    // Overview explains what was (or was not) detected: always open.
+    needsCapabilities: false,
+  },
+];
+
+export const DEFAULT_SECTION = 'terminal';
+
+export function sectionById(id: string | undefined): SectionDef {
+  return SECTIONS.find((s) => s.id === id) ?? SECTIONS[0]!;
+}
+
+/** Whether a section can open now; the reason when it cannot. */
+export function sectionState(
+  def: SectionDef,
+  entry: CapsEntry | undefined,
+): { ok: true } | { ok: false; reason: MessageKey } {
+  if (!def.needsCapabilities) return { ok: true };
+  if (entry?.status === 'error') return { ok: false, reason: 'reason.failed' };
+  // A refresh keeps the previous answer: open sections do not blink away.
+  const caps = entry && 'caps' in entry ? entry.caps : undefined;
+  if (!caps) return { ok: false, reason: 'reason.detecting' };
+  if (!caps.posix) return { ok: false, reason: 'reason.notPosix' };
+  const reason = def.unavailable?.(caps) ?? null;
+  return reason ? { ok: false, reason } : { ok: true };
+}
+
+// ---- user's order and visibility (ТЗ §3 «настройка порядка и видимости») ----
+
+const PREFS_KEY = 'jafari-terminal.server.sections';
+
+export interface SectionPrefs {
+  order: string[];
+  hidden: string[];
+}
+
+/** Stored prefs merged with the registry: unknown ids dropped, new ones appended. */
+export function normalizePrefs(raw: unknown): SectionPrefs {
+  const known = SECTIONS.map((s) => s.id);
+  const p = (raw ?? {}) as Partial<SectionPrefs>;
+  const order = Array.isArray(p.order)
+    ? p.order.filter((id): id is string => typeof id === 'string' && known.includes(id))
+    : [];
+  for (const id of known) if (!order.includes(id)) order.push(id);
+  // The terminal is always first and never hidden: it is the tab itself.
+  const withoutTerminal = order.filter((id) => id !== 'terminal');
+  const hidden = Array.isArray(p.hidden)
+    ? p.hidden.filter((id): id is string => known.includes(id as string) && id !== 'terminal')
+    : [];
+  return { order: ['terminal', ...withoutTerminal], hidden: [...new Set(hidden)] };
+}
+
+function readPrefs(): SectionPrefs {
+  try {
+    return normalizePrefs(JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null'));
+  } catch {
+    return normalizePrefs(null);
+  }
+}
+
+interface PrefsStore extends SectionPrefs {
+  move: (id: string, delta: -1 | 1) => void;
+  setHidden: (id: string, hidden: boolean) => void;
+  reset: () => void;
+}
+
+export const useSectionPrefs = create<PrefsStore>((set, get) => {
+  const save = (p: SectionPrefs) => {
+    const next = normalizePrefs(p);
+    set(next);
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+    } catch {
+      // Storage full or disabled: the order still applies until restart.
+    }
+  };
+  return {
+    ...readPrefs(),
+    move: (id, delta) => {
+      const order = [...get().order];
+      const i = order.indexOf(id);
+      const j = i + delta;
+      // Nothing moves above the terminal.
+      if (i < 1 || j < 1 || j >= order.length) return;
+      [order[i], order[j]] = [order[j]!, order[i]!];
+      save({ order, hidden: get().hidden });
+    },
+    setHidden: (id, hidden) => {
+      const set = new Set(get().hidden);
+      if (hidden) set.add(id);
+      else set.delete(id);
+      save({ order: get().order, hidden: [...set] });
+    },
+    reset: () => save(normalizePrefs(null)),
+  };
+});
+
+/** Sections in the user's order, split into the bar and the «Ещё» menu. */
+export function arrange(prefs: SectionPrefs): { bar: SectionDef[]; more: SectionDef[] } {
+  const ordered = prefs.order.map((id) => sectionById(id));
+  return {
+    bar: ordered.filter((s) => !prefs.hidden.includes(s.id)),
+    more: ordered.filter((s) => prefs.hidden.includes(s.id)),
+  };
+}

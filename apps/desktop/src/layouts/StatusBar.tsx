@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDownUp, Network, Radio } from 'lucide-react';
+import { ArrowDownUp, ListChecks, Network, Radio } from 'lucide-react';
 import type {
   SessionInfo,
   SessionState,
@@ -13,12 +13,15 @@ import { StatusChips } from '../features/metrics/StatusChips';
 import { activeTabSession, useMetrics } from '../features/metrics/store';
 import { plural, useFleetSummary, type FleetSummary } from '../features/metrics/summary';
 import { hostPort } from '../features/servers/scope';
+import { activeCount, isActive, useOperations } from '../features/server/operations';
+import { t } from '../shared/i18n';
 import { cn } from '../shared/lib/utils';
 import { useBroadcast } from '../stores/broadcast';
 import { useFiles } from '../stores/files';
 import { useLayout } from '../stores/layout';
 import { useSessions } from '../stores/sessions';
 import { useTunnels } from '../stores/tunnels';
+import { tabPanes } from '../features/workspace/layout';
 import { useUi } from '../stores/ui';
 import { useStatusBar } from './statusBarStore';
 
@@ -108,6 +111,7 @@ function Bar() {
   const fleet = useFleetSummary();
   const transfers = useFiles((s) => s.transfers);
   const broadcast = useBroadcast((s) => s.ids.length);
+  const operations = useOperations((s) => activeCount(s.byId));
   const transfer = transfersSummary(transfers);
   const bar = useRef<HTMLElement>(null);
   const left = useRef<HTMLDivElement>(null);
@@ -192,11 +196,43 @@ function Bar() {
               {transfer.percent !== null && ` · ${pct(transfer.percent)}`}
             </Indicator>
           )}
+          {operations > 0 && (
+            <Indicator
+              icon={<ListChecks size={16} aria-hidden />}
+              title={t('ops.activeTitle')}
+              onClick={showOperations}
+            >
+              {t('ops.activeCount', { count: operations })}
+            </Indicator>
+          )}
           {terminals && session && <SessionMeta session={session} />}
         </div>
       </div>
     </footer>
   );
+}
+
+/**
+ * Opens the Overview of the server running the oldest active operation: the
+ * tab of that session, its section bar on Overview (the operations list).
+ */
+function showOperations() {
+  const ops = Object.values(useOperations.getState().byId)
+    .filter(isActive)
+    .sort((a, b) => a.startedAt - b.startedAt);
+  const store = useLayout.getState();
+  const { panes, tabs } = store.layout;
+  for (const op of ops) {
+    const pane = Object.values(panes).find((p) => p.sessionId === op.sessionId);
+    const tab = pane && tabs.find((tb) => tb.kind === 'terminal' && tabPanes(tb).includes(pane.id));
+    if (!pane || !tab) continue;
+    useUi.getState().setView('terminals');
+    store.activateTab(tab.id);
+    store.focusPane(pane.id);
+    store.setServerView(tab.id, { section: 'overview', mode: 'visual' });
+    return;
+  }
+  // The operation's tab moved to another window: that window shows it.
 }
 
 function SessionLabel({ session }: { session: SessionInfo }) {

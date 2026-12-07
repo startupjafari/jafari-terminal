@@ -126,6 +126,10 @@
     "allow-app-window-chrome",
     "allow-window-controls",
     "allow-session-host-probe",
-    "allow-profiles-import-ssh-config"
+    "allow-profiles-import-ssh-config",
+    "allow-server-capabilities",
+    "allow-operations-list",
+    "allow-operation-cancel",
+    "allow-audit-list"
   ]
 }

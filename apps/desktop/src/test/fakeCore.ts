@@ -1,5 +1,10 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
-import type { ConnectionGroup, GroupInput, Settings } from '@jafari-terminal/shared-types';
+import type {
+  ConnectionGroup,
+  GroupInput,
+  ServerCapabilities,
+  Settings,
+} from '@jafari-terminal/shared-types';
 
 export interface FakeCoreOptions {
   /** Settings to start from instead of the defaults below. */
@@ -147,9 +152,11 @@ export function createFakeCore(
           id: `p${seq++}`,
           passwordSaved: false,
           favorite: false,
+          environment: 'none',
           createdAt: 1,
           updatedAt: 1,
           lastConnectedAt: null,
+          ...('environment' in input ? { environment: input.environment } : {}),
         };
         profiles.push(p);
         return p;
@@ -334,6 +341,15 @@ export function createFakeCore(
         return [{ id: 'bash', name: 'Bash', program: '/bin/bash', args: [] }];
       case 'system_accent':
         return null;
+      // Server Workspace (features/server): a typical Ubuntu server.
+      case 'server_capabilities':
+        return fakeCapabilities();
+      case 'operations_list':
+        return [];
+      case 'operation_cancel':
+        return null;
+      case 'audit_list':
+        return [];
       // The title bar (chrome.rs): Windows/Linux switch live, as the core does there.
       case 'app_window_chrome':
         return { chrome: settings.windowChrome, live: true };
@@ -365,5 +381,36 @@ export function createFakeCore(
     setAutosave: (l: unknown) => {
       autosave = l;
     },
+  };
+}
+
+/** What `server_capabilities` answers in tests: a systemd server with Docker. */
+export function fakeCapabilities(over: Partial<ServerCapabilities> = {}): ServerCapabilities {
+  return {
+    posix: true,
+    os: 'Linux',
+    kernel: '6.8.0-45-generic',
+    arch: 'x86_64',
+    hostname: 'web-01',
+    distroId: 'ubuntu',
+    distroName: 'Ubuntu 24.04.1 LTS',
+    distroVersion: '24.04',
+    shell: '/bin/bash',
+    user: 'deploy',
+    uid: 1000,
+    groups: ['deploy', 'docker'],
+    cpus: 4,
+    init: 'systemd',
+    packageManager: 'apt',
+    tools: ['bash', 'sudo', 'systemctl', 'docker', 'git', 'openssl'],
+    sudo: 'password',
+    docker: { installed: true, daemon: true, serverVersion: '27.3.1', problem: null },
+    kubectlContext: null,
+    gitVersion: '2.43.0',
+    opensslVersion: 'OpenSSL 3.0.13',
+    sftp: true,
+    detectedAt: 1_700_000_000_000,
+    durationMs: 120,
+    ...over,
   };
 }

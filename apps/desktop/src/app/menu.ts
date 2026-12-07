@@ -10,6 +10,7 @@ import {
 import { reportToCore } from '../boot';
 import { useSnippetsPane } from '../features/snippets/paneStore';
 import { useStatusBar } from '../layouts/statusBarStore';
+import { useSidebar } from '../layouts/sidebarStore';
 import { getTerm } from '../features/terminal/registry';
 import { api } from '../ipc/api';
 import { describeError } from '../ipc/errors';
@@ -138,6 +139,7 @@ export function menuContext(): MenuContext {
     logging: sid !== null && !!useSessions.getState().sessions[sid]?.logging,
     snippetsPane: useUi.getState().view === 'terminals' && useSnippetsPane.getState().open,
     statusBar: useStatusBar.getState().visible,
+    sidebar: !useSidebar.getState().collapsed,
   };
 }
 
@@ -371,6 +373,7 @@ export function startNativeMenu(): () => void {
     useSessions.subscribe(onState),
     useSnippetsPane.subscribe(onState),
     useStatusBar.subscribe(onState),
+    useSidebar.subscribe(onState),
     enableTerminalCopy(),
   ];
   onState();

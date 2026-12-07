@@ -84,6 +84,7 @@ pub struct Core {
     host_keys: HostKeys,
     files: SharedFiles,
     tunnels: crate::tunnels::TunnelManager,
+    remote: crate::remote::RemoteEngine,
 }
 
 impl Core {
@@ -128,7 +129,13 @@ impl Core {
         };
         let tunnels = crate::tunnels::TunnelManager::new(ctx.clone());
         let sessions = SessionManager::new(ctx);
+        let remote = crate::remote::RemoteEngine::new(
+            crate::remote::ops::OperationQueue::new(events.clone()),
+            crate::remote::audit::AuditLog::new(paths.data_dir.join("audit").join("audit.log")),
+            storage.clone(),
+        );
         Self {
+            remote,
             paths,
             storage,
             sessions,
@@ -173,6 +180,40 @@ impl Core {
         kind: &str,
     ) -> CoreResult<crate::hostprobe::HostProbe> {
         crate::hostprobe::run(&self.sessions, session_id, kind).await
+    }
+
+    /// Server tools' engine (ТЗ §24): capabilities, operations, audit.
+    pub fn remote(&self) -> &crate::remote::RemoteEngine {
+        &self.remote
+    }
+
+    /// What the server behind SSH session `session_id` can do (cached per
+    /// connection; `refresh` probes again).
+    pub async fn server_capabilities(
+        &self,
+        session_id: &str,
+        refresh: bool,
+    ) -> CoreResult<crate::remote::capabilities::ServerCapabilities> {
+        Ok((*self
+            .remote
+            .capabilities(&self.sessions, session_id, refresh)
+            .await?)
+            .clone())
+    }
+
+    pub fn operations(&self) -> Vec<crate::remote::ops::OperationInfo> {
+        self.remote.operations().list()
+    }
+
+    pub fn cancel_operation(&self, id: &str) -> CoreResult<()> {
+        self.remote.operations().cancel(id)
+    }
+
+    pub async fn audit_recent(
+        &self,
+        limit: usize,
+    ) -> CoreResult<Vec<crate::remote::audit::AuditEntry>> {
+        self.remote.audit().recent(limit.clamp(1, 1000)).await
     }
 
     pub fn paths(&self) -> &Paths {

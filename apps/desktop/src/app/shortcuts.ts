@@ -44,6 +44,8 @@ export type AppAction =
   | { type: 'diagnostics' }
   /** Show/hide the main window's status bar (Вид). */
   | { type: 'toggleStatusBar' }
+  /** Collapse the sidebar to its rail / show it again (Вид). */
+  | { type: 'toggleSidebar' }
   /** The pinned Домой tab (features/home). */
   | { type: 'home' }
   /** Close the active tab (every pane of it). */
@@ -593,6 +595,16 @@ const SPECS: Spec[] = [
     mac: null,
     keywords: 'status bar statusbar show hide footer',
     action: { type: 'toggleStatusBar' },
+  },
+  {
+    id: 'toggleSidebar',
+    label: 'Боковая панель',
+    group: 'Окно',
+    // No default chord: Ctrl+B is tmux's prefix, terminals need it.
+    pc: null,
+    mac: null,
+    keywords: 'sidebar collapse expand hide show panel',
+    action: { type: 'toggleSidebar' },
   },
   {
     id: 'about',

@@ -47,6 +47,8 @@ interface LayoutStore {
   renameTab: (tabId: string, title: string | null) => void;
   setTabColor: (tabId: string, color: string | null) => void;
   togglePin: (tabId: string) => void;
+  /** Server Workspace: the tab's open section and/or mode. */
+  setServerView: (tabId: string, patch: { section?: string; mode?: string }) => void;
   movePaneToNewTab: (paneId: L.PaneId) => void;
   movePaneToTab: (paneId: L.PaneId, tabId: string) => void;
   /** Adds a saved workspace's tabs; SSH panes connect only if it says so. */
@@ -160,6 +162,7 @@ export const useLayout = create<LayoutStore>((set, get) => {
     renameTab: (tabId, title) => update((l) => L.renameTab(l, tabId, title)),
     setTabColor: (tabId, color) => update((l) => L.setTabColor(l, tabId, color)),
     togglePin: (tabId) => update((l) => L.togglePin(l, tabId)),
+    setServerView: (tabId, patch) => update((l) => L.setServerView(l, tabId, patch)),
     movePaneToNewTab: (paneId) => update((l) => L.movePaneToNewTab(l, paneId)),
     movePaneToTab: (paneId, tabId) => update((l) => L.movePaneToTab(l, paneId, tabId)),
 

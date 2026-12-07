@@ -14,6 +14,7 @@ interface E2eHandle {
   calls(): { cmd: string; args: unknown }[];
   unknownCommands(): string[];
   settings(): Record<string, unknown>;
+  emitCore(event: unknown): Promise<void>;
 }
 
 /**
@@ -61,6 +62,11 @@ export async function openApp(page: Page, options: OpenOptions = {}) {
 /** IPC calls the page has made so far (`cmd` and plain-data `args`). */
 export function ipcCalls(page: Page) {
   return page.evaluate(() => (globalThis as PageGlobals).__e2e.calls());
+}
+
+/** Delivers a core event to the page, as the Rust core would. */
+export function emitCoreEvent(page: Page, event: Record<string, unknown>) {
+  return page.evaluate((e) => (globalThis as PageGlobals).__e2e.emitCore(e), event);
 }
 
 /** The fake core's current settings. */

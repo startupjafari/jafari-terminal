@@ -115,6 +115,18 @@ export function describeError(e: unknown): string {
       return 'Хранилище паролей заблокировано — введите мастер-пароль.';
     case 'secrets.wrong_master_password':
       return 'Неверный мастер-пароль.';
+    case 'remote.timeout':
+      return `Сервер не завершил команду вовремя: ${err.message.replace(/^the server did not finish in /, '')}.`;
+    case 'remote.cancelled':
+      return 'Операция остановлена.';
+    case 'remote.not_ssh':
+      return 'Инструменты сервера работают только в SSH-сессии.';
+    case 'remote.sudo_denied':
+      return 'sudo отказал: неверный пароль или нет прав sudo.';
+    case 'remote.confirmation_required':
+      return 'Действие требует подтверждения.';
+    case 'exec.not_connected':
+      return 'SSH-сессия не подключена.';
     case 'secrets.no_storage':
       return 'Негде сохранить пароль: системного хранилища нет, создайте зашифрованное хранилище в настройках.';
     default:

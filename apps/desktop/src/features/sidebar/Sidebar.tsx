@@ -7,7 +7,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { Search, Settings } from 'lucide-react';
+import { PanelLeftClose, Search, Settings } from 'lucide-react';
 import type { TunnelState } from '@jafari-terminal/shared-types';
 
 import { runAction } from '../../app/actions';
@@ -17,7 +17,9 @@ import { actionById, chordFor, useBindings } from '../../app/shortcuts';
 import { MainMenu } from '../../components/MainMenu';
 import { api } from '../../ipc/api';
 import { describeError } from '../../ipc/errors';
+import { useSidebar } from '../../layouts/sidebarStore';
 import { dragRegion } from '../../layouts/windowChrome';
+import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { Input } from '../../shared/ui/input';
 import { useGroups } from '../../stores/groups';
@@ -480,6 +482,15 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
           <span className="flex-1 text-sm font-semibold tracking-tight whitespace-nowrap" {...drag}>
             Jafari Terminal
           </span>
+          <button
+            type="button"
+            aria-label={t('sidebar.collapse')}
+            title={t('sidebar.collapse')}
+            onClick={() => useSidebar.getState().toggle()}
+            className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <PanelLeftClose size={16} />
+          </button>
           {/* Windows/Linux have no menu bar: «≡» opens the same menus. */}
           {!isMac && <MainMenu className="size-8 rounded-md" />}
         </div>

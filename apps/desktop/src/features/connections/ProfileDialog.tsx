@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { FolderOpen } from 'lucide-react';
-import type { SshProfile, SshProfileInput } from '@jafari-terminal/shared-types';
+import type { Environment, SshProfile, SshProfileInput } from '@jafari-terminal/shared-types';
 
 import { Button } from '../../components/Button';
 import { Dialog, DialogActions } from '../../components/Dialog';
@@ -11,6 +11,8 @@ import { describeError, toIpcError } from '../../ipc/errors';
 import { useGroups } from '../../stores/groups';
 import { defaultProfileInput, toInput, useProfiles } from '../../stores/profiles';
 import { Choice } from '../../components/Choice';
+import { t } from '../../shared/i18n';
+import { ENVIRONMENTS, environmentLabel } from '../server/environment';
 import { Checkbox } from '../../shared/ui/checkbox';
 
 type FieldError = { field: string; text: string };
@@ -270,6 +272,18 @@ function ProfileForm({
                   label: `${p.name} (${p.username}@${p.host})`,
                 })),
               ]}
+            />
+          )}
+        </Field>
+      </div>
+      <div className="col-span-6">
+        <Field label={t('env.field')} hint={t('env.fieldHint')}>
+          {(id) => (
+            <Choice<Environment>
+              id={id}
+              value={v.environment}
+              onChange={(e) => set('environment', e)}
+              options={ENVIRONMENTS.map((e) => ({ value: e, label: environmentLabel(e) }))}
             />
           )}
         </Field>

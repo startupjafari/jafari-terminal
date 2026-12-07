@@ -29,6 +29,7 @@ export function profile(over: Partial<SshProfile> & { id: string }): SshProfile 
     updatedAt: 1,
     lastConnectedAt: null,
     favorite: false,
+    environment: 'none',
     ...over,
   };
 }

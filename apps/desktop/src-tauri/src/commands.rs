@@ -312,6 +312,39 @@ pub async fn session_host_probe(
     core.host_probe(&session_id, &kind).await.map_err(err)
 }
 
+/// What the server behind an SSH session can do (Server Workspace, ТЗ §25):
+/// cached per connection, `refresh` probes again.
+#[tauri::command]
+pub async fn server_capabilities(
+    core: CoreState<'_>,
+    session_id: String,
+    refresh: bool,
+) -> CmdResult<jafari_core::remote::capabilities::ServerCapabilities> {
+    core.server_capabilities(&session_id, refresh)
+        .await
+        .map_err(err)
+}
+
+/// Running and recently finished server operations.
+#[tauri::command]
+pub fn operations_list(core: CoreState<'_>) -> Vec<jafari_core::remote::ops::OperationInfo> {
+    core.operations()
+}
+
+#[tauri::command]
+pub fn operation_cancel(core: CoreState<'_>, id: String) -> CmdResult<()> {
+    core.cancel_operation(&id).map_err(err)
+}
+
+/// The newest entries of the action journal.
+#[tauri::command]
+pub async fn audit_list(
+    core: CoreState<'_>,
+    limit: u32,
+) -> CmdResult<Vec<jafari_core::remote::audit::AuditEntry>> {
+    core.audit_recent(limit as usize).await.map_err(err)
+}
+
 #[tauri::command]
 pub fn secrets_status(core: CoreState<'_>) -> SecretStatus {
     core.secret_status()

@@ -82,6 +82,23 @@ pub struct TabLayout {
     pub root: LayoutNode,
     /// Index of the focused pane in depth-first leaf order.
     pub active_pane: u32,
+    /// The Server Workspace's state for a terminal tab on a server: the
+    /// open section and the mode. Absent in layouts saved before v0.2, and
+    /// ignored by builds that do not know it (no `deny_unknown_fields`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub server: Option<ServerView>,
+}
+
+/// Section and mode are open strings on purpose: a layout saved by a newer
+/// build (a section this one lacks) opens on the terminal instead of
+/// failing — the UI maps what it does not know to its defaults.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ServerView {
+    pub section: String,
+    pub mode: String,
 }
 
 impl TabLayout {
@@ -186,6 +203,17 @@ impl WorkspaceLayout {
                 && !is_hex_color(c)
             {
                 return Err(StorageError::invalid("color", "expected #rrggbb"));
+            }
+            if let Some(v) = &tab.server {
+                let word = |s: &str| {
+                    s.len() <= 32 && s.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+                };
+                if !word(&v.section) || !word(&v.mode) {
+                    return Err(StorageError::invalid(
+                        "server",
+                        "unexpected section or mode",
+                    ));
+                }
             }
             if tab.kind() == TabKind::Sftp
                 && !matches!(
@@ -397,6 +425,7 @@ mod tests {
                     kind: None,
                     root: leaf_local(),
                     active_pane: 0,
+                    server: None,
                 },
                 TabLayout {
                     title: None,
@@ -416,6 +445,7 @@ mod tests {
                         ],
                     },
                     active_pane: 2,
+                    server: None,
                 },
             ],
         }
@@ -503,9 +533,33 @@ mod tests {
                 kind: None,
                 root: node,
                 active_pane: 0,
+                server: None,
             }],
         };
         assert!(s.save_workspace("x", &deep, false).is_err());
+    }
+
+    #[test]
+    fn server_view_is_optional_tolerant_and_checked() {
+        let leaf = r#"{"type":"leaf","spec":{"type":"local","shellId":null}}"#;
+        let old: WorkspaceLayout = serde_json::from_str(&format!(
+            r#"{{"version":1,"activeTab":0,"tabs":[{{"title":null,"color":null,"pinned":false,"root":{leaf},"activePane":0}}]}}"#
+        ))
+        .unwrap();
+        assert_eq!(old.tabs[0].server, None);
+        old.validate().unwrap();
+        // A section a newer build added is kept, not refused.
+        let mut l: WorkspaceLayout = serde_json::from_str(&format!(
+            r#"{{"version":1,"activeTab":0,"tabs":[{{"title":null,"color":null,"pinned":false,"root":{leaf},"activePane":0,"server":{{"section":"kubernetes","mode":"hybrid"}}}}]}}"#
+        ))
+        .unwrap();
+        l.validate().unwrap();
+        assert!(!serde_json::to_string(&old).unwrap().contains("server"));
+        l.tabs[0].server = Some(ServerView {
+            section: "a;b".into(),
+            mode: "visual".into(),
+        });
+        assert!(l.validate().is_err());
     }
 
     #[test]
@@ -530,6 +584,7 @@ mod tests {
             kind: Some(TabKind::Sftp),
             root: leaf_ssh("p3"),
             active_pane: 0,
+            server: None,
         });
         let w = s.save_workspace("sftp", &l, false).unwrap();
         assert_eq!(w.layout, l);
