@@ -2,12 +2,14 @@
 //! retry and name-conflict policies.
 
 use std::collections::HashMap;
+use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use russh_sftp::protocol::OpenFlags;
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::{Semaphore, watch};
 use ts_rs::TS;
 
@@ -81,6 +83,18 @@ pub struct TransferInfo {
     pub error_code: Option<String>,
     pub bytes_per_sec: f64,
     pub attempts: u32,
+    /// Bytes kept from an interrupted attempt: the current (or next) attempt
+    /// continues from here instead of starting over. 0 — from the start.
+    #[ts(type = "number")]
+    pub resumed_from: u64,
+}
+
+/// What an interrupted attempt left behind: the temporary file and the
+/// source as it was then. A retry continues it only if both still match.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Partial {
+    tmp: String,
+    source: (u64, Option<i64>),
 }
 
 type Notify = Arc<dyn Fn(&TransferInfo) + Send + Sync>;
@@ -90,6 +104,7 @@ struct Slot {
     remote: RemoteFs,
     cancel: watch::Sender<bool>,
     decision: watch::Sender<Option<ConflictPolicy>>,
+    partial: Option<Partial>,
 }
 
 /// The transfer queue. Cheap to clone.
@@ -321,6 +336,7 @@ impl TransferQueue {
             error_code: None,
             bytes_per_sec: 0.0,
             attempts: 0,
+            resumed_from: 0,
         };
         let (cancel, _) = watch::channel(false);
         let (decision, _) = watch::channel(None);
@@ -331,6 +347,7 @@ impl TransferQueue {
                 remote: remote.clone(),
                 cancel,
                 decision,
+                partial: None,
             },
         );
         self.order
@@ -367,14 +384,17 @@ impl TransferQueue {
                         cancel,
                         s.decision.subscribe(),
                         s.info.clone(),
+                        s.partial.take(),
                     ))
                 })
             };
-            let Some((remote, mut cancel, mut decision, info)) = claimed else {
+            let Some((remote, mut cancel, mut decision, info, partial)) = claimed else {
                 return;
             };
             (q.notify)(&info);
-            let result = q.run(&id, &remote, &info, &mut cancel, &mut decision).await;
+            let result = q
+                .run(&id, &remote, &info, partial, &mut cancel, &mut decision)
+                .await;
             q.update(&id, |i| match result {
                 Ok(Outcome::Done) => {
                     i.state = TransferState::Done;
@@ -469,11 +489,13 @@ impl TransferQueue {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     async fn run(
         &self,
         id: &str,
         remote: &RemoteFs,
         info: &TransferInfo,
+        partial: Option<Partial>,
         cancel: &mut watch::Receiver<bool>,
         decision: &mut watch::Receiver<Option<ConflictPolicy>>,
     ) -> SftpResult<Outcome> {
@@ -482,12 +504,13 @@ impl TransferQueue {
         };
         let started = Instant::now();
         let mut last = Instant::now();
-        let mut done = 0u64;
         let mut buf = vec![0u8; CHUNK];
-        let progress = |done: u64, last: &mut Instant, force: bool| {
+        let mut offset = 0u64;
+        let progress = |done: u64, offset: u64, last: &mut Instant, force: bool| {
             if force || last.elapsed() >= PROGRESS_EVERY {
                 *last = Instant::now();
-                let rate = done as f64 / started.elapsed().as_secs_f64().max(1e-3);
+                let rate =
+                    done.saturating_sub(offset) as f64 / started.elapsed().as_secs_f64().max(1e-3);
                 self.update(id, |i| {
                     i.transferred = done;
                     i.bytes_per_sec = rate;
@@ -501,11 +524,47 @@ impl TransferQueue {
                 let mut src = tokio::fs::File::open(&info.local_path)
                     .await
                     .map_err(|e| SftpError::from_io(&info.local_path, e))?;
-                let mut out = remote
-                    .session()
-                    .create(tmp.clone())
+                let src_meta = src
+                    .metadata()
                     .await
-                    .map_err(|e| SftpError::from_sftp(&tmp, e))?;
+                    .map_err(|e| SftpError::from_io(&info.local_path, e))?;
+                let source = (src_meta.len(), mtime_of(&src_meta));
+                // Continue the part an earlier attempt left, if it is this
+                // transfer's and the source did not change since.
+                // A part under another name (the conflict policy renamed the
+                // destination since) is of no use any more.
+                if let Some(p) = partial.as_ref().filter(|p| p.tmp != tmp) {
+                    remote.discard(&p.tmp).await;
+                }
+                if let Some(p) = partial.filter(|p| p.tmp == tmp && p.source == source)
+                    && let Ok(part) = remote.stat(&p.tmp).await
+                    && part.kind == EntryKind::File
+                    && part.size <= source.0
+                {
+                    offset = part.size;
+                }
+                let mut out = if offset > 0 {
+                    let mut f = remote
+                        .session()
+                        .open_with_flags(tmp.clone(), OpenFlags::WRITE)
+                        .await
+                        .map_err(|e| SftpError::from_sftp(&tmp, e))?;
+                    f.seek(SeekFrom::Start(offset))
+                        .await
+                        .map_err(|e| SftpError::from_io(&tmp, e))?;
+                    src.seek(SeekFrom::Start(offset))
+                        .await
+                        .map_err(|e| SftpError::from_io(&info.local_path, e))?;
+                    f
+                } else {
+                    remote
+                        .session()
+                        .create(tmp.clone())
+                        .await
+                        .map_err(|e| SftpError::from_sftp(&tmp, e))?
+                };
+                self.started_at(id, offset);
+                let mut done = offset;
                 let copy: SftpResult<()> = async {
                     loop {
                         if *cancel.borrow() {
@@ -521,7 +580,7 @@ impl TransferQueue {
                             .await?
                             .map_err(|e| SftpError::from_io(&tmp, e))?;
                         done += n as u64;
-                        progress(done, &mut last, false);
+                        progress(done, offset, &mut last, false);
                     }
                     until_cancelled(cancel, out.shutdown())
                         .await?
@@ -531,7 +590,12 @@ impl TransferQueue {
                 .await;
                 if let Err(e) = copy {
                     drop(out);
-                    remote.discard(&tmp).await;
+                    let partial = Partial {
+                        tmp: tmp.clone(),
+                        source,
+                    };
+                    self.after_failure(id, &e, done, partial, || remote.discard(&tmp))
+                        .await;
                     return Err(e);
                 }
                 drop(out);
@@ -539,12 +603,20 @@ impl TransferQueue {
                     remote.discard(&tmp).await;
                     return Err(e);
                 }
-                // Keep the source's permission bits (best effort).
+                // Keep the source's permission bits and modification time
+                // (best effort), so a later comparison sees the same file.
+                let mut attrs = russh_sftp::client::fs::Metadata::empty();
                 #[cfg(unix)]
-                if let Ok(m) = tokio::fs::metadata(&info.local_path).await {
+                {
                     use std::os::unix::fs::PermissionsExt;
-                    let _ = remote.chmod(&dest, m.permissions().mode() & 0o777).await;
+                    attrs.permissions = Some(src_meta.permissions().mode() & 0o777);
                 }
+                if let Some(t) = source.1.and_then(|t| u32::try_from(t).ok()) {
+                    attrs.atime = Some(t);
+                    attrs.mtime = Some(t);
+                }
+                let _ = remote.session().set_metadata(dest.clone(), attrs).await;
+                progress(done, offset, &mut last, true);
             }
             Direction::Download => {
                 let dest_path = PathBuf::from(&dest);
@@ -561,14 +633,47 @@ impl TransferQueue {
                     .await
                     .map_err(|e| SftpError::from_io(&dir.display().to_string(), e))?;
                 let tmp = dir.join(part_name(&name));
+                let tmp_s = tmp.display().to_string();
                 let mut src = remote
                     .session()
                     .open(info.remote_path.clone())
                     .await
                     .map_err(|e| SftpError::from_sftp(&info.remote_path, e))?;
-                let mut out = tokio::fs::File::create(&tmp)
+                let src_meta = src
+                    .metadata()
                     .await
-                    .map_err(|e| SftpError::from_io(&tmp.display().to_string(), e))?;
+                    .map_err(|e| SftpError::from_sftp(&info.remote_path, e))?;
+                let source = (src_meta.size.unwrap_or(0), src_meta.mtime.map(i64::from));
+                if let Some(p) = partial.as_ref().filter(|p| p.tmp != tmp_s) {
+                    let _ = tokio::fs::remove_file(&p.tmp).await;
+                }
+                if let Some(p) = partial.filter(|p| p.tmp == tmp_s && p.source == source)
+                    && let Ok(m) = tokio::fs::symlink_metadata(&p.tmp).await
+                    && m.is_file()
+                    && m.len() <= source.0
+                {
+                    offset = m.len();
+                }
+                let mut out = if offset > 0 {
+                    let mut f = tokio::fs::OpenOptions::new()
+                        .write(true)
+                        .open(&tmp)
+                        .await
+                        .map_err(|e| SftpError::from_io(&tmp_s, e))?;
+                    f.seek(SeekFrom::Start(offset))
+                        .await
+                        .map_err(|e| SftpError::from_io(&tmp_s, e))?;
+                    src.seek(SeekFrom::Start(offset))
+                        .await
+                        .map_err(|e| SftpError::from_io(&info.remote_path, e))?;
+                    f
+                } else {
+                    tokio::fs::File::create(&tmp)
+                        .await
+                        .map_err(|e| SftpError::from_io(&tmp_s, e))?
+                };
+                self.started_at(id, offset);
+                let mut done = offset;
                 let copy: SftpResult<()> = async {
                     loop {
                         if *cancel.borrow() {
@@ -582,24 +687,37 @@ impl TransferQueue {
                         }
                         until_cancelled(cancel, out.write_all(&buf[..n]))
                             .await?
-                            .map_err(|e| SftpError::from_io(&tmp.display().to_string(), e))?;
+                            .map_err(|e| SftpError::from_io(&tmp_s, e))?;
                         done += n as u64;
-                        progress(done, &mut last, false);
+                        progress(done, offset, &mut last, false);
                     }
                     out.flush()
                         .await
-                        .map_err(|e| SftpError::from_io(&tmp.display().to_string(), e))?;
+                        .map_err(|e| SftpError::from_io(&tmp_s, e))?;
                     out.sync_all()
                         .await
-                        .map_err(|e| SftpError::from_io(&tmp.display().to_string(), e))?;
+                        .map_err(|e| SftpError::from_io(&tmp_s, e))?;
                     Ok(())
                 }
                 .await;
-                drop(out);
                 if let Err(e) = copy {
-                    let _ = tokio::fs::remove_file(&tmp).await;
+                    drop(out);
+                    let partial = Partial {
+                        tmp: tmp_s.clone(),
+                        source,
+                    };
+                    self.after_failure(id, &e, done, partial, || async {
+                        let _ = tokio::fs::remove_file(&tmp).await;
+                    })
+                    .await;
                     return Err(e);
                 }
+                // The server's modification time (best effort), as `scp -p`.
+                let std_file = out.into_std().await;
+                if let Some(t) = source.1.and_then(|t| u64::try_from(t).ok()) {
+                    let _ = std_file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(t));
+                }
+                drop(std_file);
                 if cfg!(windows) && dest_path.exists() {
                     let _ = tokio::fs::remove_file(&dest_path).await;
                 }
@@ -607,10 +725,41 @@ impl TransferQueue {
                     let _ = tokio::fs::remove_file(&tmp).await;
                     return Err(SftpError::from_io(&dest, e));
                 }
+                progress(done, offset, &mut last, true);
             }
         }
-        progress(done, &mut last, true);
         Ok(Outcome::Done)
+    }
+
+    /// An attempt starts: from byte `offset` (0, or what an earlier one kept).
+    fn started_at(&self, id: &str, offset: u64) {
+        self.update(id, |i| {
+            i.resumed_from = offset;
+            i.transferred = offset;
+        });
+    }
+
+    /// A failed attempt: a lost connection keeps the part written so far for
+    /// a retry to continue; anything else (a cancel, a refused write) drops it.
+    async fn after_failure<F, Fut>(
+        &self,
+        id: &str,
+        error: &SftpError,
+        done: u64,
+        partial: Partial,
+        discard: F,
+    ) where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = ()>,
+    {
+        if matches!(error, SftpError::Disconnected) && done > 0 {
+            if let Some(slot) = self.lock().get_mut(id) {
+                slot.partial = Some(partial);
+            }
+            self.update(id, |i| i.resumed_from = done);
+        } else {
+            discard().await;
+        }
     }
 
     /// Cancels a queued, running or waiting transfer.
@@ -661,7 +810,13 @@ impl TransferQueue {
             }
             slot.cancel = watch::channel(false).0;
             slot.info.state = TransferState::Queued;
-            slot.info.transferred = 0;
+            // What a lost connection left is continued (`run` checks it is
+            // still this transfer's part and the source did not change).
+            slot.info.transferred = if slot.partial.is_some() {
+                slot.info.resumed_from
+            } else {
+                0
+            };
             slot.info.bytes_per_sec = 0.0;
         }
         let info = self
@@ -671,9 +826,21 @@ impl TransferQueue {
         Ok(info)
     }
 
-    /// Forgets finished transfers.
+    /// Forgets finished transfers (and removes the parts failed ones kept
+    /// for a retry that will not come now).
     pub fn clear_finished(&self) {
         let mut slots = self.lock();
+        for s in slots.values_mut() {
+            if s.info.state.is_finished()
+                && let Some(p) = s.partial.take()
+            {
+                let remote = s.remote.clone();
+                let direction = s.info.direction;
+                if let Ok(rt) = tokio::runtime::Handle::try_current() {
+                    rt.spawn(async move { discard_part(direction, &remote, &p.tmp).await });
+                }
+            }
+        }
         slots.retain(|_, s| !s.info.state.is_finished());
         self.order
             .lock()
@@ -713,6 +880,24 @@ async fn until_cancelled<T>(
         biased;
         _ = cancel.wait_for(|c| *c) => Err(SftpError::Cancelled),
         r = io => Ok(r),
+    }
+}
+
+/// A local file's modification time, seconds since the Unix epoch.
+pub(crate) fn mtime_of(meta: &std::fs::Metadata) -> Option<i64> {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .and_then(|d| i64::try_from(d.as_secs()).ok())
+}
+
+/// Removes a part file kept for a retry (best effort).
+async fn discard_part(direction: Direction, remote: &RemoteFs, tmp: &str) {
+    match direction {
+        Direction::Upload => remote.discard(tmp).await,
+        Direction::Download => {
+            let _ = tokio::fs::remove_file(tmp).await;
+        }
     }
 }
 

@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 pub mod local;
+pub mod ops;
 pub mod paths;
 pub mod queue;
 pub mod remote;
@@ -75,6 +76,12 @@ pub enum SftpError {
     Disconnected,
     #[error("transfer cancelled")]
     Cancelled,
+    #[error("file is too large to open in the editor: {0}")]
+    TooLarge(String),
+    #[error("not a text file (binary or not UTF-8): {0}")]
+    NotText(String),
+    #[error("the file changed since it was opened: {0}")]
+    Changed(String),
     #[error("{0}")]
     Other(String),
 }
@@ -89,6 +96,9 @@ impl SftpError {
             Self::NotEmpty(_) => "sftp.not_empty",
             Self::Disconnected => "sftp.disconnected",
             Self::Cancelled => "sftp.cancelled",
+            Self::TooLarge(_) => "sftp.too_large",
+            Self::NotText(_) => "sftp.not_text",
+            Self::Changed(_) => "sftp.changed",
             Self::Other(_) => "sftp.failure",
         }
     }
@@ -103,7 +113,7 @@ impl SftpError {
             K::BrokenPipe | K::ConnectionAborted | K::ConnectionReset | K::UnexpectedEof => {
                 Self::Disconnected
             }
-            _ if e.to_string().contains("session closed") => Self::Disconnected,
+            _ if lost_connection(&e.to_string()) => Self::Disconnected,
             _ => Self::Other(format!("{path}: {e}")),
         }
     }
@@ -122,7 +132,7 @@ impl SftpError {
             other => {
                 let text = other.to_string();
                 // The channel or SSH connection went away under us.
-                if text.contains("session closed") || text.contains("channel closed") {
+                if lost_connection(&text) {
                     Self::Disconnected
                 } else {
                     Self::Other(format!("{path}: {text}"))
@@ -133,3 +143,11 @@ impl SftpError {
 }
 
 pub type SftpResult<T> = Result<T, SftpError>;
+
+/// How russh-sftp words a request whose channel or SSH connection went away
+/// under it ("sender dropped": the reply's channel died with the session).
+fn lost_connection(text: &str) -> bool {
+    ["session closed", "channel closed", "sender dropped"]
+        .iter()
+        .any(|m| text.contains(m))
+}

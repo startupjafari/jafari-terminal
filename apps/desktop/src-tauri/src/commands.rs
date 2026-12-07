@@ -616,8 +616,9 @@ pub fn transfers_list(core: CoreState<'_>) -> Vec<TransferInfo> {
 pub fn transfer_cancel(core: CoreState<'_>, id: String) -> bool {
     core.files().cancel(&id)
 }
+// Async: a retry and a clear start tasks on the core's runtime.
 #[tauri::command]
-pub fn transfer_retry(core: CoreState<'_>, id: String) -> CmdResult<TransferInfo> {
+pub async fn transfer_retry(core: CoreState<'_>, id: String) -> CmdResult<TransferInfo> {
     core.files().retry(&id).map_err(err)
 }
 #[tauri::command]
@@ -625,8 +626,137 @@ pub fn transfer_resolve(core: CoreState<'_>, id: String, policy: ConflictPolicy)
     core.files().resolve(&id, policy)
 }
 #[tauri::command]
-pub fn transfers_clear(core: CoreState<'_>) {
+pub async fn transfers_clear(core: CoreState<'_>) -> CmdResult<()> {
     core.files().clear_finished();
+    Ok(())
+}
+
+// ---- file manager: search, compare/sync, recursive chmod, editor ------------------
+
+use jafari_core::files::{FileSide, SyncReport};
+use jafari_core::sftp::ops::{
+    ChmodReport, ChmodScope, CompareResult, SearchResult, SyncDirection, SyncItem, TextFile,
+};
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn files_search(
+    core: CoreState<'_>,
+    request_id: String,
+    side: FileSide,
+    browser_id: Option<String>,
+    root: String,
+    pattern: String,
+    include_hidden: bool,
+) -> CmdResult<SearchResult> {
+    core.files()
+        .search(
+            &request_id,
+            side,
+            browser_id.as_deref(),
+            &root,
+            &pattern,
+            include_hidden,
+        )
+        .await
+        .map_err(err)
+}
+#[tauri::command]
+pub fn files_cancel(core: CoreState<'_>, request_id: String) -> bool {
+    core.files().cancel_operation(&request_id)
+}
+#[tauri::command]
+pub async fn files_compare(
+    core: CoreState<'_>,
+    request_id: String,
+    browser_id: String,
+    local_root: String,
+    remote_root: String,
+    include_hidden: bool,
+) -> CmdResult<CompareResult> {
+    core.files()
+        .compare(
+            &request_id,
+            &browser_id,
+            &local_root,
+            &remote_root,
+            include_hidden,
+        )
+        .await
+        .map_err(err)
+}
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn files_sync(
+    core: CoreState<'_>,
+    browser_id: String,
+    local_root: String,
+    remote_root: String,
+    direction: SyncDirection,
+    items: Vec<SyncItem>,
+    policy: ConflictPolicy,
+    allow_delete: bool,
+) -> CmdResult<SyncReport> {
+    core.files()
+        .sync_apply(
+            &browser_id,
+            &local_root,
+            &remote_root,
+            direction,
+            &items,
+            policy,
+            allow_delete,
+        )
+        .await
+        .map_err(err)
+}
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn files_chmod_recursive(
+    core: CoreState<'_>,
+    request_id: String,
+    side: FileSide,
+    browser_id: Option<String>,
+    path: String,
+    mode: u32,
+    scope: ChmodScope,
+) -> CmdResult<ChmodReport> {
+    core.files()
+        .chmod_recursive(&request_id, side, browser_id.as_deref(), &path, mode, scope)
+        .await
+        .map_err(err)
+}
+#[tauri::command]
+pub async fn files_read_text(
+    core: CoreState<'_>,
+    side: FileSide,
+    browser_id: Option<String>,
+    path: String,
+) -> CmdResult<TextFile> {
+    core.files()
+        .read_text(side, browser_id.as_deref(), &path)
+        .await
+        .map_err(err)
+}
+#[tauri::command]
+pub async fn files_write_text(
+    core: CoreState<'_>,
+    side: FileSide,
+    browser_id: Option<String>,
+    path: String,
+    content: String,
+    expected_version: Option<String>,
+) -> CmdResult<TextFile> {
+    core.files()
+        .write_text(
+            side,
+            browser_id.as_deref(),
+            &path,
+            &content,
+            expected_version.as_deref(),
+        )
+        .await
+        .map_err(err)
 }
 
 // ---- tunnels -----------------------------------------------------------------
