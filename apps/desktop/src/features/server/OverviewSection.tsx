@@ -9,12 +9,13 @@ import { EmptyState } from '../../shared/ui/empty-state';
 import { Skeleton } from '../../shared/ui/skeleton';
 import { useCapabilities } from './capabilities';
 import { forSession, isActive, useOperations } from './operations';
+import { OverviewLive } from './OverviewLive';
 import type { SectionViewProps } from './sections';
 
 /**
- * Overview, stage 1: what the server is and what it allows, straight from
- * Capability Detection (one read-only probe on this tab's connection), and
- * the operations run on it. Live load charts come with stage 2 (ТЗ §4).
+ * Overview (ТЗ §4): the server's live load with an hour of history
+ * (OverviewLive), what the server is and what it allows (Capability
+ * Detection) and the operations run on it.
  */
 export default function OverviewSection({ sessionId }: SectionViewProps) {
   const entry = useCapabilities((s) => s.bySession[sessionId]);
@@ -98,53 +99,55 @@ function Overview({
           <p className="rounded-md bg-warning/15 p-3 text-sm">{t('reason.notPosix')}</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 p-4 lg:grid-cols-3">
-          <Panel title={t('overview.system')}>
-            <Row k="overview.hostname" v={caps.hostname} />
-            <Row k="overview.os" v={caps.distroName || caps.os} />
-            <Row k="overview.kernel" v={caps.kernel} mono />
-            <Row k="overview.arch" v={caps.arch} />
-            <Row k="overview.cpus" v={caps.cpus?.toString() ?? ''} />
-          </Panel>
-          <Panel title={t('overview.access')}>
-            <Row
-              k="overview.user"
-              v={caps.uid !== null ? `${caps.user} (uid ${caps.uid})` : caps.user}
-            />
-            <Row k="overview.groups" v={caps.groups.join(', ')} />
-            <Row k="overview.sudo" v={t(`sudo.${caps.sudo}` as MessageKey)} />
-            <Row k="overview.shell" v={caps.shell} mono />
-          </Panel>
-          <Panel title={t('overview.services')}>
-            <Row k="overview.init" v={t(`init.${caps.init}` as MessageKey)} />
-            <Row k="overview.packages" v={caps.packageManager ?? t('overview.no')} />
-            <Row k="overview.sftp" v={caps.sftp ? t('overview.yes') : t('overview.no')} />
-          </Panel>
-          <Panel title={t('overview.tools')} className="lg:col-span-2">
-            <ToolRow label="overview.docker" ok={caps.docker.daemon} text={dockerText(caps)} />
-            <ToolRow
-              label="overview.kubectl"
-              ok={caps.tools.includes('kubectl')}
-              text={
-                caps.tools.includes('kubectl')
-                  ? (caps.kubectlContext ?? t('overview.yes'))
-                  : t('overview.no')
-              }
-            />
-            <ToolRow
-              label="overview.git"
-              ok={caps.gitVersion !== null}
-              text={caps.gitVersion ?? t('overview.no')}
-            />
-            <ToolRow
-              label="overview.openssl"
-              ok={caps.opensslVersion !== null}
-              text={caps.opensslVersion ?? t('overview.no')}
-            />
-            <p className="pt-2 text-xs text-muted-foreground">{caps.tools.join(' · ')}</p>
-          </Panel>
-          <OperationsPanel sessionId={sessionId} />
-          <p className="text-xs text-muted-foreground lg:col-span-3">{t('overview.metricsNote')}</p>
+        <div className="flex flex-col gap-4 p-4">
+          <OverviewLive sessionId={sessionId} caps={caps} />
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+            <Panel title={t('overview.system')}>
+              <Row k="overview.hostname" v={caps.hostname} />
+              <Row k="overview.os" v={caps.distroName || caps.os} />
+              <Row k="overview.kernel" v={caps.kernel} mono />
+              <Row k="overview.arch" v={caps.arch} />
+              <Row k="overview.cpus" v={caps.cpus?.toString() ?? ''} />
+            </Panel>
+            <Panel title={t('overview.access')}>
+              <Row
+                k="overview.user"
+                v={caps.uid !== null ? `${caps.user} (uid ${caps.uid})` : caps.user}
+              />
+              <Row k="overview.groups" v={caps.groups.join(', ')} />
+              <Row k="overview.sudo" v={t(`sudo.${caps.sudo}` as MessageKey)} />
+              <Row k="overview.shell" v={caps.shell} mono />
+            </Panel>
+            <Panel title={t('overview.services')}>
+              <Row k="overview.init" v={t(`init.${caps.init}` as MessageKey)} />
+              <Row k="overview.packages" v={caps.packageManager ?? t('overview.no')} />
+              <Row k="overview.sftp" v={caps.sftp ? t('overview.yes') : t('overview.no')} />
+            </Panel>
+            <Panel title={t('overview.tools')} className="lg:col-span-2">
+              <ToolRow label="overview.docker" ok={caps.docker.daemon} text={dockerText(caps)} />
+              <ToolRow
+                label="overview.kubectl"
+                ok={caps.tools.includes('kubectl')}
+                text={
+                  caps.tools.includes('kubectl')
+                    ? (caps.kubectlContext ?? t('overview.yes'))
+                    : t('overview.no')
+                }
+              />
+              <ToolRow
+                label="overview.git"
+                ok={caps.gitVersion !== null}
+                text={caps.gitVersion ?? t('overview.no')}
+              />
+              <ToolRow
+                label="overview.openssl"
+                ok={caps.opensslVersion !== null}
+                text={caps.opensslVersion ?? t('overview.no')}
+              />
+              <p className="pt-2 text-xs text-muted-foreground">{caps.tools.join(' · ')}</p>
+            </Panel>
+            <OperationsPanel sessionId={sessionId} />
+          </div>
         </div>
       )}
     </div>

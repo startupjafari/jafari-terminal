@@ -201,6 +201,7 @@ describe('system notifications', () => {
         errorCode: null,
         bytesPerSec: 0,
         attempts: 1,
+        resumedFrom: 0,
       });
       for (const id of ['a', 'b', 'c']) onTransferChanged(undefined, t(id, 'queued'));
       await pass(LONG_TRANSFER_MS);

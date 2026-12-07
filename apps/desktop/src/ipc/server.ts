@@ -1,4 +1,10 @@
-import type { AuditEntry, OperationInfo, ServerCapabilities } from '@jafari-terminal/shared-types';
+import type {
+  AuditEntry,
+  MetricsSample,
+  OperationInfo,
+  ServerCapabilities,
+  ServerInventory,
+} from '@jafari-terminal/shared-types';
 
 import { call } from './api';
 
@@ -11,6 +17,10 @@ export const serverApi = {
   /** What the server behind an SSH session can do; cached per connection. */
   capabilities: (sessionId: string, refresh = false) =>
     call<ServerCapabilities>('server_capabilities', { sessionId, refresh }),
+  /** One Overview poll: counters (rates are computed from two) and top processes. */
+  metrics: (sessionId: string) => call<MetricsSample>('server_metrics', { sessionId }),
+  /** Mounts, logged-in users, services and containers. */
+  inventory: (sessionId: string) => call<ServerInventory>('server_inventory', { sessionId }),
   /** Running operations first, then recently finished ones. */
   operations: () => call<OperationInfo[]>('operations_list'),
   cancelOperation: (id: string) => call<void>('operation_cancel', { id }),

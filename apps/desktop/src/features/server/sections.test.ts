@@ -12,21 +12,23 @@ const NEEDS_DOCKER: SectionDef = {
   unavailable: (c) => (c.docker.daemon ? null : 'reason.failed'),
 };
 
+const ALL = ['terminal', 'overview', 'files', 'editor'];
+
 describe('section registry', () => {
   it('lists only sections that work: the terminal first', () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(['terminal', 'overview']);
+    expect(SECTIONS.map((s) => s.id)).toEqual(['terminal', 'overview', 'files', 'editor']);
     expect(SECTIONS[0]!.View).toBeNull();
   });
 
   it('normalizes stored prefs: terminal first and never hidden, unknown ids dropped', () => {
-    expect(normalizePrefs(null)).toEqual({ order: ['terminal', 'overview'], hidden: [] });
+    expect(normalizePrefs(null)).toEqual({ order: ALL, hidden: [] });
     expect(
       normalizePrefs({
         order: ['overview', 'gone', 'terminal'],
         hidden: ['terminal', 'overview', 'gone'],
       }),
-    ).toEqual({ order: ['terminal', 'overview'], hidden: ['overview'] });
-    expect(normalizePrefs('garbage')).toEqual({ order: ['terminal', 'overview'], hidden: [] });
+    ).toEqual({ order: ALL, hidden: ['overview'] });
+    expect(normalizePrefs('garbage')).toEqual({ order: ALL, hidden: [] });
   });
 
   it('puts hidden sections into «Ещё»', () => {

@@ -246,6 +246,42 @@ impl RemoteFs {
             .map_err(|e| SftpError::from_sftp(&path, e))
     }
 
+    /// Owner and group ids of `path` (not following a link), when the
+    /// server reports them.
+    pub(crate) async fn owner(&self, path: &str) -> SftpResult<(Option<u32>, Option<u32>)> {
+        let path = normalize_remote(path)?;
+        let meta = self
+            .sftp
+            .symlink_metadata(path.clone())
+            .await
+            .map_err(|e| SftpError::from_sftp(&path, e))?;
+        Ok((meta.uid, meta.gid))
+    }
+
+    /// Sets owner and group; only root (or the owner, for a group it is in)
+    /// may, so callers treat a refusal as "cannot keep the owner".
+    pub(crate) async fn chown(&self, path: &str, uid: u32, gid: u32) -> SftpResult<()> {
+        let path = normalize_remote(path)?;
+        let mut attrs = russh_sftp::client::fs::Metadata::empty();
+        attrs.uid = Some(uid);
+        attrs.gid = Some(gid);
+        self.sftp
+            .set_metadata(path.clone(), attrs)
+            .await
+            .map_err(|e| SftpError::from_sftp(&path, e))
+    }
+
+    /// The real path behind `path` (links resolved by the server).
+    pub(crate) async fn resolve(&self, path: &str) -> SftpResult<String> {
+        let path = normalize_remote(path)?;
+        let real = self
+            .sftp
+            .canonicalize(path.clone())
+            .await
+            .map_err(|e| SftpError::from_sftp(&path, e))?;
+        normalize_remote(&real)
+    }
+
     /// Best-effort removal of a temporary file.
     pub(crate) async fn discard(&self, path: &str) {
         let _ = self.sftp.remove_file(path.to_owned()).await;

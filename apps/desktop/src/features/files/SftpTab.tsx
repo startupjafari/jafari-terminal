@@ -1,16 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
-import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { AlertTriangle, FolderSync, Loader2, Play, SquareTerminal, Unplug } from 'lucide-react';
+import {
+  AlertTriangle,
+  FolderSync,
+  GitCompareArrows,
+  Loader2,
+  Play,
+  SquareTerminal,
+  Unplug,
+} from 'lucide-react';
 
-import { Button } from '../../components/Button';
+import { Button, IconButton } from '../../components/Button';
 import { useFiles, viewOf } from '../../stores/files';
 import { useLayout } from '../../stores/layout';
 import { useSessions } from '../../stores/sessions';
-import { toast } from '../../stores/toasts';
 import type { SftpTab } from '../workspace/layout';
 import { specLabel } from '../workspace/titles';
+import { CompareDialog } from './CompareDialog';
 import { FilePanel, PanelHint } from './FilePanel';
 import { connectSftp, hostPaneOf, liveSessionsOf } from './openSftp';
+import { useOsDropUpload } from './osDrop';
 import { TransferList } from './TransferList';
 
 const MIN_SPLIT = 0.2;
@@ -50,6 +58,7 @@ export function SftpTabView({ tab }: { tab: SftpTab }) {
   const hostId = useLayout((s) => hostPaneOf(s.layout, tab.sessionId)?.id ?? null);
   const connected = session?.state === 'connected';
   const [split, setSplit] = useState(readSplit);
+  const [comparing, setComparing] = useState(false);
   const rowRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -96,32 +105,7 @@ export function SftpTabView({ tab }: { tab: SftpTab }) {
   }, [tab.id, hasBrowser, hasSession, connected]);
 
   // Files dropped from the OS onto this tab's remote panel are uploaded.
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    try {
-      void getCurrentWebview()
-        .onDragDropEvent((event) => {
-          if (event.payload.type !== 'drop') return;
-          const { x, y } = event.payload.position;
-          const el = document.elementFromPoint(x / devicePixelRatio, y / devicePixelRatio);
-          if (!el?.closest(`[data-sftp-tab="${tab.id}"] [data-panel="remote"]`)) return;
-          if (viewOf(useFiles.getState(), tab.id).browser)
-            void useFiles.getState().uploadPaths(tab.id, event.payload.paths);
-          else toast.info('SFTP ещё не открыт');
-        })
-        .then(
-          (f) => (cancelled ? f() : (unlisten = f)),
-          () => {},
-        );
-    } catch {
-      // Not running inside Tauri (tests).
-    }
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [tab.id]);
+  useOsDropUpload(tab.id);
 
   const server = specLabel({ type: 'ssh', profileId: tab.profileId });
   const sshDown = !!view.browser && !!session && !connected;
@@ -255,10 +239,19 @@ export function SftpTabView({ tab }: { tab: SftpTab }) {
             title={`Сервер «${server}»`}
             disabled={!view.browser}
             placeholder={placeholder}
+            headerExtra={
+              <IconButton
+                label="Сравнить и синхронизировать папки"
+                icon={<GitCompareArrows size={16} />}
+                disabled={!view.browser || !view.local.path || !view.remote.path}
+                onClick={() => setComparing(true)}
+              />
+            }
           />
         </div>
       </div>
       <TransferList browserId={view.browser?.id} />
+      <CompareDialog open={comparing} tabId={tab.id} onClose={() => setComparing(false)} />
     </div>
   );
 }

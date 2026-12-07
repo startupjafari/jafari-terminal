@@ -105,16 +105,29 @@ impl OperationQueue {
         self.inner.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Registers an operation as queued.
+    /// Registers an operation as queued (`quiet`: not listed at all).
     pub fn register(
         &self,
         session_id: &str,
         command: &str,
         label: &str,
         background: bool,
+        quiet: bool,
     ) -> Ticket {
         let id = uuid::Uuid::new_v4().to_string();
         let (tx, rx) = watch::channel(false);
+        if quiet {
+            // A poll (metrics every few seconds): it takes a slot like any
+            // command but stays out of the list and sends no events, so the
+            // operations the user started are not pushed out by it.
+            drop(tx);
+            return Ticket {
+                queue: self.clone(),
+                id,
+                cancel: rx,
+                done: true,
+            };
+        }
         let info = OperationInfo {
             id: id.clone(),
             session_id: session_id.to_owned(),
@@ -270,7 +283,7 @@ mod tests {
         let bus = EventBus::new();
         let mut rx = bus.subscribe();
         let q = OperationQueue::new(bus);
-        let t = q.register("s1", "system.capabilities", "Определение", false);
+        let t = q.register("s1", "system.capabilities", "Определение", false, false);
         t.running();
         assert_eq!(q.list()[0].state, OperationState::Running);
         t.finish(&Ok(()));
@@ -295,7 +308,7 @@ mod tests {
     #[tokio::test]
     async fn cancel_resolves_the_future_and_late_cancel_is_an_error() {
         let q = OperationQueue::new(EventBus::new());
-        let t = q.register("s1", "x", "x", false);
+        let t = q.register("s1", "x", "x", false, false);
         let fut = t.cancelled();
         q.cancel(&t.id).unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(1), fut)
@@ -311,15 +324,15 @@ mod tests {
     #[tokio::test]
     async fn a_dropped_ticket_does_not_stay_running() {
         let q = OperationQueue::new(EventBus::new());
-        drop(q.register("s1", "x", "x", false));
+        drop(q.register("s1", "x", "x", false, false));
         assert_eq!(q.list()[0].state, OperationState::Cancelled);
     }
 
     #[tokio::test]
     async fn forgetting_a_session_cancels_its_operations_only() {
         let q = OperationQueue::new(EventBus::new());
-        let a = q.register("s1", "x", "x", false);
-        let b = q.register("s2", "x", "x", false);
+        let a = q.register("s1", "x", "x", false, false);
+        let b = q.register("s2", "x", "x", false, false);
         q.forget_session("s1");
         assert!(a.is_cancelled());
         assert!(!b.is_cancelled());
@@ -343,8 +356,21 @@ mod tests {
     fn finished_list_is_bounded() {
         let q = OperationQueue::new(EventBus::new());
         for _ in 0..(KEEP_FINISHED + 10) {
-            q.register("s", "x", "x", true).finish(&Ok(()));
+            q.register("s", "x", "x", true, false).finish(&Ok(()));
         }
         assert_eq!(q.list().len(), KEEP_FINISHED);
+    }
+
+    #[tokio::test]
+    async fn polls_stay_out_of_the_list() {
+        let bus = EventBus::new();
+        let mut rx = bus.subscribe();
+        let q = OperationQueue::new(bus);
+        let t = q.register("s1", "system.metrics", "Показатели", true, true);
+        t.running();
+        assert!(q.list().is_empty());
+        t.finish(&Ok(()));
+        assert!(q.list().is_empty());
+        assert!(rx.try_recv().is_err(), "no events for a poll");
     }
 }

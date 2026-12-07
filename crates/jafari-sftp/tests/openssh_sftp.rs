@@ -645,7 +645,7 @@ async fn remote_search_compare_sync_chmod_and_edit() {
     fx.fs.chmod(&path, 0o640).await.unwrap();
     let t = ops::read_text(&remote, &path).await.unwrap();
     assert_eq!(t.content, "a\n");
-    let saved = ops::write_text(&remote, &path, "server { }\n", Some(&t.version))
+    let saved = ops::write_text(&remote, &path, "server { }\n", Some(&t.version), None)
         .await
         .unwrap();
     assert_eq!(saved.content, "server { }\n");
@@ -660,7 +660,7 @@ async fn remote_search_compare_sync_chmod_and_edit() {
         .await
         .unwrap();
     assert!(matches!(
-        ops::write_text(&remote, &path, "mine\n", Some(&saved.version)).await,
+        ops::write_text(&remote, &path, "mine\n", Some(&saved.version), None).await,
         Err(SftpError::Changed(_))
     ));
     let names: Vec<_> = fx
@@ -672,6 +672,25 @@ async fn remote_search_compare_sync_chmod_and_edit() {
         .map(|e| e.name)
         .collect();
     assert_eq!(names, ["site.conf"], "no temporary file left");
+
+    // Editing through a link (sites-enabled → sites-available) saves the
+    // target and leaves the link a link.
+    let link = format!("{dir}/enabled.conf");
+    fx.conn
+        .exec(&format!("ln -s '{path}' '{link}'"))
+        .await
+        .unwrap();
+    let t = ops::read_text(&remote, &link).await.unwrap();
+    assert_eq!(t.content, "theirs\n");
+    let saved = ops::write_text(&remote, &link, "via link\n", Some(&t.version), None)
+        .await
+        .unwrap();
+    assert_eq!(saved.path, path);
+    assert_eq!(fx.fs.stat(&link).await.unwrap().kind, EntryKind::Symlink);
+    assert_eq!(
+        ops::read_text(&remote, &path).await.unwrap().content,
+        "via link\n"
+    );
     fx.fs.remove(&dir).await.unwrap();
 }
 

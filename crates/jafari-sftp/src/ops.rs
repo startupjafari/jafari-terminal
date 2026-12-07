@@ -625,6 +625,9 @@ pub struct TextFile {
     /// What the file was when read: size, time and a content hash. Saving
     /// with it refuses if the file changed since.
     pub version: String,
+    /// After a save: the local copy of the previous contents, if one was kept.
+    #[serde(default)]
+    pub backup: Option<String>,
 }
 
 fn version_of(bytes: &[u8], modified: Option<i64>) -> String {
@@ -640,8 +643,27 @@ fn version_of(bytes: &[u8], modified: Option<i64>) -> String {
     )
 }
 
-async fn read_bytes(fs: &Fs, path: &str) -> SftpResult<(Vec<u8>, FileEntry)> {
+/// The file an edit of `path` reads and writes: the path itself, or the file
+/// a symbolic link points to (`/etc/nginx/sites-enabled/*` are links), so a
+/// save rewrites the target and leaves the link a link.
+async fn edit_target(fs: &Fs, path: &str) -> SftpResult<FileEntry> {
     let meta = fs.stat(path).await?;
+    if meta.kind != EntryKind::Symlink {
+        return Ok(meta);
+    }
+    let real = match fs {
+        Fs::Local => tokio::fs::canonicalize(check_absolute(path)?)
+            .await
+            .map_err(|e| SftpError::from_io(path, e))?
+            .display()
+            .to_string(),
+        Fs::Remote(r) => r.resolve(path).await?,
+    };
+    fs.stat(&real).await
+}
+
+async fn read_bytes(fs: &Fs, path: &str) -> SftpResult<(Vec<u8>, FileEntry)> {
+    let meta = edit_target(fs, path).await?;
     if meta.kind != EntryKind::File {
         return Err(SftpError::InvalidPath(format!(
             "{path}: not a regular file"
@@ -695,6 +717,7 @@ pub async fn read_text(fs: &Fs, path: &str) -> SftpResult<TextFile> {
         modified: meta.modified,
         content,
         version,
+        backup: None,
     })
 }
 
@@ -702,13 +725,18 @@ pub async fn read_text(fs: &Fs, path: &str) -> SftpResult<TextFile> {
 /// [`SftpError::Changed`] if the file changed or vanished since; without it
 /// the file is written whatever it holds now (the user chose to overwrite).
 /// Writes a temporary file next to it and renames it over the original
-/// (keeping its permission bits); where the folder does not allow that, the
-/// file is rewritten in place.
+/// (keeping its permission bits); where the folder does not allow that, or
+/// the new file would get another owner or group (a file of another user or
+/// of root that this login may write), the file is rewritten in place, which
+/// keeps owner, group, inode and hard links. A link is followed: the file it
+/// points to is saved. With `backup`, the previous contents are first copied
+/// to that local file.
 pub async fn write_text(
     fs: &Fs,
     path: &str,
     content: &str,
     expected: Option<&str>,
+    backup: Option<&std::path::Path>,
 ) -> SftpResult<TextFile> {
     if content.len() as u64 > MAX_EDIT_BYTES {
         return Err(SftpError::TooLarge(path.into()));
@@ -727,12 +755,79 @@ pub async fn write_text(
             _ => return Err(SftpError::Changed(path.into())),
         }
     }
+    // Where the bytes go: the link's target when `path` is a link.
+    let target = match &current {
+        Some((_, meta)) => meta.path.clone(),
+        None => path.to_owned(),
+    };
+    if let (Some(dest), Some((bytes, _))) = (backup, &current) {
+        write_backup(dest, bytes).await?;
+    }
     let perms = current.as_ref().and_then(|(_, m)| m.permissions);
     match fs {
-        Fs::Local => write_local(path, content.as_bytes(), perms).await?,
-        Fs::Remote(r) => write_remote(r, path, content.as_bytes(), perms).await?,
+        Fs::Local => write_local(&target, content.as_bytes(), perms).await?,
+        Fs::Remote(r) => write_remote(r, &target, content.as_bytes(), perms).await?,
     }
-    read_text(fs, path).await
+    read_text(fs, &target).await
+}
+
+/// Copies the previous contents to the local backup file `dest` (its folder
+/// is created; private to the user where the OS has modes).
+async fn write_backup(dest: &std::path::Path, bytes: &[u8]) -> SftpResult<()> {
+    let shown = dest.display().to_string();
+    if let Some(dir) = dest.parent() {
+        tokio::fs::create_dir_all(dir)
+            .await
+            .map_err(|e| SftpError::from_io(&shown, e))?;
+    }
+    let mut options = tokio::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut f = options
+        .open(dest)
+        .await
+        .map_err(|e| SftpError::from_io(&shown, e))?;
+    f.write_all(bytes)
+        .await
+        .map_err(|e| SftpError::from_io(&shown, e))?;
+    f.sync_all()
+        .await
+        .map_err(|e| SftpError::from_io(&shown, e))
+}
+
+/// Whether `tmp` got the same owner and group as `original` (unknown counts
+/// as the same: the server does not report owners at all).
+fn same_owner(original: (Option<u32>, Option<u32>), tmp: (Option<u32>, Option<u32>)) -> bool {
+    let eq = |a: Option<u32>, b: Option<u32>| a.is_none() || b.is_none() || a == b;
+    eq(original.0, tmp.0) && eq(original.1, tmp.1)
+}
+
+#[cfg(unix)]
+async fn local_owner(path: &str) -> SftpResult<(Option<u32>, Option<u32>)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = tokio::fs::symlink_metadata(path)
+        .await
+        .map_err(|e| SftpError::from_io(path, e))?;
+    Ok((Some(m.uid()), Some(m.gid())))
+}
+
+#[cfg(not(unix))]
+async fn local_owner(_path: &str) -> SftpResult<(Option<u32>, Option<u32>)> {
+    Ok((None, None))
+}
+
+async fn write_local_in_place(path: &str, bytes: &[u8]) -> SftpResult<()> {
+    let mut f = tokio::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(path)
+        .await
+        .map_err(|e| SftpError::from_io(path, e))?;
+    f.write_all(bytes)
+        .await
+        .map_err(|e| SftpError::from_io(path, e))?;
+    f.sync_all().await.map_err(|e| SftpError::from_io(path, e))
 }
 
 async fn write_local(path: &str, bytes: &[u8], perms: Option<u32>) -> SftpResult<()> {
@@ -758,6 +853,21 @@ async fn write_local(path: &str, bytes: &[u8], perms: Option<u32>) -> SftpResult
     .await;
     match staged {
         Ok(()) => {
+            // A file of another owner would change hands by the rename.
+            let original = match local_owner(path).await {
+                Ok(o) => Some(o),
+                Err(SftpError::NotFound(_)) => None,
+                Err(e) => {
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    return Err(e);
+                }
+            };
+            if let Some(original) = original
+                && !same_owner(original, local_owner(&tmp_s).await?)
+            {
+                let _ = tokio::fs::remove_file(&tmp).await;
+                return write_local_in_place(path, bytes).await;
+            }
             if let Some(m) = perms {
                 let _ = LocalFs.chmod(&tmp_s, m).await;
             }
@@ -770,16 +880,7 @@ async fn write_local(path: &str, bytes: &[u8], perms: Option<u32>) -> SftpResult
         // The folder is not writable (but the file may be): in place.
         Err(SftpError::PermissionDenied(_)) => {
             let _ = tokio::fs::remove_file(&tmp).await;
-            let mut f = tokio::fs::OpenOptions::new()
-                .write(true)
-                .truncate(true)
-                .open(&dest)
-                .await
-                .map_err(|e| SftpError::from_io(path, e))?;
-            f.write_all(bytes)
-                .await
-                .map_err(|e| SftpError::from_io(path, e))?;
-            f.sync_all().await.map_err(|e| SftpError::from_io(path, e))
+            write_local_in_place(path, bytes).await
         }
         Err(e) => {
             let _ = tokio::fs::remove_file(&tmp).await;
@@ -815,6 +916,30 @@ async fn write_remote(
                 r.discard(&tmp).await;
                 return Err(e);
             }
+            // The temporary file belongs to the login user. Replacing a file
+            // of another owner or group with it would change hands (and may
+            // break the service reading it): give it the original owner, and
+            // where that is refused, write the file in place instead.
+            let original = match r.owner(&dest).await {
+                Ok(o) => Some(o),
+                Err(SftpError::NotFound(_)) => None,
+                Err(e) => {
+                    r.discard(&tmp).await;
+                    return Err(e);
+                }
+            };
+            if let Some(original) = original
+                && !same_owner(original, r.owner(&tmp).await?)
+            {
+                let kept = match original {
+                    (Some(uid), Some(gid)) => r.chown(&tmp, uid, gid).await.is_ok(),
+                    _ => false,
+                };
+                if !kept || !same_owner(original, r.owner(&tmp).await?) {
+                    r.discard(&tmp).await;
+                    return write_remote_in_place(r, &dest, bytes).await;
+                }
+            }
             if let Some(m) = perms {
                 let _ = r.chmod(&tmp, m).await;
             }
@@ -825,19 +950,22 @@ async fn write_remote(
             Ok(())
         }
         // The folder is not writable (but the file may be): in place.
-        Err(SftpError::PermissionDenied(_)) => {
-            let mut f = r
-                .session()
-                .create(dest.clone())
-                .await
-                .map_err(|e| SftpError::from_sftp(&dest, e))?;
-            f.write_all(bytes)
-                .await
-                .map_err(|e| SftpError::from_io(&dest, e))?;
-            f.shutdown().await.map_err(|e| SftpError::from_io(&dest, e))
-        }
+        Err(SftpError::PermissionDenied(_)) => write_remote_in_place(r, &dest, bytes).await,
         Err(e) => Err(e),
     }
+}
+
+/// Truncates and rewrites the file: owner, group, mode and links stay.
+async fn write_remote_in_place(r: &RemoteFs, dest: &str, bytes: &[u8]) -> SftpResult<()> {
+    let mut f = r
+        .session()
+        .create(dest.to_owned())
+        .await
+        .map_err(|e| SftpError::from_sftp(dest, e))?;
+    f.write_all(bytes)
+        .await
+        .map_err(|e| SftpError::from_io(dest, e))?;
+    f.shutdown().await.map_err(|e| SftpError::from_io(dest, e))
 }
 
 #[cfg(test)]
@@ -1064,6 +1192,7 @@ mod tests {
             &path,
             "server { listen 80; }\r\n",
             Some(&t.version),
+            None,
         )
         .await
         .unwrap();
@@ -1074,11 +1203,13 @@ mod tests {
         assert_ne!(saved.version, t.version);
         // Saving with the old version: someone else's change is not lost.
         assert!(matches!(
-            write_text(&Fs::Local, &path, "mine", Some(&t.version)).await,
+            write_text(&Fs::Local, &path, "mine", Some(&t.version), None).await,
             Err(SftpError::Changed(_))
         ));
         // The user chose to overwrite.
-        write_text(&Fs::Local, &path, "mine", None).await.unwrap();
+        write_text(&Fs::Local, &path, "mine", None, None)
+            .await
+            .unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
         assert!(
             !tmp.path().join(part_name("nginx.conf")).exists(),
@@ -1088,7 +1219,7 @@ mod tests {
         let v = read_text(&Fs::Local, &path).await.unwrap().version;
         std::fs::remove_file(&p).unwrap();
         assert!(matches!(
-            write_text(&Fs::Local, &path, "x", Some(&v)).await,
+            write_text(&Fs::Local, &path, "x", Some(&v), None).await,
             Err(SftpError::Changed(_))
         ));
         // Binary and huge files are refused.
@@ -1116,12 +1247,58 @@ mod tests {
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o750)).unwrap();
         let path = p.display().to_string();
         let t = read_text(&Fs::Local, &path).await.unwrap();
-        write_text(&Fs::Local, &path, "echo 2\n", Some(&t.version))
+        write_text(&Fs::Local, &path, "echo 2\n", Some(&t.version), None)
             .await
             .unwrap();
         assert_eq!(
             std::fs::metadata(&p).unwrap().permissions().mode() & 0o777,
             0o750
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn save_follows_links_and_keeps_a_backup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("default");
+        std::fs::write(&real, "old\n").unwrap();
+        let link = tmp.path().join("enabled");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let path = link.display().to_string();
+        let t = read_text(&Fs::Local, &path).await.unwrap();
+        assert_eq!(t.content, "old\n");
+        let backup = tmp.path().join("backups").join("default.bak");
+        let saved = write_text(&Fs::Local, &path, "new\n", Some(&t.version), Some(&backup))
+            .await
+            .unwrap();
+        // The target changed, the link is still a link to it.
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "new\n");
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(
+            saved.path,
+            real.canonicalize().unwrap().display().to_string()
+        );
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), "old\n");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&backup).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+
+    #[test]
+    fn owners_compare_only_what_is_known() {
+        assert!(same_owner((Some(0), Some(0)), (Some(0), Some(0))));
+        assert!(!same_owner((Some(0), Some(0)), (Some(1000), Some(0))));
+        assert!(!same_owner(
+            (Some(1000), Some(33)),
+            (Some(1000), Some(1000))
+        ));
+        assert!(same_owner((None, None), (Some(1000), Some(1000))));
     }
 }

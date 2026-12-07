@@ -1,6 +1,12 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import { create } from 'zustand';
-import { LayoutDashboard, SquareTerminal, type LucideIcon } from 'lucide-react';
+import {
+  FileCode2,
+  FolderTree,
+  LayoutDashboard,
+  SquareTerminal,
+  type LucideIcon,
+} from 'lucide-react';
 import type { ServerCapabilities } from '@jafari-terminal/shared-types';
 
 import type { MessageKey } from '../../shared/i18n';
@@ -16,6 +22,10 @@ import type { CapsEntry } from './capabilities';
 export interface SectionViewProps {
   /** The SSH session the tab shows (connected). */
   sessionId: string;
+  /** The terminal tab the section is in (switching sections, its layout). */
+  tabId: string;
+  /** Shown in the narrow side column of the hybrid layout (ТЗ §28). */
+  compact?: boolean;
 }
 
 export interface SectionDef {
@@ -44,6 +54,22 @@ export const SECTIONS: readonly SectionDef[] = [
     icon: LayoutDashboard,
     View: lazy(() => import('./OverviewSection')),
     // Overview explains what was (or was not) detected: always open.
+    needsCapabilities: false,
+  },
+  {
+    id: 'files',
+    label: 'section.files',
+    icon: FolderTree,
+    View: lazy(() => import('./FilesSection')),
+    // SFTP is its own subsystem: a non-POSIX server (Windows OpenSSH) has it
+    // too, and a server without it says so in the section itself.
+    needsCapabilities: false,
+  },
+  {
+    id: 'editor',
+    label: 'section.editor',
+    icon: FileCode2,
+    View: lazy(() => import('./EditorSection')),
     needsCapabilities: false,
   },
 ];

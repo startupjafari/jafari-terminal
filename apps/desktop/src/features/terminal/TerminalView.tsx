@@ -1,6 +1,7 @@
 import { House, Plus } from 'lucide-react';
 
 import { Button } from '../../components/Button';
+import { TextEditorHost } from '../files/editor/TextEditor';
 import { SftpTabView } from '../files/SftpTab';
 import { activeTab } from '../workspace/layout';
 import { PaneTree } from '../workspace/PaneTree';
@@ -58,6 +59,7 @@ export function TerminalView() {
         <SnippetsPane />
       </div>
       <PasteConfirm />
+      <TextEditorHost />
     </div>
   );
 }

@@ -60,7 +60,13 @@ pub struct Files {
     /// Long operations (search, compare, recursive chmod) by request id: the
     /// UI cancels them with that id.
     running: Mutex<HashMap<String, CancelFlag>>,
+    /// Where the editor keeps the previous contents of a saved file (local,
+    /// private to the user); `None` keeps no copies (tests).
+    backups: Option<std::path::PathBuf>,
 }
+
+/// Backups the editor keeps; older ones are removed after a save.
+pub const KEEP_BACKUPS: usize = 200;
 
 /// Removes the operation's cancel flag when it ends, however it ends.
 struct Running<'a> {
@@ -85,7 +91,7 @@ impl Drop for Running<'_> {
 const MAX_RUNNING: usize = 16;
 
 impl Files {
-    pub(crate) fn new(events: EventBus) -> Self {
+    pub(crate) fn new(events: EventBus, backups: Option<std::path::PathBuf>) -> Self {
         let queue = TransferQueue::new(
             jafari_sftp::queue::DEFAULT_CONCURRENCY,
             move |t: &TransferInfo| {
@@ -98,6 +104,7 @@ impl Files {
             browsers: Mutex::new(HashMap::new()),
             queue,
             running: Mutex::new(HashMap::new()),
+            backups,
         }
     }
 
@@ -304,9 +311,27 @@ impl Files {
         content: &str,
         expected_version: Option<&str>,
     ) -> CoreResult<TextFile> {
-        ops::write_text(&self.fs(side, browser)?, path, content, expected_version)
+        let fs = self.fs(side, browser)?;
+        let backup = self
+            .backups
+            .as_deref()
+            .map(|dir| backup_path(dir, side, path));
+        let mut saved = ops::write_text(&fs, path, content, expected_version, backup.as_deref())
             .await
-            .map_err(sftp_err)
+            .map_err(sftp_err)?;
+        if let (Some(dir), Some(file)) = (self.backups.as_deref(), backup) {
+            // Only a file that existed had something to keep.
+            if file.exists() {
+                saved.backup = Some(file.display().to_string());
+            }
+            prune_backups(dir, KEEP_BACKUPS);
+        }
+        Ok(saved)
+    }
+
+    /// The folder the editor keeps backups in.
+    pub fn backups_dir(&self) -> Option<String> {
+        self.backups.as_deref().map(|d| d.display().to_string())
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, (String, RemoteFs)>> {
@@ -490,3 +515,95 @@ pub(crate) fn check_batch(paths: &[String]) -> CoreResult<()> {
 }
 
 pub(crate) type SharedFiles = Arc<Files>;
+
+/// `<dir>/<ms>-<side>-<path with separators as _>`: sorts by time, says
+/// where the file was, and is one plain name on every OS.
+fn backup_path(dir: &std::path::Path, side: FileSide, path: &str) -> std::path::PathBuf {
+    let side = match side {
+        FileSide::Local => "local",
+        FileSide::Remote => "remote",
+    };
+    let mut name: String = path
+        .trim_start_matches(['/', '\\'])
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '.' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if name.len() > 120 {
+        // Keep the end: the file name matters more than the folders.
+        let cut = name.len() - 120;
+        let cut = (cut..name.len())
+            .find(|&i| name.is_char_boundary(i))
+            .unwrap_or(cut);
+        name = name[cut..].to_owned();
+    }
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    dir.join(format!("{ms:013}-{side}-{name}"))
+}
+
+/// Keeps the newest `keep` backups (names start with the time).
+fn prune_backups(dir: &std::path::Path, keep: usize) {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut names: Vec<_> = read
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.path())
+        .collect();
+    if names.len() <= keep {
+        return;
+    }
+    names.sort();
+    for old in &names[..names.len() - keep] {
+        let _ = std::fs::remove_file(old);
+    }
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::*;
+
+    #[test]
+    fn backup_names_are_flat_and_sorted_by_time() {
+        let dir = std::path::Path::new("/data/backups");
+        let p = backup_path(
+            dir,
+            FileSide::Remote,
+            "/etc/nginx/sites-enabled/my site.conf",
+        );
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            name.ends_with("-remote-etc_nginx_sites-enabled_my_site.conf"),
+            "{name}"
+        );
+        assert_eq!(p.parent().unwrap(), dir);
+        let long = format!("/{}/file.txt", "a".repeat(300));
+        let n = backup_path(dir, FileSide::Local, &long);
+        assert!(n.file_name().unwrap().len() < 160);
+        assert!(n.to_string_lossy().ends_with("file.txt"));
+    }
+
+    #[test]
+    fn pruning_keeps_the_newest() {
+        let tmp = tempfile::tempdir().unwrap();
+        for i in 0..5 {
+            std::fs::write(tmp.path().join(format!("000000000000{i}-local-x")), "x").unwrap();
+        }
+        prune_backups(tmp.path(), 2);
+        let mut left: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["0000000000003-local-x", "0000000000004-local-x"]);
+    }
+}

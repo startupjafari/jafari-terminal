@@ -213,6 +213,7 @@ describe('layout store with the core', () => {
       errorCode: null,
       bytesPerSec: 0,
       attempts: 0,
+      resumedFrom: 0,
     });
     const asked: string[] = [];
     let answer = false;

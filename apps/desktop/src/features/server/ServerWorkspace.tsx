@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronDown,
+  Columns2,
   LayoutPanelTop,
   ServerOff,
   Settings2,
@@ -25,7 +26,8 @@ import { useSessions } from '../../stores/sessions';
 import type { TerminalTab } from '../workspace/layout';
 import { useCapabilities } from './capabilities';
 import { EnvironmentBadge } from './environment';
-import { tabMode, tabSection } from './mode';
+import { HYBRID_DEFAULT, sideSection, tabMode, tabSection } from './mode';
+import { HYBRID_MAX, HYBRID_MIN, useHybridWidth } from './hybrid';
 import {
   arrange,
   sectionById,
@@ -56,6 +58,26 @@ export function ServerWorkspace({ tab, children }: { tab: TerminalTab; children:
   const mode = tabMode(tab);
   const section = tabSection(tab);
   if (!server || mode === 'classic') return <>{children}</>;
+  if (mode === 'hybrid') {
+    const side = sectionById(sideSection(tab));
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <ServerBar tab={tab} server={server} active={side.id} hybrid />
+        <div className="flex min-h-0 flex-1">
+          <div className="relative min-h-0 min-w-0 flex-1">{children}</div>
+          <HybridColumn>
+            <div
+              role="tabpanel"
+              aria-label={`${t('hybrid.side')}: ${t(side.label)}`}
+              className="h-full min-h-0"
+            >
+              <SectionHost def={side} server={server} tabId={tab.id} compact />
+            </div>
+          </HybridColumn>
+        </div>
+      </div>
+    );
+  }
   const def = sectionById(section);
   const showTerminal = def.View === null;
   return (
@@ -71,7 +93,7 @@ export function ServerWorkspace({ tab, children }: { tab: TerminalTab; children:
         </div>
         {!showTerminal && (
           <div role="tabpanel" aria-label={t(def.label)} className="absolute inset-0 bg-background">
-            <SectionHost def={def} server={server} />
+            <SectionHost def={def} server={server} tabId={tab.id} />
           </div>
         )}
       </div>
@@ -79,7 +101,61 @@ export function ServerWorkspace({ tab, children }: { tab: TerminalTab; children:
   );
 }
 
-function SectionHost({ def, server }: { def: SectionDef; server: SessionInfo }) {
+/** The hybrid layout's side column: resizable, its width kept between runs. */
+function HybridColumn({ children }: { children: ReactNode }) {
+  const width = useHybridWidth((s) => s.width);
+  const setWidth = useHybridWidth((s) => s.setWidth);
+  const drag = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const startW = width;
+    const move = (ev: PointerEvent) => setWidth(startW + (startX - ev.clientX));
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return (
+    <aside
+      className="relative flex min-h-0 shrink-0 flex-col border-l border-border bg-card"
+      style={{ width }}
+    >
+      <div
+        role="separator"
+        tabIndex={0}
+        aria-orientation="vertical"
+        aria-label={t('hybrid.resize')}
+        aria-valuemin={HYBRID_MIN}
+        aria-valuemax={HYBRID_MAX}
+        aria-valuenow={width}
+        className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-primary/40 focus-visible:bg-primary/40 focus-visible:outline-none"
+        onPointerDown={drag}
+        onKeyDown={(e) => {
+          const step = e.key === 'ArrowLeft' ? 24 : e.key === 'ArrowRight' ? -24 : 0;
+          if (!step) return;
+          e.preventDefault();
+          setWidth(width + step);
+        }}
+      />
+      {children}
+    </aside>
+  );
+}
+
+function SectionHost({
+  def,
+  server,
+  tabId,
+  compact,
+}: {
+  def: SectionDef;
+  server: SessionInfo;
+  tabId: string;
+  compact?: boolean;
+}) {
   const entry = useCapabilities((s) => s.bySession[server.id]);
   if (server.state !== 'connected') {
     return (
@@ -107,7 +183,7 @@ function SectionHost({ def, server }: { def: SectionDef; server: SessionInfo }) 
   const View = def.View!;
   return (
     <Suspense fallback={<Skeleton fill className="m-4" />}>
-      <View sessionId={server.id} />
+      <View sessionId={server.id} tabId={tabId} compact={compact} />
     </Suspense>
   );
 }
@@ -116,10 +192,13 @@ function ServerBar({
   tab,
   server,
   active,
+  hybrid = false,
 }: {
   tab: TerminalTab;
   server: SessionInfo;
   active: string;
+  /** The terminal is always shown: the bar picks what is beside it. */
+  hybrid?: boolean;
 }) {
   const prefs = useSectionPrefs();
   const setServerView = useLayout((s) => s.setServerView);
@@ -127,7 +206,10 @@ function ServerBar({
   const profileId = server.kind.type === 'ssh' ? server.kind.profileId : null;
   const env = useProfiles((s) => s.profiles.find((p) => p.id === profileId)?.environment);
   const [customizing, setCustomizing] = useState(false);
-  const { bar, more } = arrange(prefs);
+  const arranged = arrange(prefs);
+  // In the hybrid layout the terminal is always there: no button for it.
+  const bar = hybrid ? arranged.bar.filter((s) => s.View) : arranged.bar;
+  const more = arranged.more;
   const open = (id: string) => setServerView(tab.id, { section: id });
 
   const moreItems = (): MenuEntry[] => [
@@ -156,6 +238,16 @@ function ServerBar({
       hint: t('mode.visualHint'),
       icon: <LayoutPanelTop size={16} />,
       onSelect: () => setServerView(tab.id, { mode: 'visual' }),
+    },
+    {
+      label: t('mode.hybrid'),
+      hint: t('mode.hybridHint'),
+      icon: <Columns2 size={16} />,
+      onSelect: () =>
+        setServerView(tab.id, {
+          mode: 'hybrid',
+          ...(tabSection(tab) === 'terminal' ? { section: HYBRID_DEFAULT } : {}),
+        }),
     },
   ];
 

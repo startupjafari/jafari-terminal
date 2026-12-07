@@ -34,6 +34,15 @@ import type {
   ProfileProbe,
   SshConfigImport,
   ReportOptions,
+  FileSide,
+  SearchResult,
+  CompareResult,
+  SyncDirection,
+  SyncItem,
+  SyncReport,
+  ChmodScope,
+  ChmodReport,
+  TextFile,
 } from '@jafari-terminal/shared-types';
 
 /** Secrets typed for one connection attempt: sent to the core, never returned. */
@@ -186,6 +195,84 @@ export const api = {
   transferResolve: (id: string, policy: ConflictPolicy) =>
     call<boolean>('transfer_resolve', { id, policy }),
   transfersClear: () => call<void>('transfers_clear'),
+
+  // File manager: long operations take a caller-chosen `requestId` that
+  // `filesCancel` stops. `browserId` is null for the local side.
+  filesSearch: (
+    requestId: string,
+    side: FileSide,
+    browserId: string | null,
+    root: string,
+    pattern: string,
+    includeHidden: boolean,
+  ) =>
+    call<SearchResult>('files_search', {
+      requestId,
+      side,
+      browserId,
+      root,
+      pattern,
+      includeHidden,
+    }),
+  filesCancel: (requestId: string) => call<boolean>('files_cancel', { requestId }),
+  filesCompare: (
+    requestId: string,
+    browserId: string,
+    localRoot: string,
+    remoteRoot: string,
+    includeHidden: boolean,
+  ) =>
+    call<CompareResult>('files_compare', {
+      requestId,
+      browserId,
+      localRoot,
+      remoteRoot,
+      includeHidden,
+    }),
+  filesSync: (
+    browserId: string,
+    localRoot: string,
+    remoteRoot: string,
+    direction: SyncDirection,
+    items: SyncItem[],
+    policy: ConflictPolicy,
+    allowDelete: boolean,
+  ) =>
+    call<SyncReport>('files_sync', {
+      browserId,
+      localRoot,
+      remoteRoot,
+      direction,
+      items,
+      policy,
+      allowDelete,
+    }),
+  filesChmodRecursive: (
+    requestId: string,
+    side: FileSide,
+    browserId: string | null,
+    path: string,
+    mode: number,
+    scope: ChmodScope,
+  ) =>
+    call<ChmodReport>('files_chmod_recursive', {
+      requestId,
+      side,
+      browserId,
+      path,
+      mode,
+      scope,
+    }),
+  filesReadText: (side: FileSide, browserId: string | null, path: string) =>
+    call<TextFile>('files_read_text', { side, browserId, path }),
+  /** `expectedVersion` null overwrites whatever the file holds now. */
+  filesWriteText: (
+    side: FileSide,
+    browserId: string | null,
+    path: string,
+    content: string,
+    expectedVersion: string | null,
+  ) => call<TextFile>('files_write_text', { side, browserId, path, content, expectedVersion }),
 
   tunnelsList: () => call<TunnelProfile[]>('tunnels_list'),
   tunnelStatuses: () => call<TunnelStatus[]>('tunnel_statuses'),

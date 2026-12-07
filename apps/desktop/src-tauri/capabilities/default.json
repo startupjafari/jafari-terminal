@@ -135,6 +135,8 @@
     "allow-session-host-probe",
     "allow-profiles-import-ssh-config",
     "allow-server-capabilities",
+    "allow-server-metrics",
+    "allow-server-inventory",
     "allow-operations-list",
     "allow-operation-cancel",
     "allow-audit-list"

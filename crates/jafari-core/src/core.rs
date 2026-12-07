@@ -134,12 +134,16 @@ impl Core {
             crate::remote::audit::AuditLog::new(paths.data_dir.join("audit").join("audit.log")),
             storage.clone(),
         );
+        let files = Arc::new(Files::new(
+            events.clone(),
+            Some(paths.data_dir.join("backups").join("editor")),
+        ));
         Self {
             remote,
             paths,
             storage,
             sessions,
-            files: Arc::new(Files::new(events.clone())),
+            files,
             tunnels,
             events,
             streams,
@@ -199,6 +203,22 @@ impl Core {
             .capabilities(&self.sessions, session_id, refresh)
             .await?)
             .clone())
+    }
+
+    /// One Overview poll of the server (ТЗ §4).
+    pub async fn server_metrics(
+        &self,
+        session_id: &str,
+    ) -> CoreResult<crate::remote::metrics::MetricsSample> {
+        self.remote.metrics(&self.sessions, session_id).await
+    }
+
+    /// Mounts, users, services and containers of the server (ТЗ §4).
+    pub async fn server_inventory(
+        &self,
+        session_id: &str,
+    ) -> CoreResult<crate::remote::metrics::ServerInventory> {
+        self.remote.inventory(&self.sessions, session_id).await
     }
 
     pub fn operations(&self) -> Vec<crate::remote::ops::OperationInfo> {

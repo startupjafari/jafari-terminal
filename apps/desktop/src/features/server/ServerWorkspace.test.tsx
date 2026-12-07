@@ -7,10 +7,11 @@ import { TooltipProvider } from '../../shared/ui/tooltip';
 import { useLayout } from '../../stores/layout';
 import { useProfiles } from '../../stores/profiles';
 import { useSessions } from '../../stores/sessions';
-import { fakeCapabilities } from '../../test/fakeCore';
+import { fakeCapabilities, fakeInventory, fakeMetrics } from '../../test/fakeCore';
 import { profile } from '../sidebar/fixtures';
 import type { TerminalTab } from '../workspace/layout';
 import { useCapabilities } from './capabilities';
+import { useMonitor } from './monitor';
 import { useOperations } from './operations';
 import { useSectionPrefs } from './sections';
 import { ServerWorkspace } from './ServerWorkspace';
@@ -73,8 +74,12 @@ describe('ServerWorkspace', () => {
     useSectionPrefs.getState().reset();
     useCapabilities.setState({ bySession: {} });
     useOperations.setState({ byId: {} });
+    useMonitor.setState({ bySession: {} });
+    let tick = 0;
     mockIPC((cmd) => {
       if (cmd === 'server_capabilities') return fakeCapabilities();
+      if (cmd === 'server_metrics') return fakeMetrics((tick += 1));
+      if (cmd === 'server_inventory') return fakeInventory();
       throw `unexpected ${cmd}`;
     });
   });
@@ -130,6 +135,8 @@ describe('ServerWorkspace', () => {
   it('shows a failed detection with a retry', async () => {
     let fail = true;
     mockIPC((cmd) => {
+      if (cmd === 'server_metrics') return fakeMetrics(1);
+      if (cmd === 'server_inventory') return fakeInventory();
       if (cmd !== 'server_capabilities') throw `unexpected ${cmd}`;
       if (fail) throw { code: 'remote.timeout', message: 'the server did not finish in 20 s' };
       return fakeCapabilities();
@@ -156,6 +163,69 @@ describe('ServerWorkspace', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Обзор' }));
     await waitFor(() =>
       expect((useLayout.getState().layout.tabs[0] as TerminalTab).server?.section).toBe('overview'),
+    );
+  });
+
+  it('Overview shows the live load: tiles, disks, services, processes', async () => {
+    setup();
+    fireEvent.click(screen.getByRole('tab', { name: 'Обзор' }));
+    const live = await screen.findByRole('region', { name: 'Нагрузка' });
+    // Two polls (the second a second after the first) give rates: 25 % CPU.
+    await waitFor(
+      () => expect(within(live).getByRole('button', { name: /CPU\s*25%/ })).toBeVisible(),
+      {
+        timeout: 3000,
+      },
+    );
+    expect(within(live).getByRole('button', { name: /Память\s*38%/ })).toBeInTheDocument();
+    // Virtual interfaces (docker0) are not counted twice.
+    expect(within(live).getByRole('button', { name: /Сеть\s*↓1000 КБ\/с/ })).toBeInTheDocument();
+    expect(within(live).getByRole('meter', { name: '/var/lib/docker' })).toHaveAttribute(
+      'aria-valuenow',
+      '93',
+    );
+    expect(within(live).getByText('backup.service')).toBeInTheDocument();
+    expect(within(live).getByText('4 работают из 5')).toBeInTheDocument();
+    expect(within(live).getByText('nginx: worker process')).toBeInTheDocument();
+    expect(within(live).getAllByRole('listitem', { name: /^Ядро \d: 25%$/ })).toHaveLength(4);
+  });
+
+  it('hybrid mode keeps the terminal and puts a section beside it', async () => {
+    setup();
+    act(() => useLayout.getState().setServerView('t1', { mode: 'hybrid', section: 'overview' }));
+    // The terminal is shown, not hidden, and the bar has no button for it.
+    expect(screen.getByTestId('terminal').closest('.invisible')).toBeNull();
+    const bar = screen.getByRole('tablist', { name: 'Разделы сервера' });
+    expect(within(bar).queryByRole('tab', { name: 'Терминал' })).toBeNull();
+    expect(within(bar).getByRole('tab', { name: 'Обзор' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(
+      screen.getByRole('tabpanel', { name: 'Раздел рядом с терминалом: Обзор' }),
+    ).toBeInTheDocument();
+    // The side column is resizable from the keyboard, its width kept.
+    const sep = screen.getByRole('separator', { name: 'Ширина боковой колонки' });
+    const before = Number(sep.getAttribute('aria-valuenow'));
+    fireEvent.keyDown(sep, { key: 'ArrowLeft' });
+    expect(Number(sep.getAttribute('aria-valuenow'))).toBe(before + 24);
+    expect(localStorage.getItem('jafari-terminal.server.hybridWidth')).toBe(String(before + 24));
+    // Picking «Терминал» as the section in hybrid shows files beside it.
+    act(() => useLayout.getState().setServerView('t1', { section: 'terminal' }));
+    expect(
+      screen.getByRole('tabpanel', { name: 'Раздел рядом с терминалом: Файлы' }),
+    ).toBeInTheDocument();
+  });
+
+  it('the mode menu offers classic, visual and hybrid', async () => {
+    setup();
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Режим' }), { button: 0 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Гибридный режим/ }));
+    await waitFor(() =>
+      expect((useLayout.getState().layout.tabs[0] as TerminalTab).server).toEqual({
+        section: 'files',
+        mode: 'hybrid',
+      }),
     );
   });
 });

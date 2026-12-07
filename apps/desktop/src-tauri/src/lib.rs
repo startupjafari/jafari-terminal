@@ -144,6 +144,8 @@ jafari_terminal_commands![
     session_host_probe,
     profiles_import_ssh_config,
     server_capabilities,
+    server_metrics,
+    server_inventory,
     operations_list,
     operation_cancel,
     audit_list,

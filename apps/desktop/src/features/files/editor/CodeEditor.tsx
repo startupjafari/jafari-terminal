@@ -1,0 +1,227 @@
+/**
+ * CodeMirror 6 in a React component. This module (and CodeMirror with it)
+ * is loaded only when the editor opens (`React.lazy` in TextEditor.tsx), so
+ * the terminal's start-up bundle does not carry it.
+ */
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import {
+  bracketMatching,
+  foldGutter,
+  foldKeymap,
+  HighlightStyle,
+  indentOnInput,
+  StreamLanguage,
+  syntaxHighlighting,
+  type LanguageSupport,
+} from '@codemirror/language';
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
+import {
+  drawSelection,
+  EditorView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+} from '@codemirror/view';
+import { tags as t } from '@lezer/highlight';
+
+import type { EditorLanguage } from './languages';
+
+/** Colours from the app's tokens: the editor follows the theme by itself. */
+const highlight = HighlightStyle.define([
+  { tag: [t.keyword, t.operatorKeyword, t.modifier], color: 'var(--primary)' },
+  { tag: [t.string, t.special(t.string), t.regexp], color: 'var(--success)' },
+  { tag: [t.number, t.bool, t.null, t.atom], color: 'var(--warning)' },
+  { tag: [t.comment, t.meta], color: 'var(--muted-foreground)', fontStyle: 'italic' },
+  { tag: [t.propertyName, t.attributeName, t.definition(t.propertyName)], color: 'var(--chart-4)' },
+  { tag: [t.tagName, t.typeName, t.className], color: 'var(--chart-2)' },
+  { tag: [t.variableName, t.labelName], color: 'var(--foreground)' },
+  { tag: t.heading, fontWeight: '600' },
+  { tag: t.invalid, color: 'var(--destructive)' },
+]);
+
+const theme = EditorView.theme({
+  '&': {
+    height: '100%',
+    fontSize: '13px',
+    backgroundColor: 'var(--background)',
+    color: 'var(--foreground)',
+  },
+  '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.5' },
+  '.cm-gutters': {
+    backgroundColor: 'var(--card)',
+    color: 'var(--muted-foreground)',
+    borderRight: '1px solid var(--border)',
+  },
+  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'var(--accent)' },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-cursor': { borderLeftColor: 'var(--foreground)' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': {
+    backgroundColor: 'color-mix(in oklab, var(--primary) 30%, transparent) !important',
+  },
+  '.cm-panels': { backgroundColor: 'var(--card)', color: 'var(--foreground)' },
+  '.cm-searchMatch': { backgroundColor: 'color-mix(in oklab, var(--warning) 35%, transparent)' },
+});
+
+async function loadLanguage(lang: EditorLanguage): Promise<Extension> {
+  const legacy = async (
+    load: () => Promise<Parameters<typeof StreamLanguage.define>[0]>,
+  ): Promise<Extension> => StreamLanguage.define(await load());
+  let support: LanguageSupport | Extension;
+  switch (lang) {
+    case 'json':
+      support = (await import('@codemirror/lang-json')).json();
+      break;
+    case 'yaml':
+      support = (await import('@codemirror/lang-yaml')).yaml();
+      break;
+    case 'xml':
+      support = (await import('@codemirror/lang-xml')).xml();
+      break;
+    case 'sql':
+      support = (await import('@codemirror/lang-sql')).sql();
+      break;
+    case 'shell':
+      support = await legacy(
+        async () => (await import('@codemirror/legacy-modes/mode/shell')).shell,
+      );
+      break;
+    case 'nginx':
+      support = await legacy(
+        async () => (await import('@codemirror/legacy-modes/mode/nginx')).nginx,
+      );
+      break;
+    case 'toml':
+      support = await legacy(async () => (await import('@codemirror/legacy-modes/mode/toml')).toml);
+      break;
+    case 'properties':
+      support = await legacy(
+        async () => (await import('@codemirror/legacy-modes/mode/properties')).properties,
+      );
+      break;
+    case 'dockerfile':
+      support = await legacy(
+        async () => (await import('@codemirror/legacy-modes/mode/dockerfile')).dockerFile,
+      );
+      break;
+    default:
+      support = [];
+  }
+  return support;
+}
+
+export interface CodeEditorHandle {
+  getText: () => string;
+  focus: () => void;
+}
+
+export default function CodeEditor({
+  initial,
+  language,
+  lineSeparator,
+  readOnly,
+  wrap = false,
+  label,
+  onChange,
+  onSave,
+  handleRef,
+}: {
+  initial: string;
+  language: EditorLanguage;
+  lineSeparator: '\n' | '\r\n';
+  readOnly?: boolean;
+  /** Soft-wrap long lines (changes without losing the text or history). */
+  wrap?: boolean;
+  label: string;
+  /** Called on each edit (cheap: the text is read only when saving). */
+  onChange: () => void;
+  /** Ctrl+S / ⌘S inside the editor. */
+  onSave: () => void;
+  handleRef: React.RefObject<CodeEditorHandle | null>;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  const wrapSlot = useRef(new Compartment());
+  const latest = useRef({ onChange, onSave });
+  useLayoutEffect(() => {
+    latest.current = { onChange, onSave };
+  });
+
+  useEffect(() => {
+    if (!host.current) return;
+    const langSlot = new Compartment();
+    const editor = new EditorView({
+      parent: host.current,
+      state: EditorState.create({
+        doc: initial,
+        extensions: [
+          lineNumbers(),
+          foldGutter(),
+          highlightActiveLineGutter(),
+          highlightSpecialChars(),
+          history(),
+          drawSelection(),
+          indentOnInput(),
+          bracketMatching(),
+          highlightActiveLine(),
+          highlightSelectionMatches(),
+          search({ top: true }),
+          syntaxHighlighting(highlight),
+          theme,
+          langSlot.of([]),
+          wrapSlot.current.of(wrap ? EditorView.lineWrapping : []),
+          EditorState.lineSeparator.of(lineSeparator),
+          EditorState.readOnly.of(!!readOnly),
+          EditorView.contentAttributes.of({ 'aria-label': label }),
+          keymap.of([
+            {
+              key: 'Mod-s',
+              preventDefault: true,
+              run: () => {
+                latest.current.onSave();
+                return true;
+              },
+            },
+            indentWithTab,
+            ...defaultKeymap,
+            ...historyKeymap,
+            ...foldKeymap,
+            ...searchKeymap,
+          ]),
+          EditorView.updateListener.of((u) => {
+            if (u.docChanged) latest.current.onChange();
+          }),
+        ],
+      }),
+    });
+    view.current = editor;
+    handleRef.current = {
+      getText: () => editor.state.doc.toString(),
+      focus: () => editor.focus(),
+    };
+    editor.focus();
+    let alive = true;
+    void loadLanguage(language).then((ext) => {
+      if (alive) editor.dispatch({ effects: langSlot.reconfigure(ext) });
+    });
+    return () => {
+      alive = false;
+      handleRef.current = null;
+      view.current = null;
+      editor.destroy();
+    };
+    // The document is set once; a new file mounts a new editor (key).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    view.current?.dispatch({
+      effects: wrapSlot.current.reconfigure(wrap ? EditorView.lineWrapping : []),
+    });
+  }, [wrap]);
+
+  return <div ref={host} className="h-full min-h-0 overflow-hidden" />;
+}

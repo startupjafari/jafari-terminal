@@ -22,6 +22,7 @@
 
 pub mod audit;
 pub mod capabilities;
+pub mod metrics;
 pub mod ops;
 pub mod registry;
 pub mod shell;
@@ -217,6 +218,7 @@ impl RemoteEngine {
             def.id,
             def.label,
             def.kind == CommandKind::Read,
+            def.polled && def.kind == CommandKind::Read,
         );
         let started = Instant::now();
         let result = async {
@@ -353,6 +355,42 @@ impl RemoteEngine {
 
     fn lock_caps(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<ServerCapabilities>>> {
         self.caps.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// One Overview poll (ТЗ §4): counters the UI turns into rates.
+    pub async fn metrics(
+        &self,
+        sessions: &SessionManager,
+        session_id: &str,
+    ) -> CoreResult<metrics::MetricsSample> {
+        let out = self
+            .run(
+                sessions,
+                session_id,
+                &registry::SYSTEM_METRICS,
+                metrics::sample_script(),
+                RunOptions::default(),
+            )
+            .await?;
+        Ok(metrics::parse_sample(&out.stdout, now_ms()))
+    }
+
+    /// Mounts, logged-in users, services and containers (ТЗ §4).
+    pub async fn inventory(
+        &self,
+        sessions: &SessionManager,
+        session_id: &str,
+    ) -> CoreResult<metrics::ServerInventory> {
+        let out = self
+            .run(
+                sessions,
+                session_id,
+                &registry::SYSTEM_INVENTORY,
+                metrics::inventory_script(),
+                RunOptions::default(),
+            )
+            .await?;
+        Ok(metrics::parse_inventory(&out.stdout, now_ms()))
     }
 
     /// Drops what belongs to connections that are gone (ТЗ §29: resources

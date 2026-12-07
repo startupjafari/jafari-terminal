@@ -5,4 +5,8 @@ export type TextFile = { path: string, content: string, size: number, modified: 
  * What the file was when read: size, time and a content hash. Saving
  * with it refuses if the file changed since.
  */
-version: string, };
+version: string, 
+/**
+ * After a save: the local copy of the previous contents, if one was kept.
+ */
+backup: string | null, };

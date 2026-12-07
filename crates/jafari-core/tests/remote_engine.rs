@@ -132,6 +132,41 @@ async fn detects_capabilities_of_a_real_server() {
 }
 
 #[tokio::test]
+async fn overview_metrics_from_a_busybox_server() {
+    let Some((_dir, core, sid)) = connect(Environment::None).await else {
+        return;
+    };
+    let a = core.server_metrics(&sid).await.unwrap();
+    let cpu = a.cpu.expect("/proc/stat is there");
+    assert!(cpu.total > 0 && cpu.idle <= cpu.total);
+    assert!(!a.cores.is_empty());
+    assert!(a.load.is_some());
+    assert!(a.procs_total.unwrap_or(0) > 0);
+    let mem = a.mem.expect("/proc/meminfo is there");
+    assert!(mem.total > 0 && mem.available <= mem.total);
+    assert!(a.uptime_secs.unwrap_or(0.0) > 0.0);
+    // Busybox ps: processes without %CPU.
+    assert!(!a.top.is_empty());
+    assert!(a.top.iter().any(|p| p.command.contains("sshd")));
+    // Counters only grow.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let b = core.server_metrics(&sid).await.unwrap();
+    assert!(b.at > a.at);
+    assert!(b.cpu.unwrap().total >= cpu.total);
+
+    let inv = core.server_inventory(&sid).await.unwrap();
+    assert!(inv.mounts.iter().any(|m| m.mount == "/"), "{inv:?}");
+    assert_eq!(inv.services, None, "no systemd in the container");
+    assert_eq!(inv.containers, None, "no docker");
+    // Polls stay out of the operations list.
+    assert!(
+        core.operations()
+            .iter()
+            .all(|o| o.command != "system.metrics" && o.command != "system.inventory")
+    );
+}
+
+#[tokio::test]
 async fn hostile_names_reach_the_server_verbatim() {
     let Some((_dir, core, sid)) = connect(Environment::Development).await else {
         return;

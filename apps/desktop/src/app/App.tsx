@@ -10,6 +10,9 @@ import { HistoryPanel } from '../features/connections/HistoryPanel';
 import { HomeView } from '../features/home/HomeView';
 import { startMetricsPolling } from '../features/metrics/store';
 import { useCapabilities } from '../features/server/capabilities';
+import { serverFilesView } from '../features/server/files';
+import { useMonitor } from '../features/server/monitor';
+import { useServerEditor } from '../features/files/editor/store';
 import { ConfirmOperationHost } from '../features/server/ConfirmOperation';
 import { useOperations } from '../features/server/operations';
 import { TunnelsView } from '../features/connections/TunnelsView';
@@ -156,6 +159,10 @@ export function App() {
           useSessions.getState().applyEvent(event);
           useBroadcast.getState().drop(event.id);
           useCapabilities.getState().drop(event.id);
+          // The server's own file browser and editor tabs end with the session.
+          void useFiles.getState().close(serverFilesView(event.id), { forget: true });
+          useServerEditor.getState().forget(event.id);
+          useMonitor.getState().forget(event.id);
           break;
         case 'operationChanged':
           useOperations.getState().apply(event.operation);

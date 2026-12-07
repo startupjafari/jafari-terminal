@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp, ChevronRight, RotateCw, X } from 'lucide-react';
-import type { ConflictPolicy } from '@jafari-terminal/shared-types';
+import { ArrowDown, ArrowUp, ChevronRight, Play, RotateCw, X } from 'lucide-react';
+import type { ConflictPolicy, TransferInfo } from '@jafari-terminal/shared-types';
 
 import { Button, IconButton } from '../../components/Button';
 import { transferName } from '../../app/notices';
@@ -8,7 +8,7 @@ import { describeError } from '../../ipc/errors';
 import { cn } from '../../shared/lib/utils';
 import { useFiles } from '../../stores/files';
 import { toast } from '../../stores/toasts';
-import { formatSize } from './format';
+import { formatEta, formatSize } from './format';
 import { Badge } from '../../shared/ui/badge';
 import { Choice } from '../../components/Choice';
 
@@ -21,6 +21,9 @@ const STATE_LABEL: Record<string, string> = {
   failed: 'ошибка',
   cancelled: 'отменено',
 };
+
+/** A failed transfer whose part survived: a retry continues it. */
+const resumable = (t: TransferInfo) => t.state === 'failed' && t.resumedFrom > 0;
 
 const POLICIES: { value: ConflictPolicy; label: string }[] = [
   { value: 'ask', label: 'спрашивать' },
@@ -132,17 +135,24 @@ export function TransferList({ browserId }: { browserId: string | undefined }) {
                     style={{ width: `${pct}%` }}
                   />
                 </div>
-                <span className="w-36 text-right text-muted-foreground">
+                <span className="w-52 text-right text-muted-foreground tabular-nums">
                   {formatSize(t.transferred)} / {formatSize(t.size)}
                   {t.state === 'running' &&
                     t.bytesPerSec > 0 &&
                     ` · ${formatSize(t.bytesPerSec)}/с`}
+                  {t.state === 'running' &&
+                    formatEta(t.size - t.transferred, t.bytesPerSec) &&
+                    ` · ещё ${formatEta(t.size - t.transferred, t.bytesPerSec)}`}
                 </span>
                 <span
                   className={`w-24 ${t.state === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}
                   title={t.error ?? undefined}
                 >
-                  {STATE_LABEL[t.state]}
+                  {t.state === 'running' && t.resumedFrom > 0
+                    ? 'докачка'
+                    : resumable(t)
+                      ? 'прервано'
+                      : STATE_LABEL[t.state]}
                 </span>
                 {t.state === 'conflict' && (
                   <>
@@ -165,8 +175,12 @@ export function TransferList({ browserId }: { browserId: string | undefined }) {
                 )}
                 {(t.state === 'failed' || t.state === 'cancelled') && (
                   <IconButton
-                    label={`Повторить ${name}`}
-                    icon={<RotateCw size={16} />}
+                    label={
+                      resumable(t)
+                        ? `Продолжить ${name} с ${formatSize(t.resumedFrom)}`
+                        : `Повторить ${name}`
+                    }
+                    icon={resumable(t) ? <Play size={16} /> : <RotateCw size={16} />}
                     onClick={() => run(() => api.transferRetry(t.id))}
                   />
                 )}

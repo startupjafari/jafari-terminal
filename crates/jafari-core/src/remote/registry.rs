@@ -41,6 +41,9 @@ pub struct CommandDef {
     pub timeout: Duration,
     /// Bytes kept of stdout and of stderr each.
     pub output_limit: usize,
+    /// Run every few seconds while a view is open (metrics): not listed
+    /// among the operations, no events.
+    pub polled: bool,
 }
 
 impl CommandDef {
@@ -55,6 +58,7 @@ impl CommandDef {
             danger: Danger::Safe,
             timeout: Self::DEFAULT_TIMEOUT,
             output_limit: Self::DEFAULT_LIMIT,
+            polled: false,
         }
     }
 
@@ -66,6 +70,7 @@ impl CommandDef {
             danger,
             timeout: Self::DEFAULT_TIMEOUT,
             output_limit: Self::DEFAULT_LIMIT,
+            polled: false,
         }
     }
 
@@ -78,6 +83,12 @@ impl CommandDef {
         self.output_limit = limit;
         self
     }
+
+    /// A read polled while a view is open (see `polled`).
+    pub const fn polled(mut self) -> Self {
+        self.polled = true;
+        self
+    }
 }
 
 /// Capability detection right after connecting (and on «Обновить»).
@@ -87,7 +98,20 @@ pub static SYSTEM_CAPABILITIES: CommandDef =
         .with_limit(64 * 1024);
 
 /// Every registered command (for the contract test and diagnostics).
-static ALL: &[&CommandDef] = &[&SYSTEM_CAPABILITIES];
+/// The Overview's counters, polled every few seconds while it is open.
+pub static SYSTEM_METRICS: CommandDef = CommandDef::read("system.metrics", "Показатели сервера")
+    .with_timeout(Duration::from_secs(10))
+    .with_limit(512 * 1024)
+    .polled();
+
+/// Mounts, users, service and container counts: twice a minute.
+pub static SYSTEM_INVENTORY: CommandDef =
+    CommandDef::read("system.inventory", "Диски, пользователи, службы")
+        .with_timeout(Duration::from_secs(15))
+        .with_limit(1024 * 1024)
+        .polled();
+
+static ALL: &[&CommandDef] = &[&SYSTEM_CAPABILITIES, &SYSTEM_METRICS, &SYSTEM_INVENTORY];
 
 pub fn all() -> &'static [&'static CommandDef] {
     ALL

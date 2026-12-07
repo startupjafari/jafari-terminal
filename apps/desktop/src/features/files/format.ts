@@ -39,3 +39,17 @@ export function parseMode(input: string): number | null {
   }
   return null;
 }
+
+/**
+ * Time left of a transfer at its current speed: «12 с», «3 мин», «1 ч 05 мин»;
+ * empty when unknown (no speed yet, nothing left).
+ */
+export function formatEta(left: number, bytesPerSec: number): string {
+  if (!(bytesPerSec > 0) || !(left > 0)) return '';
+  const secs = Math.ceil(left / bytesPerSec);
+  if (secs < 60) return `${secs} с`;
+  const min = Math.round(secs / 60);
+  if (min < 60) return `${min} мин`;
+  const h = Math.floor(min / 60);
+  return `${h} ч ${String(min % 60).padStart(2, '0')} мин`;
+}

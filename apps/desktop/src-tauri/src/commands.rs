@@ -325,6 +325,24 @@ pub async fn server_capabilities(
         .map_err(err)
 }
 
+/// One Overview poll of the server (ТЗ §4): counters, top processes.
+#[tauri::command]
+pub async fn server_metrics(
+    core: CoreState<'_>,
+    session_id: String,
+) -> CmdResult<jafari_core::remote::metrics::MetricsSample> {
+    core.server_metrics(&session_id).await.map_err(err)
+}
+
+/// Mounts, logged-in users, services and containers of the server (ТЗ §4).
+#[tauri::command]
+pub async fn server_inventory(
+    core: CoreState<'_>,
+    session_id: String,
+) -> CmdResult<jafari_core::remote::metrics::ServerInventory> {
+    core.server_inventory(&session_id).await.map_err(err)
+}
+
 /// Running and recently finished server operations.
 #[tauri::command]
 pub fn operations_list(core: CoreState<'_>) -> Vec<jafari_core::remote::ops::OperationInfo> {

@@ -46,6 +46,7 @@ const transfer = (id: string, browserId: string, state: TransferInfo['state']): 
   errorCode: null,
   bytesPerSec: 0,
   attempts: 1,
+  resumedFrom: 0,
 });
 
 /** One SFTP tab `f` to the profile `p1` (the server «web»). */
