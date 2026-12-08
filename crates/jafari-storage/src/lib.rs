@@ -41,6 +41,9 @@ pub use settings::{SessionLogSettings, Settings, TerminalRenderer, TerminalSetti
 // ── s7d ──
 pub use settings::{MONITOR_INTERVAL_SECS, MonitoringSettings};
 // ── end s7d ──
+// ── s7b ──
+pub use settings::SmartVizSettings;
+// ── end s7b ──
 pub use snippets::{Snippet, SnippetInput};
 pub use tunnels::{TunnelInput, TunnelProfile, TunnelType};
 pub use workspaces::{

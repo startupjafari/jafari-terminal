@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import type { SessionLogSettings, Settings, TerminalSettings } from '@jafari-terminal/shared-types';
+import type {
+  SessionLogSettings,
+  Settings,
+  // ── s7b ──
+  SmartVizSettings,
+  // ── end s7b ──
+  TerminalSettings,
+} from '@jafari-terminal/shared-types';
 
 import { api } from '../ipc/api';
 import { onCoreEvent } from '../ipc/events';
@@ -10,10 +17,17 @@ import { onCoreEvent } from '../ipc/events';
  * group when the save runs, so two quick changes (a toggle, then ⌘+) never
  * write each other's old values back.
  */
-export type SettingsPatch = Omit<Partial<Settings>, 'terminal' | 'sessionLogging'> & {
+export type SettingsPatch = Omit<Partial<Settings>, 'terminal' | 'sessionLogging' | 'smartViz'> & {
   terminal?: Partial<TerminalSettings>;
   sessionLogging?: Partial<SessionLogSettings>;
+  // ── s7b ──
+  smartViz?: Partial<SmartVizSettings>;
+  // ── end s7b ──
 };
+
+// ── s7b ──
+export const SMART_VIZ_DEFAULTS: SmartVizSettings = { enabled: true, muted: [] };
+// ── end s7b ──
 
 export function mergeSettings(base: Settings, patch: SettingsPatch): Settings {
   return {
@@ -21,6 +35,9 @@ export function mergeSettings(base: Settings, patch: SettingsPatch): Settings {
     ...patch,
     terminal: { ...base.terminal, ...patch.terminal },
     sessionLogging: { ...base.sessionLogging, ...patch.sessionLogging },
+    // ── s7b ── (a build without the group may hand settings without it)
+    smartViz: { ...SMART_VIZ_DEFAULTS, ...base.smartViz, ...patch.smartViz },
+    // ── end s7b ──
   };
 }
 

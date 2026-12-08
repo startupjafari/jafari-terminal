@@ -328,6 +328,7 @@ export type { SessionState } from './generated/SessionState';
 export type { Settings } from './generated/Settings';
 export type { SftpBrowser } from './generated/SftpBrowser';
 export type { ShellSpec } from './generated/ShellSpec';
+export type { SmartVizSettings } from './generated/SmartVizSettings';
 export type { Snippet } from './generated/Snippet';
 export type { SnippetInput } from './generated/SnippetInput';
 export type { SocketProcess } from './generated/SocketProcess';

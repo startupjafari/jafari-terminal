@@ -37,6 +37,9 @@ const SETTINGS: Settings = {
   keybindings: {},
   // ── s7d ──
   monitoring: { intervals: {} },
+  // ── s7b ──
+  smartViz: { enabled: true, muted: [] },
+  // ── end s7b ──
 };
 
 /** The core as the Settings window sees it (its capability's commands only). */

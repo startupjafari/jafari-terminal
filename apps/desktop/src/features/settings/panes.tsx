@@ -33,6 +33,9 @@ import { TerminalSettingsSection, Toggle } from './TerminalSettingsSection';
 // ── s7d ──
 import { MonitoringSettings } from '../server/perf/MonitoringSettings';
 // ── end s7d ──
+// ── s7b: smart visualization ──
+import { SmartVizSettingsSection } from '../smartviz/SmartVizSettings';
+// ── end s7b ──
 
 /** The Settings window's panes, in toolbar / list order. */
 export type SettingsPaneId =
@@ -191,10 +194,18 @@ export function SettingsPane({ id, settings }: { id: SettingsPaneId; settings: S
       );
     case 'terminal':
       return (
-        <TerminalSettingsSection
-          value={settings.terminal}
-          onChange={(terminal) => apply({ terminal })}
-        />
+        <>
+          <TerminalSettingsSection
+            value={settings.terminal}
+            onChange={(terminal) => apply({ terminal })}
+          />
+          {/* ── s7b ── */}
+          <SmartVizSettingsSection
+            value={settings.smartViz}
+            onChange={(smartViz) => apply({ smartViz })}
+          />
+          {/* ── end s7b ── */}
+        </>
       );
     case 'hotkeys':
       return (

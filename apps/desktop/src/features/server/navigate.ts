@@ -42,6 +42,10 @@ export type SectionIntent =
       kind?: string;
       namespace?: string;
       name?: string;
+      // ── s7b: smart visualization ──
+      /** kubeconfig context the command named (`kubectl --context …`). */
+      context?: string;
+      // ── end s7b ──
     }
   | { section: 'git'; repo?: string; view?: 'changes' | 'diff' | 'log' }
   | { section: 'db'; connection?: string };

@@ -25,6 +25,9 @@ import { useProfiles } from '../../stores/profiles';
 import { useSessions } from '../../stores/sessions';
 import type { TerminalTab } from '../workspace/layout';
 import { useCapabilities } from './capabilities';
+// ── s7b: smart visualization ──
+import { SmartVizHint } from '../smartviz/SmartVizHint';
+// ── end s7b ──
 import { EnvironmentBadge } from './environment';
 import { HYBRID_DEFAULT, HYBRID_FILES, sideSection, tabMode, tabSection } from './mode';
 // ── s7d ──
@@ -70,7 +73,12 @@ export function ServerWorkspace({ tab, children }: { tab: TerminalTab; children:
         <ServerBar tab={tab} server={server} active={side.id} hybrid />
         <div className="flex min-h-0 flex-1">
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <div className="relative min-h-0 flex-1">{children}</div>
+            <div className="relative min-h-0 flex-1">
+              {children}
+              {/* ── s7b ── */}
+              <SmartVizHint tabId={tab.id} sessionId={server.id} />
+              {/* ── end s7b ── */}
+            </div>
             {filesBelow && (
               <HybridFiles tab={tab}>
                 <SectionHost
@@ -108,6 +116,9 @@ export function ServerWorkspace({ tab, children }: { tab: TerminalTab; children:
           aria-hidden={!showTerminal}
         >
           {children}
+          {/* ── s7b ── */}
+          <SmartVizHint tabId={tab.id} sessionId={server.id} />
+          {/* ── end s7b ── */}
         </div>
         {!showTerminal && (
           <div role="tabpanel" aria-label={t(def.label)} className="absolute inset-0 bg-background">

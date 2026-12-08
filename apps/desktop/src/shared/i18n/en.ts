@@ -17,6 +17,9 @@ import { k8sEn } from './k8s';
 // ── s7d: performance, workspace modes ──
 import { perfEn } from './perf';
 // ── end s7d ──
+// ── s7b: smart visualization ──
+import { smartvizEn } from './smartviz';
+// ── end s7b ──
 
 // ── st4b: certificates, firewall, tunnels ──
 import { certsEn } from './en.certs';
@@ -237,6 +240,9 @@ export const en: Record<MessageKey, string> = {
   // ── s7d: performance, workspace modes ──
   ...perfEn,
   // ── end s7d ──
+  // ── s7b: smart visualization ──
+  ...smartvizEn,
+  // ── end s7b ──
   // ── st6b: git/db ──
   'section.git': 'Git',
   'section.db': 'Databases',

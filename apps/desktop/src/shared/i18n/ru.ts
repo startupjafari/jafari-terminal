@@ -22,6 +22,9 @@ import { k8sRu } from './k8s';
 // ── s7d: performance, workspace modes ──
 import { perfRu } from './perf';
 // ── end s7d ──
+// ── s7b: smart visualization ──
+import { smartvizRu } from './smartviz';
+// ── end s7b ──
 
 // ── st4b: certificates, firewall, tunnels ──
 import { certsRu } from './ru.certs';
@@ -241,6 +244,9 @@ export const ru = {
   // ── s7d: performance, workspace modes ──
   ...perfRu,
   // ── end s7d ──
+  // ── s7b: smart visualization ──
+  ...smartvizRu,
+  // ── end s7b ──
   // ── st6b: git/db ──
   'section.git': 'Git',
   'section.db': 'Базы данных',

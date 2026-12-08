@@ -19,6 +19,9 @@ import {
 } from '../features/terminal/registry';
 import { isMultiline, sanitizeTitle } from '../features/terminal/sanitize';
 import { reportToCore } from '../boot';
+// ── s7b: smart visualization ──
+import { attachSmartViz, detachSmartViz } from '../features/smartviz/attach';
+// ── end s7b ──
 import { api, type Credentials } from '../ipc/api';
 import { describeError } from '../ipc/errors';
 import { useSettings } from './settings';
@@ -83,6 +86,9 @@ export const useSessions = create<SessionsState>((set, get) => ({
         termHooks(info.id),
         INITIAL_GRID,
       );
+      // ── s7b: submitted command lines of SSH terminals (ТЗ §23) ──
+      if (spec.type === 'ssh') attachSmartViz(info.id, handle.term);
+      // ── end s7b ──
       const ack = (n: number) => void api.streamAck(info.id, n).catch(() => {});
       // A session handed to another window (`releaseSession`) has no
       // terminal here any more: a late frame is dropped, not written.
@@ -211,6 +217,9 @@ export async function adoptSession(
     terminalOptions(terminal ?? DEFAULT_TERMINAL, currentTheme()),
     termHooks(info.id),
   );
+  // ── s7b ──
+  if (info.kind.type === 'ssh') attachSmartViz(info.id, handle.term);
+  // ── end s7b ──
   // The copy is laid out at the size it had; the pane fits it afterwards.
   handle.term.resize(Math.max(2, screen.cols), Math.max(1, screen.rows));
   if (screen.data) handle.term.write(screen.data);
@@ -255,6 +264,9 @@ export function setFocusIfActive(f: (id: string) => void) {
 }
 
 function forget(id: string) {
+  // ── s7b ──
+  detachSmartViz(id);
+  // ── end s7b ──
   getTerm(id)?.dispose();
   useSessions.setState((s) => {
     const sessions = { ...s.sessions };
