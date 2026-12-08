@@ -1,5 +1,17 @@
 import { useCallback, useState, type FormEvent } from 'react';
-import { ArrowUpRight, History, Play, Trash2 } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Globe,
+  History,
+  Play,
+  Plug,
+  Radio,
+  Route,
+  ShieldCheck,
+  Trash2,
+  Waypoints,
+  type LucideIcon,
+} from 'lucide-react';
 import type { DiagRequest, DiagResult, DnsType } from '@jafari-terminal/shared-types';
 
 import { Button, IconButton } from '../../../components/Button';
@@ -7,23 +19,29 @@ import { Choice } from '../../../components/Choice';
 import { Field, TextInput } from '../../../components/Field';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { ErrorState } from '../../../shared/ui/error-state';
+import { LoadingState } from '../../../shared/ui/loading-state';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { SplitPane } from '../../../shared/ui/split-pane';
+import { StatusIndicator } from '../../../shared/ui/status-indicator';
+import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
 import { useLayout } from '../../../stores/layout';
 import { toast } from '../../../stores/toasts';
 import { netApi } from './api';
 import { DiagResultView } from './DiagResultView';
 import { diagSummary } from './model';
-import { SourcePicker, errorText } from './parts';
+import { SourceBadge, SourcePicker, errorText, useServerName } from './parts';
 import { useLoader } from './useLoader';
 import { DEFAULT_DIAG, defaultDraft, useNetUi, type DiagForm, type DiagTool } from './store';
 
-const TOOLS: { id: DiagTool; label: MessageKey }[] = [
-  { id: 'ping', label: 'net.tool.ping' },
-  { id: 'ports', label: 'net.tool.ports' },
-  { id: 'dns', label: 'net.tool.dns' },
-  { id: 'trace', label: 'net.tool.trace' },
-  { id: 'route', label: 'net.tool.route' },
-  { id: 'tls', label: 'net.tool.tls' },
+const TOOLS: { id: DiagTool; label: MessageKey; hint: MessageKey; icon: LucideIcon }[] = [
+  { id: 'ping', label: 'net.tool.ping', hint: 'ui3.net.toolHint.ping', icon: Radio },
+  { id: 'ports', label: 'net.tool.ports', hint: 'ui3.net.toolHint.ports', icon: Plug },
+  { id: 'dns', label: 'net.tool.dns', hint: 'ui3.net.toolHint.dns', icon: Globe },
+  { id: 'trace', label: 'net.tool.trace', hint: 'ui3.net.toolHint.trace', icon: Waypoints },
+  { id: 'route', label: 'net.tool.route', hint: 'ui3.net.toolHint.route', icon: Route },
+  { id: 'tls', label: 'net.tool.tls', hint: 'ui3.net.toolHint.tls', icon: ShieldCheck },
 ];
 
 const DNS_TYPES: DnsType[] = ['A', 'AAAA', 'MX', 'TXT', 'NS', 'CNAME', 'SOA', 'PTR', 'SRV', 'CAA'];
@@ -62,10 +80,12 @@ const when = (at: number) =>
   new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
 
 /**
- * Network Diagnostics (ТЗ §10): ping, TCP ports (and allowed ranges), DNS,
+ * Network Diagnostics (ТЗ §27): ping, TCP ports (and allowed ranges), DNS,
  * traceroute, route lookup and TLS check, from this computer or from the
- * server; each result is structured, timed, kept in the history with the
- * tool's own output. HTTP requests open in the HTTP client.
+ * server. Parameters panel (one form per tool, the place it runs named) and
+ * the history of checks on the left; the result on the right — status,
+ * figures, details and the tool's own output, folded. Nothing runs by itself:
+ * a link or a port only fills the form.
  */
 export function NetDiagnosticsView({
   sessionId,
@@ -80,9 +100,9 @@ export function NetDiagnosticsView({
   const patch = useNetUi((s) => s.patchDiag);
   const shown = useNetUi((s) => s.shown[tabId] ?? null);
   const show = useNetUi((s) => s.show);
+  const serverName = useServerName(sessionId);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showHistory, setShowHistory] = useState(!compact);
   // The history is a convenience: when it cannot be read the checks still work.
   const loadHistory = useCallback(() => netApi.diagHistory(), []);
   const { data: historyData, reload: reloadHistory } = useLoader<DiagResult[]>(loadHistory);
@@ -125,235 +145,241 @@ export function NetDiagnosticsView({
     !running &&
     (needsHost ? form.host.trim() !== '' : form.dnsName.trim() !== '') &&
     (form.tool !== 'ports' || form.ports.trim() !== '');
+  const tool = TOOLS.find((x) => x.id === form.tool) ?? TOOLS[0]!;
+  const ToolIcon = tool.icon;
 
-  return (
-    <div className={cn('flex gap-3 p-3', compact ? 'flex-col' : 'flex-row')}>
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <SegmentedTabs<DiagTool>
-            compact
-            aria-label={t('net.tools')}
-            value={form.tool}
-            onChange={(tool) => {
-              set({ tool });
-              setError(null);
-            }}
-            items={TOOLS.map((x) => ({ value: x.id, label: t(x.label) }))}
-          />
-          <Button size="sm" variant="ghost" icon={<ArrowUpRight size={16} />} onClick={openHttp}>
-            {t('net.tool.http')}
-          </Button>
+  const params = (
+    <form
+      className="flex flex-col gap-3 p-3"
+      aria-label={t('ui3.net.params')}
+      onSubmit={(e) => void run(e)}
+    >
+      <div className="flex items-start gap-2">
+        <ToolIcon className="mt-0.5 size-(--icon-lg) shrink-0 text-muted-foreground" aria-hidden />
+        <div className="min-w-0">
+          <p className="text-heading">{t(tool.label)}</p>
+          <p className="text-caption text-muted-foreground">{t(tool.hint)}</p>
         </div>
-        <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => void run(e)}>
-          <Field label={t('net.source')}>
-            {() => <SourcePicker value={form.source} onChange={(source) => set({ source })} />}
-          </Field>
-          {needsHost && (
-            <Field label={t(hostKey)} className="w-64">
-              {(id) => (
-                <TextInput
-                  id={id}
-                  value={form.host}
-                  placeholder="example.com"
-                  spellCheck={false}
-                  autoCapitalize="off"
-                  onChange={(e) => set({ host: e.target.value })}
-                />
-              )}
-            </Field>
-          )}
-          {form.tool === 'ping' && (
-            <Field label={t('net.f.count')} className="w-24">
-              {(id) => (
-                <TextInput
-                  id={id}
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={form.count}
-                  onChange={(e) => set({ count: Number(e.target.value) || 1 })}
-                />
-              )}
-            </Field>
-          )}
-          {form.tool === 'trace' && (
-            <Field label={t('net.f.maxHops')} className="w-24">
-              {(id) => (
-                <TextInput
-                  id={id}
-                  type="number"
-                  min={1}
-                  max={64}
-                  value={form.maxHops}
-                  onChange={(e) => set({ maxHops: Number(e.target.value) || 30 })}
-                />
-              )}
-            </Field>
-          )}
-          {form.tool === 'ports' && (
-            <>
-              <Field label={t('net.f.ports')} hint={t('net.f.portsHint')} className="w-56">
-                {(id) => (
-                  <TextInput
-                    id={id}
-                    value={form.ports}
-                    spellCheck={false}
-                    onChange={(e) => set({ ports: e.target.value })}
-                  />
-                )}
-              </Field>
-              <Field label={t('net.f.timeout')} className="w-28">
-                {(id) => (
-                  <TextInput
-                    id={id}
-                    type="number"
-                    min={200}
-                    max={10000}
-                    step={100}
-                    value={form.portTimeoutMs}
-                    onChange={(e) => set({ portTimeoutMs: Number(e.target.value) || 2000 })}
-                  />
-                )}
-              </Field>
-            </>
-          )}
-          {form.tool === 'dns' && (
-            <>
-              <Field label={t('net.f.dnsName')} className="w-64">
-                {(id) => (
-                  <TextInput
-                    id={id}
-                    value={form.dnsName}
-                    placeholder="example.com"
-                    spellCheck={false}
-                    onChange={(e) => set({ dnsName: e.target.value })}
-                  />
-                )}
-              </Field>
-              <Field label={t('net.f.dnsType')}>
-                {() => (
-                  <Choice<string>
-                    label={t('net.f.dnsType')}
-                    size="md"
-                    className="w-28"
-                    value={form.dnsType}
-                    onChange={(dnsType) => set({ dnsType })}
-                    options={DNS_TYPES.map((x) => ({ value: x, label: x }))}
-                  />
-                )}
-              </Field>
-              <Field label={t('net.f.dnsServer')} className="w-44">
-                {(id) => (
-                  <TextInput
-                    id={id}
-                    value={form.dnsServer}
-                    placeholder={t('net.f.dnsServerSystem')}
-                    spellCheck={false}
-                    onChange={(e) => set({ dnsServer: e.target.value })}
-                  />
-                )}
-              </Field>
-            </>
-          )}
-          {form.tool === 'tls' && (
-            <>
-              <Field label={t('net.f.port')} className="w-24">
-                {(id) => (
-                  <TextInput
-                    id={id}
-                    type="number"
-                    min={1}
-                    max={65535}
-                    value={form.tlsPort}
-                    onChange={(e) => set({ tlsPort: Number(e.target.value) || 443 })}
-                  />
-                )}
-              </Field>
-              <Field label={t('net.f.serverName')} className="w-48">
-                {(id) => (
-                  <TextInput
-                    id={id}
-                    value={form.serverName}
-                    placeholder={t('net.f.serverNameSame')}
-                    spellCheck={false}
-                    onChange={(e) => set({ serverName: e.target.value })}
-                  />
-                )}
-              </Field>
-            </>
-          )}
-          <Button
-            type="submit"
-            variant="primary"
-            icon={<Play size={16} />}
-            busy={running}
-            disabled={!canRun}
-          >
-            {t('net.run')}
-          </Button>
-        </form>
-        {form.source === 'local' && (form.tool === 'ping' || form.tool === 'trace') && (
-          <p className="text-caption text-muted-foreground">{t('net.localUtilityHint')}</p>
-        )}
-        {error && (
-          <p role="alert" className="text-body text-destructive">
-            {error}
-          </p>
-        )}
-        {shown ? (
-          <DiagResultView result={shown} link={{ tabId, sessionId }} />
-        ) : (
-          !error && <p className="text-body text-muted-foreground">{t('net.diagEmpty')}</p>
-        )}
       </div>
-      <aside className={cn('flex shrink-0 flex-col gap-2', compact ? 'w-full' : 'w-72')}>
-        <div className="flex items-center gap-1">
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<History size={16} />}
-            aria-expanded={showHistory}
-            onClick={() => setShowHistory((v) => !v)}
-          >
-            {t('net.history', { n: history.length })}
-          </Button>
-          <span className="flex-1" />
-          {history.length > 0 && (
-            <IconButton
-              label={t('net.historyClear')}
-              icon={<Trash2 size={16} />}
-              onClick={() =>
-                void netApi.diagHistoryClear().then(
-                  () => reloadHistory(),
-                  (e: unknown) => toast.error(errorText(e)),
-                )
-              }
+      <Field label={t('net.source')}>
+        {() => (
+          <SourcePicker
+            className="w-full"
+            value={form.source}
+            serverName={serverName}
+            onChange={(source) => set({ source })}
+          />
+        )}
+      </Field>
+      {needsHost && (
+        <Field label={t(hostKey)}>
+          {(id) => (
+            <TextInput
+              id={id}
+              value={form.host}
+              placeholder="example.com"
+              spellCheck={false}
+              autoCapitalize="off"
+              onChange={(e) => set({ host: e.target.value })}
             />
           )}
-        </div>
-        {showHistory && (
-          <ul className="flex max-h-[60vh] flex-col overflow-auto rounded-md border border-border">
-            {history.length === 0 && (
-              <li className="px-3 py-2 text-caption text-muted-foreground">
-                {t('net.historyEmpty')}
-              </li>
+        </Field>
+      )}
+      {form.tool === 'ping' && (
+        <Field label={t('net.f.count')} className="w-32">
+          {(id) => (
+            <TextInput
+              id={id}
+              type="number"
+              min={1}
+              max={20}
+              value={form.count}
+              onChange={(e) => set({ count: Number(e.target.value) || 1 })}
+            />
+          )}
+        </Field>
+      )}
+      {form.tool === 'trace' && (
+        <Field label={t('net.f.maxHops')} className="w-32">
+          {(id) => (
+            <TextInput
+              id={id}
+              type="number"
+              min={1}
+              max={64}
+              value={form.maxHops}
+              onChange={(e) => set({ maxHops: Number(e.target.value) || 30 })}
+            />
+          )}
+        </Field>
+      )}
+      {form.tool === 'ports' && (
+        <>
+          <Field label={t('net.f.ports')} hint={t('net.f.portsHint')}>
+            {(id) => (
+              <TextInput
+                id={id}
+                value={form.ports}
+                spellCheck={false}
+                onChange={(e) => set({ ports: e.target.value })}
+              />
             )}
-            {history.map((h) => (
+          </Field>
+          <Field label={t('net.f.timeout')} className="w-32">
+            {(id) => (
+              <TextInput
+                id={id}
+                type="number"
+                min={200}
+                max={10000}
+                step={100}
+                value={form.portTimeoutMs}
+                onChange={(e) => set({ portTimeoutMs: Number(e.target.value) || 2000 })}
+              />
+            )}
+          </Field>
+        </>
+      )}
+      {form.tool === 'dns' && (
+        <>
+          <Field label={t('net.f.dnsName')}>
+            {(id) => (
+              <TextInput
+                id={id}
+                value={form.dnsName}
+                placeholder="example.com"
+                spellCheck={false}
+                onChange={(e) => set({ dnsName: e.target.value })}
+              />
+            )}
+          </Field>
+          <div className="flex gap-2">
+            <Field label={t('net.f.dnsType')}>
+              {() => (
+                <Choice<string>
+                  label={t('net.f.dnsType')}
+                  size="md"
+                  className="w-28"
+                  value={form.dnsType}
+                  onChange={(dnsType) => set({ dnsType })}
+                  options={DNS_TYPES.map((x) => ({ value: x, label: x }))}
+                />
+              )}
+            </Field>
+            <Field label={t('net.f.dnsServer')} className="min-w-0 flex-1">
+              {(id) => (
+                <TextInput
+                  id={id}
+                  value={form.dnsServer}
+                  placeholder={t('net.f.dnsServerSystem')}
+                  spellCheck={false}
+                  onChange={(e) => set({ dnsServer: e.target.value })}
+                />
+              )}
+            </Field>
+          </div>
+        </>
+      )}
+      {form.tool === 'tls' && (
+        <div className="flex gap-2">
+          <Field label={t('net.f.port')} className="w-24">
+            {(id) => (
+              <TextInput
+                id={id}
+                type="number"
+                min={1}
+                max={65535}
+                value={form.tlsPort}
+                onChange={(e) => set({ tlsPort: Number(e.target.value) || 443 })}
+              />
+            )}
+          </Field>
+          <Field label={t('net.f.serverName')} className="min-w-0 flex-1">
+            {(id) => (
+              <TextInput
+                id={id}
+                value={form.serverName}
+                placeholder={t('net.f.serverNameSame')}
+                spellCheck={false}
+                onChange={(e) => set({ serverName: e.target.value })}
+              />
+            )}
+          </Field>
+        </div>
+      )}
+      {form.source === 'local' && (form.tool === 'ping' || form.tool === 'trace') && (
+        <p className="text-caption text-muted-foreground">{t('net.localUtilityHint')}</p>
+      )}
+      <div className="flex flex-col gap-2 border-t border-border pt-3">
+        <p className="flex min-w-0 items-center gap-2 text-caption text-muted-foreground">
+          {t('ui3.net.willRunOn')}
+          <SourceBadge source={form.source} server={serverName} className="min-w-0" />
+        </p>
+        <Button
+          type="submit"
+          variant="primary"
+          icon={<Play className="size-(--icon)" />}
+          busy={running}
+          disabled={!canRun}
+        >
+          {t('net.run')}
+        </Button>
+      </div>
+    </form>
+  );
+
+  const historyPane = (
+    <section
+      aria-label={t('ui3.net.historyTitle')}
+      className={cn('flex flex-col', !compact && 'min-h-48 flex-1')}
+    >
+      <div className="flex h-(--h-toolbar) shrink-0 items-center gap-2 border-y border-border px-(--pad-x)">
+        <History className="size-(--icon) text-muted-foreground" aria-hidden />
+        <span className="min-w-0 flex-1 truncate text-label">
+          {t('net.history', { n: history.length })}
+        </span>
+        {history.length > 0 && (
+          <IconButton
+            label={t('net.historyClear')}
+            icon={<Trash2 className="size-(--icon)" />}
+            onClick={() =>
+              void netApi.diagHistoryClear().then(
+                () => reloadHistory(),
+                (e: unknown) => toast.error(errorText(e)),
+              )
+            }
+          />
+        )}
+      </div>
+      {history.length === 0 ? (
+        <p className="px-(--pad-x) py-2 text-caption text-muted-foreground">
+          {t('net.historyEmpty')}
+        </p>
+      ) : (
+        <ul className={cn('flex flex-col overflow-auto', compact ? 'max-h-64' : 'min-h-0 flex-1')}>
+          {history.map((h) => {
+            const hTool = TOOLS.find((x) => x.id === toolOf(h.request));
+            return (
               <li key={h.id}>
                 <button
                   type="button"
+                  aria-current={shown?.id === h.id ? 'true' : undefined}
                   className={cn(
-                    'flex w-full flex-col items-start gap-0.5 border-b border-border/60 px-3 py-1.5 text-left hover:bg-muted/60',
-                    shown?.id === h.id && 'bg-primary/10',
+                    'flex w-full flex-col items-start gap-0.5 border-b border-border/60 px-(--pad-x) py-1.5 text-left hover:bg-accent',
+                    shown?.id === h.id && 'bg-selection',
                   )}
                   onClick={() => {
                     show(tabId, h);
                     set({ tool: toolOf(h.request) });
                   }}
                 >
-                  <span className="flex w-full items-center gap-2 text-body">
-                    <span className="font-medium">
-                      {t(TOOLS.find((x) => x.id === toolOf(h.request))!.label)}
+                  <span className="flex w-full min-w-0 items-center gap-2 text-body">
+                    <StatusIndicator
+                      status={h.failure ? 'error' : 'ok'}
+                      title={h.failure ? t('net.result.failed') : t('net.result.ok')}
+                    />
+                    <span className="shrink-0 font-medium">
+                      {hTool ? t(hTool.label) : h.request.tool}
                     </span>
                     <span className="min-w-0 flex-1 truncate font-mono text-mono">
                       {targetOf(h.request)}
@@ -361,7 +387,7 @@ export function NetDiagnosticsView({
                   </span>
                   <span
                     className={cn(
-                      'text-caption',
+                      'w-full truncate text-caption',
                       h.failure ? 'text-destructive' : 'text-muted-foreground',
                     )}
                   >
@@ -373,10 +399,103 @@ export function NetDiagnosticsView({
                   </span>
                 </button>
               </li>
-            ))}
-          </ul>
-        )}
-      </aside>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+
+  const results = (
+    <section aria-label={t('ui3.net.results')} className="flex min-h-0 flex-col gap-3 p-3">
+      {running ? (
+        <LoadingState
+          variant="block"
+          label={t('ui3.net.running', {
+            target: t(tool.label),
+            where:
+              form.source === 'local'
+                ? t('net.source.local')
+                : serverName || t('net.source.server'),
+          })}
+        />
+      ) : (
+        <>
+          {error && (
+            <ErrorState
+              variant="inline"
+              title={t('ui3.net.runFailed')}
+              message={error}
+              onRetry={canRun ? () => void run() : undefined}
+              retryLabel={t('net.retry')}
+            />
+          )}
+          {shown ? (
+            <DiagResultView result={shown} link={{ tabId, sessionId }} />
+          ) : (
+            !error && (
+              <EmptyState
+                icon={<ToolIcon />}
+                title={t('net.diagEmpty')}
+                description={t('ui3.net.noAutoRun')}
+              />
+            )
+          )}
+        </>
+      )}
+    </section>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Toolbar label={t('net.tools')}>
+        <SegmentedTabs<DiagTool>
+          compact
+          aria-label={t('net.tools')}
+          value={form.tool}
+          onChange={(next) => {
+            set({ tool: next });
+            setError(null);
+          }}
+          items={TOOLS.map((x) => ({ value: x.id, label: t(x.label), icon: x.icon }))}
+        />
+        <ToolbarSpacer />
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<ArrowUpRight className="size-(--icon)" />}
+          onClick={openHttp}
+          title={t('ui3.net.openHttpHint')}
+        >
+          {t('net.tool.http')}
+        </Button>
+      </Toolbar>
+      {compact ? (
+        <div className="min-h-0 flex-1 overflow-auto">
+          {params}
+          {results}
+          {historyPane}
+        </div>
+      ) : (
+        <SplitPane
+          direction="horizontal"
+          id="net.diag.params"
+          defaultSize={320}
+          minSize={260}
+          maxSize={520}
+          minOtherSize={320}
+          label={t('ui3.net.paramsResize')}
+          className="min-h-0 flex-1"
+          firstClassName="flex flex-col border-r border-border"
+          secondClassName="flex flex-col"
+        >
+          <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+            <div className="shrink-0">{params}</div>
+            {historyPane}
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto">{results}</div>
+        </SplitPane>
+      )}
     </div>
   );
 }

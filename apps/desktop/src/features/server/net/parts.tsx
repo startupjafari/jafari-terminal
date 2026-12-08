@@ -1,18 +1,19 @@
 import type { ReactNode } from 'react';
-import { AlertTriangle, CircleSlash, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Monitor, Server, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type {
   NetFailure,
   NetSource,
   NetTlsReport as TlsReport,
 } from '@jafari-terminal/shared-types';
 
-import { Button } from '../../../components/Button';
 import { Choice } from '../../../components/Choice';
 import { describeError, toIpcError } from '../../../ipc/errors';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { Badge } from '../../../shared/ui/badge';
-import { EmptyState } from '../../../shared/ui/empty-state';
+import { ErrorState } from '../../../shared/ui/error-state';
+import { useLayout } from '../../../stores/layout';
+import { specLabel } from '../../workspace/titles';
 import { DASH } from '../../metrics/format';
 import { TONE_TEXT, daysTone, failureTitle, formatDate, formatMs } from './model';
 
@@ -30,34 +31,61 @@ export function errorText(e: unknown): string {
 export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const missing = toIpcError(error).code === 'net.tool_missing';
   return (
-    <div className="flex p-4">
-      <EmptyState
-        icon={missing ? <CircleSlash size={24} /> : <AlertTriangle size={24} />}
-        title={missing ? t('net.missingTitle') : t('net.loadFailed')}
-        description={errorText(error)}
-        action={
-          <Button icon={<RefreshCw size={16} />} onClick={onRetry}>
-            {t('net.retry')}
-          </Button>
-        }
-      />
-    </div>
+    <ErrorState
+      title={missing ? t('net.missingTitle') : t('net.loadFailed')}
+      message={errorText(error)}
+      onRetry={onRetry}
+      retryLabel={t('net.retry')}
+    />
   );
 }
 
 /** «Нет ответа»: what kind of failure and the tool's own words. */
 export function FailureBox({ failure }: { failure: NetFailure }) {
+  return <ErrorState variant="inline" title={failureTitle(failure)} message={failure.message} />;
+}
+
+/** The profile name of the server this session is connected to ('' when unknown). */
+export function useServerName(sessionId: string): string {
+  return useLayout((s) => {
+    const pane = Object.values(s.layout.panes).find((p) => p.sessionId === sessionId);
+    return pane?.spec ? specLabel(pane.spec) : '';
+  });
+}
+
+/**
+ * Where a check or a request runs — always shown next to the result and the
+ * run button (ТЗ §27, §28): an icon and words, not a colour.
+ */
+export function SourceBadge({
+  source,
+  server,
+  className,
+}: {
+  source: NetSource;
+  /** The server's name (server source). */
+  server?: string | null;
+  className?: string;
+}) {
+  const label =
+    source === 'local'
+      ? t('ui3.net.runsOn.local')
+      : server
+        ? t('ui3.net.runsOn.serverNamed', { name: server })
+        : t('ui3.net.runsOn.server');
   return (
-    <div
-      role="alert"
-      className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2"
+    <Badge
+      variant={source === 'local' ? 'secondary' : 'info'}
+      className={cn('max-w-full', className)}
+      title={label}
     >
-      <AlertTriangle size={16} className="mt-0.5 shrink-0 text-destructive" />
-      <div className="min-w-0">
-        <p className="text-label text-destructive">{failureTitle(failure)}</p>
-        <p className="break-words text-caption text-muted-foreground">{failure.message}</p>
-      </div>
-    </div>
+      {source === 'local' ? (
+        <Monitor className="size-(--icon-sm) shrink-0" aria-hidden />
+      ) : (
+        <Server className="size-(--icon-sm) shrink-0" aria-hidden />
+      )}
+      <span className="truncate">{label}</span>
+    </Badge>
   );
 }
 
@@ -95,16 +123,18 @@ export function SourcePicker({
   value,
   onChange,
   serverName,
+  className = 'w-56',
 }: {
   value: NetSource;
   onChange: (v: NetSource) => void;
   serverName?: string;
+  className?: string;
 }) {
   return (
     <Choice<NetSource>
       label={t('net.source')}
       size="md"
-      className="w-56"
+      className={className}
       value={value}
       onChange={onChange}
       options={[
@@ -127,12 +157,12 @@ export function TlsView({ report }: { report: TlsReport }) {
       <div className="flex flex-wrap items-center gap-2">
         {report.verified ? (
           <Badge variant="success">
-            <ShieldCheck size={14} />
+            <ShieldCheck className="size-(--icon-sm)" />
             {t('net.tls.verified')}
           </Badge>
         ) : (
           <Badge variant="destructive">
-            <ShieldAlert size={14} />
+            <ShieldAlert className="size-(--icon-sm)" />
             {t('net.tls.notVerified')}
           </Badge>
         )}

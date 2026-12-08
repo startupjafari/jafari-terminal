@@ -2,6 +2,7 @@ import { Activity, Network, Plug } from 'lucide-react';
 
 import { t } from '../../../shared/i18n';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { Toolbar } from '../../../shared/ui/toolbar';
 import type { SectionViewProps } from '../sections';
 import { NetDiagnosticsView } from './NetDiagnosticsView';
 import { NetOverviewView } from './NetOverviewView';
@@ -46,8 +47,8 @@ export default function NetworkSection({ sessionId, tabId, compact }: SectionVie
   });
   // ── end s7a ──
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+    <div className="flex h-full min-h-0 flex-1 flex-col">
+      <Toolbar label={t('net.tabs')}>
         <SegmentedTabs<NetTab>
           compact
           aria-label={t('net.tabs')}
@@ -59,8 +60,9 @@ export default function NetworkSection({ sessionId, tabId, compact }: SectionVie
             { value: 'diag', label: t('net.tab.diag'), icon: Activity },
           ]}
         />
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto">
+      </Toolbar>
+      {/* Each view scrolls its own area (tables keep their header in view). */}
+      <div className="flex min-h-0 flex-1 flex-col">
         {tab === 'overview' && <NetOverviewView sessionId={sessionId} compact={compact} />}
         {tab === 'ports' && (
           <NetPortsView
