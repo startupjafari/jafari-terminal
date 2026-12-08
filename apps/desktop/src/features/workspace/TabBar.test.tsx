@@ -422,4 +422,14 @@ describe('tab bar', () => {
     expect(calls).not.toContain('app_new_window');
     expect(useLayout.getState().layout.tabs).toHaveLength(3);
   });
+
+  it('«Все вкладки» lists every open tab; a pick shows it (ТЗ §7)', async () => {
+    mockIPC((cmd) => (cmd === 'shells_list' || cmd === 'workspaces_list' ? [] : null));
+    setup();
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Все вкладки (3)' }), { button: 0 });
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.map((i) => i.textContent)).toEqual(['A', 'Bоткрыта', 'C']);
+    fireEvent.click(items[2]!);
+    expect(useLayout.getState().layout.activeTab).toBe('c');
+  });
 });

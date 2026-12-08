@@ -5,4 +5,8 @@
 export const ui3LayoutRu = {
   'ui3.layout.sidebar.search': 'Поиск',
   'ui3.layout.sidebar.searchLabel': 'Поиск серверов, групп и туннелей',
+  'ui3.layout.tabs.scrollStart': 'Прокрутить вкладки влево',
+  'ui3.layout.tabs.scrollEnd': 'Прокрутить вкладки вправо',
+  'ui3.layout.tabs.all': 'Все вкладки ({count})',
+  'ui3.layout.tabs.current': 'открыта',
 } as const;
