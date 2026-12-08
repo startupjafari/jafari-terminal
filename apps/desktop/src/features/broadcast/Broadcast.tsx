@@ -116,7 +116,7 @@ export function BroadcastBar() {
       aria-label="Broadcast включён"
       className="flex h-(--bar-height) shrink-0 items-center gap-2 border-b border-warning/50 bg-warning/10 px-3 text-xs"
     >
-      <Radio size={16} className="animate-pulse text-warning" />
+      <Radio className="size-(--icon) animate-pulse text-warning" />
       <span className="rounded-md bg-warning px-2 py-1 text-xs font-semibold tracking-wide text-warning-foreground">
         BROADCAST
       </span>
@@ -128,7 +128,7 @@ export function BroadcastBar() {
         <Button size="sm" onClick={() => setPicking(true)}>
           Изменить
         </Button>
-        <Button size="sm" icon={<X size={16} />} onClick={disable}>
+        <Button size="sm" icon={<X className="size-(--icon)" />} onClick={disable}>
           Выключить
         </Button>
       </span>

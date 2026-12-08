@@ -78,7 +78,7 @@ export function SmartVizHint({ tabId, sessionId }: { tabId: string; sessionId: s
         title={t('smartviz.openHint')}
         className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left text-body transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
       >
-        <Icon size={16} className="shrink-0 text-primary" aria-hidden />
+        <Icon className="size-(--icon) shrink-0 text-primary" aria-hidden />
         <span className="shrink-0 font-medium">{t('smartviz.open', { target })}</span>
         {s.detail && (
           <span className="min-w-0 truncate font-mono text-caption text-muted-foreground">
@@ -88,13 +88,13 @@ export function SmartVizHint({ tabId, sessionId }: { tabId: string; sessionId: s
       </button>
       <IconButton
         label={t('smartviz.mute', { command })}
-        icon={<BellOff size={16} />}
+        icon={<BellOff className="size-(--icon)" />}
         onMouseDown={keepFocus}
         onClick={mute}
       />
       <IconButton
         label={t('smartviz.dismiss')}
-        icon={<X size={16} />}
+        icon={<X className="size-(--icon)" />}
         onMouseDown={keepFocus}
         onClick={() => dismissSuggestion(sessionId)}
       />

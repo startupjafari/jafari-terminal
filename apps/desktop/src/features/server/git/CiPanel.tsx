@@ -353,13 +353,13 @@ function Pipelines({
         <div className="ml-auto flex items-center gap-1">
           <IconButton
             label={t('caps.refresh')}
-            icon={<RefreshCw size={16} className={cn(loading && 'animate-spin')} />}
+            icon={<RefreshCw className={cn("size-(--icon)", loading && 'animate-spin')} />}
             onClick={() => void load()}
           />
-          <IconButton label={t('ci.edit')} icon={<Settings2 size={16} />} onClick={onEdit} />
+          <IconButton label={t('ci.edit')} icon={<Settings2 className="size-(--icon)" />} onClick={onEdit} />
           <IconButton
             label={t('ci.remove')}
-            icon={<Trash2 size={16} />}
+            icon={<Trash2 className="size-(--icon)" />}
             onClick={() => void remove()}
           />
         </div>

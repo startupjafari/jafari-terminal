@@ -60,7 +60,7 @@ function DiffFile({ file, collapsed }: { file: GitDiffFile; collapsed: boolean }
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+        {open ? <ChevronDown className="size-(--icon)" aria-hidden /> : <ChevronRight className="size-(--icon)" aria-hidden />}
         <span className="min-w-0 flex-1 truncate font-mono">{fileName(file)}</span>
         <span className="text-success tabular-nums">+{file.additions}</span>
         <span className="text-destructive tabular-nums">−{file.deletions}</span>

@@ -66,7 +66,7 @@ export function ActivityView({ sessionId, conn }: { sessionId: string; conn: DbC
         <IconButton
           className="ml-auto"
           label={t('caps.refresh')}
-          icon={<RefreshCw size={16} className={cn(loading && 'animate-spin')} />}
+          icon={<RefreshCw className={cn("size-(--icon)", loading && 'animate-spin')} />}
           onClick={() => void load()}
         />
       </div>
@@ -121,7 +121,7 @@ export function DiagnosticsView({ sessionId, conn }: { sessionId: string; conn: 
         <IconButton
           className="ml-auto"
           label={t('caps.refresh')}
-          icon={<RefreshCw size={16} className={cn(loading && 'animate-spin')} />}
+          icon={<RefreshCw className={cn("size-(--icon)", loading && 'animate-spin')} />}
           onClick={() => void load()}
         />
       </div>

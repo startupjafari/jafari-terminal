@@ -158,7 +158,7 @@ export function StructureView({ sessionId, conn }: { sessionId: string; conn: Db
           />
           <IconButton
             label={t('caps.refresh')}
-            icon={<RefreshCw size={16} className={cn(schema.loading && 'animate-spin')} />}
+            icon={<RefreshCw className={cn("size-(--icon)", schema.loading && 'animate-spin')} />}
             onClick={() => void schema.reload()}
           />
         </div>
@@ -345,20 +345,20 @@ function BrowseView({
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1 text-caption text-muted-foreground">
         <IconButton
           label={t('db.prevPage')}
-          icon={<ChevronLeft size={16} />}
+          icon={<ChevronLeft className="size-(--icon)" />}
           disabled={offset === 0 || page.loading}
           onClick={() => setOffset(Math.max(0, offset - PAGE))}
         />
         <span>{t('db.rowsRange', { from: count ? offset + 1 : 0, to: offset + count })}</span>
         <IconButton
           label={t('db.nextPage')}
-          icon={<ChevronRight size={16} />}
+          icon={<ChevronRight className="size-(--icon)" />}
           disabled={count < PAGE || page.loading}
           onClick={() => setOffset(offset + PAGE)}
         />
         <IconButton
           label={t('caps.refresh')}
-          icon={<RefreshCw size={14} className={cn(page.loading && 'animate-spin')} />}
+          icon={<RefreshCw className={cn("size-(--icon)", page.loading && 'animate-spin')} />}
           onClick={() => void page.reload()}
         />
       </div>
@@ -457,7 +457,7 @@ export function QueryView({ sessionId, conn }: { sessionId: string; conn: DbConn
             <Button
               size="sm"
               variant="primary"
-              icon={<Play size={14} />}
+              icon={<Play className="size-(--icon)" />}
               busy={running}
               disabled={!text.trim()}
               onClick={() => void run()}
@@ -486,7 +486,7 @@ export function QueryView({ sessionId, conn }: { sessionId: string; conn: DbConn
               size="sm"
               variant="ghost"
               className="ml-auto"
-              icon={<History size={14} />}
+              icon={<History className="size-(--icon)" />}
               aria-pressed={showHistory}
               onClick={() => setShowHistory(!showHistory)}
             >
@@ -569,7 +569,7 @@ export function QueryView({ sessionId, conn }: { sessionId: string; conn: DbConn
             <span className="flex-1">{t('db.history')}</span>
             <IconButton
               label={t('db.clearHistory')}
-              icon={<Trash2 size={14} />}
+              icon={<Trash2 className="size-(--icon)" />}
               disabled={!history?.length}
               onClick={() =>
                 void dbApi

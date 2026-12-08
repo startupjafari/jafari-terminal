@@ -30,4 +30,6 @@ export const ui3ModulesEn: Record<keyof typeof ui3ModulesRu, string> = {
   'ui3.modules.tunnels.add': 'Add tunnel',
   'ui3.modules.tunnels.actions': 'Actions of tunnel «{name}»',
   'ui3.modules.tunnels.failed': 'The tunnel stopped with an error',
+  'ui3.modules.k8s.toolbar': 'Cluster: context, namespace, sudo',
+  'ui3.modules.k8s.listToolbar': '{kind}: search and refresh',
 };

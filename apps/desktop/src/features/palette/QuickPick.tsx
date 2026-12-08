@@ -90,7 +90,7 @@ export function QuickPick({
         >
           <DialogPrimitive.Title className="sr-only">{label}</DialogPrimitive.Title>
           <div className="flex items-center gap-2 border-b border-border px-3">
-            <Search size={16} className="shrink-0 text-muted-foreground" aria-hidden />
+            <Search className="size-(--icon) shrink-0 text-muted-foreground" aria-hidden />
             <input
               ref={input}
               role="combobox"

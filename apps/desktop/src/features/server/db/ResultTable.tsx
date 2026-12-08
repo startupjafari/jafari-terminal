@@ -113,13 +113,13 @@ export function ResultTable({
         <span className="ml-auto flex items-center gap-0.5">
           <IconButton
             label={t('db.copyTsv')}
-            icon={<Copy size={14} />}
+            icon={<Copy className="size-(--icon)" />}
             onClick={copy}
             disabled={rs.rows.length === 0}
           />
           <IconButton
             label={t('db.exportCsv')}
-            icon={<Download size={14} />}
+            icon={<Download className="size-(--icon)" />}
             onClick={() => void exportTo(rs, 'csv', exportName)}
             disabled={rs.rows.length === 0}
           />

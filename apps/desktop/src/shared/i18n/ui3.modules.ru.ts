@@ -30,4 +30,6 @@ export const ui3ModulesRu = {
   'ui3.modules.tunnels.add': 'Добавить туннель',
   'ui3.modules.tunnels.actions': 'Действия туннеля «{name}»',
   'ui3.modules.tunnels.failed': 'Туннель остановился с ошибкой',
+  'ui3.modules.k8s.toolbar': 'Кластер: контекст, пространство имён, sudo',
+  'ui3.modules.k8s.listToolbar': '{kind}: поиск и обновление',
 } as const;

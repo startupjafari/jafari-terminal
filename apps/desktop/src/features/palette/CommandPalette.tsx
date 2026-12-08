@@ -98,7 +98,7 @@ export function CommandPalette() {
         detail: `${h.username}@${h.host}:${h.port}`,
         group: 'Недавние',
         keywords: 'recent reconnect',
-        icon: <History size={16} />,
+        icon: <History className="size-(--icon)" />,
         run: () => connectProfile(pid),
       });
       if (seen.size >= 5) break;
@@ -111,7 +111,7 @@ export function CommandPalette() {
         group: a.group,
         hint: chordLabel(a.id),
         keywords: a.keywords,
-        icon: <Command size={16} />,
+        icon: <Command className="size-(--icon)" />,
         run: () => void runAction(a.action),
       });
     }
@@ -122,7 +122,7 @@ export function CommandPalette() {
         detail: `${p.username}@${p.host}${p.port === 22 ? '' : `:${p.port}`}`,
         group: 'Серверы',
         keywords: 'connect ssh server',
-        icon: <Server size={16} />,
+        icon: <Server className="size-(--icon)" />,
         run: () => connectProfile(p.id),
       });
     }
@@ -133,7 +133,7 @@ export function CommandPalette() {
         detail: s.command.split('\n')[0],
         group: 'Сниппеты',
         keywords: `snippet ${s.tags.join(' ')}`,
-        icon: <TextCursorInput size={16} />,
+        icon: <TextCursorInput className="size-(--icon)" />,
         run: (alt) => startSnippet(s, alt),
       });
     }
@@ -145,7 +145,7 @@ export function CommandPalette() {
         label: `${on ? 'Остановить' : 'Запустить'} туннель: ${t.name}`,
         group: 'Туннели',
         keywords: `tunnel ${on ? 'stop' : 'start'}`,
-        icon: <ArrowLeftRight size={16} />,
+        icon: <ArrowLeftRight className="size-(--icon)" />,
         run: () => void (on ? api.tunnelStop(t.id) : api.tunnelStart(t.id, null)).catch(fail),
       });
     }
@@ -155,7 +155,7 @@ export function CommandPalette() {
         label: `Открыть workspace: ${w.name}`,
         group: 'Workspaces',
         keywords: 'open workspace',
-        icon: <LayoutPanelLeft size={16} />,
+        icon: <LayoutPanelLeft className="size-(--icon)" />,
         run: async () => {
           try {
             const ws = await api.workspaceOpen(w.id);

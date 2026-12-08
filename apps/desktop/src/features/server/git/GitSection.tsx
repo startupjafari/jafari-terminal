@@ -193,7 +193,7 @@ export default function GitSection({ sessionId, tabId, compact }: SectionViewPro
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-        <GitBranchIcon size={16} aria-hidden className="text-muted-foreground" />
+        <GitBranchIcon aria-hidden className="size-(--icon) text-muted-foreground" />
         <Choice
           size="md"
           className="max-w-[32rem] min-w-48"
@@ -212,14 +212,14 @@ export default function GitSection({ sessionId, tabId, compact }: SectionViewPro
         />
         <IconButton
           label={t('git.search')}
-          icon={<RefreshCw size={16} className={cn(searching && 'animate-spin')} />}
+          icon={<RefreshCw className={cn("size-(--icon)", searching && 'animate-spin')} />}
           onClick={() => void discover()}
           disabled={searching}
         />
         {current?.added && (
           <IconButton
             label={t('git.forget')}
-            icon={<Trash2 size={16} />}
+            icon={<Trash2 className="size-(--icon)" />}
             onClick={() => void remove(current.path)}
           />
         )}
@@ -234,7 +234,7 @@ export default function GitSection({ sessionId, tabId, compact }: SectionViewPro
               className="w-64"
               spellCheck={false}
             />
-            <Button size="sm" type="submit" icon={<Plus size={16} />} disabled={!addPath.trim()}>
+            <Button size="sm" type="submit" icon={<Plus className="size-(--icon)" />} disabled={!addPath.trim()}>
               {t('git.add')}
             </Button>
           </form>
@@ -265,7 +265,7 @@ export default function GitSection({ sessionId, tabId, compact }: SectionViewPro
       ) : (
         <div className="flex flex-1 items-center justify-center p-6">
           <EmptyState
-            icon={<GitBranchIcon size={24} />}
+            icon={<GitBranchIcon />}
             title={searching ? t('git.searching') : t('git.noRepos')}
             description={searching ? undefined : t('git.noReposHint')}
           />
@@ -352,7 +352,7 @@ function RepoView({
     return (
       <div className="flex flex-1 items-center justify-center p-6">
         <EmptyState
-          icon={<AlertTriangle size={24} />}
+          icon={<AlertTriangle />}
           title={t('git.openFailed')}
           description={error}
           action={
@@ -396,7 +396,7 @@ function RepoView({
         <div className="ml-auto flex items-center gap-1">
           <Button
             size="sm"
-            icon={<RefreshCw size={14} />}
+            icon={<RefreshCw className="size-(--icon)" />}
             busy={busy}
             onClick={() =>
               void act((c) => gitApi.sync(sessionId, repo, 'fetch', null, c), 'git.fetched')
@@ -406,7 +406,7 @@ function RepoView({
           </Button>
           <Button
             size="sm"
-            icon={<ArrowDownToLine size={14} />}
+            icon={<ArrowDownToLine className="size-(--icon)" />}
             disabled={busy || !ov.upstream}
             title={ov.upstream ? undefined : t('git.noUpstream')}
             onClick={() =>
@@ -417,7 +417,7 @@ function RepoView({
           </Button>
           <Button
             size="sm"
-            icon={<ArrowUpFromLine size={14} />}
+            icon={<ArrowUpFromLine className="size-(--icon)" />}
             disabled={busy || !ov.branch || ov.remotes.length === 0}
             onClick={push}
           >
@@ -425,7 +425,7 @@ function RepoView({
           </Button>
           <IconButton
             label={t('caps.refresh')}
-            icon={<RefreshCw size={16} className={cn(loading && 'animate-spin')} />}
+            icon={<RefreshCw className={cn("size-(--icon)", loading && 'animate-spin')} />}
             onClick={() => void reload()}
           />
         </div>
@@ -1050,7 +1050,7 @@ function BranchesTab({
             <Checkbox checked={switchTo} onCheckedChange={(v) => setSwitchTo(v === true)} />
             {t('git.switchToIt')}
           </label>
-          <Button size="sm" type="submit" icon={<Plus size={14} />} disabled={busy || !name.trim()}>
+          <Button size="sm" type="submit" icon={<Plus className="size-(--icon)" />} disabled={busy || !name.trim()}>
             {t('git.create')}
           </Button>
         </form>
@@ -1159,7 +1159,7 @@ function StashTab({
             </Button>
             <IconButton
               label={t('git.stashDrop')}
-              icon={<Trash2 size={14} />}
+              icon={<Trash2 className="size-(--icon)" />}
               disabled={busy}
               onClick={() =>
                 void act(

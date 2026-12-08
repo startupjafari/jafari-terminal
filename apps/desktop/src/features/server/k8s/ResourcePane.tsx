@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react';
-import { CircleSlash, Inbox, RefreshCw, Search } from 'lucide-react';
+import { Inbox, RefreshCw, SearchX } from 'lucide-react';
 import type { K8sItems, K8sKind, K8sUsageRow } from '@jafari-terminal/shared-types';
 
 import type { CtxItem } from '../../../app/contextMenu';
-import { Button, IconButton } from '../../../components/Button';
+import { IconButton } from '../../../components/Button';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
-import { Input } from '../../../shared/ui/input';
-import { Skeleton } from '../../../shared/ui/skeleton';
+import { ErrorState } from '../../../shared/ui/error-state';
+import { LoadingState } from '../../../shared/ui/loading-state';
+import { SearchInput } from '../../../shared/ui/search-input';
+import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
 import { askPortForward, askReplicas, k8sActions } from './actions';
 import { k8sApi } from './api';
 import {
@@ -307,63 +309,47 @@ export function ResourcePane({
   };
 
   const toolbar = (
-    <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5">
-      <div className="relative w-56 max-w-full">
-        <Search
-          size={14}
-          aria-hidden
-          className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          aria-label={t('k8s.filter')}
-          placeholder={t('k8s.filter')}
-          className="h-(--control-sm) pl-7"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
-      </div>
-      <span className="text-xs text-muted-foreground tabular-nums">
+    <Toolbar label={t('ui3.modules.k8s.listToolbar', { kind: t(info.label) })}>
+      <SearchInput
+        aria-label={t('k8s.filter')}
+        placeholder={t('k8s.filter')}
+        className="w-56 min-w-32 shrink"
+        value={filter}
+        onValueChange={setFilter}
+      />
+      <span className="shrink-0 text-caption text-muted-foreground tabular-nums">
         {items ? t('k8s.count', { n: rows.length, total: items.items.length }) : ''}
       </span>
       {wantsTop && top.status === 'error' && (
-        <span className="truncate text-xs text-muted-foreground" title={top.error.detail}>
+        <span
+          className="min-w-0 truncate text-caption text-muted-foreground"
+          title={top.error.detail}
+        >
           {t('k8s.noUsage', { why: top.error.title })}
         </span>
       )}
-      <span className="flex-1" />
+      <ToolbarSpacer />
       <IconButton
         label={t('k8s.refresh')}
         busy={list.status === 'loading' && !!items}
-        icon={<RefreshCw size={16} />}
+        icon={<RefreshCw className="size-(--icon)" />}
         onClick={reload}
       />
-    </div>
+    </Toolbar>
   );
 
   let body;
   if (list.status === 'error' && !items) {
     body = (
-      <div className="flex min-h-0 flex-1 p-4">
-        <EmptyState
-          icon={<CircleSlash size={24} />}
-          title={list.error.title}
-          description={list.error.detail}
-          action={
-            <Button icon={<RefreshCw size={16} />} onClick={reload}>
-              {t('caps.retry')}
-            </Button>
-          }
-        />
-      </div>
+      <ErrorState
+        title={list.error.title}
+        message={list.error.detail}
+        onRetry={reload}
+        retryLabel={t('caps.retry')}
+      />
     );
   } else if (!items) {
-    body = (
-      <div className="flex min-h-0 flex-1 flex-col gap-2 p-3" aria-busy="true">
-        <Skeleton className="h-6" />
-        <Skeleton className="h-6" />
-        <Skeleton className="h-6" />
-      </div>
-    );
+    body = <LoadingState variant="rows" rows={4} />;
   } else {
     body = (
       <DataTable<Row>
@@ -377,6 +363,9 @@ export function ResourcePane({
         defaultSort={kind === 'events' ? { column: 'last', direction: 'asc' } : null}
         selected={selected}
         onSelectionChange={(sel) => setSelected(sel)}
+        // A failed refresh: a strip under the header, the rows stay.
+        error={list.status === 'error' ? `${list.error.title}: ${list.error.detail}` : null}
+        onRetry={reload}
         onActivate={(rs) => rs[0] && open(rs[0])}
         onDelete={(rs) => {
           const r = rs[0];
@@ -387,14 +376,16 @@ export function ResourcePane({
         contextMenu={menu}
         typeahead={rowName}
         empty={
-          <div className="flex flex-col items-center gap-2 p-8 text-sm text-muted-foreground">
-            <Inbox size={20} aria-hidden />
-            {filter
-              ? t('k8s.emptyFilter')
-              : info.namespaced && namespace
-                ? t('k8s.emptyIn', { ns: namespace })
-                : t('k8s.empty')}
-          </div>
+          filter ? (
+            <EmptyState icon={<SearchX />} title={t('k8s.emptyFilter')} />
+          ) : (
+            <EmptyState
+              icon={<Inbox />}
+              title={
+                info.namespaced && namespace ? t('k8s.emptyIn', { ns: namespace }) : t('k8s.empty')
+              }
+            />
+          )
         }
       />
     );
@@ -403,15 +394,6 @@ export function ResourcePane({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {toolbar}
-      {list.status === 'error' && items && (
-        <p
-          role="alert"
-          className="shrink-0 border-b border-warning/40 bg-warning/10 px-3 py-1 text-sm"
-          title={list.error.detail}
-        >
-          {list.error.title}: {list.error.detail}
-        </p>
-      )}
       <div
         className={cn(
           'flex min-h-0 flex-1 flex-col',

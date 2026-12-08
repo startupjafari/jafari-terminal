@@ -114,7 +114,7 @@ export default function DbSection({ sessionId, tabId, compact }: SectionViewProp
           <span className="flex-1 text-sm font-medium">{t('db.connections')}</span>
           <IconButton
             label={t('db.newConnection')}
-            icon={<Plus size={16} />}
+            icon={<Plus className="size-(--icon)" />}
             onClick={() => setForm({ existing: null })}
           />
         </div>
@@ -146,13 +146,13 @@ export default function DbSection({ sessionId, tabId, compact }: SectionViewProp
                 </button>
                 <IconButton
                   label={t('db.editConnection')}
-                  icon={<Pencil size={14} />}
+                  icon={<Pencil className="size-(--icon)" />}
                   className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                   onClick={() => setForm({ existing: c })}
                 />
                 <IconButton
                   label={t('db.delete')}
-                  icon={<Trash2 size={14} />}
+                  icon={<Trash2 className="size-(--icon)" />}
                   className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                   onClick={() => void remove(c)}
                 />
@@ -167,14 +167,14 @@ export default function DbSection({ sessionId, tabId, compact }: SectionViewProp
         ) : (
           <div className="flex flex-1 items-center justify-center p-6">
             <EmptyState
-              icon={<Database size={24} />}
+              icon={<Database />}
               title={list ? t('db.noConnections') : t('git.loading')}
               description={list ? t('db.noConnectionsHint') : undefined}
               action={
                 list ? (
                   <Button
                     size="sm"
-                    icon={<Plus size={16} />}
+                    icon={<Plus className="size-(--icon)" />}
                     onClick={() => setForm({ existing: null })}
                   >
                     {t('db.newConnection')}
@@ -268,7 +268,7 @@ function ConnectionView({ sessionId, conn }: { sessionId: string; conn: DbConnec
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1.5 text-sm">
-        <Database size={16} aria-hidden className="text-muted-foreground" />
+        <Database aria-hidden className="size-(--icon) text-muted-foreground" />
         <span className="font-medium">{conn.name}</span>
         <span className="min-w-0 truncate text-muted-foreground">
           {engineLabel(conn.engine)} · {where}
@@ -285,13 +285,13 @@ function ConnectionView({ sessionId, conn }: { sessionId: string; conn: DbConnec
         <span className="ml-auto flex items-center gap-2">
           {ping && (
             <span className="truncate text-caption text-muted-foreground" title={ping.version}>
-              <Zap size={12} className="inline text-success" aria-hidden />{' '}
+              <Zap className="size-(--icon-sm) inline text-success" aria-hidden />{' '}
               {ping.version.slice(0, 60)} · {ping.ms} мс
             </span>
           )}
           <IconButton
             label={t('db.test')}
-            icon={<RefreshCw size={16} className={cn(pinging && 'animate-spin')} />}
+            icon={<RefreshCw className={cn("size-(--icon)", pinging && 'animate-spin')} />}
             onClick={() => void test()}
           />
         </span>
