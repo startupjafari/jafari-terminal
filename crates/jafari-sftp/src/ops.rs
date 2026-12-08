@@ -999,10 +999,16 @@ mod tests {
     #[test]
     fn relative_paths_are_checked() {
         let fs = Fs::Local;
-        assert!(fs.join_rel("/tmp", "a/b").unwrap().ends_with("a/b"));
-        assert!(fs.join_rel("/tmp", "a/../b").is_err());
-        assert!(fs.join_rel("/tmp", "/etc").is_err());
-        assert_eq!(fs.join_rel("/tmp", "").unwrap(), "/tmp");
+        // An absolute local path on this OS (`/tmp` is not one on Windows).
+        let tmp = std::env::temp_dir();
+        let root = tmp.display().to_string();
+        let joined = fs.join_rel(&root, "a/b").unwrap();
+        assert!(std::path::Path::new(&joined).ends_with("a/b"), "{joined}");
+        assert!(fs.join_rel(&root, "a/../b").is_err());
+        assert!(fs.join_rel(&root, "/etc").is_err());
+        assert_eq!(fs.join_rel(&root, "").unwrap(), root);
+        // A relative root is refused.
+        assert!(fs.join_rel("relative", "a").is_err());
     }
 
     async fn tree(root: &std::path::Path, files: &[(&str, &str)]) {
