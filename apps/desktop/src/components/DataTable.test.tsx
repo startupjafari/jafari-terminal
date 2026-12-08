@@ -281,6 +281,30 @@ describe('DataTable', () => {
     expect(onActivate).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'r5' })]);
   });
 
+  it('Esc clears the selection and keeps the focused row; with nothing selected it passes on', () => {
+    const onSelectionChange = vi.fn();
+    const outer = vi.fn();
+    render(
+      <div onKeyDown={(e) => outer(e.key)}>
+        <Table rows={many(5)} onSelectionChange={onSelectionChange} />
+      </div>,
+    );
+    act(() => grid().focus());
+    key('ArrowDown');
+    key('ArrowDown', { shiftKey: true });
+    expect(selection()).toEqual(['r1', 'r2']);
+    key('Escape');
+    expect(selection()).toEqual([]);
+    expect(onSelectionChange).toHaveBeenLastCalledWith([], 'r2');
+    expect(grid().getAttribute('aria-activedescendant')).toBe(rowOf('r2').id);
+    expect(outer).not.toHaveBeenCalledWith('Escape');
+    // Nothing selected: Esc is the surrounding dialog's or panel's.
+    key('Escape');
+    expect(outer).toHaveBeenCalledWith('Escape');
+    key('ArrowDown');
+    expect(selection()).toEqual(['r3']);
+  });
+
   it('finds a row by typing its name', () => {
     const rows = [
       item('1', 'apple'),

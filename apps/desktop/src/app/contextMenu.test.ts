@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useToasts } from '../stores/toasts';
 import {
@@ -14,9 +14,13 @@ import {
   contextMenuHandlers,
   isContextMenuKey,
   menuText,
+  notePointerDown,
+  notePointerUp,
   showContextMenu,
+  usePageMenu,
   type CtxItem,
 } from './contextMenu';
+import { setOsForTesting } from './platform';
 
 vi.mock('@tauri-apps/api/menu', () => import('../test/nativeMenu'));
 
@@ -179,5 +183,38 @@ describe('opening', () => {
     const other = { ...key, key: 'Enter', shiftKey: false, preventDefault: vi.fn() };
     h.onKeyDown(other as never);
     expect(other.preventDefault).not.toHaveBeenCalled();
+  });
+});
+
+describe('page menus (Windows, Linux)', () => {
+  const items: CtxItem[] = [{ label: 'Открыть', action: noop }];
+
+  beforeEach(() => {
+    setOsForTesting('windows');
+    usePageMenu.setState({ menu: null });
+    notePointerUp();
+  });
+  afterEach(() => setOsForTesting(null));
+
+  it('opens at once after a click', async () => {
+    await showContextMenu(items, { x: 10, y: 20 });
+    expect(usePageMenu.getState().menu?.at).toEqual({ x: 10, y: 20 });
+  });
+
+  it('opened while the right button is held, it waits for the release', async () => {
+    // WebKitGTK fires contextmenu on the press: the release must not pick an item.
+    notePointerDown({ clientX: 10, clientY: 20, button: 2 });
+    await showContextMenu(items, { x: 10, y: 20 });
+    expect(usePageMenu.getState().menu).toBeNull();
+    notePointerUp();
+    expect(usePageMenu.getState().menu?.items).toBe(items);
+  });
+
+  it('a new press drops a menu still waiting for its release', async () => {
+    notePointerDown({ clientX: 10, clientY: 20, button: 2 });
+    await showContextMenu(items, { x: 10, y: 20 });
+    notePointerDown({ clientX: 30, clientY: 40, button: 0 });
+    notePointerUp();
+    expect(usePageMenu.getState().menu).toBeNull();
   });
 });

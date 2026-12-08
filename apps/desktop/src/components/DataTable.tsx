@@ -570,6 +570,14 @@ export function DataTable<T>({
         }
         return;
       }
+      case 'Escape': {
+        // Clears the selection (details panes shown for it close); focus stays on the row.
+        if (mod || e.shiftKey || selectedSet.size === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        commit([], focused, { keepAnchor: true });
+        return;
+      }
       case 'Delete':
       case 'Backspace': {
         // Delete everywhere; ⌘⌫ on a Mac (plain Backspace stays the consumer's).
