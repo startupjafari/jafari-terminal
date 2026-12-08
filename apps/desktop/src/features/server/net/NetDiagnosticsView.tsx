@@ -479,7 +479,7 @@ export function NetDiagnosticsView({
             !error && (
               <EmptyState
                 icon={<ToolIcon />}
-                title={t('net.diagEmpty')}
+                title={t('ui3.net.noResultYet')}
                 description={t('ui3.net.noAutoRun')}
               />
             )

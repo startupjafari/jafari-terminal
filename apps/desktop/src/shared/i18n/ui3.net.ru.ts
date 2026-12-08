@@ -48,6 +48,7 @@ export const ui3NetRu = {
   'ui3.net.historyTitle': 'История проверок',
   'ui3.net.running': '{target}: проверка выполняется ({where})…',
   'ui3.net.runFailed': 'Проверку выполнить не удалось',
+  'ui3.net.noResultYet': 'Проверок ещё не было',
   'ui3.net.noAutoRun':
     'Задайте параметры слева и нажмите «Проверить». Проверки сами не запускаются.',
   'ui3.net.openHttpHint': 'Открыть адрес в HTTP-клиенте (запрос не отправляется)',
