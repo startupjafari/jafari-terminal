@@ -1,3 +1,6 @@
+// ── ui3-ds ──
+import { ui3DsEn } from './ui3.ds.en';
+// ── end ui3-ds ──
 // ── st4a: net/http ──
 import { netEn } from './net';
 // ── end st4a ──
@@ -641,4 +644,7 @@ export const en: Record<MessageKey, string> = {
   // ── ui3-modules ──
   ...ui3ModulesEn,
   // ── end ui3-modules ──
+  // ── ui3-ds ──
+  ...ui3DsEn,
+  // ── end ui3-ds ──
 };
