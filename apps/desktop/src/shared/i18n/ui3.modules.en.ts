@@ -27,4 +27,7 @@ export const ui3ModulesEn: Record<keyof typeof ui3ModulesRu, string> = {
   'ui3.modules.auto.runbookToolbar': 'Actions of runbook «{name}»',
   'ui3.modules.auto.noRunbooksHereHint':
     'Create a runbook on the Automation page, or save a module action as a step.',
+  'ui3.modules.tunnels.add': 'Add tunnel',
+  'ui3.modules.tunnels.actions': 'Actions of tunnel «{name}»',
+  'ui3.modules.tunnels.failed': 'The tunnel stopped with an error',
 };

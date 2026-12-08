@@ -27,4 +27,7 @@ export const ui3ModulesRu = {
   'ui3.modules.auto.runbookToolbar': 'Действия сценария «{name}»',
   'ui3.modules.auto.noRunbooksHereHint':
     'Создайте сценарий на странице «Автоматизация» или сохраните действие модуля как шаг.',
+  'ui3.modules.tunnels.add': 'Добавить туннель',
+  'ui3.modules.tunnels.actions': 'Действия туннеля «{name}»',
+  'ui3.modules.tunnels.failed': 'Туннель остановился с ошибкой',
 } as const;
