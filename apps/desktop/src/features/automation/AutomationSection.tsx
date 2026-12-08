@@ -8,6 +8,7 @@ import { t } from '../../shared/i18n';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { ErrorState } from '../../shared/ui/error-state';
 import { LoadingState } from '../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../shared/ui/panel';
 import { useSessions } from '../../stores/sessions';
 import { useUi } from '../../stores/ui';
 import { toast } from '../../stores/toasts';
@@ -37,7 +38,8 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
     null,
   );
   const [selectedRun, setSelectedRun] = useState<string | null>(null);
-  const shown = runs.find((r) => r.id === selectedRun) ?? runs[0] ?? null;
+  // The run's details follow the selection (ADR-0035 §8): none selected — none shown.
+  const shown = runs.find((r) => r.id === selectedRun) ?? null;
 
   useEffect(() => {
     void load();
@@ -55,31 +57,46 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
 
   const openPage = () => useUi.getState().setView('automation');
 
-  if (!loaded) return <LoadingState variant="rows" className="p-(--content-pad)" />;
+  if (!loaded) {
+    return (
+      <PanelLayout>
+        <Panel className="flex-1">
+          <LoadingState variant="rows" />
+        </Panel>
+      </PanelLayout>
+    );
+  }
   if (error) {
     return (
-      <ErrorState
-        title={t('auto.loadFailed')}
-        message={describeError(error)}
-        onRetry={() => void load()}
-        retryLabel={t('auto.retry')}
-      />
+      <PanelLayout>
+        <Panel className="flex-1">
+          <ErrorState
+            title={t('auto.loadFailed')}
+            message={describeError(error)}
+            onRetry={() => void load()}
+            retryLabel={t('auto.retry')}
+          />
+        </Panel>
+      </PanelLayout>
     );
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-(--content-pad)">
-      <section aria-label={t('auto.tab.runbooks')} className="flex flex-col gap-2">
-        <div className="flex h-(--h-md) items-center gap-2">
-          <h2 className="text-heading">{t('auto.tab.runbooks')}</h2>
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={openPage}>
+    <PanelLayout className="overflow-y-auto">
+      <Panel
+        aria-label={t('auto.tab.runbooks')}
+        title={t('auto.tab.runbooks')}
+        actions={
+          <Button size="sm" onClick={openPage}>
             {t('auto.openPage')}
           </Button>
-        </div>
+        }
+        padded
+        className="shrink-0"
+      >
         {runbooks.length === 0 ? (
           <EmptyState
             fill={false}
-            bordered
             icon={<Workflow />}
             title={t('auto.noRunbooks')}
             description={t('ui3.modules.auto.noRunbooksHereHint')}
@@ -89,7 +106,7 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
             {runbooks.map((rb) => (
               <li
                 key={rb.id}
-                className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2"
+                className="flex items-center gap-2 rounded-lg border border-border px-3 py-2"
               >
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-medium">{rb.name}</span>
@@ -111,29 +128,34 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
             ))}
           </ul>
         )}
-      </section>
-      <section aria-label={t('auto.history')} className="flex flex-col gap-2">
-        <h2 className="flex h-(--h-md) items-center text-heading">{t('auto.history')}</h2>
+      </Panel>
+      {/* The runs table takes the full width (state, start, result); the selected
+          run's details follow under it, only while one is selected. */}
+      <Panel
+        aria-label={t('auto.history')}
+        title={t('auto.history')}
+        className={runs.length === 0 ? 'shrink-0' : 'h-80 shrink-0'}
+      >
         {runs.length === 0 ? (
-          <EmptyState fill={false} bordered icon={<History />} title={t('auto.noRuns')} />
+          <EmptyState fill={false} icon={<History />} title={t('auto.noRuns')} />
         ) : (
-          // The runs table takes the full width (its columns: state, start, result), the
-          // picked run follows under it.
-          <div className="flex flex-col gap-3">
-            <div className="flex h-64 min-w-0 flex-col overflow-hidden rounded-lg border border-border">
-              <RunsList
-                runs={runs}
-                selected={shown?.id ?? null}
-                onSelect={setSelectedRun}
-                tableId="automation.serverRuns"
-              />
-            </div>
-            {shown && profileId && (
-              <RunProgress run={shown} onRerun={rerun} profileId={profileId} />
-            )}
-          </div>
+          <RunsList
+            runs={runs}
+            selected={shown?.id ?? null}
+            onSelect={setSelectedRun}
+            tableId="automation.serverRuns"
+          />
         )}
-      </section>
+      </Panel>
+      {shown && profileId && (
+        <Panel
+          aria-label={t('auto.runOf', { name: shown.runbookName })}
+          padded
+          className="shrink-0"
+        >
+          <RunProgress run={shown} onRerun={rerun} profileId={profileId} />
+        </Panel>
+      )}
       {running && (
         <RunDialog
           runbook={running.rb}
@@ -146,6 +168,6 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
           }}
         />
       )}
-    </div>
+    </PanelLayout>
   );
 }

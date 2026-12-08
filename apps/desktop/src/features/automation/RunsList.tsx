@@ -128,7 +128,8 @@ export function RunsList({
 }: {
   runs: readonly AutoRun[];
   selected: string | null;
-  onSelect: (id: string) => void;
+  /** The picked run, or `null` when the selection is cleared (Ctrl+click). */
+  onSelect: (id: string | null) => void;
   filterText?: string;
   tableId?: string;
   className?: string;
@@ -145,10 +146,9 @@ export function RunsList({
       defaultSort={NEWEST_FIRST}
       selected={ids}
       focused={selected}
-      onSelectionChange={(next, focus) => {
-        const id = focus ?? next[0];
-        if (id) onSelect(id);
-      }}
+      onSelectionChange={(next, focus) =>
+        onSelect(next.length === 0 ? null : focus && next.includes(focus) ? focus : next[0]!)
+      }
       typeahead={(r) => r.runbookName}
       filterText={filterText}
       empty={<EmptyState icon={<History />} title={t('auto.noRuns')} />}
