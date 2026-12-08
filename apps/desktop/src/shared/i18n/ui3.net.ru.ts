@@ -68,6 +68,10 @@ export const ui3NetRu = {
   'ui3.net.pingTable': 'Ответы ping',
   'ui3.net.traceTable': 'Узлы трассировки',
   'ui3.net.dnsTable': 'Записи DNS',
+  'ui3.net.diag.clearHistoryQ': 'Очистить историю проверок?',
+  'ui3.net.diag.clearHistoryMsg':
+    'Будут удалены все записи истории проверок ({n}). Отменить это нельзя.',
+  'ui3.net.diag.clearHistory': 'Очистить',
 
   // HTTP-клиент (ТЗ §28)
   'ui3.net.http.toolbar': 'Запрос',

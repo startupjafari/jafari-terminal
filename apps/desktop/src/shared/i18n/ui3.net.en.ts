@@ -66,6 +66,10 @@ export const ui3NetEn: Record<keyof typeof ui3NetRu, string> = {
   'ui3.net.pingTable': 'Ping replies',
   'ui3.net.traceTable': 'Trace hops',
   'ui3.net.dnsTable': 'DNS records',
+  'ui3.net.diag.clearHistoryQ': 'Clear the check history?',
+  'ui3.net.diag.clearHistoryMsg':
+    'Every entry of the check history will be deleted ({n}). This cannot be undone.',
+  'ui3.net.diag.clearHistory': 'Clear',
 
   'ui3.net.http.toolbar': 'Request',
   'ui3.net.http.search': 'Search requests',

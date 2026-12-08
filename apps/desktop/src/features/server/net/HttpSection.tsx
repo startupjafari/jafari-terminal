@@ -30,11 +30,12 @@ import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { Input } from '../../../shared/ui/input';
 import { LoadingState } from '../../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
 import { SplitPane } from '../../../shared/ui/split-pane';
 import { Textarea } from '../../../shared/ui/textarea';
-import { Toolbar, ToolbarActions, type ToolbarAction } from '../../../shared/ui/toolbar';
+import { ToolbarActions, type ToolbarAction } from '../../../shared/ui/toolbar';
 import { toast } from '../../../stores/toasts';
 import { useCapabilities } from '../capabilities';
 import type { SectionViewProps } from '../sections';
@@ -201,12 +202,23 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
   };
 
   const sidebar = (
-    <aside
+    <Panel
       aria-label={t('http.sidebar')}
-      className={cn(
-        'flex min-h-0 flex-col gap-2 p-2',
-        compact ? 'max-h-64 border-b border-border' : 'h-full',
-      )}
+      className={compact ? 'max-h-64 shrink-0' : 'flex-1'}
+      bodyClassName="gap-2 p-2"
+      footer={
+        side === 'history' && history.length > 0 ? (
+          <Button
+            size="sm"
+            variant="danger"
+            className="ml-auto"
+            icon={<Trash2 className="size-(--icon-sm)" />}
+            onClick={() => void clearHistory()}
+          >
+            {t('http.historyClear')}
+          </Button>
+        ) : undefined
+      }
     >
       <SearchInput
         size="sm"
@@ -320,44 +332,16 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
                   }
                 />
               ))}
-              <Button
-                size="sm"
-                variant="ghost"
-                className="mt-1"
-                icon={<Trash2 className="size-(--icon-sm)" />}
-                onClick={() => void clearHistory()}
-              >
-                {t('http.historyClear')}
-              </Button>
             </>
           ))}
       </div>
-    </aside>
+    </Panel>
   );
 
+  // Request panel header (ADR-0035 §8): «Отправить» is the primary in the URL row;
+  // Save is secondary with text; New / Import / Export and the collections toggle are
+  // tertiary icons (into «…» when narrow).
   const actions: ToolbarAction[] = [
-    {
-      id: 'new',
-      label: t('http.new'),
-      icon: <FilePlus2 className="size-(--icon)" />,
-      variant: 'ghost',
-      onSelect: () => open(emptySpec(), null),
-    },
-    {
-      id: 'import',
-      label: t('http.import'),
-      icon: <ClipboardPaste className="size-(--icon)" />,
-      variant: 'ghost',
-      onSelect: () => setDialog('import'),
-    },
-    {
-      id: 'export',
-      label: t('http.export'),
-      icon: <Copy className="size-(--icon)" />,
-      variant: 'ghost',
-      disabled: !spec.url.trim(),
-      onSelect: () => setDialog('export'),
-    },
     {
       id: 'save',
       label: t('http.save'),
@@ -366,10 +350,52 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
       disabled: !spec.url.trim(),
       onSelect: () => setDialog('save'),
     },
+    {
+      id: 'new',
+      label: t('http.new'),
+      icon: <FilePlus2 className="size-(--icon)" />,
+      variant: 'ghost',
+      iconOnly: true,
+      onSelect: () => open(emptySpec(), null),
+    },
+    {
+      id: 'import',
+      label: t('http.import'),
+      icon: <ClipboardPaste className="size-(--icon)" />,
+      variant: 'ghost',
+      iconOnly: true,
+      onSelect: () => setDialog('import'),
+    },
+    {
+      id: 'export',
+      label: t('http.export'),
+      icon: <Copy className="size-(--icon)" />,
+      variant: 'ghost',
+      iconOnly: true,
+      disabled: !spec.url.trim(),
+      onSelect: () => setDialog('export'),
+    },
+    {
+      id: 'side',
+      label: showSide ? t('http.hideSidebar') : t('http.showSidebar'),
+      icon: <PanelLeft className="size-(--icon)" />,
+      variant: 'ghost',
+      iconOnly: true,
+      pressed: showSide,
+      separatorBefore: true,
+      onSelect: () => setShowSide((v) => !v),
+    },
   ];
 
   const response = (
-    <section aria-label={t('http.response')} className="flex min-h-0 flex-1 flex-col p-3">
+    <Panel
+      aria-label={t('http.response')}
+      title={t('http.response')}
+      className={compact ? 'min-h-80 shrink-0' : 'flex-1'}
+      padded
+      scroll
+      bodyClassName="gap-2"
+    >
       {sending ? (
         <LoadingState
           variant="block"
@@ -402,144 +428,138 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
           )}
         </>
       )}
-    </section>
+    </Panel>
   );
 
-  const main = (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-      <Toolbar label={t('ui3.net.http.toolbar')}>
-        <IconButton
-          label={showSide ? t('http.hideSidebar') : t('http.showSidebar')}
-          icon={<PanelLeft className="size-(--icon)" />}
-          pressed={showSide}
-          onClick={() => setShowSide((v) => !v)}
+  const urlBar = (
+    <form className="flex flex-col gap-1.5 px-(--pad-x) py-2" onSubmit={(e) => void send(e)}>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Choice<HttpMethod>
+          label={t('http.method')}
+          size="md"
+          className="w-28 font-mono"
+          value={spec.method}
+          onChange={(method) => setSpec({ ...spec, method })}
+          options={METHODS.map((m) => ({ value: m, label: m }))}
         />
-        <span
-          className="max-w-1/2 min-w-0 shrink truncate text-heading"
-          title={draft.savedId ? draft.savedName : undefined}
+        <Input
+          size="md"
+          className="min-w-48 flex-1 basis-64 font-mono"
+          value={spec.url}
+          placeholder="https://api.example.com/v1/items"
+          aria-label={t('http.url')}
+          spellCheck={false}
+          autoCapitalize="off"
+          onChange={(e) => setSpec({ ...spec, url: e.target.value })}
+        />
+        <SourcePicker
+          className="w-48"
+          value={draft.source}
+          serverName={serverName}
+          onChange={(source) => patch(tabId, { source })}
+        />
+        <Button
+          type="submit"
+          variant="primary"
+          icon={<Send className="size-(--icon)" />}
+          busy={sending}
+          disabled={sending || !spec.url.trim() || !!serverBlocked}
         >
+          {t('http.send')}
+        </Button>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
+        <span>{t('ui3.net.http.sentFrom')}</span>
+        <SourceBadge source={draft.source} server={serverName} />
+        {!spec.verifyTls && <span className="text-warning">{t('ui3.net.http.tlsOff')}</span>}
+        {serverBlocked ? (
+          <span className="text-warning">
+            {caps && !caps.posix ? t('reason.notPosix') : t('net.toolMissing', { tool: 'curl' })}
+          </span>
+        ) : (
+          draft.source === 'server' && <span className="min-w-0">{t('http.serverHint')}</span>
+        )}
+      </div>
+    </form>
+  );
+
+  const request = (
+    <Panel
+      aria-label={t('ui3.net.http.toolbar')}
+      className={compact ? 'shrink-0' : 'flex-1'}
+      title={
+        <span title={draft.savedId ? draft.savedName : undefined}>
           {draft.savedId ? draft.savedName : t('http.newRequest')}
         </span>
-        {savedEntry?.collection && (
-          <span className="hidden shrink-0 truncate text-caption text-muted-foreground lg:inline">
-            {savedEntry.collection}
-          </span>
-        )}
-        <ToolbarActions align="end" actions={actions} />
-      </Toolbar>
+      }
+      description={savedEntry?.collection || undefined}
+      actions={<ToolbarActions align="end" actions={actions} />}
+      toolbar={urlBar}
+      padded
+      scroll={!compact}
+    >
+      <HttpRequestEditor
+        spec={spec}
+        onChange={setSpec}
+        source={draft.source}
+        hasStoredSecrets={!!savedEntry?.hasSecrets}
+      />
+    </Panel>
+  );
 
-      <form
-        className="flex shrink-0 flex-col gap-1.5 border-b border-border px-(--pad-x) py-2"
-        onSubmit={(e) => void send(e)}
-      >
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Choice<HttpMethod>
-            label={t('http.method')}
-            size="md"
-            className="w-28 font-mono"
-            value={spec.method}
-            onChange={(method) => setSpec({ ...spec, method })}
-            options={METHODS.map((m) => ({ value: m, label: m }))}
-          />
-          <Input
-            size="md"
-            className="min-w-48 flex-1 basis-64 font-mono"
-            value={spec.url}
-            placeholder="https://api.example.com/v1/items"
-            aria-label={t('http.url')}
-            spellCheck={false}
-            autoCapitalize="off"
-            onChange={(e) => setSpec({ ...spec, url: e.target.value })}
-          />
-          <SourcePicker
-            className="w-48"
-            value={draft.source}
-            serverName={serverName}
-            onChange={(source) => patch(tabId, { source })}
-          />
-          <Button
-            type="submit"
-            variant="primary"
-            icon={<Send className="size-(--icon)" />}
-            busy={sending}
-            disabled={sending || !spec.url.trim() || !!serverBlocked}
-          >
-            {t('http.send')}
-          </Button>
-        </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
-          <span>{t('ui3.net.http.sentFrom')}</span>
-          <SourceBadge source={draft.source} server={serverName} />
-          {!spec.verifyTls && <span className="text-warning">{t('ui3.net.http.tlsOff')}</span>}
-          {serverBlocked ? (
-            <span className="text-warning">
-              {caps && !caps.posix ? t('reason.notPosix') : t('net.toolMissing', { tool: 'curl' })}
-            </span>
-          ) : (
-            draft.source === 'server' && <span className="min-w-0">{t('http.serverHint')}</span>
-          )}
-        </div>
-      </form>
-
-      {compact ? (
-        <div className="min-h-0 flex-1 overflow-auto">
-          <div className="p-3">
-            <HttpRequestEditor
-              spec={spec}
-              onChange={setSpec}
-              source={draft.source}
-              hasStoredSecrets={!!savedEntry?.hasSecrets}
-            />
-          </div>
-          <div className="border-t border-border">{response}</div>
-        </div>
-      ) : (
-        <SplitPane
-          direction="vertical"
-          id="net.http.request"
-          defaultSize={260}
-          minSize={120}
-          minOtherSize={160}
-          label={t('ui3.net.http.splitLabel')}
-          className="min-h-0 flex-1"
-          firstClassName="flex flex-col"
-          secondClassName="flex flex-col border-t border-border"
-        >
-          <div className="min-h-0 flex-1 overflow-auto p-3">
-            <HttpRequestEditor
-              spec={spec}
-              onChange={setSpec}
-              source={draft.source}
-              hasStoredSecrets={!!savedEntry?.hasSecrets}
-            />
-          </div>
-          <div className="flex min-h-0 flex-1 flex-col overflow-auto">{response}</div>
-        </SplitPane>
-      )}
-    </div>
+  const main = compact ? (
+    <>
+      {request}
+      {response}
+    </>
+  ) : (
+    <SplitPane
+      direction="vertical"
+      gap
+      id="net.http.request"
+      defaultSize={360}
+      minSize={200}
+      minOtherSize={160}
+      label={t('ui3.net.http.splitLabel')}
+      className="min-h-0 flex-1"
+      firstClassName="flex flex-col"
+      secondClassName="flex flex-col"
+    >
+      {request}
+      {response}
+    </SplitPane>
   );
 
   return (
-    <div className={cn('flex h-full min-h-0 flex-1', compact ? 'flex-col' : 'flex-row')}>
-      {showSide && compact && sidebar}
-      {showSide && !compact ? (
-        <SplitPane
-          direction="horizontal"
-          id="net.http.sidebar"
-          defaultSize={256}
-          minSize={200}
-          maxSize={420}
-          minOtherSize={420}
-          label={t('ui3.net.http.sidebarResize')}
-          className="min-h-0 flex-1"
-          firstClassName="flex flex-col border-r border-border"
-          secondClassName="flex flex-col"
-        >
-          {sidebar}
+    <>
+      {compact ? (
+        <PanelLayout className="overflow-y-auto">
+          {showSide && sidebar}
           {main}
-        </SplitPane>
+        </PanelLayout>
       ) : (
-        main
+        <PanelLayout>
+          {showSide ? (
+            <SplitPane
+              direction="horizontal"
+              gap
+              id="net.http.sidebar"
+              defaultSize={256}
+              minSize={200}
+              maxSize={420}
+              minOtherSize={420}
+              label={t('ui3.net.http.sidebarResize')}
+              className="min-h-0 flex-1"
+              firstClassName="flex flex-col"
+              secondClassName="flex flex-col"
+            >
+              {sidebar}
+              {main}
+            </SplitPane>
+          ) : (
+            main
+          )}
+        </PanelLayout>
       )}
 
       <ImportDialog
@@ -564,7 +584,7 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
           savedLoader.reload();
         }}
       />
-    </div>
+    </>
   );
 }
 

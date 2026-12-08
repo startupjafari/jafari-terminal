@@ -10,7 +10,8 @@ import { Badge } from '../../../shared/ui/badge';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
-import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
+import { Toolbar } from '../../../shared/ui/toolbar';
 import { toast } from '../../../stores/toasts';
 import { DASH } from '../../metrics/format';
 import { SudoControl, useSudo } from '../sudo';
@@ -220,7 +221,14 @@ export function NetPortsView({
   const hidden = !!data?.processesHidden;
   const cols = useMemo(() => columns(hidden), [hidden]);
 
-  if (error && !data) return <LoadError error={error} onRetry={() => reload()} />;
+  if (error && !data)
+    return (
+      <PanelLayout>
+        <Panel className="flex-1">
+          <LoadError error={error} onRetry={() => reload()} />
+        </Panel>
+      </PanelLayout>
+    );
 
   const copy = (text: string) =>
     void navigator.clipboard.writeText(text).then(
@@ -229,130 +237,157 @@ export function NetPortsView({
     );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar label={t('net.tab.ports')}>
-        <SegmentedTabs<PortFilter>
-          compact
-          aria-label={t('net.ports.scope')}
-          value={kind}
-          onChange={setKind}
-          items={[
-            { value: 'listening', label: t('ui3.net.ports.listening') },
-            { value: 'established', label: t('ui3.net.ports.established') },
-            { value: 'all', label: t('ui3.net.ports.all') },
-          ]}
-        />
-        <SearchInput
-          value={query}
-          onValueChange={setQuery}
-          placeholder={t('net.ports.filter')}
-          className="w-56 shrink"
-        />
-        <ToolbarSpacer />
-        <span className="shrink-0" title={t('net.ports.sudoHint')}>
-          <SudoControl sudo={sudo} />
-        </span>
-        <IconButton
-          label={t('net.refresh')}
-          icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
-          onClick={() => reload()}
-          disabled={loading}
-        />
-      </Toolbar>
-      {data && data.tool !== 'none' && (
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-(--pad-x) py-1.5 text-caption text-muted-foreground">
-          <span>
-            {t('net.ports.count', { n: rows.length, total: data.sockets.length, tool: data.tool })}
-          </span>
-          {data.truncated && <span className="text-warning">{t('net.ports.truncated')}</span>}
-          {hidden && (
-            <span className="flex items-center gap-1">
-              <Lock className="size-(--icon-sm)" aria-hidden />
-              {t('net.ports.hidden')} · {t('ui3.net.ports.sudoTip')}
+    <PanelLayout>
+      <Panel
+        className="flex-1"
+        aria-label={t('net.tab.ports')}
+        title={t('net.tab.ports')}
+        description={
+          data && data.tool !== 'none'
+            ? t('net.ports.count', { n: rows.length, total: data.sockets.length, tool: data.tool })
+            : undefined
+        }
+        actions={
+          <>
+            <span className="shrink-0" title={t('net.ports.sudoHint')}>
+              <SudoControl sudo={sudo} />
             </span>
-          )}
-          <span className="ml-auto">{t('ui3.net.ports.allIfaceNote')}</span>
-        </div>
-      )}
-      {data?.tool === 'none' ? (
-        <EmptyState
-          icon={<CircleSlash />}
-          title={t('net.missingTitle')}
-          description={t('net.ports.noTool')}
-        />
-      ) : (
-        <DataTable<NetSocket>
-          label={t('net.tab.ports')}
-          tableId="net-ports"
-          className="min-h-0 flex-1 border-t border-border"
-          rows={rows}
-          columns={cols}
-          getRowId={rowId}
-          loading={loading}
-          error={error && data ? t('net.refreshFailed') : null}
-          onRetry={() => reload()}
-          defaultSort={{ column: 'port', direction: 'asc' }}
-          contextMenu={(rs) => {
-            const s = rs[0];
-            if (!s) return [];
-            const local = endpoint(s.localAddress, s.localPort);
-            return [
-              { label: t('net.ports.copyLocal'), action: () => copy(local) },
-              s.remotePort !== null && {
-                label: t('net.ports.copyRemote'),
-                action: () => copy(endpoint(s.remoteAddress, s.remotePort)),
-              },
-              s.processes.length > 0 && {
-                label: t('net.ports.copyPid'),
-                action: () => copy(s.processes.map((p) => p.pid).join(' ')),
-              },
-              // ── s7a: links ── socket → its process; port → the firewall rules
-              ...(tabId
-                ? [
-                    'separator' as const,
-                    ...s.processes.map((p) =>
-                      linkItem(
-                        tabId,
-                        sessionId,
-                        { section: 'processes', pid: p.pid },
-                        t('links.openProcessNamed', { pid: p.pid, name: p.name }),
-                      ),
-                    ),
-                    s.localPort !== null &&
-                      linkItem(
-                        tabId,
-                        sessionId,
-                        { section: 'firewall', port: s.localPort },
-                        t('links.openFirewall', { port: s.localPort }),
-                      ),
-                    'separator' as const,
-                  ]
-                : []),
-              // ── end s7a ──
-              onCheckPort &&
-                s.protocol === 'tcp' &&
-                s.localPort !== null && {
-                  label: t('net.ports.check'),
-                  action: () => {
-                    const host =
-                      bindScope(s.localAddress) === 'all'
-                        ? s.ipv6
-                          ? '::1'
-                          : '127.0.0.1'
-                        : s.localAddress.split('%')[0]!;
-                    onCheckPort(host, s.localPort!);
-                  },
-                },
-            ];
-          }}
-          empty={
-            <EmptyState
-              fill={false}
-              title={query ? t('ui3.net.ports.noMatch') : t('net.ports.empty')}
+            <IconButton
+              label={t('net.refresh')}
+              icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
+              onClick={() => reload()}
+              disabled={loading}
             />
-          }
-        />
-      )}
-    </div>
+          </>
+        }
+        toolbar={
+          <Toolbar label={t('net.tab.ports')} bordered={false}>
+            <SegmentedTabs<PortFilter>
+              compact
+              aria-label={t('net.ports.scope')}
+              value={kind}
+              onChange={setKind}
+              items={[
+                { value: 'listening', label: t('ui3.net.ports.listening') },
+                { value: 'established', label: t('ui3.net.ports.established') },
+                { value: 'all', label: t('ui3.net.ports.all') },
+              ]}
+            />
+            <SearchInput
+              size="sm"
+              value={query}
+              onValueChange={setQuery}
+              placeholder={t('net.ports.filter')}
+              className="w-56 shrink"
+            />
+          </Toolbar>
+        }
+        footer={
+          data && data.tool !== 'none' ? (
+            <>
+              {data.truncated && (
+                <span className="min-w-0 truncate text-warning" title={t('net.ports.truncated')}>
+                  {t('net.ports.truncated')}
+                </span>
+              )}
+              {hidden && (
+                <span
+                  className="flex min-w-0 items-center gap-1"
+                  title={`${t('net.ports.hidden')} · ${t('ui3.net.ports.sudoTip')}`}
+                >
+                  <Lock className="size-(--icon-sm) shrink-0" aria-hidden />
+                  <span className="truncate">
+                    {t('net.ports.hidden')} · {t('ui3.net.ports.sudoTip')}
+                  </span>
+                </span>
+              )}
+              <span className="ml-auto min-w-0 truncate" title={t('ui3.net.ports.allIfaceNote')}>
+                {t('ui3.net.ports.allIfaceNote')}
+              </span>
+            </>
+          ) : undefined
+        }
+      >
+        {data?.tool === 'none' ? (
+          <EmptyState
+            icon={<CircleSlash />}
+            title={t('net.missingTitle')}
+            description={t('net.ports.noTool')}
+          />
+        ) : (
+          <DataTable<NetSocket>
+            label={t('net.tab.ports')}
+            tableId="net-ports"
+            className="min-h-0 flex-1"
+            rows={rows}
+            columns={cols}
+            getRowId={rowId}
+            loading={loading}
+            error={error && data ? t('net.refreshFailed') : null}
+            onRetry={() => reload()}
+            defaultSort={{ column: 'port', direction: 'asc' }}
+            contextMenu={(rs) => {
+              const s = rs[0];
+              if (!s) return [];
+              const local = endpoint(s.localAddress, s.localPort);
+              return [
+                { label: t('net.ports.copyLocal'), action: () => copy(local) },
+                s.remotePort !== null && {
+                  label: t('net.ports.copyRemote'),
+                  action: () => copy(endpoint(s.remoteAddress, s.remotePort)),
+                },
+                s.processes.length > 0 && {
+                  label: t('net.ports.copyPid'),
+                  action: () => copy(s.processes.map((p) => p.pid).join(' ')),
+                },
+                // ── s7a: links ── socket → its process; port → the firewall rules
+                ...(tabId
+                  ? [
+                      'separator' as const,
+                      ...s.processes.map((p) =>
+                        linkItem(
+                          tabId,
+                          sessionId,
+                          { section: 'processes', pid: p.pid },
+                          t('links.openProcessNamed', { pid: p.pid, name: p.name }),
+                        ),
+                      ),
+                      s.localPort !== null &&
+                        linkItem(
+                          tabId,
+                          sessionId,
+                          { section: 'firewall', port: s.localPort },
+                          t('links.openFirewall', { port: s.localPort }),
+                        ),
+                      'separator' as const,
+                    ]
+                  : []),
+                // ── end s7a ──
+                onCheckPort &&
+                  s.protocol === 'tcp' &&
+                  s.localPort !== null && {
+                    label: t('net.ports.check'),
+                    action: () => {
+                      const host =
+                        bindScope(s.localAddress) === 'all'
+                          ? s.ipv6
+                            ? '::1'
+                            : '127.0.0.1'
+                          : s.localAddress.split('%')[0]!;
+                      onCheckPort(host, s.localPort!);
+                    },
+                  },
+              ];
+            }}
+            empty={
+              <EmptyState
+                fill={false}
+                title={query ? t('ui3.net.ports.noMatch') : t('net.ports.empty')}
+              />
+            }
+          />
+        )}
+      </Panel>
+    </PanelLayout>
   );
 }

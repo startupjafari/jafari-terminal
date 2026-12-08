@@ -17,11 +17,11 @@ import { Badge } from '../../../shared/ui/badge';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { LoadingState } from '../../../shared/ui/loading-state';
 import { SearchInput } from '../../../shared/ui/search-input';
-import { SectionPanel } from '../../../shared/ui/section-panel';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
 import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
 import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
-import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
+import { Toolbar } from '../../../shared/ui/toolbar';
 import { DASH, bytes, rate } from '../../metrics/format';
 import { netApi } from './api';
 import { trafficRates } from './model';
@@ -377,7 +377,14 @@ export function NetOverviewView({ sessionId, compact }: { sessionId: string; com
     [data, family],
   );
 
-  if (error && !data) return <LoadError error={error} onRetry={() => reload()} />;
+  if (error && !data)
+    return (
+      <PanelLayout>
+        <Panel className="flex-1">
+          <LoadError error={error} onRetry={() => reload()} />
+        </Panel>
+      </PanelLayout>
+    );
 
   const virtualCount = data ? data.interfaces.filter((i) => i.virtual && !i.loopback).length : 0;
   const v4 = data?.routes.filter((r) => r.family === 4).length ?? 0;
@@ -389,138 +396,137 @@ export function NetOverviewView({ sessionId, compact }: { sessionId: string; com
       : data.dns.nameservers.map((s) => ({ server: s, link: null as string | null }));
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar label={t('net.tab.overview')}>
-        <span
-          className={cn(
-            'min-w-0 truncate text-caption',
-            trafficError ? 'text-destructive' : 'text-muted-foreground',
-          )}
-          title={trafficError ?? undefined}
-        >
-          {trafficError
-            ? t('net.trafficFailed', { error: trafficError })
-            : t('net.trafficEvery', { s: every / 1000 })}
-        </span>
-        <ToolbarSpacer />
-        {virtualCount > 0 && (
-          <label className="flex shrink-0 items-center gap-2 text-caption text-muted-foreground">
-            {t('net.showVirtual', { n: virtualCount })}
-            <ToggleSwitch checked={showVirtual} onChange={setShowVirtual} />
-          </label>
-        )}
-        <IconButton
-          label={t('net.refresh')}
-          icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
-          onClick={() => reload()}
-          disabled={loading}
-        />
-      </Toolbar>
-
-      <div className="min-h-0 flex-1 overflow-auto p-3">
-        {error && data && (
-          <p role="alert" className="mb-2 text-caption text-destructive">
-            {t('net.refreshFailed')}
-          </p>
-        )}
-        <div className="flex flex-col gap-3">
-          <SectionPanel
-            title={t('net.interfaces', { n: ifRows.length })}
-            subtitle={t('net.interfacesHint')}
-            bodyClassName="p-0"
-          >
-            <DataTable<IfRow>
-              label={t('ui3.net.interfacesTable')}
-              tableId="net-interfaces"
-              rows={ifRows}
-              columns={ifCols}
-              getRowId={ifRowId}
-              loading={!data}
-              empty={<EmptyState fill={false} title={t('net.noInterfaces')} />}
-              className="max-h-96 [--dt-bg:var(--card)]"
-            />
-          </SectionPanel>
-
-          <div
-            className={cn(
-              'grid gap-3',
-              !compact && 'xl:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]',
+    // Panels (ADR-0035 §8): interfaces on top, routes and DNS under them; the
+    // area scrolls, each table keeps its header in view within its own panel.
+    <PanelLayout className="overflow-y-auto">
+      <Panel
+        className="shrink-0"
+        aria-label={t('ui3.net.interfacesTable')}
+        title={t('net.interfaces', { n: ifRows.length })}
+        description={t('net.interfacesHint')}
+        actions={
+          <>
+            {virtualCount > 0 && (
+              <label className="flex shrink-0 items-center gap-2 text-caption text-muted-foreground">
+                {t('net.showVirtual', { n: virtualCount })}
+                <ToggleSwitch checked={showVirtual} onChange={setShowVirtual} />
+              </label>
             )}
-          >
-            <SectionPanel
-              title={t('net.routes', { n: routes.length })}
-              subtitle={data && !data.iproute ? t('net.routesFallback') : t('net.routesHint')}
-              bodyClassName="p-0"
-              actions={
-                <div className="flex shrink-0 items-center gap-2">
-                  <SearchInput
-                    size="sm"
-                    value={routeQuery}
-                    onValueChange={setRouteQuery}
-                    placeholder={t('ui3.net.routeFilter')}
-                    className="w-44"
-                  />
-                  <SegmentedTabs<Family>
-                    compact
-                    aria-label={t('ui3.net.family')}
-                    value={family}
-                    onChange={setFamily}
-                    items={[
-                      { value: 'all', label: t('ui3.net.familyAll'), count: v4 + v6 },
-                      { value: '4', label: 'IPv4', count: v4 },
-                      { value: '6', label: 'IPv6', count: v6 },
-                    ]}
-                  />
-                </div>
-              }
+            <IconButton
+              label={t('net.refresh')}
+              icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
+              onClick={() => reload()}
+              disabled={loading}
+            />
+          </>
+        }
+        footer={
+          <>
+            <span
+              className={cn('min-w-0 truncate', trafficError && 'text-destructive')}
+              title={trafficError ?? undefined}
             >
-              <DataTable<NetRoute>
-                label={t('ui3.net.routesTable')}
-                tableId="net-routes"
-                rows={routes}
-                columns={routeCols}
-                getRowId={routeRowId}
-                filterText={routeQuery}
-                loading={!data}
-                empty={<EmptyState fill={false} title={t('net.noRoutes')} />}
-                className="max-h-96 [--dt-bg:var(--card)]"
-              />
-            </SectionPanel>
+              {trafficError
+                ? t('net.trafficFailed', { error: trafficError })
+                : t('net.trafficEvery', { s: every / 1000 })}
+            </span>
+            {error && data && (
+              <span role="alert" className="ml-auto min-w-0 truncate text-destructive">
+                {t('net.refreshFailed')}
+              </span>
+            )}
+          </>
+        }
+      >
+        <DataTable<IfRow>
+          label={t('ui3.net.interfacesTable')}
+          tableId="net-interfaces"
+          rows={ifRows}
+          columns={ifCols}
+          getRowId={ifRowId}
+          loading={!data}
+          empty={<EmptyState fill={false} title={t('net.noInterfaces')} />}
+          className="max-h-96"
+        />
+      </Panel>
 
-            <SectionPanel
-              title={t('net.dns')}
-              subtitle={data?.dns.stub ? t('net.dnsStub') : t('net.dnsHint')}
-            >
-              {!data ? (
-                <LoadingState variant="rows" rows={2} />
-              ) : dnsServers.length === 0 ? (
-                <p className="text-body text-muted-foreground">{t('net.noDns')}</p>
-              ) : (
-                <ul className="flex flex-col gap-1 text-body">
-                  {dnsServers.map((s) => (
-                    <li
-                      key={`${s.server}-${s.link ?? ''}`}
-                      className="flex min-w-0 items-center gap-2"
-                    >
-                      <span className="truncate font-mono text-mono select-text">{s.server}</span>
-                      {s.link && (
-                        <Badge variant="secondary" className="shrink-0">
-                          {s.link}
-                        </Badge>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {data && data.dns.search.length > 0 && (
-                <p className="mt-2 text-caption text-muted-foreground">
-                  {t('net.dnsSearch', { list: data.dns.search.join(' ') })}
-                </p>
-              )}
-            </SectionPanel>
-          </div>
-        </div>
+      <div
+        className={cn(
+          'grid shrink-0 gap-(--panel-gap)',
+          !compact && 'xl:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]',
+        )}
+      >
+        <Panel
+          aria-label={t('ui3.net.routesTable')}
+          title={t('net.routes', { n: routes.length })}
+          description={data && !data.iproute ? t('net.routesFallback') : t('net.routesHint')}
+          toolbar={
+            <Toolbar label={t('ui3.net.routesTable')} bordered={false}>
+              <SearchInput
+                size="sm"
+                value={routeQuery}
+                onValueChange={setRouteQuery}
+                placeholder={t('ui3.net.routeFilter')}
+                className="w-44 shrink"
+              />
+              <SegmentedTabs<Family>
+                compact
+                aria-label={t('ui3.net.family')}
+                value={family}
+                onChange={setFamily}
+                items={[
+                  { value: 'all', label: t('ui3.net.familyAll'), count: v4 + v6 },
+                  { value: '4', label: 'IPv4', count: v4 },
+                  { value: '6', label: 'IPv6', count: v6 },
+                ]}
+              />
+            </Toolbar>
+          }
+        >
+          <DataTable<NetRoute>
+            label={t('ui3.net.routesTable')}
+            tableId="net-routes"
+            rows={routes}
+            columns={routeCols}
+            getRowId={routeRowId}
+            filterText={routeQuery}
+            loading={!data}
+            empty={<EmptyState fill={false} title={t('net.noRoutes')} />}
+            className="max-h-96"
+          />
+        </Panel>
+
+        <Panel
+          aria-label={t('net.dns')}
+          title={t('net.dns')}
+          description={data?.dns.stub ? t('net.dnsStub') : t('net.dnsHint')}
+          padded
+        >
+          {!data ? (
+            <LoadingState variant="rows" rows={2} />
+          ) : dnsServers.length === 0 ? (
+            <p className="text-body text-muted-foreground">{t('net.noDns')}</p>
+          ) : (
+            <ul className="flex flex-col gap-1 text-body">
+              {dnsServers.map((s) => (
+                <li key={`${s.server}-${s.link ?? ''}`} className="flex min-w-0 items-center gap-2">
+                  <span className="truncate font-mono text-mono select-text">{s.server}</span>
+                  {s.link && (
+                    <Badge variant="secondary" className="shrink-0">
+                      {s.link}
+                    </Badge>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {data && data.dns.search.length > 0 && (
+            <p className="mt-2 text-caption text-muted-foreground">
+              {t('net.dnsSearch', { list: data.dns.search.join(' ') })}
+            </p>
+          )}
+        </Panel>
       </div>
-    </div>
+    </PanelLayout>
   );
 }
