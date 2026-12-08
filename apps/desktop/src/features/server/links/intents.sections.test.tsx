@@ -186,7 +186,10 @@ describe('section intents', () => {
     await waitFor(() => expect(rowOf('db')).toHaveAttribute('aria-selected', 'true'));
     expect(rowOf('web')).toHaveAttribute('aria-selected', 'false');
     expect(pendingIntent('t1')).toBeNull();
-    expect(screen.getByRole('switch', { name: /нагрузк|load/i })).toBeChecked();
+    expect(screen.getByRole('button', { name: /нагрузк|load/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   it('docker: a tab', async () => {
@@ -603,7 +606,7 @@ describe('link chains', () => {
     workspace('overview');
     act(() => openServerSection('t1', { section: 'editor', path: '/srv/nginx.conf' }));
     const git = await screen.findByRole('button', { name: /Изменения в Git — недоступно/ });
-    expect(git).toHaveAttribute('aria-disabled', 'true');
+    expect(git).toBeDisabled();
     fireEvent.click(git);
     expect(tabSection()).toBe('editor');
     expect(pendingIntent('t1')).toBeNull();

@@ -193,7 +193,9 @@ describe('ServerWorkspace', () => {
     );
     expect(within(live).getByRole('button', { name: /Память\s*38%/ })).toBeInTheDocument();
     // Virtual interfaces (docker0) are not counted twice.
-    expect(within(live).getByRole('button', { name: /Сеть\s*↓1000 КБ\/с/ })).toBeInTheDocument();
+    expect(
+      within(live).getByRole('button', { name: /Сеть: приём\s*1000 КБ\/с/ }),
+    ).toBeInTheDocument();
     expect(within(live).getByRole('meter', { name: '/var/lib/docker' })).toHaveAttribute(
       'aria-valuenow',
       '93',
@@ -201,7 +203,7 @@ describe('ServerWorkspace', () => {
     expect(within(live).getByText('backup.service')).toBeInTheDocument();
     expect(within(live).getByText('4 работают из 5')).toBeInTheDocument();
     expect(within(live).getByText('nginx: worker process')).toBeInTheDocument();
-    expect(within(live).getAllByRole('listitem', { name: /^Ядро \d: 25%$/ })).toHaveLength(4);
+    expect(within(live).getAllByRole('meter', { name: /^Ядро \d$/ })).toHaveLength(4);
   });
 
   it('hybrid mode keeps the terminal and puts a section beside it', async () => {
