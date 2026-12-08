@@ -5,6 +5,10 @@ import { menuLabels, chooseMenuItem, resetMenus, shownMenus } from '../test/nati
 import { DataTable, type DataTableColumn, type DataTableProps } from './DataTable';
 import {
   compareValues,
+  defaultGrowMax,
+  filterRows,
+  groupRows,
+  growWeight,
   loadTableView,
   nextSort,
   ranged,
@@ -562,5 +566,158 @@ describe('DataTable cells with controls', () => {
     expect(onActivate).not.toHaveBeenCalled();
     fireEvent.doubleClick(within(rowOf('r0')).getAllByRole('gridcell')[0]!);
     expect(onActivate).toHaveBeenCalledWith([expect.objectContaining({ id: 'r0' })]);
+  });
+});
+
+describe('data table model: filter, groups, growth', () => {
+  it('filters by every word in any value, case-insensitively', () => {
+    const rows = [item('a', 'nginx-proxy', 1), item('b', 'Redis', 2), item('c', 'web', 3)];
+    const values = (r: Item) => [r.name, r.size];
+    expect(filterRows(rows, '', values)).toBe(rows);
+    expect(filterRows(rows, 'REDIS', values).map(getId)).toEqual(['b']);
+    expect(filterRows(rows, 'nginx proxy', values).map(getId)).toEqual(['a']);
+    expect(filterRows(rows, 'nginx redis', values)).toEqual([]);
+    expect(filterRows(rows, '3', values).map(getId)).toEqual(['c']);
+  });
+
+  it('groups sorted rows: loose rows first, groups by key, collapsed ones without rows', () => {
+    const rows = [item('a', 'a', 1, 2), item('b', 'b'), item('c', 'c', 1, 1), item('d', 'd', 1, 2)];
+    const by = (r: Item) => (r.group ? { id: `g${r.group}`, label: `G${r.group}` } : null);
+    const open = groupRows(rows, by, new Set());
+    expect(open.rows.map(getId)).toEqual(['b', 'c', 'a', 'd']);
+    expect(
+      open.items.map((it) => (it.kind === 'group' ? `[${it.id}:${it.count}]` : it.row)),
+    ).toEqual([0, '[g1:1]', 1, '[g2:2]', 2, 3]);
+    const shut = groupRows(rows, by, new Set(['g2']));
+    expect(shut.rows.map(getId)).toEqual(['b', 'c']);
+    expect(shut.items.at(-1)).toMatchObject({ kind: 'group', id: 'g2', collapsed: true, count: 2 });
+  });
+
+  it('grow weights and the default cap', () => {
+    expect(growWeight(true)).toBe(1);
+    expect(growWeight(2)).toBe(2);
+    expect(growWeight(false)).toBe(0);
+    expect(growWeight(undefined)).toBe(0);
+    expect(defaultGrowMax(100)).toBe(480);
+    expect(defaultGrowMax(300)).toBe(900);
+  });
+
+  it('reads back collapsed groups', () => {
+    localStorage.setItem('jafari-terminal.table.g', JSON.stringify({ collapsed: ['x', 2] }));
+    expect(loadTableView('g')).toEqual({ collapsed: ['x'] });
+  });
+});
+
+describe('DataTable v3: widths, states, filter, groups', () => {
+  it('growing columns share free width by weight and stop at their cap; pinned sticks', () => {
+    const columns: DataTableColumn<Item>[] = [
+      { id: 'name', header: 'Имя', width: 200, grow: true, pinned: true, cell: (r) => r.name },
+      { id: 'path', header: 'Путь', width: 100, grow: 2, maxWidth: 300, cell: () => '/' },
+      { id: 'size', header: 'Размер', width: 80, align: 'end', cell: (r) => r.size },
+    ];
+    render(<DataTable label="Таблица" rows={many(2)} columns={columns} getRowId={getId} />);
+    expect(header('Имя').style.flex).toBe('1 0 200px');
+    expect(header('Имя').style.maxWidth).toBe('600px');
+    expect(header('Имя').style.position).toBe('sticky');
+    expect(header('Имя').style.left).toBe('0px');
+    expect(header('Путь').style.flex).toBe('2 0 100px');
+    expect(header('Путь').style.maxWidth).toBe('300px');
+    expect(header('Размер').style.maxWidth).toBe('');
+    const pinnedCell = within(rowOf('r0')).getAllByRole('gridcell')[0]!;
+    expect(pinnedCell.style.position).toBe('sticky');
+  });
+
+  it('dragging respects maxWidth', () => {
+    const columns: DataTableColumn<Item>[] = [
+      { id: 'size', header: 'Размер', width: 80, maxWidth: 120, cell: (r) => r.size },
+    ];
+    render(<DataTable label="Таблица" rows={many(1)} columns={columns} getRowId={getId} />);
+    const handle = header('Размер').querySelector<HTMLElement>('[data-dt-resize]')!;
+    fireEvent.pointerDown(handle, { button: 0, clientX: 0, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientX: 500, pointerId: 1 });
+    fireEvent.pointerUp(handle, { clientX: 500, pointerId: 1 });
+    expect(header('Размер').style.flex).toBe('0 0 120px');
+  });
+
+  it('loading, error and empty states sit in the body; a refresh keeps the rows', () => {
+    const retry = vi.fn();
+    const { rerender } = render(<Table rows={[]} loading />);
+    expect(within(grid()).getByRole('status')).toHaveAttribute('aria-busy', 'true');
+    rerender(<Table rows={[]} error="Docker не отвечает" errorDetails="exit 1" onRetry={retry} />);
+    expect(within(grid()).getByRole('alert')).toHaveTextContent('Docker не отвечает');
+    fireEvent.click(within(grid()).getByRole('button', { name: 'Повторить' }));
+    expect(retry).toHaveBeenCalled();
+    rerender(<Table rows={[]} />);
+    expect(within(grid()).getByText('Нет данных')).toBeInTheDocument();
+    rerender(<Table rows={many(3)} loading error="Таймаут" />);
+    expect(bodyRows()).toHaveLength(3);
+    expect(within(grid()).getByRole('alert')).toHaveTextContent('Таймаут');
+    expect(within(grid()).getByRole('status', { name: 'Загрузка…' })).toBeInTheDocument();
+  });
+
+  it('a refresh with the same ids keeps the selection', () => {
+    const { rerender } = render(<Table rows={many(5)} />);
+    press('r1');
+    press('r3', { ctrlKey: true, metaKey: true });
+    expect(selection()).toEqual(['r1', 'r3']);
+    rerender(<Table rows={many(5).map((r) => ({ ...r, size: (r.size ?? 0) + 1 }))} />);
+    expect(selection()).toEqual(['r1', 'r3']);
+  });
+
+  it('filterText keeps the rows matching every word (filterValue, else sortValue)', () => {
+    const rows = [item('a', 'nginx', 5), item('b', 'redis', 7), item('c', 'nginx-old', 7)];
+    const { rerender } = render(<Table rows={rows} filterText="nginx" />);
+    expect(order()).toEqual(['a', 'c']);
+    rerender(<Table rows={rows} filterText="nginx 7" />);
+    expect(order()).toEqual(['c']);
+    rerender(<Table rows={rows} filterText="" />);
+    expect(order()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('groups: headers, sort inside groups, collapse hides rows and is remembered', () => {
+    const rows = [
+      item('a', 'b1', 1, 1),
+      item('b', 'a1', 1, 1),
+      item('c', 'z', 1),
+      item('d', 'x', 1, 2),
+    ];
+    const groupBy = (r: Item) =>
+      r.group ? { id: `p${r.group}`, label: `Проект ${r.group}` } : null;
+    const { unmount } = render(
+      <Table
+        rows={rows}
+        groupBy={groupBy}
+        tableId="grp"
+        defaultSort={{ column: 'name', direction: 'asc' }}
+      />,
+    );
+    expect(order()).toEqual(['c', 'b', 'a', 'd']);
+    expect(grid()).toHaveAttribute('aria-rowcount', String(4 + 2 + 1));
+    const toggle = screen.getByRole('button', { name: 'Проект 1' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    // Keyboard selection walks over the header.
+    press('c');
+    key('ArrowDown');
+    expect(selection()).toEqual(['b']);
+    fireEvent.click(toggle);
+    expect(order()).toEqual(['c', 'd']);
+    expect(screen.getByRole('button', { name: 'Проект 1' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    key('End');
+    expect(selection()).toEqual(['d']);
+    unmount();
+    render(<Table rows={rows} groupBy={groupBy} tableId="grp" />);
+    expect(order()).toEqual(['c', 'd']);
+  });
+
+  it('a truncated cell gets its full text as a tooltip on hover, unless cellTitle is set', () => {
+    render(<Table rows={[item('a', 'очень-длинное-имя', 1)]} />);
+    const inner = within(rowOf('a')).getAllByRole('gridcell')[0]!.firstElementChild as HTMLElement;
+    Object.defineProperty(inner, 'scrollWidth', { configurable: true, value: 300 });
+    Object.defineProperty(inner, 'clientWidth', { configurable: true, value: 100 });
+    fireEvent.mouseEnter(inner);
+    expect(inner).toHaveAttribute('title', 'очень-длинное-имя');
   });
 });

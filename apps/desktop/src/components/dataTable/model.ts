@@ -108,11 +108,105 @@ export function visibleWindow(
   };
 }
 
+/**
+ * Quick filter: rows where every word of `text` (case and accents ignored) is found in
+ * at least one of `values(row)`. Empty text — `rows` as they are (same array).
+ */
+export function filterRows<T>(
+  rows: readonly T[],
+  text: string | undefined,
+  values: (row: T) => readonly SortValue[],
+): readonly T[] {
+  const words = (text ?? '').toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return rows;
+  const fold = (v: string) => v.toLocaleLowerCase();
+  return rows.filter((row) => {
+    const hay = values(row)
+      .filter((v) => v !== null && v !== undefined && v !== '')
+      .map((v) => fold(String(v)));
+    return words.every((w) => hay.some((h) => h.includes(w)));
+  });
+}
+
+/** A row group (Compose project, image repository): `null` from `groupBy` — no group. */
+export interface RowGroup<L = unknown> {
+  id: string;
+  label: L;
+  /** Order of the groups (natural, ascending); the id when left out. */
+  sortKey?: string;
+}
+
+/** One line of the rendered list: a group header or a data row (index into `rows`). */
+export type DisplayItem<L = unknown> =
+  | { kind: 'group'; id: string; label: L; count: number; collapsed: boolean }
+  | { kind: 'row'; row: number };
+
+/**
+ * Lays sorted rows out in groups: ungrouped rows first (as sorted), then each group —
+ * ordered by `sortKey ?? id` — as a header followed by its rows in the sorted order,
+ * unless the group is collapsed. `rows` — the visible data rows in display order (what
+ * selection and the keyboard work on); `items` — every line, headers included.
+ */
+export function groupRows<T, L>(
+  sorted: readonly T[],
+  groupOf: (row: T) => RowGroup<L> | null,
+  collapsed: ReadonlySet<string>,
+): { rows: T[]; items: DisplayItem<L>[] } {
+  const loose: T[] = [];
+  const groups = new Map<string, { group: RowGroup<L>; rows: T[] }>();
+  for (const row of sorted) {
+    const g = groupOf(row);
+    if (!g) {
+      loose.push(row);
+      continue;
+    }
+    const known = groups.get(g.id);
+    if (known) known.rows.push(row);
+    else groups.set(g.id, { group: g, rows: [row] });
+  }
+  const rows: T[] = [];
+  const items: DisplayItem<L>[] = [];
+  for (const row of loose) items.push({ kind: 'row', row: rows.push(row) - 1 });
+  const ordered = [...groups.values()].sort((a, b) =>
+    collator.compare(a.group.sortKey ?? a.group.id, b.group.sortKey ?? b.group.id),
+  );
+  for (const { group, rows: inGroup } of ordered) {
+    const isCollapsed = collapsed.has(group.id);
+    items.push({
+      kind: 'group',
+      id: group.id,
+      label: group.label,
+      count: inGroup.length,
+      collapsed: isCollapsed,
+    });
+    if (isCollapsed) continue;
+    for (const row of inGroup) items.push({ kind: 'row', row: rows.push(row) - 1 });
+  }
+  return { rows, items };
+}
+
+/** Grow weight of a column: `true` — 1, a number — itself, otherwise 0. */
+export function growWeight(grow: boolean | number | undefined): number {
+  if (grow === true) return 1;
+  return typeof grow === 'number' && grow > 0 ? grow : 0;
+}
+
+/**
+ * The cap of a growing column without its own `maxWidth`: three times its width, at
+ * least 480 px — so one «name» column cannot take 60–80 % of a wide table. The rest of
+ * the free width stays empty at the right.
+ */
+export function defaultGrowMax(width: number): number {
+  return Math.max(width * 3, 480);
+}
+
 /** Column widths, hidden optional columns and the sort, remembered per table. */
 export interface TableView {
   widths: Record<string, number>;
   hidden: string[];
   sort: DataTableSort | null;
+  /** Collapsed row groups (`groupBy`). */
+  collapsed?: string[];
 }
 
 const storageKey = (tableId: string) => `jafari-terminal.table.${tableId}`;
@@ -141,6 +235,8 @@ export function loadTableView(tableId: string | undefined): Partial<TableView> {
     if (Array.isArray(data.hidden))
       out.hidden = data.hidden.filter((x): x is string => typeof x === 'string');
     if (data.sort === null || isSort(data.sort)) out.sort = data.sort;
+    if (Array.isArray(data.collapsed))
+      out.collapsed = data.collapsed.filter((x): x is string => typeof x === 'string');
     return out;
   } catch {
     return {};

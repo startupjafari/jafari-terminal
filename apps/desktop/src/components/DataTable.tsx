@@ -14,7 +14,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 
 import {
   belowElement,
@@ -24,9 +24,17 @@ import {
   type Point,
 } from '../app/contextMenu';
 import { isMac } from '../app/platform';
-import { cn } from '../shared/lib/utils';
+import { t } from '../shared/i18n';
+import { cn, titleIfTruncated } from '../shared/lib/utils';
+import { EmptyState } from '../shared/ui/empty-state';
+import { ErrorState } from '../shared/ui/error-state';
+import { LoadingState } from '../shared/ui/loading-state';
 import { fitWidth } from './dataTable/measure';
 import {
+  defaultGrowMax,
+  filterRows,
+  groupRows,
+  growWeight,
   inOrder,
   loadTableView,
   nextSort,
@@ -36,11 +44,13 @@ import {
   toggled,
   visibleWindow,
   type DataTableSort,
+  type DisplayItem,
+  type RowGroup,
   type SortValue,
   type TableView,
 } from './dataTable/model';
 
-export type { DataTableSort, SortDirection } from './dataTable/model';
+export type { DataTableSort, RowGroup, SortDirection } from './dataTable/model';
 
 /**
  * A desktop data table (Apple HIG «Lists and tables», WAI-ARIA grid with row
@@ -57,7 +67,14 @@ export type { DataTableSort, SortDirection } from './dataTable/model';
  * Row height: `rowHeight`, else the `--table-row-height` token (styles/tokens.css:
  * a list row, `--h-md` — 32 px compact, 40 px comfortable; it follows
  * `data-density` on <html> live), else the scale's `--control-sm`, else 24 px
- * (jsdom). The header row is as tall as a body row.
+ * (jsdom). The header row is `--h-table-header` (34 px compact, 36 comfortable).
+ *
+ * UI refactor v3 (docs/design/COMPONENTS.md, «DataTable — рецепт»): growing columns
+ * share the free width by weight and stop at `maxWidth` (by default `max(3 × width,
+ * 480)`) — the rest stays empty at the right; `pinned` columns stick to the left edge;
+ * `loading` / `error` / `empty` render in the body under the header (a refresh keeps
+ * the rows); `filterText` is the built-in quick filter; `groupBy` lays rows out under
+ * collapsible group headers; a cut-off cell shows its full text on hover.
  *
  * Type: body cells `text-body`, the header `text-caption` medium in the muted
  * tone, a column's own classes on top. An `end`-aligned column is a number
@@ -73,10 +90,23 @@ export interface DataTableColumn<T> {
   width: number;
   /** Narrowest the user can drag it to; 40 px by default. */
   minWidth?: number;
+  /**
+   * Widest it gets — by growing, dragging or fitting. A growing column without it stops
+   * at `max(3 × width, 480)`: free width beyond the caps stays empty at the right.
+   */
+  maxWidth?: number;
   /** `end` — a number column: right-aligned, tabular figures (header too). */
   align?: 'start' | 'end' | 'center';
-  /** Takes the free width until the user sizes it (one column, usually the name). */
-  grow?: boolean;
+  /**
+   * Shares the free width until the user sizes it: `true` = weight 1, a number — the
+   * weight (2 grows twice as fast). Capped by `maxWidth`.
+   */
+  grow?: boolean | number;
+  /**
+   * Sticks to the left edge when the table scrolls sideways (the main column). Pin only
+   * leading columns.
+   */
+  pinned?: boolean;
   /** `false` — no drag handle on its right edge. */
   resizable?: boolean;
   /** The user may hide it from the header's context menu. */
@@ -94,6 +124,11 @@ export interface DataTableColumn<T> {
   cellTitle?: (row: T) => string | undefined;
   /** The cell's text can be selected and copied. */
   selectable?: boolean;
+  /**
+   * Text the quick filter (`filterText`) searches in this column. Left out: the
+   * `sortValue`. A column with neither is not searched.
+   */
+  filterValue?: (row: T) => SortValue;
 }
 
 /** What a row may carry from the consumer (drag and drop, test hooks). */
@@ -141,8 +176,34 @@ export interface DataTableProps<T> {
   /** Text matched by type-to-find (the row's name). */
   typeahead?: (row: T) => string;
   rowProps?: (row: T) => DataTableRowProps;
-  /** Shown under the header when there are no rows. */
+  /** Shown under the header when there are no rows (default: a compact «Нет данных»). */
   empty?: ReactNode;
+  /**
+   * Loading: with no rows — skeleton rows under the header; with rows (a refresh) — the
+   * rows stay (no flicker) and a thin bar runs under the header.
+   */
+  loading?: boolean;
+  /**
+   * Load error. With no rows it takes the body (message, details, «Повторить»); with
+   * rows (a failed refresh) a one-line strip sits under the header and the rows stay.
+   */
+  error?: string | null;
+  /** Technical details of `error` (collapsed). */
+  errorDetails?: string;
+  /** «Повторить» in the error state. */
+  onRetry?: () => void;
+  /**
+   * Quick filter: rows where every word is found in some column's `filterValue`
+   * (else `sortValue`). The consumer keeps the text (a SearchInput in its toolbar).
+   */
+  filterText?: string;
+  /**
+   * Row groups (containers by Compose project, images by repository): rows with the
+   * same group id go under one collapsible header; `null` — no group (listed first).
+   * The sort applies inside each group; groups are ordered by `sortKey ?? id`.
+   * Collapsed groups are remembered per `tableId`. Keep the function stable.
+   */
+  groupBy?: (row: T) => RowGroup<ReactNode> | null;
   /** Rows rendered beyond each edge of the viewport. */
   overscan?: number;
   className?: string;
@@ -151,6 +212,7 @@ export interface DataTableProps<T> {
 const DEFAULT_ROW_HEIGHT = 24;
 /** The table-row token first (styles/tokens.css), then the density scale. */
 const ROW_HEIGHT_VARS = ['--table-row-height', '--control-sm'];
+const HEADER_HEIGHT_VARS = ['--h-table-header'];
 const MIN_WIDTH = 40;
 const MAX_FIT = 800;
 /** Without layout (jsdom, a hidden tab) the viewport is unknown: assume a tall window. */
@@ -161,9 +223,9 @@ const POINTER_FOCUS_MS = 400;
 /** Interactive content of a cell: its own clicks are not the row's activation. */
 const CONTROLS = 'button, a[href], input, select, textarea, [role="button"]';
 
-function readRowHeight(el: Element): number | null {
+function readHeight(el: Element, vars: readonly string[]): number | null {
   const style = getComputedStyle(el);
-  for (const name of ROW_HEIGHT_VARS) {
+  for (const name of vars) {
     const v = parseFloat(style.getPropertyValue(name));
     if (Number.isFinite(v) && v >= 12) return v;
   }
@@ -183,6 +245,7 @@ function initialView<T>(
     widths: saved.widths ?? {},
     hidden: saved.hidden ?? columns.filter((c) => c.optional && c.defaultHidden).map((c) => c.id),
     sort: saved.sort !== undefined ? saved.sort : (defaultSort ?? null),
+    collapsed: saved.collapsed ?? [],
   };
 }
 
@@ -207,6 +270,12 @@ export function DataTable<T>({
   typeahead,
   rowProps,
   empty,
+  loading = false,
+  error,
+  errorDetails,
+  onRetry,
+  filterText,
+  groupBy,
   overscan = 6,
   className,
 }: DataTableProps<T>) {
@@ -217,13 +286,15 @@ export function DataTable<T>({
   // changes of <html> attributes (a density or theme switch).
   const [viewport, setViewport] = useState(0);
   const [cssRowHeight, setCssRowHeight] = useState<number | null>(null);
+  const [cssHeaderHeight, setCssHeaderHeight] = useState<number | null>(null);
   const [firstRow, setFirstRow] = useState(0);
   const attach = useCallback((node: HTMLDivElement | null) => {
     scrollRef.current = node;
     if (!node) return;
     const measure = () => {
       setViewport(node.clientHeight);
-      setCssRowHeight(readRowHeight(node));
+      setCssRowHeight(readHeight(node, ROW_HEIGHT_VARS));
+      setCssHeaderHeight(readHeight(node, HEADER_HEIGHT_VARS));
     };
     measure();
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
@@ -256,12 +327,35 @@ export function DataTable<T>({
     [columns, view.hidden],
   );
   const widthOf = (c: DataTableColumn<T>) => view.widths[c.id] ?? c.width;
-  const grows = (c: DataTableColumn<T>) => !!c.grow && view.widths[c.id] === undefined;
+  const growOf = (c: DataTableColumn<T>) =>
+    view.widths[c.id] === undefined ? growWeight(c.grow) : 0;
   const total = shown.reduce((sum, c) => sum + widthOf(c), 0);
-  const cellStyle = (c: DataTableColumn<T>): CSSProperties => ({
-    flex: `${grows(c) ? 1 : 0} 0 ${widthOf(c)}px`,
-    minWidth: 0,
-  });
+  // Sticky offsets of pinned columns: the widths of the pinned ones before them.
+  const pinLeft = new Map<string, number>();
+  {
+    let left = 0;
+    for (const c of shown) {
+      if (!c.pinned) continue;
+      pinLeft.set(c.id, left);
+      left += widthOf(c);
+    }
+  }
+  const cellStyle = (c: DataTableColumn<T>): CSSProperties => {
+    const grow = growOf(c);
+    const style: CSSProperties = { flex: `${grow} 0 ${widthOf(c)}px`, minWidth: 0 };
+    // A growing column stops at its cap (flex hands the rest to the other growers, or
+    // leaves it empty at the right).
+    if (grow > 0) style.maxWidth = c.maxWidth ?? defaultGrowMax(c.width);
+    const left = pinLeft.get(c.id);
+    if (left !== undefined) {
+      style.position = 'sticky';
+      style.left = left;
+      style.zIndex = 1;
+    }
+    return style;
+  };
+  const clampWidth = (c: DataTableColumn<T>, w: number) =>
+    Math.max(c.minWidth ?? MIN_WIDTH, Math.min(c.maxWidth ?? Number.POSITIVE_INFINITY, w));
 
   // ---- Order.
   const sortColumn = view.sort
@@ -269,10 +363,49 @@ export function DataTable<T>({
     : undefined;
   const sortValue = sortColumn?.sortValue;
   const direction = view.sort?.direction ?? 'asc';
-  const order = useMemo(
-    () => sortRows(rows, sortValue, direction, sortGroup),
-    [rows, sortValue, direction, sortGroup],
+  const filtered = useMemo(() => {
+    if (!filterText?.trim()) return rows;
+    const getters = columns
+      .map((c) => c.filterValue ?? c.sortValue)
+      .filter((g): g is (row: T) => SortValue => !!g);
+    return filterRows(rows, filterText, (row) => getters.map((g) => g(row)));
+  }, [rows, filterText, columns]);
+  const sorted = useMemo(
+    () => sortRows(filtered, sortValue, direction, sortGroup),
+    [filtered, sortValue, direction, sortGroup],
   );
+  const collapsedKey = (view.collapsed ?? []).join('\u0000');
+  const { order, items } = useMemo((): {
+    order: readonly T[];
+    items: DisplayItem<ReactNode>[] | null;
+  } => {
+    if (!groupBy) return { order: sorted, items: null };
+    const laid = groupRows(
+      sorted,
+      groupBy,
+      new Set(collapsedKey ? collapsedKey.split('\u0000') : []),
+    );
+    return { order: laid.rows, items: laid.items };
+  }, [sorted, groupBy, collapsedKey]);
+  /** Line (display position) of each data row: equal to its index without groups. */
+  const lineOf = useMemo(() => {
+    if (!items) return null;
+    const lines: number[] = [];
+    items.forEach((it, line) => {
+      if (it.kind === 'row') lines[it.row] = line;
+    });
+    return lines;
+  }, [items]);
+  const line = (i: number) => (lineOf ? lineOf[i]! : i);
+  const lineCount = items ? items.length : order.length;
+  const toggleGroup = (id: string) =>
+    updateView((v) => {
+      const now = v.collapsed ?? [];
+      return {
+        ...v,
+        collapsed: now.includes(id) ? now.filter((g) => g !== id) : [...now, id],
+      };
+    });
   const ids = useMemo(() => order.map(getRowId), [order, getRowId]);
   const indexOf = useMemo(() => new Map(ids.map((id, i) => [id, i])), [ids]);
   const sortKey = sortColumn ? `${sortColumn.id}:${direction}` : '';
@@ -327,12 +460,12 @@ export function DataTable<T>({
   const focusOnly = (i: number) => commit(inOrder(ids, selectedSet), ids[i]!, { keepAnchor: true });
 
   // ---- Scrolling.
-  const headerHeight = rh;
+  const headerHeight = cssHeaderHeight ?? rh;
   /** Scrolls the table (not the page) so row `i` is fully below the header. */
   const revealIndex = (i: number) => {
     const el = scrollRef.current;
     if (!el || el.clientHeight === 0 || i < 0) return;
-    const top = i * rh;
+    const top = line(i) * rh;
     const room = el.clientHeight - headerHeight;
     let to = el.scrollTop;
     if (top < to) to = top;
@@ -355,17 +488,19 @@ export function DataTable<T>({
   }, [focused, sortKey]);
 
   const { start, end } = visibleWindow(
-    order.length,
+    lineCount,
     rh,
     firstRow * rh,
     viewport > 0 ? viewport : FALLBACK_VIEWPORT,
     overscan,
   );
+  /** Lines to render (display positions). */
   const rendered: number[] = [];
   // The focused row is always in the DOM: it is the active descendant.
-  if (focusIndex >= 0 && focusIndex < start) rendered.push(focusIndex);
+  const focusLine = focusIndex >= 0 ? line(focusIndex) : -1;
+  if (focusLine >= 0 && focusLine < start) rendered.push(focusLine);
   for (let i = start; i < end; i++) rendered.push(i);
-  if (focusIndex >= end) rendered.push(focusIndex);
+  if (focusLine >= end) rendered.push(focusLine);
   const pageRows = Math.max(
     1,
     Math.floor(((viewport > 0 ? viewport : FALLBACK_VIEWPORT) - headerHeight) / rh) - 1,
@@ -522,7 +657,7 @@ export function DataTable<T>({
       }),
       'separator',
       Object.keys(view.widths).length > 0 && {
-        label: 'Сбросить ширину колонок',
+        label: t('ui.table.resetWidths'),
         action: () => updateView((v) => ({ ...v, widths: {} })),
       },
     ];
@@ -568,12 +703,11 @@ export function DataTable<T>({
     const measured = handle.parentElement?.getBoundingClientRect().width ?? 0;
     const from = measured > 0 ? measured : widthOf(c);
     const startX = e.clientX;
-    const min = c.minWidth ?? MIN_WIDTH;
     const pointerId = e.pointerId;
     handle.setPointerCapture?.(pointerId);
     setResizing(c.id);
     const move = (ev: PointerEvent) => {
-      const w = Math.max(min, Math.round(from + ev.clientX - startX));
+      const w = clampWidth(c, Math.round(from + ev.clientX - startX));
       updateView((v) => (v.widths[c.id] === w ? v : { ...v, widths: { ...v.widths, [c.id]: w } }));
     };
     const stop = (ev: PointerEvent) => {
@@ -598,7 +732,7 @@ export function DataTable<T>({
       : 0;
     updateView((v) => {
       const widths = { ...v.widths };
-      if (fit > 0) widths[c.id] = Math.max(c.minWidth ?? MIN_WIDTH, Math.min(MAX_FIT, fit + 1));
+      if (fit > 0) widths[c.id] = clampWidth(c, Math.min(MAX_FIT, fit + 1));
       else delete widths[c.id];
       return { ...v, widths };
     });
@@ -615,7 +749,7 @@ export function DataTable<T>({
       role="grid"
       aria-label={label}
       aria-multiselectable
-      aria-rowcount={order.length + 1}
+      aria-rowcount={lineCount + 1}
       aria-activedescendant={activeId}
       tabIndex={0}
       data-empty={order.length === 0 || undefined}
@@ -628,6 +762,8 @@ export function DataTable<T>({
       onScroll={(e) => setFirstRow(Math.floor(e.currentTarget.scrollTop / rh))}
       className={cn(
         'group/grid relative min-h-0 overflow-auto text-body outline-none',
+        // Surface under pinned cells (override on a card: `[--dt-bg:var(--card)]`).
+        '[--dt-bg:var(--background)] [--dt-tint:transparent]',
         // An empty grid has no cursor row to show focus on: the ring goes round the grid.
         'data-[empty]:focus-visible:ring-2 data-[empty]:focus-visible:ring-ring data-[empty]:focus-visible:ring-inset',
         resizing && 'cursor-col-resize',
@@ -638,9 +774,17 @@ export function DataTable<T>({
         <div
           role="row"
           aria-rowindex={1}
-          className="flex border-b border-border bg-card text-caption font-medium text-muted-foreground"
+          className="relative flex border-b border-border bg-card text-caption font-medium text-muted-foreground"
           style={{ height: headerHeight }}
         >
+          {loading && order.length > 0 && (
+            // A refresh: the rows stay, a thin bar runs along the header's bottom edge.
+            <span
+              role="status"
+              aria-label={t('ui.loading')}
+              className="absolute inset-x-0 -bottom-px h-0.5 animate-pulse bg-primary/60"
+            />
+          )}
           {shown.map((c, ci) => {
             const sorted = sortColumn?.id === c.id;
             const Arrow = direction === 'asc' ? ChevronUp : ChevronDown;
@@ -650,7 +794,11 @@ export function DataTable<T>({
                 role="columnheader"
                 aria-sort={sorted ? (direction === 'asc' ? 'ascending' : 'descending') : undefined}
                 data-col={c.id}
-                className={cn('relative flex min-w-0 items-center px-2', edge(ci, shown.length))}
+                className={cn(
+                  'relative flex min-w-0 items-center px-2',
+                  c.pinned && 'bg-card',
+                  edge(ci, shown.length),
+                )}
                 style={cellStyle(c)}
               >
                 {c.sortValue ? (
@@ -677,7 +825,7 @@ export function DataTable<T>({
                   <span
                     aria-hidden
                     data-dt-resize={c.id}
-                    title="Потяните, чтобы изменить ширину; двойной щелчок — по содержимому"
+                    title={t('ui.table.resizeHint')}
                     onPointerDown={(e) => startResize(e, c)}
                     onClick={(e) => e.stopPropagation()}
                     onDoubleClick={(e) => {
@@ -697,11 +845,39 @@ export function DataTable<T>({
           })}
         </div>
       </div>
-      {order.length === 0 ? (
-        <div role="rowgroup">
-          <div role="row">
-            <div role="gridcell" aria-colspan={shown.length || 1}>
-              {empty}
+      {error && order.length > 0 && (
+        <div
+          className="sticky left-0 z-[5] border-b border-border bg-(--dt-bg) px-2 py-1"
+          style={{ top: headerHeight }}
+        >
+          <ErrorState
+            variant="inline"
+            message={error}
+            details={errorDetails}
+            onRetry={onRetry}
+            className="py-1"
+          />
+        </div>
+      )}
+      {order.length === 0 && lineCount === 0 ? (
+        <div
+          role="rowgroup"
+          className="sticky left-0 flex w-full flex-col"
+          style={{ minHeight: `calc(100% - ${headerHeight}px)` }}
+        >
+          <div role="row" className="flex min-h-0 flex-1 flex-col">
+            <div
+              role="gridcell"
+              aria-colspan={shown.length || 1}
+              className="flex min-h-0 flex-1 flex-col"
+            >
+              {error ? (
+                <ErrorState message={error} details={errorDetails} onRetry={onRetry} />
+              ) : loading ? (
+                <LoadingState variant="rows" rows={8} />
+              ) : (
+                (empty ?? <EmptyState title={t('ui.table.empty')} />)
+              )}
             </div>
           </div>
         </div>
@@ -709,9 +885,48 @@ export function DataTable<T>({
         <div
           role="rowgroup"
           className="relative"
-          style={{ height: order.length * rh, minWidth: total }}
+          style={{ height: lineCount * rh, minWidth: total }}
         >
-          {rendered.map((i) => {
+          {rendered.map((ln) => {
+            const it = items?.[ln];
+            if (it && it.kind === 'group') {
+              return (
+                <div
+                  key={`group:${it.id}`}
+                  role="row"
+                  aria-rowindex={ln + 2}
+                  aria-expanded={!it.collapsed}
+                  data-group-id={it.id}
+                  className="absolute inset-x-0 flex items-center border-b border-border bg-muted/50 text-caption font-medium"
+                  style={{ top: ln * rh, height: rh }}
+                >
+                  <div
+                    role="gridcell"
+                    aria-colspan={shown.length || 1}
+                    className="sticky left-0 flex min-w-0 items-center gap-1 pl-1 pr-3"
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={!it.collapsed}
+                      title={t('ui.table.groupToggle')}
+                      onClick={() => toggleGroup(it.id)}
+                      className="flex h-(--h-xs) min-w-0 items-center gap-1 rounded-sm px-1 text-foreground hover:bg-accent"
+                    >
+                      <ChevronRight
+                        aria-hidden
+                        className={cn(
+                          'size-(--icon-sm) shrink-0 transition-transform',
+                          !it.collapsed && 'rotate-90',
+                        )}
+                      />
+                      <span className="min-w-0 truncate">{it.label}</span>
+                    </button>
+                    <span className="shrink-0 text-muted-foreground tabular-nums">{it.count}</span>
+                  </div>
+                </div>
+              );
+            }
+            const i = it ? it.row : ln;
             const row = order[i]!;
             const id = ids[i]!;
             const isSelected = selectedSet.has(id);
@@ -723,7 +938,7 @@ export function DataTable<T>({
                 {...extra}
                 id={`${uid}-r${i}`}
                 role="row"
-                aria-rowindex={i + 2}
+                aria-rowindex={ln + 2}
                 aria-selected={isSelected}
                 data-row-id={id}
                 data-row-index={i}
@@ -736,40 +951,52 @@ export function DataTable<T>({
                 }}
                 className={cn(
                   'absolute inset-x-0 flex cursor-default items-stretch',
-                  zebra && i % 2 === 1 && 'bg-muted/40',
-                  'not-aria-selected:hover:bg-muted/70',
-                  'aria-selected:bg-foreground/[0.07] group-focus-within/grid:aria-selected:bg-primary/15',
+                  // `--dt-tint` mirrors the row tint for pinned cells (they paint an opaque
+                  // background over the scrolled cells and the tint over it).
+                  zebra &&
+                    ln % 2 === 1 &&
+                    'bg-muted/40 [--dt-tint:color-mix(in_oklab,var(--muted)_40%,transparent)]',
+                  'not-aria-selected:hover:bg-muted/70 not-aria-selected:hover:[--dt-tint:color-mix(in_oklab,var(--muted)_70%,transparent)]',
+                  'aria-selected:bg-foreground/[0.07] aria-selected:[--dt-tint:color-mix(in_oklab,var(--foreground)_7%,transparent)]',
+                  'group-focus-within/grid:aria-selected:bg-primary/15 group-focus-within/grid:aria-selected:[--dt-tint:color-mix(in_oklab,var(--primary)_15%,transparent)]',
                   isFocused &&
                     'group-focus/grid:outline group-focus/grid:outline-1 group-focus/grid:-outline-offset-1 group-focus/grid:outline-ring group-focus-visible/grid:outline-2 group-focus-visible/grid:-outline-offset-2',
                   extra?.className,
                 )}
-                style={{ top: i * rh, height: rh, scrollMarginTop: headerHeight }}
+                style={{ top: ln * rh, height: rh, scrollMarginTop: headerHeight }}
               >
-                {shown.map((c, ci) => (
-                  <div
-                    key={c.id}
-                    role="gridcell"
-                    data-col={c.id}
-                    data-selectable={c.selectable || undefined}
-                    title={c.cellTitle?.(row)}
-                    className={cn(
-                      'flex min-w-0 items-center overflow-hidden px-2',
-                      edge(ci, shown.length),
-                      c.className,
-                    )}
-                    style={cellStyle(c)}
-                  >
+                {shown.map((c, ci) => {
+                  const title = c.cellTitle?.(row);
+                  return (
                     <div
+                      key={c.id}
+                      role="gridcell"
+                      data-col={c.id}
+                      data-selectable={c.selectable || undefined}
+                      title={title}
                       className={cn(
-                        'min-w-0 flex-1 truncate',
-                        alignText(c),
-                        c.align === 'end' && 'tabular-nums',
+                        'flex min-w-0 items-center overflow-hidden px-2',
+                        c.pinned &&
+                          'bg-[linear-gradient(var(--dt-tint),var(--dt-tint)),linear-gradient(var(--dt-bg),var(--dt-bg))]',
+                        edge(ci, shown.length),
+                        c.className,
                       )}
+                      style={cellStyle(c)}
                     >
-                      {c.cell(row)}
+                      <div
+                        // No `cellTitle`: the full text in a tooltip, only when cut off.
+                        onMouseEnter={title === undefined ? titleIfTruncated : undefined}
+                        className={cn(
+                          'min-w-0 flex-1 truncate',
+                          alignText(c),
+                          c.align === 'end' && 'tabular-nums',
+                        )}
+                      >
+                        {c.cell(row)}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             );
           })}
