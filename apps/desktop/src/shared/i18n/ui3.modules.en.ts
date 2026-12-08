@@ -55,4 +55,5 @@ export const ui3ModulesEn: Record<keyof typeof ui3ModulesRu, string> = {
   'ui3.modules.db.resizeCollections': 'Collection list width',
   'ui3.modules.db.connToolbar': 'Connection «{name}»',
   'ui3.modules.k8s.resizeDetails': 'Object details height',
+  'ui3.modules.tunnels.resizeDetails': 'Tunnel details height',
 };

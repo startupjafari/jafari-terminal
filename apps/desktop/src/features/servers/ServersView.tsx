@@ -11,6 +11,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { t } from '../../shared/i18n';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { LoadingState } from '../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../shared/ui/panel';
 import { SearchInput } from '../../shared/ui/search-input';
 import { StatusIndicator } from '../../shared/ui/status-indicator';
 import { useGroups } from '../../stores/groups';
@@ -199,8 +200,8 @@ export function ServersView() {
           </>
         }
       />
-      <div className="flex min-h-0 flex-1 gap-(--panel-gap) p-(--panel-inset)">
-        <div className="flex min-w-0 flex-1 flex-col">
+      <PanelLayout direction="row">
+        <Panel aria-label={title} className="min-h-0 flex-1">
           {!loaded ? (
             <LoadingState variant="rows" />
           ) : profiles.length === 0 ? (
@@ -233,71 +234,67 @@ export function ServersView() {
               }
             />
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-card ring-1 ring-border">
-              <DataTable
-                className="min-h-0 flex-1 [--dt-bg:var(--card)]"
-                label={title}
-                tableId="servers"
-                rows={rows}
-                columns={columns}
-                getRowId={profileId}
-                defaultSort={BY_NAME}
-                selected={selection}
-                focused={focused}
-                onSelectionChange={(ids, focus) => useUi.getState().selectServers(ids, focus)}
-                typeahead={(p) => p.name}
-                onActivate={(picked) => {
-                  void (async () => {
-                    for (const p of picked) await connectServer(p.id);
-                  })();
-                }}
-                onDelete={(picked) => void removeServers(picked)}
-                contextMenu={(picked) => (picked.length ? serversMenu(picked) : spaceMenu())}
-                rowProps={() => ({
-                  draggable: true,
-                  // The press already selected the row: drag the selection.
-                  onDragStart: (e) =>
-                    startServerDrag(e.dataTransfer, useUi.getState().serverSelection),
-                })}
-                empty={
-                  inScope.length > 0 ? (
-                    <EmptyState
-                      icon={<SearchX />}
-                      title={t('ui3.modules.servers.noMatch', { query: filter.trim() })}
-                      action={
-                        <Button size="sm" onClick={() => setFilter('')}>
-                          {t('ui3.modules.common.clearFilter')}
-                        </Button>
-                      }
-                    />
-                  ) : scope.type === 'favorites' ? (
-                    <EmptyState
-                      icon={<Star />}
-                      title={t('ui3.modules.servers.favoritesEmpty')}
-                      description={t('ui3.modules.servers.favoritesEmptyHint')}
-                    />
-                  ) : (
-                    <EmptyState
-                      icon={<Server />}
-                      title={t('ui3.modules.servers.groupEmpty')}
-                      description={t('ui3.modules.servers.groupEmptyHint')}
-                      action={
-                        <Button size="sm" onClick={() => editProfile('new', groupId)}>
-                          {t('ui3.modules.servers.addServer')}
-                        </Button>
-                      }
-                    />
-                  )
-                }
-              />
-            </div>
+            <DataTable
+              className="min-h-0 flex-1"
+              label={title}
+              tableId="servers"
+              rows={rows}
+              columns={columns}
+              getRowId={profileId}
+              defaultSort={BY_NAME}
+              selected={selection}
+              focused={focused}
+              onSelectionChange={(ids, focus) => useUi.getState().selectServers(ids, focus)}
+              typeahead={(p) => p.name}
+              onActivate={(picked) => {
+                void (async () => {
+                  for (const p of picked) await connectServer(p.id);
+                })();
+              }}
+              onDelete={(picked) => void removeServers(picked)}
+              contextMenu={(picked) => (picked.length ? serversMenu(picked) : spaceMenu())}
+              rowProps={() => ({
+                draggable: true,
+                // The press already selected the row: drag the selection.
+                onDragStart: (e) =>
+                  startServerDrag(e.dataTransfer, useUi.getState().serverSelection),
+              })}
+              empty={
+                inScope.length > 0 ? (
+                  <EmptyState
+                    icon={<SearchX />}
+                    title={t('ui3.modules.servers.noMatch', { query: filter.trim() })}
+                    action={
+                      <Button size="sm" onClick={() => setFilter('')}>
+                        {t('ui3.modules.common.clearFilter')}
+                      </Button>
+                    }
+                  />
+                ) : scope.type === 'favorites' ? (
+                  <EmptyState
+                    icon={<Star />}
+                    title={t('ui3.modules.servers.favoritesEmpty')}
+                    description={t('ui3.modules.servers.favoritesEmptyHint')}
+                  />
+                ) : (
+                  <EmptyState
+                    icon={<Server />}
+                    title={t('ui3.modules.servers.groupEmpty')}
+                    description={t('ui3.modules.servers.groupEmptyHint')}
+                    action={
+                      <Button size="sm" onClick={() => editProfile('new', groupId)}>
+                        {t('ui3.modules.servers.addServer')}
+                      </Button>
+                    }
+                  />
+                )
+              }
+            />
           )}
-        </div>
+        </Panel>
         {/* The inspector is there while something is selected, and only then. */}
-        {selection.length > 0 && (
-          <Inspector selected={selectedRows(selection)} focused={focused} />
-        )}
-      </div>
+        {selection.length > 0 && <Inspector selected={selectedRows(selection)} focused={focused} />}
+      </PanelLayout>
     </>
   );
 }
