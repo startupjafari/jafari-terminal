@@ -13,4 +13,7 @@ export const ui3TerminalRu = {
   'ui3.terminal.pane.showFiles': 'Файлы сервера рядом',
   'ui3.terminal.pane.hideFiles': 'Скрыть файлы сервера',
   'ui3.terminal.pane.more': 'Меню панели',
+  // Гибридная раскладка
+  'ui3.terminal.hybrid.fold': 'Свернуть колонку «{name}»',
+  'ui3.terminal.hybrid.unfold': 'Развернуть колонку «{name}»',
 } as const;

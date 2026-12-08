@@ -1,6 +1,13 @@
 import { useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronUp, FolderTree } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  FolderTree,
+  PanelRightClose,
+  PanelRightOpen,
+} from 'lucide-react';
 
+import { IconButton } from '../../components/Button';
 import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { useLayout } from '../../stores/layout';
@@ -9,7 +16,16 @@ import { CHIP_IDS, chipView, TONE_CLASS } from '../metrics/chips';
 import { freshSample, useMetrics } from '../metrics/store';
 import { useNow } from '../metrics/summary';
 import type { TerminalTab } from '../workspace/layout';
-import { clampHybrid, HYBRID_MAX, HYBRID_MIN, useHybridWidth } from './hybrid';
+import {
+  clampHybrid,
+  HYBRID_DEFAULT_WIDTH,
+  HYBRID_MAX,
+  HYBRID_MIN,
+  useHybridFolded,
+  useHybridWidth,
+} from './hybrid';
+import { sideSection } from './mode';
+import { sectionById } from './sections';
 
 /**
  * The hybrid layout's panes (ТЗ §28 «Hybrid Workspace»: the terminal, the
@@ -27,6 +43,9 @@ export function clampFiles(px: number): number {
   return Math.min(FILES_MAX, Math.max(FILES_MIN, Math.round(px)));
 }
 
+/** Keyboard steps of the hybrid dividers, px (Shift: four times as far). */
+const KEY_STEP = 24;
+
 /** Drags a handle: `onMove(delta px)` live, `onDone()` once released. */
 function dragHandle(
   e: React.PointerEvent<HTMLDivElement>,
@@ -34,6 +53,7 @@ function dragHandle(
   onMove: (delta: number) => void,
   onDone: () => void,
 ) {
+  if (e.button !== 0) return;
   e.preventDefault();
   e.currentTarget.setPointerCapture?.(e.pointerId);
   const start = axis === 'x' ? e.clientX : e.clientY;
@@ -48,8 +68,88 @@ function dragHandle(
 }
 
 /**
+ * The divider of a hybrid pane: sits on the pane's edge (the pane is a sibling
+ * of the terminal, laid out by ServerWorkspace, so `SplitPane` cannot wrap both),
+ * with the primitive's look and keys — a 1 px line lit on hover and focus, an
+ * 8 px grip; arrows (Shift — bigger steps), Home/End, Enter or a double click
+ * for the default size.
+ */
+function EdgeHandle({
+  axis,
+  label,
+  value,
+  min,
+  max,
+  onKeyResize,
+  onReset,
+  onPointerDown,
+}: {
+  /** `x`: the left edge of a column; `y`: the top edge of a row. */
+  axis: 'x' | 'y';
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  /** A new size from the keyboard. */
+  onKeyResize: (px: number) => void;
+  onReset: () => void;
+  onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void;
+}) {
+  // Towards the terminal grows the pane: left for the column, up for the files.
+  const grow = axis === 'x' ? 'ArrowLeft' : 'ArrowUp';
+  const shrink = axis === 'x' ? 'ArrowRight' : 'ArrowDown';
+  return (
+    <div
+      role="separator"
+      tabIndex={0}
+      aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'}
+      aria-label={label}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={value}
+      data-slot="hybrid-divider"
+      className={cn(
+        'group/edge absolute z-10 outline-none',
+        axis === 'x'
+          ? 'inset-y-0 -left-1 w-2 cursor-col-resize'
+          : 'inset-x-0 -top-1 h-2 cursor-row-resize',
+      )}
+      onPointerDown={onPointerDown}
+      onDoubleClick={onReset}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? KEY_STEP * 4 : KEY_STEP;
+        let next: number | null = null;
+        if (e.key === grow) next = value + step;
+        else if (e.key === shrink) next = value - step;
+        else if (e.key === 'Home') next = min;
+        else if (e.key === 'End') next = max;
+        else if (e.key === 'Enter') {
+          e.preventDefault();
+          onReset();
+          return;
+        }
+        if (next === null) return;
+        e.preventDefault();
+        onKeyResize(next);
+      }}
+    >
+      {/* The visible line, over the pane's own border. */}
+      <span
+        aria-hidden
+        className={cn(
+          'absolute bg-transparent group-hover/edge:bg-primary/60 group-focus-visible/edge:bg-primary',
+          axis === 'x' ? 'inset-y-0 left-1 w-px' : 'inset-x-0 top-1 h-px',
+        )}
+      />
+    </div>
+  );
+}
+
+/**
  * The module column on the right: resizable; its width is the tab's own,
- * else the last width used in any tab.
+ * else the last width used in any tab. It folds to a narrow strip (ТЗ §10: the
+ * explorer beside the terminal can be put away) — the section is unmounted
+ * then, so a folded column polls nothing; the terminal never remounts.
  */
 export function HybridColumn({
   tab,
@@ -62,30 +162,51 @@ export function HybridColumn({
 }) {
   const lastUsed = useHybridWidth((s) => s.width);
   const setLastUsed = useHybridWidth((s) => s.setWidth);
+  const folded = useHybridFolded((s) => !!s.folded[tab.id]);
+  const setFolded = useHybridFolded((s) => s.setFolded);
   const setServerView = useLayout((s) => s.setServerView);
   const saved = tab.server?.sideWidth;
   const width = saved ? clampHybrid(saved) : lastUsed;
   const [dragging, setDragging] = useState<number | null>(null);
   const shown = dragging ?? width;
+  const side = sectionById(sideSection(tab));
   const commit = (px: number) => {
     const w = clampHybrid(px);
     setServerView(tab.id, { sideWidth: w });
     setLastUsed(w);
   };
+
+  if (folded) {
+    return (
+      <aside
+        aria-label={`${t('hybrid.side')}: ${t(side.label)}`}
+        className="flex min-h-0 w-(--h-toolbar) shrink-0 flex-col items-center gap-1 border-l border-border bg-card py-1"
+      >
+        <IconButton
+          label={t('ui3.terminal.hybrid.unfold', { name: t(side.label) })}
+          icon={<PanelRightOpen size={16} />}
+          side="left"
+          aria-expanded={false}
+          onClick={() => setFolded(tab.id, false)}
+        />
+        <side.icon aria-hidden className="size-(--icon) text-muted-foreground" />
+      </aside>
+    );
+  }
+
   return (
     <aside
       className="relative flex min-h-0 shrink-0 flex-col border-l border-border bg-card"
       style={{ width: shown }}
     >
-      <div
-        role="separator"
-        tabIndex={0}
-        aria-orientation="vertical"
-        aria-label={t('hybrid.resize')}
-        aria-valuemin={HYBRID_MIN}
-        aria-valuemax={HYBRID_MAX}
-        aria-valuenow={shown}
-        className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-primary/40 focus-visible:bg-primary/40 focus-visible:outline-none"
+      <EdgeHandle
+        axis="x"
+        label={t('hybrid.resize')}
+        value={shown}
+        min={HYBRID_MIN}
+        max={HYBRID_MAX}
+        onKeyResize={commit}
+        onReset={() => commit(HYBRID_DEFAULT_WIDTH)}
         onPointerDown={(e) => {
           let last = width;
           dragHandle(
@@ -101,16 +222,41 @@ export function HybridColumn({
             },
           );
         }}
-        onKeyDown={(e) => {
-          const step = e.key === 'ArrowLeft' ? 24 : e.key === 'ArrowRight' ? -24 : 0;
-          if (!step) return;
-          e.preventDefault();
-          commit(width + step);
-        }}
+      />
+      <PaneHeader
+        icon={<side.icon aria-hidden className="size-(--icon)" />}
+        title={t(side.label)}
+        toggle={
+          <IconButton
+            label={t('ui3.terminal.hybrid.fold', { name: t(side.label) })}
+            icon={<PanelRightClose size={16} />}
+            aria-expanded
+            onClick={() => setFolded(tab.id, true)}
+          />
+        }
       />
       <div className="min-h-0 flex-1">{children}</div>
       <HybridStatus sessionId={sessionId} />
     </aside>
+  );
+}
+
+/** The title strip of a hybrid pane: icon, name, the fold button. */
+function PaneHeader({
+  icon,
+  title,
+  toggle,
+}: {
+  icon: ReactNode;
+  title: string;
+  toggle: ReactNode;
+}) {
+  return (
+    <div className="flex h-(--h-sm) shrink-0 items-center gap-2 border-b border-border pr-1 pl-(--pad-x) text-caption text-muted-foreground">
+      <span className="flex shrink-0 items-center">{icon}</span>
+      <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+      {toggle}
+    </div>
   );
 }
 
@@ -133,15 +279,14 @@ export function HybridFiles({ tab, children }: { tab: TerminalTab; children: Rea
       style={closed ? undefined : { height: shown }}
     >
       {!closed && (
-        <div
-          role="separator"
-          tabIndex={0}
-          aria-orientation="horizontal"
-          aria-label={t('perf.hybrid.filesResize')}
-          aria-valuemin={FILES_MIN}
-          aria-valuemax={FILES_MAX}
-          aria-valuenow={shown}
-          className="absolute inset-x-0 -top-1 z-10 h-2 cursor-row-resize hover:bg-primary/40 focus-visible:bg-primary/40 focus-visible:outline-none"
+        <EdgeHandle
+          axis="y"
+          label={t('perf.hybrid.filesResize')}
+          value={shown}
+          min={FILES_MIN}
+          max={FILES_MAX}
+          onKeyResize={commit}
+          onReset={() => commit(FILES_DEFAULT)}
           onPointerDown={(e) => {
             let last = height;
             dragHandle(
@@ -157,28 +302,20 @@ export function HybridFiles({ tab, children }: { tab: TerminalTab; children: Rea
               },
             );
           }}
-          onKeyDown={(e) => {
-            const step = e.key === 'ArrowUp' ? 24 : e.key === 'ArrowDown' ? -24 : 0;
-            if (!step) return;
-            e.preventDefault();
-            commit(height + step);
-          }}
         />
       )}
-      <div className="flex h-(--h-sm) shrink-0 items-center gap-2 border-b border-border px-2 text-xs text-muted-foreground">
-        <FolderTree size={14} aria-hidden />
-        <span className="flex-1">{t('section.files')}</span>
-        <button
-          type="button"
-          onClick={toggle}
-          aria-expanded={!closed}
-          aria-label={closed ? t('perf.hybrid.showFiles') : t('perf.hybrid.hideFiles')}
-          title={closed ? t('perf.hybrid.showFiles') : t('perf.hybrid.hideFiles')}
-          className="grid size-6 place-items-center rounded-sm hover:bg-muted hover:text-foreground"
-        >
-          {closed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-        </button>
-      </div>
+      <PaneHeader
+        icon={<FolderTree aria-hidden className="size-(--icon)" />}
+        title={t('section.files')}
+        toggle={
+          <IconButton
+            label={closed ? t('perf.hybrid.showFiles') : t('perf.hybrid.hideFiles')}
+            icon={closed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            aria-expanded={!closed}
+            onClick={toggle}
+          />
+        }
+      />
       {!closed && <div className="min-h-0 flex-1">{children}</div>}
     </section>
   );

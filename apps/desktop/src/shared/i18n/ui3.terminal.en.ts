@@ -15,4 +15,7 @@ export const ui3TerminalEn: Record<keyof typeof ui3TerminalRu, string> = {
   'ui3.terminal.pane.showFiles': 'Server files beside',
   'ui3.terminal.pane.hideFiles': 'Hide server files',
   'ui3.terminal.pane.more': 'Pane menu',
+  // Hybrid layout
+  'ui3.terminal.hybrid.fold': 'Collapse the “{name}” column',
+  'ui3.terminal.hybrid.unfold': 'Expand the “{name}” column',
 };
