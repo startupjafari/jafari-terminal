@@ -1,3 +1,6 @@
+// ── ui3-ds ──
+import { ui3DsRu } from './ui3.ds.ru';
+// ── end ui3-ds ──
 // ── st3a: Docker + Log Viewer ──
 import { st3aRu } from './st3a';
 // ── end st3a ──
@@ -589,6 +592,9 @@ export const ru = {
   // ── s7a: links ──
   ...linksRu,
   // ── end s7a ──
+  // ── ui3-ds ──
+  ...ui3DsRu,
+  // ── end ui3-ds ──
 } as const;
 
 export type MessageKey = keyof typeof ru;
