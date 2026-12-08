@@ -2369,7 +2369,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "jafari-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -2404,7 +2404,7 @@ dependencies = [
 
 [[package]]
 name = "jafari-pty"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "portable-pty",
  "rustix",
@@ -2418,7 +2418,7 @@ dependencies = [
 
 [[package]]
 name = "jafari-security"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apple-native-keyring-store",
  "argon2",
@@ -2439,7 +2439,7 @@ dependencies = [
 
 [[package]]
 name = "jafari-sftp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jafari-security",
  "jafari-ssh",
@@ -2455,7 +2455,7 @@ dependencies = [
 
 [[package]]
 name = "jafari-ssh"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jafari-security",
  "jafari-ssh",
@@ -2471,7 +2471,7 @@ dependencies = [
 
 [[package]]
 name = "jafari-storage"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rusqlite",
  "rusqlite_migration",
@@ -2486,7 +2486,7 @@ dependencies = [
 
 [[package]]
 name = "jafari-terminal-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "crossterm",
@@ -2502,7 +2502,7 @@ dependencies = [
 
 [[package]]
 name = "jafari-terminal-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jafari-core",
  "serde",
@@ -2521,7 +2521,7 @@ dependencies = [
 
 [[package]]
 name = "jafari-tunnels"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jafari-security",
  "jafari-ssh",
