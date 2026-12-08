@@ -334,7 +334,9 @@ export function sshWarning(
       : null;
   }
   if (rules.backend !== 'ufw' || !change.enabled) return null;
-  const incoming = rules.policies.find((p) => /incoming|input/i.test(p.name));
+  const incoming = rules.policies.find(
+    (p) => p.direction === 'in' || /incoming|input/i.test(p.name),
+  );
   if (!incoming || !/deny|drop|reject/i.test(incoming.policy)) return null;
   const allowed = rules.rules.some((r) => {
     const touch = sshTouch(r, ssh);

@@ -36,7 +36,7 @@ const rule = (over: Partial<FirewallRule> = {}): FirewallRule => ({
 const rules = (over: Partial<FirewallRules> = {}): FirewallRules => ({
   backend: 'ufw',
   enabled: false,
-  policies: [{ name: 'incoming', policy: 'deny' }],
+  policies: [{ name: 'incoming', direction: 'in', policy: 'deny' }],
   rules: [],
   targets: [],
   defaultZone: null,
