@@ -352,7 +352,9 @@ async fn dropping_without_close_still_kills_the_shell() {
 async fn reader_reports_end_of_output_after_exit() {
     let (mut pty, mut t) = spawn(bash());
     t.send("exit 0\n").await;
-    pty.wait_exit().await;
+    tokio::time::timeout(Duration::from_secs(5), pty.wait_exit())
+        .await
+        .expect("the shell exits on `exit 0`");
     let mut buf = vec![0u8; READ_CHUNK];
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
