@@ -116,6 +116,7 @@ const SEP =
  * sidebar —, nothing wraps; everything hidden is in «Подробнее»).
  */
 const HIDE = {
+  state: '@max-[1440px]/status:hidden',
   encoding: '@max-[1320px]/status:hidden',
   shell: '@max-[1180px]/status:hidden',
   clock: '@max-[1040px]/status:hidden',
@@ -135,12 +136,13 @@ const LIVE: ReadonlySet<SessionState> = new Set(['connected', 'reconnecting']);
  * back); otherwise it is not rendered and takes no room. It follows the tab:
  * another tab — another server's numbers. Three zones on a `1fr auto 1fr`
  * grid, so the centre sits in the middle of the bar:
- * - left: the connection, `● user@host` (and REC);
+ * - left: the connection, `● user@host`, its state (and REC);
  * - centre: the server's metrics (`StatusChips`): CPU, RAM, Disk, Load,
- *   network, Uptime, coloured by the thresholds of Настройки → Мониторинг;
- * - right: what runs in the background (Broadcast, tunnels, SFTP transfers,
- *   operations — each a button), the session's facts (ping, shell, encoding,
- *   connection time) and «Подробнее».
+ *   network, Uptime — icon, short name, value — coloured by the thresholds
+ *   of Настройки → Мониторинг;
+ * - right (ТЗ §9 order): the session's facts (latency, shell, encoding,
+ *   connection time), what runs in the background (operations, SFTP
+ *   transfers, tunnels, Broadcast — each a button) and «Подробнее».
  * Text 12 px, values 13 px, icons 16 px, all on the vertical centre; 12 px
  * side padding, 16–20 px between items, separators between groups. Numbers
  * are tabular and keep their widest width, so updates move nothing. Narrow:
@@ -210,8 +212,16 @@ function Bar({ session }: { session: SessionInfo }) {
         </div>
         <div className="flex min-w-0 justify-end">
           <div ref={right} className="flex h-full max-w-full min-w-0 items-center gap-3">
+            <SessionMeta session={session} />
             {background && (
-              <div className="flex shrink-0 items-center gap-2">
+              // After the facts; once they are hidden, no separator of its own.
+              <div
+                className={cn(
+                  'flex shrink-0 items-center gap-2',
+                  SEP,
+                  '@max-[880px]/status:before:hidden',
+                )}
+              >
                 {broadcast > 0 && (
                   <Indicator
                     icon={<Radio aria-hidden />}
@@ -256,7 +266,6 @@ function Bar({ session }: { session: SessionInfo }) {
                 )}
               </div>
             )}
-            <SessionMeta session={session} className={cn(background && SEP)} />
             <div className={cn('flex shrink-0 items-center', SEP)}>
               <Details session={session} metrics={chips} hidden={chips ? hidden : []} />
             </div>
@@ -341,7 +350,9 @@ function SessionLabel({ session }: { session: SessionInfo }) {
         <span data-truncate className="truncate text-[13px] text-foreground">
           {label}
         </span>
-        <span className="sr-only">{SESSION_STATE_TEXT[session.state]}</span>
+        <span className={cn('shrink-0 whitespace-nowrap', HIDE.state)}>
+          {SESSION_STATE_TEXT[session.state]}
+        </span>
       </span>
     </Tip>
   );

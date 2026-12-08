@@ -44,6 +44,19 @@ export const CHIP_ICONS: Record<ChipId, LucideIcon> = {
 };
 
 /**
+ * The short name before a chip's value (ТЗ §9: icons are not left alone).
+ * Technical abbreviations, the same in every language.
+ */
+export const CHIP_SHORT: Record<ChipId, string> = {
+  cpu: 'CPU',
+  ram: 'RAM',
+  disk: 'Disk',
+  load: 'Load',
+  net: 'Net',
+  uptime: 'Up',
+};
+
+/**
  * The narrowest a chip's value (or each piece of it) is drawn, in `ch` of
  * tabular digits: «100%», «12.34», «↓ 999 КБ/с», «23 ч 59 мин». Together with
  * the widest width seen this session (`sticky`), a new number never moves the
@@ -146,7 +159,13 @@ export function StatusChips({
   const enabled = useStatusBar((s) => s.chips);
   const th = useThresholds();
   const m = useMetrics((s) => s.bySession[sessionId]);
-  const sample = m?.failed ? null : latest(m);
+  // Mounted per session (the bar keys it): a sample already old when this
+  // tab came forward is not shown — «—» until this server's next one arrives,
+  // so a tab switch never presents old numbers. One going stale while shown
+  // (a hung probe) stays, dimmed, with its age.
+  const [since] = useState(() => Date.now());
+  const last = m?.failed ? null : latest(m);
+  const sample = last && (last.at >= since || !isStale(last.at, since)) ? last : null;
   const now = useNow();
   // The probe stopped answering (a hung channel): the last numbers stay, dimmed, with their age.
   const stale = sample !== null && isStale(sample.at, now);
@@ -291,7 +310,8 @@ export function ChipBody({
   const pieces = view.parts ?? [view.value];
   return (
     <>
-      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+      <Icon aria-hidden className="size-(--icon) shrink-0 text-muted-foreground" strokeWidth={1.75} />
+      <span className="text-muted-foreground">{CHIP_SHORT[view.id]}</span>
       {pieces.map((text, i) => {
         const key = view.parts ? `${view.id}:${i}` : view.id;
         return (
