@@ -1,3 +1,7 @@
+// ── st3a: Docker + Log Viewer ──
+import { st3aRu } from './st3a';
+// ── end st3a ──
+
 /**
  * Russian strings of the Server Workspace (the source catalog: every other
  * locale must have exactly these keys — `en.ts` is type-checked against it).
@@ -190,6 +194,9 @@ export const ru = {
   'files.noBookmarks': 'Закладок пока нет',
   'files.bookmark': 'Добавить папку в закладки',
   'files.unbookmark': 'Убрать папку из закладок',
+  // ── st3a: Docker + Log Viewer ──
+  ...st3aRu,
+  // ── end st3a ──
 } as const;
 
 export type MessageKey = keyof typeof ru;

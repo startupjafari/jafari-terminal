@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-docker-info"
+description = "Enables the docker_info command without any pre-configured scope."
+commands.allow = ["docker_info"]
+
+[[permission]]
+identifier = "deny-docker-info"
+description = "Denies the docker_info command without any pre-configured scope."
+commands.deny = ["docker_info"]

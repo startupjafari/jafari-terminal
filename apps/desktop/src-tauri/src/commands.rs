@@ -1118,3 +1118,8 @@ pub async fn window_controls() -> jafari_core::platform::WindowControls {
         .await
         .unwrap_or_default()
 }
+
+// ── st3a: Docker + Log Viewer (their own files; re-exported for the handler) ──
+pub use crate::commands_docker::*;
+pub use crate::commands_logs::*;
+// ── end st3a ──

@@ -10,6 +10,10 @@ use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
 pub mod chrome;
 mod command_names;
 pub mod commands;
+// ── st3a: Docker + Log Viewer ──
+pub mod commands_docker;
+pub mod commands_logs;
+// ── end st3a ──
 pub mod main_windows;
 pub mod tray;
 pub mod window;
@@ -149,6 +153,36 @@ jafari_terminal_commands![
     operations_list,
     operation_cancel,
     audit_list,
+    // ── st3a: Docker + Log Viewer ──
+    docker_info,
+    docker_containers,
+    docker_stats,
+    docker_images,
+    docker_volumes,
+    docker_networks,
+    docker_disk_usage,
+    docker_inspect,
+    docker_container_env,
+    docker_container_ls,
+    docker_container_cat,
+    docker_volume_ls,
+    docker_container_action,
+    docker_image_action,
+    docker_volume_action,
+    docker_network_action,
+    docker_compose_projects,
+    docker_compose_services,
+    docker_compose_config,
+    docker_compose_action,
+    docker_cleanup_plan,
+    docker_prune,
+    docker_open_terminal,
+    logs_sources,
+    logs_journal_units,
+    logs_stream_start,
+    logs_stream_stop,
+    logs_export,
+    // ── end st3a ──
 ];
 
 /// A workspace for the UI to open as soon as it listens: `--workspace <id>`

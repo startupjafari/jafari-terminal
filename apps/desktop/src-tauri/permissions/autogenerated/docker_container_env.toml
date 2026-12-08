@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-docker-container-env"
+description = "Enables the docker_container_env command without any pre-configured scope."
+commands.allow = ["docker_container_env"]
+
+[[permission]]
+identifier = "deny-docker-container-env"
+description = "Denies the docker_container_env command without any pre-configured scope."
+commands.deny = ["docker_container_env"]

@@ -12,11 +12,16 @@ const NEEDS_DOCKER: SectionDef = {
   unavailable: (c) => (c.docker.daemon ? null : 'reason.failed'),
 };
 
-const ALL = ['terminal', 'overview', 'files', 'editor'];
+const ALL = SECTIONS.map((s) => s.id);
 
 describe('section registry', () => {
   it('lists only sections that work: the terminal first', () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(['terminal', 'overview', 'files', 'editor']);
+    expect(SECTIONS.map((s) => s.id).slice(0, 4)).toEqual([
+      'terminal',
+      'overview',
+      'files',
+      'editor',
+    ]);
     expect(SECTIONS[0]!.View).toBeNull();
   });
 
@@ -70,4 +75,30 @@ describe('section registry', () => {
     // Sections that run nothing do not wait for detection.
     expect(sectionState(SECTIONS[1]!, undefined)).toEqual({ ok: true });
   });
+
+  // ── st3a: Docker + Log Viewer ──
+  it('greys Docker out only when it is not installed', () => {
+    const docker = SECTIONS.find((s) => s.id === 'docker')!;
+    const logs = SECTIONS.find((s) => s.id === 'logs')!;
+    const none = fakeCapabilities({
+      docker: { installed: false, daemon: false, serverVersion: null, problem: null },
+    });
+    expect(sectionState(docker, { status: 'ready', caps: none })).toEqual({
+      ok: false,
+      reason: 'reason.noDocker',
+    });
+    // No access to the daemon: the section opens and offers sudo.
+    const denied = fakeCapabilities({
+      docker: { installed: true, daemon: false, serverVersion: null, problem: 'permission' },
+    });
+    expect(sectionState(docker, { status: 'ready', caps: denied })).toEqual({ ok: true });
+    expect(sectionState(logs, { status: 'ready', caps: none })).toEqual({ ok: true });
+    expect(
+      sectionState(logs, { status: 'ready', caps: fakeCapabilities({ posix: false }) }),
+    ).toEqual({
+      ok: false,
+      reason: 'reason.notPosix',
+    });
+  });
+  // ── end st3a ──
 });

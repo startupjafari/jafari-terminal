@@ -990,7 +990,60 @@ impl Exec {
         out.stderr = String::from_utf8_lossy(&stderr).into_owned();
         Ok(out)
     }
+
+    // ── st3a: streaming exec (follow/tail) ──
+
+    /// Sends `bytes` to the command's stdin and then EOF (a sudo password
+    /// for a streamed command; never on the command line).
+    pub async fn send_stdin(&mut self, bytes: Option<&[u8]>) -> SshResult<()> {
+        if let Some(bytes) = bytes {
+            self.ch
+                .data(bytes)
+                .await
+                .map_err(|e| SshError::Channel(e.to_string()))?;
+        }
+        let _ = self.ch.eof().await;
+        Ok(())
+    }
+
+    /// The next piece of a long-running command's output (`tail -F`,
+    /// `docker logs -f`), or `None` once the channel is closed (the command
+    /// ended or the connection dropped). The caller must keep calling it
+    /// promptly: russh hands channel data over a bounded queue, and a reader
+    /// that stalls would stall the whole connection, shell included.
+    pub async fn next_event(&mut self) -> Option<ExecEvent> {
+        loop {
+            match self.ch.wait().await? {
+                ChannelMsg::Data { data } => return Some(ExecEvent::Stdout(data.to_vec())),
+                ChannelMsg::ExtendedData { data, .. } => {
+                    return Some(ExecEvent::Stderr(data.to_vec()));
+                }
+                ChannelMsg::ExitStatus { exit_status } => {
+                    return Some(ExecEvent::Exit(exit_status));
+                }
+                ChannelMsg::Close => return None,
+                _ => {}
+            }
+        }
+    }
+
+    /// Stops the command: SIGTERM (OpenSSH ≥ 8.1 delivers it), then the
+    /// channel is closed so older servers hang the pipes up.
+    pub async fn stop(&mut self) {
+        let _ = self.ch.signal(russh::Sig::TERM).await;
+        let _ = self.ch.close().await;
+    }
 }
+
+/// A piece of a running command's output ([`Exec::next_event`]).
+#[derive(Debug, PartialEq, Eq)]
+pub enum ExecEvent {
+    Stdout(Vec<u8>),
+    Stderr(Vec<u8>),
+    Exit(u32),
+}
+
+// ── end st3a ──
 
 /// What a command run by [`Exec::run`] produced.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -26,6 +26,11 @@ pub mod metrics;
 pub mod ops;
 pub mod registry;
 pub mod shell;
+// ── st3a: Docker + Log Viewer + streaming engine ──
+pub mod docker;
+pub mod logs;
+pub mod stream;
+// ── end st3a ──
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -116,6 +121,9 @@ pub struct RemoteEngine {
     audit: AuditLog,
     storage: Storage,
     caps: Mutex<HashMap<String, Arc<ServerCapabilities>>>,
+    // ── st3a: live streams (follow/tail) ──
+    live_streams: stream::LiveStreams,
+    // ── end st3a ──
 }
 
 impl RemoteEngine {
@@ -125,6 +133,8 @@ impl RemoteEngine {
             audit,
             storage,
             caps: Mutex::default(),
+            // ── st3a ──
+            live_streams: stream::LiveStreams::default(),
         }
     }
 
@@ -413,6 +423,8 @@ impl RemoteEngine {
     pub fn forget(&self, session_id: &str) {
         self.lock_caps().remove(session_id);
         self.sessions_ops.forget_session(session_id);
+        // ── st3a: its streams stop too ──
+        self.live_streams.forget_session(session_id);
     }
 }
 

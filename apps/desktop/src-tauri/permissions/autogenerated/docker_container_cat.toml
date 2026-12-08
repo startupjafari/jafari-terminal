@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-docker-container-cat"
+description = "Enables the docker_container_cat command without any pre-configured scope."
+commands.allow = ["docker_container_cat"]
+
+[[permission]]
+identifier = "deny-docker-container-cat"
+description = "Denies the docker_container_cat command without any pre-configured scope."
+commands.deny = ["docker_container_cat"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-docker-cleanup-plan"
+description = "Enables the docker_cleanup_plan command without any pre-configured scope."
+commands.allow = ["docker_cleanup_plan"]
+
+[[permission]]
+identifier = "deny-docker-cleanup-plan"
+description = "Denies the docker_cleanup_plan command without any pre-configured scope."
+commands.deny = ["docker_cleanup_plan"]

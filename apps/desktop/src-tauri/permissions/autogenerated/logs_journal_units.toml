@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-logs-journal-units"
+description = "Enables the logs_journal_units command without any pre-configured scope."
+commands.allow = ["logs_journal_units"]
+
+[[permission]]
+identifier = "deny-logs-journal-units"
+description = "Denies the logs_journal_units command without any pre-configured scope."
+commands.deny = ["logs_journal_units"]

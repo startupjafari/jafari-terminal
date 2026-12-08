@@ -1,4 +1,7 @@
 import type { MessageKey } from './ru';
+// ── st3a: Docker + Log Viewer ──
+import { st3aEn } from './st3a';
+// ── end st3a ──
 
 /** English strings: the same keys as `ru.ts` (the compiler checks it). */
 export const en: Record<MessageKey, string> = {
@@ -188,4 +191,7 @@ export const en: Record<MessageKey, string> = {
   'files.noBookmarks': 'No bookmarks yet',
   'files.bookmark': 'Bookmark this folder',
   'files.unbookmark': 'Remove this bookmark',
+  // ── st3a: Docker + Log Viewer ──
+  ...st3aEn,
+  // ── end st3a ──
 };

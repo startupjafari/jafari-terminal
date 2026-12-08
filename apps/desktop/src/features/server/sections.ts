@@ -7,6 +7,9 @@ import {
   SquareTerminal,
   type LucideIcon,
 } from 'lucide-react';
+// ── st3a: Docker + Log Viewer ──
+import { Container, ScrollText } from 'lucide-react';
+// ── end st3a ──
 import type { ServerCapabilities } from '@jafari-terminal/shared-types';
 
 import type { MessageKey } from '../../shared/i18n';
@@ -72,6 +75,24 @@ export const SECTIONS: readonly SectionDef[] = [
     View: lazy(() => import('./EditorSection')),
     needsCapabilities: false,
   },
+  // ── st3a: Docker + Log Viewer ──
+  {
+    id: 'docker',
+    label: 'section.docker',
+    icon: Container,
+    View: lazy(() => import('./docker/DockerSection')),
+    // Daemon problems (down, no access) are explained inside, with sudo.
+    unavailable: (caps) => (caps.docker.installed ? null : 'reason.noDocker'),
+    needsCapabilities: true,
+  },
+  {
+    id: 'logs',
+    label: 'section.logs',
+    icon: ScrollText,
+    View: lazy(() => import('./logs/LogsSection')),
+    needsCapabilities: true,
+  },
+  // ── end st3a ──
 ];
 
 export const DEFAULT_SECTION = 'terminal';

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-docker-network-action"
+description = "Enables the docker_network_action command without any pre-configured scope."
+commands.allow = ["docker_network_action"]
+
+[[permission]]
+identifier = "deny-docker-network-action"
+description = "Denies the docker_network_action command without any pre-configured scope."
+commands.deny = ["docker_network_action"]
