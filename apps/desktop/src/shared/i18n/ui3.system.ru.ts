@@ -2,9 +2,7 @@
 
 export const ui3SystemRu = {
   'ui3.system.copyName': 'Скопировать имя',
-  'ui3.system.svc.pick': 'Служба не выбрана',
-  'ui3.system.svc.pickHint':
-    'Выберите службу в списке: здесь появятся её сведения, зависимости, файл юнита и журнал.',
+  'ui3.system.svc.actions': 'Действия со службой',
   'ui3.system.svc.shown': 'Показано {shown} из {total}',
   'ui3.system.proc.copyPid': 'Скопировать PID',
   'ui3.system.proc.copyCommand': 'Скопировать командную строку',
@@ -14,9 +12,6 @@ export const ui3SystemRu = {
   'ui3.system.proc.flat': 'Список',
   'ui3.system.proc.actions': 'Действия с выбранными процессами',
   'ui3.system.proc.every': 'каждые {s} с',
-  'ui3.system.proc.pick': 'Процесс не выбран',
-  'ui3.system.proc.pickHint':
-    'Выберите один процесс: здесь появятся рабочая папка, открытые файлы и соединения.',
   'ui3.system.proc.elapsed': 'Работает',
   'ui3.system.proc.cpuTime': 'Время CPU',
   'ui3.system.stor.group.physical': 'Физические диски',
@@ -35,7 +30,6 @@ export const ui3SystemRu = {
   'ui3.system.stor.class.ram': 'RAM-диск',
   'ui3.system.stor.class.rom': 'Оптический привод',
   'ui3.system.stor.class.other': 'Другое',
-  'ui3.system.stor.overviewBar': 'Обзор дисков',
   'ui3.system.stor.showAux': 'Служебные устройства и ФС',
   'ui3.system.stor.hidden': 'Скрыто: ФС — {fs}, устройств — {dev}',
   'ui3.system.stor.resize': 'Изменить высоту таблиц',
@@ -58,4 +52,5 @@ export const ui3SystemRu = {
   'ui3.system.logs.sourceOptions': 'Параметры источника',
   'ui3.system.logs.noMatch': 'Ничего не найдено',
   'ui3.system.logs.noTabs': 'Открытых журналов нет',
+  'ui3.system.logs.view': 'Просмотр журнала',
 } as const;

@@ -31,11 +31,12 @@ import { EmptyState } from '../../../shared/ui/empty-state';
 import { LoadingState } from '../../../shared/ui/loading-state';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
-import { SplitPane } from '../../../shared/ui/split-pane';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import {
   Toolbar,
   ToolbarActions,
   ToolbarGroup,
+  ToolbarSeparator,
   ToolbarSpacer,
   type ToolbarAction,
 } from '../../../shared/ui/toolbar';
@@ -55,7 +56,7 @@ import {
   type TreeRow,
 } from './processes';
 import { SudoSwitch, useCaps, useConnected, useLoad, usePoll, useSystemRunner } from './runner';
-import { dateTime, ErrorLine, Facts, Note, NotConnected, SummaryBar } from './ui';
+import { Counters, dateTime, DetailsSplit, ErrorLine, Facts, Note, NotConnected } from './ui';
 // ── s7d ──
 import { useMonitorInterval } from '../perf/intervals';
 import { ConnTable, FdTable } from './procTables';
@@ -314,155 +315,172 @@ export default function ProcessesSection({ sessionId, tabId, compact }: SectionV
     />
   );
 
+  const filters = (
+    <Toolbar label={t('proc.title')}>
+      <SearchInput
+        value={query}
+        onValueChange={setQuery}
+        placeholder={t('proc.search')}
+        className="w-56 min-w-32 shrink"
+      />
+      <Choice
+        size="md"
+        label={t('proc.user')}
+        value={user || '*'}
+        onChange={(v) => setUser(v === '*' ? '' : v)}
+        options={[
+          { value: '*', label: t('proc.allUsers') },
+          ...users.map((u) => ({ value: u, label: u })),
+        ]}
+        className="w-36 shrink-0"
+      />
+      <Choice
+        size="md"
+        label={t('ui3.system.proc.state')}
+        value={state || '*'}
+        onChange={(v) => setState(v === '*' ? '' : v)}
+        options={[
+          { value: '*', label: t('ui3.system.proc.anyState') },
+          ...STATE_FILTERS.map((s) => ({ value: s, label: `${s} — ${t(STATE_KEYS[s]!)}` })),
+        ]}
+        className="w-40 shrink-0"
+      />
+      <SegmentedTabs
+        compact
+        aria-label={t('ui3.system.proc.view')}
+        value={tree ? 'tree' : 'flat'}
+        onChange={(v) => setTree(v === 'tree')}
+        className="shrink-0"
+        items={[
+          { value: 'flat', label: t('ui3.system.proc.flat'), icon: List },
+          { value: 'tree', label: t('proc.tree'), icon: ListTree },
+        ]}
+      />
+      <ToolbarActions align="end" actions={viewActions} />
+    </Toolbar>
+  );
+
+  // Secondary actions first, then — apart, in the danger tone, each confirmed by the
+  // engine — ending and killing the selected processes.
+  const actionBar = (
+    <Toolbar label={t('ui3.system.proc.actions')} bordered={false}>
+      <ToolbarGroup className="shrink-0">
+        <Button
+          size="sm"
+          icon={<Gauge size={16} />}
+          disabled={!one}
+          onClick={() => one && setRenice(one)}
+        >
+          {t('proc.renice')}
+        </Button>
+        <MenuButton
+          label={t('proc.sendSignal')}
+          items={signalMenu}
+          className={cn(
+            'inline-flex h-(--control-sm) items-center gap-1 rounded-lg border border-border px-2 text-caption hover:bg-accent',
+            none && 'pointer-events-none opacity-50',
+          )}
+        >
+          <Send className="size-(--icon-sm)" aria-hidden />
+          {t('proc.sendSignal')}
+        </MenuButton>
+      </ToolbarGroup>
+      <ToolbarSeparator />
+      <ToolbarGroup className="shrink-0">
+        <Button
+          size="sm"
+          variant="danger"
+          icon={<CircleX size={16} />}
+          disabled={none}
+          onClick={() => send('term', targets)}
+          title={t('proc.termHint')}
+        >
+          {t('proc.term')}
+        </Button>
+        <Button
+          size="sm"
+          variant="danger"
+          icon={<OctagonX size={16} />}
+          disabled={none}
+          onClick={() => send('kill', targets)}
+          title={t('proc.killHint')}
+        >
+          {t('proc.kill')}
+        </Button>
+      </ToolbarGroup>
+      {selected.length > 0 && (
+        <span className="truncate text-caption text-muted-foreground">
+          {t('proc.selected', { n: selected.length })}
+        </span>
+      )}
+      <ToolbarSpacer />
+      <Choice
+        size="sm"
+        label={t('proc.interval')}
+        value={interval}
+        onChange={setIntervalMs}
+        options={intervalChoices(configured).map((v) => ({
+          value: v,
+          label:
+            v === 'pause' ? t('proc.pause') : t('ui3.system.proc.every', { s: Number(v) / 1000 }),
+        }))}
+        className="w-32 shrink-0"
+      />
+      <div className="shrink-0">
+        <SudoSwitch sessionId={sessionId} caps={caps} />
+      </div>
+    </Toolbar>
+  );
+
+  const list = (
+    <Panel
+      aria-label={t('proc.title')}
+      toolbar={
+        <>
+          {filters}
+          {actionBar}
+        </>
+      }
+      footer={
+        data ? (
+          <Counters>
+            <span>{t('proc.total', { n: totals.procs })}</span>
+            <span>{t('proc.runningN', { n: totals.running })}</span>
+            <span>{t('proc.threadsN', { n: totals.threads })}</span>
+            {cpu.size > 0 && <span>CPU Σ {totals.cpu.toFixed(0)}%</span>}
+            {!data.procFs && <span className="text-warning">{t('proc.noProcFs')}</span>}
+            <span className="ml-auto">
+              {t('ui3.system.svc.shown', { shown: rows.length, total: all.length })}
+            </span>
+          </Counters>
+        ) : undefined
+      }
+      className="flex-1"
+    >
+      {error && data && <ErrorLine text={error} />}
+      {table}
+    </Panel>
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-background">
-      <Toolbar label={t('proc.title')}>
-        <SearchInput
-          value={query}
-          onValueChange={setQuery}
-          placeholder={t('proc.search')}
-          className="w-56 min-w-32 shrink"
-        />
-        <Choice
-          size="md"
-          label={t('proc.user')}
-          value={user || '*'}
-          onChange={(v) => setUser(v === '*' ? '' : v)}
-          options={[
-            { value: '*', label: t('proc.allUsers') },
-            ...users.map((u) => ({ value: u, label: u })),
-          ]}
-          className="w-36 shrink-0"
-        />
-        <Choice
-          size="md"
-          label={t('ui3.system.proc.state')}
-          value={state || '*'}
-          onChange={(v) => setState(v === '*' ? '' : v)}
-          options={[
-            { value: '*', label: t('ui3.system.proc.anyState') },
-            ...STATE_FILTERS.map((s) => ({ value: s, label: `${s} — ${t(STATE_KEYS[s]!)}` })),
-          ]}
-          className="w-40 shrink-0"
-        />
-        <SegmentedTabs
-          compact
-          aria-label={t('ui3.system.proc.view')}
-          value={tree ? 'tree' : 'flat'}
-          onChange={(v) => setTree(v === 'tree')}
-          className="shrink-0"
-          items={[
-            { value: 'flat', label: t('ui3.system.proc.flat'), icon: List },
-            { value: 'tree', label: t('proc.tree'), icon: ListTree },
-          ]}
-        />
-        <ToolbarActions align="end" actions={viewActions} />
-      </Toolbar>
-      <Toolbar label={t('ui3.system.proc.actions')}>
-        <ToolbarGroup className="shrink-0">
-          <Button
-            size="sm"
-            icon={<CircleX size={16} />}
-            disabled={none}
-            onClick={() => send('term', targets)}
-            title={t('proc.termHint')}
+      <PanelLayout>
+        {compact ? (
+          detail || list
+        ) : (
+          // The details follow the selection: one process selected — its details; none
+          // or several — the table alone.
+          <DetailsSplit
+            id="server.processes.details"
+            label={t('proc.details')}
+            defaultSize={DETAILS_W}
+            open={!!detail}
           >
-            {t('proc.term')}
-          </Button>
-          <Button
-            size="sm"
-            variant="danger"
-            icon={<OctagonX size={16} />}
-            disabled={none}
-            onClick={() => send('kill', targets)}
-            title={t('proc.killHint')}
-          >
-            {t('proc.kill')}
-          </Button>
-          <MenuButton
-            label={t('proc.sendSignal')}
-            items={signalMenu}
-            className={cn(
-              'inline-flex h-(--control-sm) items-center gap-1 rounded-lg border border-border px-2 text-caption hover:bg-accent',
-              none && 'pointer-events-none opacity-50',
-            )}
-          >
-            <Send className="size-(--icon-sm)" aria-hidden />
-            {t('proc.sendSignal')}
-          </MenuButton>
-          <Button
-            size="sm"
-            icon={<Gauge size={16} />}
-            disabled={!one}
-            onClick={() => one && setRenice(one)}
-          >
-            {t('proc.renice')}
-          </Button>
-        </ToolbarGroup>
-        {selected.length > 0 && (
-          <span className="truncate text-caption text-muted-foreground">
-            {t('proc.selected', { n: selected.length })}
-          </span>
+            {list}
+            {detail}
+          </DetailsSplit>
         )}
-        <ToolbarSpacer />
-        <Choice
-          size="sm"
-          label={t('proc.interval')}
-          value={interval}
-          onChange={setIntervalMs}
-          options={intervalChoices(configured).map((v) => ({
-            value: v,
-            label:
-              v === 'pause' ? t('proc.pause') : t('ui3.system.proc.every', { s: Number(v) / 1000 }),
-          }))}
-          className="w-32 shrink-0"
-        />
-        <div className="shrink-0">
-          <SudoSwitch sessionId={sessionId} caps={caps} />
-        </div>
-      </Toolbar>
-      {error && data && <ErrorLine text={error} />}
-      {compact ? (
-        <div className="flex min-h-0 flex-1 flex-col">{detail || table}</div>
-      ) : (
-        <SplitPane
-          direction="horizontal"
-          id="server.processes.details"
-          primary="second"
-          defaultSize={DETAILS_W}
-          minSize={320}
-          minOtherSize={360}
-          label={t('proc.details')}
-          className="min-h-0 flex-1"
-          firstClassName="flex flex-col"
-          secondClassName="flex flex-col"
-        >
-          {table}
-          {detail || (
-            <EmptyState
-              icon={<Cpu />}
-              title={
-                targets.length > 1
-                  ? t('proc.selected', { n: targets.length })
-                  : t('ui3.system.proc.pick')
-              }
-              description={t('ui3.system.proc.pickHint')}
-            />
-          )}
-        </SplitPane>
-      )}
-      {data && (
-        <SummaryBar>
-          <span>{t('proc.total', { n: totals.procs })}</span>
-          <span>{t('proc.runningN', { n: totals.running })}</span>
-          <span>{t('proc.threadsN', { n: totals.threads })}</span>
-          {cpu.size > 0 && <span>CPU Σ {totals.cpu.toFixed(0)}%</span>}
-          {!data.procFs && <span className="text-warning">{t('proc.noProcFs')}</span>}
-          <span className="ml-auto">
-            {t('ui3.system.svc.shown', { shown: rows.length, total: all.length })}
-          </span>
-        </SummaryBar>
-      )}
+      </PanelLayout>
       {renice && (
         <ReniceDialog
           row={renice}
@@ -704,21 +722,28 @@ function ProcessDetails({
 
   const d = detail;
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border p-3">
-        {onBack && (
-          <IconButton label={t('sys.back')} icon={<ArrowLeft size={16} />} onClick={onBack} />
-        )}
-        <h3 className="min-w-0 flex-1 truncate text-heading">
-          {row.name} <span className="text-muted-foreground">· {row.pid}</span>
-        </h3>
+    <Panel
+      aria-label={t('proc.details')}
+      title={
+        <span className="flex min-w-0 items-center gap-2">
+          {onBack && (
+            <IconButton label={t('sys.back')} icon={<ArrowLeft size={16} />} onClick={onBack} />
+          )}
+          <span className="truncate">
+            {row.name} <span className="text-muted-foreground">· {row.pid}</span>
+          </span>
+        </span>
+      }
+      actions={
         <IconButton
           label={t('caps.refresh')}
           icon={<RefreshCw size={16} className={cn(loading && 'animate-spin')} />}
           onClick={() => load()}
         />
-      </div>
-      <div className="flex shrink-0 px-3 pt-2">
+      }
+      className="flex-1"
+    >
+      <div className="flex shrink-0 px-3 pt-3">
         <SegmentedTabs
           compact
           aria-label={t('proc.details')}
@@ -823,7 +848,7 @@ function ProcessDetails({
           />
         )}
       </div>
-    </div>
+    </Panel>
   );
 }
 

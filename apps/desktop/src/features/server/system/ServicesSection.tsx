@@ -21,7 +21,7 @@ import type {
   ServiceUnit,
 } from '@jafari-terminal/shared-types';
 
-import { Button, IconButton } from '../../../components/Button';
+import { IconButton } from '../../../components/Button';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import type { CtxItem } from '../../../app/contextMenu';
 import { t, type MessageKey } from '../../../shared/i18n';
@@ -30,7 +30,7 @@ import { EmptyState } from '../../../shared/ui/empty-state';
 import { LoadingState } from '../../../shared/ui/loading-state';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
-import { SplitPane } from '../../../shared/ui/split-pane';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { Toolbar, ToolbarActions, type ToolbarAction } from '../../../shared/ui/toolbar';
 import { toast } from '../../../stores/toasts';
 import { useFiles, viewOf } from '../../../stores/files';
@@ -56,7 +56,7 @@ import {
   stateTone,
   type ServiceFilter,
 } from './services';
-import { ErrorLine, Facts, NotConnected, Note, StateText, SummaryBar } from './ui';
+import { Counters, DetailsSplit, ErrorLine, Facts, NotConnected, Note, StateText } from './ui';
 // ── s7d: configurable interval ──
 import { useMonitorInterval } from '../perf/intervals';
 // ── end s7d ──
@@ -246,8 +246,67 @@ export default function ServicesSection({ sessionId, tabId, compact }: SectionVi
     />
   );
 
+  const toolbar = (
+    <Toolbar label={t('svc.title')} bordered={false}>
+      <SearchInput
+        value={query}
+        onValueChange={setQuery}
+        placeholder={t('svc.search')}
+        className="w-56 min-w-32 shrink"
+      />
+      <SegmentedTabs
+        compact
+        aria-label={t('svc.filter')}
+        value={filter}
+        onChange={setFilter}
+        className="shrink-0"
+        items={[
+          { value: 'all', label: t('svc.filterAll'), count: data ? units.length : undefined },
+          {
+            value: 'running',
+            label: t('svc.filterRunning'),
+            count: data ? counts.running : undefined,
+          },
+          {
+            value: 'stopped',
+            label: t('svc.filterStopped'),
+            count: data ? counts.stopped : undefined,
+          },
+          {
+            value: 'problems',
+            label: t('svc.filterProblems'),
+            count: data ? problems.length : undefined,
+            countTone: problems.length ? 'accent' : undefined,
+          },
+        ]}
+      />
+      <ToolbarActions align="end" actions={actions} />
+      <div className="shrink-0">
+        <SudoSwitch sessionId={sessionId} caps={caps} />
+      </div>
+    </Toolbar>
+  );
+
   const list = (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <Panel
+      aria-label={t('svc.title')}
+      toolbar={toolbar}
+      footer={
+        data ? (
+          <Counters>
+            <span>
+              {t(`svc.manager.${data.manager}` as MessageKey)}
+              {data.version ? ` ${data.version}` : ''}
+            </span>
+            <span className="ml-auto">
+              {t('ui3.system.svc.shown', { shown: rows.length, total: units.length })}
+            </span>
+          </Counters>
+        ) : undefined
+      }
+      className="flex-1"
+    >
+      {error && data && <ErrorLine text={error} />}
       {problems.length > 0 && filter !== 'problems' && (
         <button
           type="button"
@@ -262,7 +321,7 @@ export default function ServicesSection({ sessionId, tabId, compact }: SectionVi
         </button>
       )}
       {table}
-    </div>
+    </Panel>
   );
 
   const detail = unit && data && (
@@ -280,79 +339,22 @@ export default function ServicesSection({ sessionId, tabId, compact }: SectionVi
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-background">
-      <Toolbar label={t('svc.title')}>
-        <SearchInput
-          value={query}
-          onValueChange={setQuery}
-          placeholder={t('svc.search')}
-          className="w-56 min-w-32 shrink"
-        />
-        <SegmentedTabs
-          compact
-          aria-label={t('svc.filter')}
-          value={filter}
-          onChange={setFilter}
-          className="shrink-0"
-          items={[
-            { value: 'all', label: t('svc.filterAll'), count: data ? units.length : undefined },
-            {
-              value: 'running',
-              label: t('svc.filterRunning'),
-              count: data ? counts.running : undefined,
-            },
-            {
-              value: 'stopped',
-              label: t('svc.filterStopped'),
-              count: data ? counts.stopped : undefined,
-            },
-            {
-              value: 'problems',
-              label: t('svc.filterProblems'),
-              count: data ? problems.length : undefined,
-              countTone: problems.length ? 'accent' : undefined,
-            },
-          ]}
-        />
-        <ToolbarActions align="end" actions={actions} />
-        <div className="shrink-0">
-          <SudoSwitch sessionId={sessionId} caps={caps} />
-        </div>
-      </Toolbar>
-      {error && data && <ErrorLine text={error} />}
-      {compact ? (
-        <div className="flex min-h-0 flex-1 flex-col">{detail || list}</div>
-      ) : (
-        <SplitPane
-          direction="horizontal"
-          id="server.services.details"
-          primary="second"
-          defaultSize={DETAILS_W}
-          minSize={320}
-          minOtherSize={360}
-          label={t('svc.details')}
-          className="min-h-0 flex-1"
-          firstClassName="flex flex-col"
-          secondClassName="flex flex-col"
-        >
-          {list}
-          {detail || (
-            <EmptyState
-              icon={<Cog />}
-              title={t('ui3.system.svc.pick')}
-              description={t('ui3.system.svc.pickHint')}
-            />
-          )}
-        </SplitPane>
-      )}
-      {data && (
-        <SummaryBar>
-          <span>
-            {t(`svc.manager.${data.manager}` as MessageKey)}
-            {data.version ? ` ${data.version}` : ''}
-          </span>
-          <span>{t('ui3.system.svc.shown', { shown: rows.length, total: units.length })}</span>
-        </SummaryBar>
-      )}
+      <PanelLayout>
+        {compact ? (
+          detail || list
+        ) : (
+          // The details follow the selection: there while a service is selected, gone when not.
+          <DetailsSplit
+            id="server.services.details"
+            label={t('svc.details')}
+            defaultSize={DETAILS_W}
+            open={!!detail}
+          >
+            {list}
+            {detail}
+          </DetailsSplit>
+        )}
+      </PanelLayout>
       {runner.dialog}
     </div>
   );
@@ -555,98 +557,116 @@ function ServiceDetails({
   const path = detail?.unit.fragmentPath ?? unit.fragmentPath;
 
   const editConfig = () => path && editUnitFile(tabId, sessionId, unit.name, path);
+  const d = detail;
 
-  const btn = (
+  /** One button of the unit's actions (`ToolbarActions` folds what does not fit into «…»). */
+  const op = (
     action: ServiceAction,
-    label: MessageKey,
     icon: React.ReactNode,
     show: boolean,
-    danger = false,
-  ) =>
-    show && (
-      <Button
-        key={action}
-        size="sm"
-        variant={danger ? 'danger' : 'secondary'}
-        icon={icon}
-        busy={busy === action}
-        disabled={busy !== null}
-        onClick={() => void run(action)}
-      >
-        {t(label)}
-      </Button>
-    );
+    look: { variant?: 'primary' | 'danger'; separatorBefore?: boolean } = {},
+  ): ToolbarAction[] =>
+    show
+      ? [
+          {
+            id: action,
+            label: t(`svc.action.${action}` as MessageKey),
+            icon,
+            busy: busy === action,
+            disabled: busy !== null,
+            pinned: look.variant === 'primary',
+            ...look,
+            onSelect: () => void run(action),
+          },
+        ]
+      : [];
+  const canReload = active && support.reload && d?.canReload !== false;
+  const canEnable = support.enable && !enabled && canToggleBoot(unit);
+  const canDisable = support.enable && enabled && canToggleBoot(unit);
+  // One main action: start a stopped unit, restart a running one. Stopping (and turning
+  // off the boot start of a unit the access depends on) is apart, in the danger tone.
+  const ops: ToolbarAction[] = [
+    ...(active
+      ? op('restart', <RotateCw />, true, { variant: 'primary' })
+      : op('start', <Play />, true, { variant: 'primary' })),
+    ...(active ? [] : op('restart', <RotateCw />, true)),
+    ...op('reload', <RotateCcw />, canReload),
+    ...op('enable', <ToggleRight />, canEnable),
+    ...op('disable', <ToggleLeft />, canDisable && !unit.accessCritical),
+    ...op('resetFailed', <Eraser />, support.resetFailed && unit.activeState === 'failed'),
+    ...(path
+      ? [
+          {
+            id: 'edit',
+            label: t('svc.editConfig'),
+            icon: <FilePen />,
+            onSelect: () => void editConfig(),
+          },
+        ]
+      : []),
+    ...op('stop', <Square />, active, { variant: 'danger', separatorBefore: true }),
+    ...op('disable', <ToggleLeft />, canDisable && unit.accessCritical, {
+      variant: 'danger',
+      separatorBefore: !active,
+    }),
+  ];
 
-  const d = detail;
+  const timers = d?.deps.triggeredBy.filter((n) => n.endsWith('.timer')) ?? [];
   return (
-    <section className="flex min-h-0 flex-1 flex-col" aria-label={unit.name}>
-      <div className="flex shrink-0 flex-col gap-2 border-b border-border p-3">
-        <div className="flex items-center gap-2">
+    <Panel
+      aria-label={unit.name}
+      title={
+        <span className="flex min-w-0 items-center gap-2">
           {onBack && (
             <IconButton label={t('sys.back')} icon={<ArrowLeft size={16} />} onClick={onBack} />
           )}
-          <h3 className="min-w-0 flex-1 truncate font-mono text-heading" title={unit.name}>
+          <span className="truncate font-mono" title={unit.name}>
             {unit.name}
-          </h3>
-          <StateText tone={stateTone(unit)}>
-            {unit.activeState}
-            {unit.subState ? ` (${unit.subState})` : ''}
-          </StateText>
-        </div>
+          </span>
+        </span>
+      }
+      description={
+        <StateText tone={stateTone(unit)}>
+          {unit.activeState}
+          {unit.subState ? ` (${unit.subState})` : ''}
+        </StateText>
+      }
+      actions={
+        <IconButton
+          label={t('caps.refresh')}
+          icon={<RefreshCw size={16} className={cn(loading && 'animate-spin')} />}
+          onClick={() => load()}
+        />
+      }
+      toolbar={
+        <Toolbar label={t('ui3.system.svc.actions')} bordered={false}>
+          <ToolbarActions actions={ops} />
+        </Toolbar>
+      }
+      className="flex-1"
+    >
+      <div className="flex shrink-0 flex-col gap-2 px-3 pt-3">
         {unit.description && (
           <p className="text-caption text-muted-foreground">{unit.description}</p>
         )}
-        <div className="flex flex-wrap gap-1.5">
-          {btn('start', 'svc.action.start', <Play size={16} />, !active)}
-          {btn('stop', 'svc.action.stop', <Square size={16} />, active, unit.accessCritical)}
-          {btn('restart', 'svc.action.restart', <RotateCw size={16} />, true)}
-          {btn(
-            'reload',
-            'svc.action.reload',
-            <RotateCcw size={16} />,
-            active && support.reload && d?.canReload !== false,
-          )}
-          {btn(
-            'enable',
-            'svc.action.enable',
-            <ToggleRight size={16} />,
-            support.enable && !enabled && canToggleBoot(unit),
-          )}
-          {btn(
-            'disable',
-            'svc.action.disable',
-            <ToggleLeft size={16} />,
-            support.enable && enabled && canToggleBoot(unit),
-            unit.accessCritical,
-          )}
-          {btn(
-            'resetFailed',
-            'svc.action.resetFailed',
-            <Eraser size={16} />,
-            support.resetFailed && unit.activeState === 'failed',
-          )}
-          {path && (
-            <Button size="sm" icon={<FilePen size={16} />} onClick={() => void editConfig()}>
-              {t('svc.editConfig')}
-            </Button>
-          )}
-          {/* ── s7a: links ── */}
-          {list.manager === 'systemd' && (
-            <LinkButton
-              tabId={tabId}
-              sessionId={sessionId}
-              icon={<ScrollText size={16} />}
-              label={t('links.liveJournal')}
-              intent={{
-                section: 'logs',
-                source: { type: 'journal', unit: unit.name },
-                title: unit.name,
-              }}
-            />
-          )}
-          {d?.deps.triggeredBy
-            .filter((n) => n.endsWith('.timer'))
-            .map((timer) => (
+        {unit.accessCritical && <Note tone="warn">{t('svc.accessCritical')}</Note>}
+        {/* ── s7a: links ── */}
+        {(list.manager === 'systemd' || timers.length > 0) && (
+          <div className="flex flex-wrap gap-1.5">
+            {list.manager === 'systemd' && (
+              <LinkButton
+                tabId={tabId}
+                sessionId={sessionId}
+                icon={<ScrollText size={16} />}
+                label={t('links.liveJournal')}
+                intent={{
+                  section: 'logs',
+                  source: { type: 'journal', unit: unit.name },
+                  title: unit.name,
+                }}
+              />
+            )}
+            {timers.map((timer) => (
               <LinkButton
                 key={timer}
                 tabId={tabId}
@@ -655,16 +675,15 @@ function ServiceDetails({
                 intent={{ section: 'scheduler', timer }}
               />
             ))}
-          {/* ── end s7a ── */}
-        </div>
-        {unit.accessCritical && <Note tone="warn">{t('svc.accessCritical')}</Note>}
-      </div>
-      <div className="flex shrink-0 items-center gap-2 px-3 pt-2">
+          </div>
+        )}
+        {/* ── end s7a ── */}
         <SegmentedTabs
           compact
           aria-label={t('svc.details')}
           value={tab}
           onChange={setTab}
+          className="self-start"
           items={[
             { value: 'info', label: t('svc.tab.info') },
             ...(support.dependencies ? [{ value: 'deps' as const, label: t('svc.tab.deps') }] : []),
@@ -673,11 +692,6 @@ function ServiceDetails({
               ? [{ value: 'journal' as const, label: t('svc.tab.journal') }]
               : []),
           ]}
-        />
-        <IconButton
-          label={t('caps.refresh')}
-          icon={<RefreshCw size={16} className={cn(loading && 'animate-spin')} />}
-          onClick={() => load()}
         />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
@@ -765,7 +779,7 @@ function ServiceDetails({
           </div>
         )}
       </div>
-    </section>
+    </Panel>
   );
 }
 
