@@ -32,3 +32,41 @@ export const useHybridWidth = create<{ width: number; setWidth: (px: number) => 
     }
   },
 }));
+
+const FOLDED_KEY = 'jafari-terminal.server.hybridFolded';
+
+function readFolded(): Record<string, true> {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? '{}');
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+    return Object.fromEntries(
+      Object.entries(v as Record<string, unknown>)
+        .filter(([, f]) => f === true)
+        .map(([id]) => [id, true as const]),
+    );
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Which tabs have the hybrid column folded to its strip (ТЗ §10), kept
+ * between runs. Only folded tabs are stored; a closed tab's entry is harmless.
+ */
+export const useHybridFolded = create<{
+  folded: Record<string, true>;
+  setFolded: (tabId: string, folded: boolean) => void;
+}>((set, get) => ({
+  folded: readFolded(),
+  setFolded: (tabId, folded) => {
+    const next = { ...get().folded };
+    if (folded) next[tabId] = true;
+    else delete next[tabId];
+    set({ folded: next });
+    try {
+      localStorage.setItem(FOLDED_KEY, JSON.stringify(next));
+    } catch {
+      // Storage unavailable: the column stays as it is for this run.
+    }
+  },
+}));

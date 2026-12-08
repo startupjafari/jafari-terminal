@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionInfo } from '@jafari-terminal/shared-types';
@@ -180,5 +180,67 @@ describe('terminal pane context menu', () => {
     render(<PaneTree tab={tab} />);
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Запустить' }));
     await waitFor(() => expect(menuLabels()).toEqual(['Запустить', '---', ...SPLIT_CLOSE]));
+  });
+});
+
+describe('pane splitter and actions', () => {
+  beforeEach(() => {
+    vi.mocked(getTerm).mockReset();
+    mockIPC(() => null);
+    useSessions.setState({ sessions: {}, remoteTitles: {} });
+    useUi.setState({ search: null, view: 'terminals' });
+  });
+
+  it('the splitter moves with the keys and evens out on Enter', () => {
+    const pane = (id: string): Pane =>
+      ({ id, spec: { type: 'local', shellId: null }, sessionId: null }) as Pane;
+    const tab: TerminalTab = {
+      id: 't1',
+      kind: 'terminal',
+      title: null,
+      color: null,
+      pinned: false,
+      root: {
+        type: 'split',
+        direction: 'row',
+        sizes: [0.5, 0.5],
+        children: [
+          { type: 'leaf', paneId: 'a' },
+          { type: 'leaf', paneId: 'b' },
+        ],
+      },
+      activePane: 'a',
+    } as TerminalTab;
+    useLayout.setState({
+      layout: { tabs: [tab], activeTab: 't1', panes: { a: pane('a'), b: pane('b') } },
+      starting: {},
+    });
+    const sizes = () => {
+      const root = (useLayout.getState().layout.tabs[0] as TerminalTab).root;
+      return root.type === 'split' ? root.sizes : [];
+    };
+    const { rerender } = render(<PaneTree tab={tab} />);
+    const sep = () => screen.getByRole('separator', { name: 'Граница панелей' });
+    expect(sep()).toHaveAttribute('aria-valuenow', '50');
+    fireEvent.keyDown(sep(), { key: 'ArrowRight', shiftKey: true });
+    expect(sizes()[0]).toBeCloseTo(0.58);
+    fireEvent.keyDown(sep(), { key: 'Home' });
+    expect(sizes()[0]).toBeCloseTo(0.1);
+    rerender(<PaneTree tab={useLayout.getState().layout.tabs[0] as TerminalTab} />);
+    fireEvent.keyDown(sep(), { key: 'Enter' });
+    expect(sizes()).toEqual([0.5, 0.5]);
+  });
+
+  it('a running pane has its compact actions; the menu button opens the pane menu', async () => {
+    resetMenus();
+    fakeTerm();
+    useSessions.setState({ sessions: { s1: session('connected') } });
+    const tab = setLayout({ id: 'p1', spec: { type: 'local', shellId: null }, sessionId: 's1' });
+    render(<PaneTree tab={tab} />);
+    const bar = screen.getByRole('toolbar', { name: 'Действия панели терминала' });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Меню панели' }));
+    await waitFor(() => expect(menuLabels()[0]).toBe('Копировать (off)'));
+    fireEvent.click(within(bar).getByRole('button', { name: 'Найти в выводе' }));
+    await waitFor(() => expect(useUi.getState().search).toBe('s1'));
   });
 });

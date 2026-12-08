@@ -1,16 +1,31 @@
-import { useRef } from 'react';
-import { Globe, Loader2, Play } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Columns2,
+  FolderTree,
+  Globe,
+  MoreHorizontal,
+  Play,
+  Rows2,
+  Search,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import type { SplitDirection } from '@jafari-terminal/shared-types';
 
 import { runAction } from '../../app/actions';
 import {
+  belowElement,
   openContextMenuFromKey,
   openContextMenuFromPointer,
+  showContextMenu,
   type CtxItem,
   type Point,
 } from '../../app/contextMenu';
-import { Button } from '../../components/Button';
+import { Button, IconButton } from '../../components/Button';
+import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
+import { EmptyState } from '../../shared/ui/empty-state';
+import { LoadingState } from '../../shared/ui/loading-state';
 import { tabMode } from '../server/mode';
 import { useLayout } from '../../stores/layout';
 import { useSessions } from '../../stores/sessions';
@@ -165,7 +180,19 @@ function NodeView({
   );
 }
 
-/** Drag handle between two siblings; moves the boundary between them. */
+/** Least share of a pane next to a splitter (of the pair it splits). */
+const MIN_SHARE = 0.1;
+/** Keyboard steps: 2 % of the pair, 8 % with Shift. */
+const KEY_STEP = 0.02;
+const KEY_BIG_STEP = 0.08;
+
+/**
+ * Drag handle between two siblings; moves the boundary between them. The same
+ * look and keys as `SplitPane` (a 1 px line, an 8 px grip; arrows, Shift for
+ * bigger steps, Home/End, Enter or a double click — equal halves), but on the
+ * tree's fractions: a split may have more than two panes, so the primitive
+ * (two panes, px) does not fit without changing how splits are stored.
+ */
 function Splitter({
   tab,
   path,
@@ -181,26 +208,62 @@ function Splitter({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const setSizes = useLayout((s) => s.setSizes);
+  const pair = sizes[index - 1]! + sizes[index]!;
+  const share = pair > 0 ? sizes[index - 1]! / pair : 0.5;
+  /** Puts the boundary at `first` (a share of the pair), kept off both edges. */
+  const place = (first: number) => {
+    const left = Math.min(1 - MIN_SHARE, Math.max(MIN_SHARE, first)) * pair;
+    const next = [...sizes];
+    next[index - 1] = left;
+    next[index] = pair - left;
+    setSizes(tab.id, path, next);
+  };
   return (
     <div
       ref={ref}
       role="separator"
+      tabIndex={0}
       aria-orientation={row ? 'vertical' : 'horizontal'}
-      aria-label="Граница панелей"
-      className={`shrink-0 bg-border hover:bg-primary ${row ? 'w-1 cursor-col-resize' : 'h-1 cursor-row-resize'}`}
-      onPointerDown={(e) => {
-        const container = ref.current?.parentElement;
-        if (!container) return;
+      aria-label={t('ui3.terminal.pane.resize')}
+      aria-valuemin={MIN_SHARE * 100}
+      aria-valuemax={(1 - MIN_SHARE) * 100}
+      aria-valuenow={Math.round(share * 100)}
+      data-slot="pane-splitter"
+      className={cn(
+        // A 1 px line with an 8 px grip (::after) centred on it, as SplitPane.
+        'relative z-10 shrink-0 bg-border outline-none hover:bg-primary/60 focus-visible:bg-primary',
+        "after:absolute after:content-['']",
+        row
+          ? 'w-px cursor-col-resize after:inset-y-0 after:-inset-x-1 focus-visible:w-0.5'
+          : 'h-px cursor-row-resize after:inset-x-0 after:-inset-y-1 focus-visible:h-0.5',
+      )}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? KEY_BIG_STEP : KEY_STEP;
+        const back = row ? 'ArrowLeft' : 'ArrowUp';
+        const fwd = row ? 'ArrowRight' : 'ArrowDown';
+        let next: number | null = null;
+        if (e.key === back) next = share - step;
+        else if (e.key === fwd) next = share + step;
+        else if (e.key === 'Home') next = MIN_SHARE;
+        else if (e.key === 'End') next = 1 - MIN_SHARE;
+        else if (e.key === 'Enter') next = 0.5;
+        if (next === null) return;
         e.preventDefault();
-        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+        place(next);
+      }}
+      onDoubleClick={() => place(0.5)}
+      onPointerDown={(e) => {
+        const container = ref.current?.parentElement?.parentElement;
+        if (!container || e.button !== 0) return;
+        e.preventDefault();
+        (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
         const box = container.getBoundingClientRect();
         const total = row ? box.width : box.height;
         const start = row ? e.clientX : e.clientY;
         const base = [...sizes];
-        const pair = base[index - 1]! + base[index]!;
         const move = (ev: PointerEvent) => {
           const delta = ((row ? ev.clientX : ev.clientY) - start) / total;
-          const left = Math.min(pair - 0.1, Math.max(0.1, base[index - 1]! + delta));
+          const left = Math.min(pair - MIN_SHARE, Math.max(MIN_SHARE, base[index - 1]! + delta));
           const next = [...base];
           next[index - 1] = left;
           next[index] = pair - left;
@@ -269,44 +332,149 @@ function PaneView({ tab, paneId, multi }: { tab: TerminalTab; paneId: string; mu
             data-production={production || undefined}
           >
             <TerminalPane key={session.id} sessionId={session.id} focused={focused && !searching} />
-            {searching && <SearchBar sessionId={session.id} />}
+            {searching ? (
+              <SearchBar sessionId={session.id} />
+            ) : (
+              <PaneActions tab={tab} paneId={paneId} ssh={pane.spec.type === 'ssh'} />
+            )}
           </div>
         </>
       ) : (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-terminal text-muted-foreground">
+        <div className="flex flex-1 flex-col bg-terminal text-muted-foreground">
           {starting ? (
-            <>
-              <Loader2 size={24} className="animate-spin text-primary" />
-              <p className="text-sm">Запуск {specLabel(pane.spec)}…</p>
-            </>
+            <LoadingState
+              variant="block"
+              label={t('ui3.terminal.pane.starting', { name: specLabel(pane.spec) })}
+            />
           ) : (
-            <>
-              <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                <Globe size={24} />
-              </span>
-              <div className="flex flex-col items-center gap-1">
-                <p className="text-sm font-semibold text-foreground">
-                  {pane.spec.type === 'ssh' ? specLabel(pane.spec) : 'Сессия не запущена'}
-                </p>
-                <p className="text-xs">
-                  {pane.spec.type === 'ssh' ? 'SSH-сессия не подключена' : 'Локальный терминал'}
-                </p>
-              </div>
-              <Button
-                variant="primary"
-                icon={<Play size={16} />}
-                autoFocus={focused}
-                onClick={() => {
-                  focusPane(paneId);
-                  void startPane(paneId);
-                }}
-              >
-                {pane.spec.type === 'ssh' ? 'Подключить' : 'Запустить'}
-              </Button>
-            </>
+            <EmptyState
+              icon={<Globe />}
+              title={pane.spec.type === 'ssh' ? specLabel(pane.spec) : 'Сессия не запущена'}
+              description={
+                pane.spec.type === 'ssh' ? 'SSH-сессия не подключена' : 'Локальный терминал'
+              }
+              action={
+                <Button
+                  variant="primary"
+                  icon={<Play size={16} />}
+                  autoFocus={focused}
+                  onClick={() => {
+                    focusPane(paneId);
+                    void startPane(paneId);
+                  }}
+                >
+                  {pane.spec.type === 'ssh' ? 'Подключить' : 'Запустить'}
+                </Button>
+              }
+            />
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** How close to the pane's top edge the pointer brings up its actions, px. */
+const ACTIONS_ZONE = 48;
+
+/**
+ * The pane's compact toolbar (ТЗ §10): a few icon buttons in its top-right
+ * corner — find, font size, split, files beside the terminal, the pane menu.
+ * It takes no room from the terminal (the grid and the PTY size do not change)
+ * and appears only while the pointer is near the pane's top edge or a button
+ * has the keyboard; with mouse reporting on (tmux, mc, htop) it stays away, the
+ * corner belongs to the program. Every command is also in the pane's context
+ * menu and on the keyboard.
+ */
+function PaneActions({ tab, paneId, ssh }: { tab: TerminalTab; paneId: string; ssh: boolean }) {
+  const [near, setNear] = useState(false);
+  const zone = useRef<HTMLDivElement>(null);
+  const store = useLayout.getState;
+  const focus = () => store().focusPane(paneId);
+  const hybrid = tabMode(tab) === 'hybrid';
+
+  // The pointer is watched on the pane (the bar's parent), not over the
+  // terminal: no element covers the text to catch it.
+  useEffect(() => {
+    const host = zone.current?.parentElement;
+    if (!host) return;
+    const move = (e: PointerEvent) => {
+      const r = host.getBoundingClientRect();
+      const next = e.clientY - r.top <= ACTIONS_ZONE && !programWantsMouse(paneId);
+      setNear((was) => (was === next ? was : next));
+    };
+    const leave = () => setNear(false);
+    host.addEventListener('pointermove', move);
+    host.addEventListener('pointerleave', leave);
+    return () => {
+      host.removeEventListener('pointermove', move);
+      host.removeEventListener('pointerleave', leave);
+    };
+  }, [paneId]);
+
+  return (
+    <div
+      ref={zone}
+      role="toolbar"
+      aria-label={t('ui3.terminal.pane.actions')}
+      data-slot="pane-actions"
+      data-visible={near || undefined}
+      className={cn(
+        'absolute top-1 right-1 z-10 flex items-center gap-0.5 rounded-lg bg-popover/95 p-0.5 shadow-float ring-1 ring-border transition-opacity duration-(--motion-micro) ring-inset',
+        'pointer-events-none opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 data-visible:pointer-events-auto data-visible:opacity-100',
+      )}
+    >
+      <IconButton
+        label={t('ui3.terminal.pane.find')}
+        icon={<Search size={16} />}
+        onClick={() => {
+          focus();
+          void runAction({ type: 'search' });
+        }}
+      />
+      <IconButton
+        label={t('ui3.terminal.pane.fontSmaller')}
+        icon={<ZoomOut size={16} />}
+        onClick={() => void runAction({ type: 'fontZoom', delta: -1 })}
+      />
+      <IconButton
+        label={t('ui3.terminal.pane.fontLarger')}
+        icon={<ZoomIn size={16} />}
+        onClick={() => void runAction({ type: 'fontZoom', delta: 1 })}
+      />
+      <IconButton
+        label={t('ui3.terminal.pane.splitRight')}
+        icon={<Columns2 size={16} />}
+        onClick={() => {
+          focus();
+          void store().split('row');
+        }}
+      />
+      <IconButton
+        label={t('ui3.terminal.pane.splitDown')}
+        icon={<Rows2 size={16} />}
+        onClick={() => {
+          focus();
+          void store().split('column');
+        }}
+      />
+      {ssh && (
+        <IconButton
+          label={hybrid ? t('ui3.terminal.pane.hideFiles') : t('ui3.terminal.pane.showFiles')}
+          icon={<FolderTree size={16} />}
+          pressed={hybrid}
+          onClick={() => {
+            focus();
+            if (hybrid) store().setServerView(tab.id, { mode: 'visual' });
+            else store().setServerView(tab.id, { mode: 'hybrid', section: 'files' });
+          }}
+        />
+      )}
+      <IconButton
+        label={t('ui3.terminal.pane.more')}
+        icon={<MoreHorizontal size={16} />}
+        onClick={(e) => void showContextMenu(paneMenu(paneId), belowElement(e.currentTarget))}
+      />
     </div>
   );
 }

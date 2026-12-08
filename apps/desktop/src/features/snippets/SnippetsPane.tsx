@@ -10,7 +10,6 @@ import {
   ChevronRight,
   MoreHorizontal,
   Plus,
-  Search,
   SearchX,
   Star,
   TextCursorInput,
@@ -30,13 +29,14 @@ import { Button, IconButton } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { cn } from '../../shared/lib/utils';
 import { EmptyState } from '../../shared/ui/empty-state';
-import { Input } from '../../shared/ui/input';
+import { SearchInput } from '../../shared/ui/search-input';
 import { useSnippets } from '../../stores/snippets';
 import { removeSnippet, reportError, setFavorite } from './manage';
 import {
   focusActiveTerminal,
   hideSnippetsPane,
   PANE_OVERLAY_BELOW,
+  PANE_WIDTH_DEFAULT,
   PANE_WIDTH_MAX,
   PANE_WIDTH_MIN,
   useSnippetsPane,
@@ -336,8 +336,8 @@ function PaneBody() {
         )}
       >
         <ResizeHandle width={width} />
-        <div className="flex h-(--bar-height) shrink-0 items-center gap-1 border-b border-border px-(--pad-x)">
-          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">Сниппеты</h2>
+        <div className="flex h-(--h-toolbar) shrink-0 items-center gap-1 border-b border-border pr-1 pl-(--pad-x)">
+          <h2 className="min-w-0 flex-1 truncate text-label font-semibold">Сниппеты</h2>
           <IconButton label="Новый сниппет" icon={<Plus size={16} />} onClick={newSnippet} />
           <IconButton
             label="Меню сниппетов"
@@ -353,24 +353,15 @@ function PaneBody() {
             onClick={hideSnippetsPane}
           />
         </div>
-        <div className="shrink-0 px-3 py-2">
-          <div className="relative">
-            <Search
-              size={16}
-              aria-hidden
-              className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              ref={searchRef}
-              size="md"
-              aria-label="Поиск сниппетов"
-              placeholder="Имя, команда, #тег…"
-              className="pl-8"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={onSearchKey}
-            />
-          </div>
+        <div className="shrink-0 px-(--pad-x) py-2">
+          <SearchInput
+            inputRef={searchRef}
+            aria-label="Поиск сниппетов"
+            placeholder="Имя, команда, #тег…"
+            value={query}
+            onValueChange={setQuery}
+            onKeyDown={onSearchKey}
+          />
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-auto pb-2">
           {rows.length === 0 ? (
@@ -526,7 +517,11 @@ function SnippetRow({
 
 const WIDTH_STEP = 16;
 
-/** The pane's left edge: drag, or ←/→ when focused (window splitter pattern). */
+/**
+ * The pane's left edge: drag, or ←/→ when focused (window splitter pattern),
+ * Enter or a double click — the default width. An edge of the window, not a
+ * divider between two panes, so it stays this handle rather than `SplitPane`.
+ */
 function ResizeHandle({ width }: { width: number }) {
   const setWidth = useSnippetsPane((s) => s.setWidth);
   const drag = useRef<{ x: number; width: number } | null>(null);
@@ -557,8 +552,14 @@ function ResizeHandle({ width }: { width: number }) {
       onPointerCancel={() => {
         drag.current = null;
       }}
+      onDoubleClick={() => setWidth(PANE_WIDTH_DEFAULT)}
       onKeyDown={(e) => {
-        const step = e.shiftKey ? WIDTH_STEP * 3 : WIDTH_STEP;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          setWidth(PANE_WIDTH_DEFAULT);
+          return;
+        }
+        const step = e.shiftKey ? WIDTH_STEP * 4 : WIDTH_STEP;
         const next =
           e.key === 'ArrowLeft'
             ? width + step
@@ -573,7 +574,13 @@ function ResizeHandle({ width }: { width: number }) {
         e.preventDefault();
         setWidth(next);
       }}
-      className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none -outline-offset-2 hover:bg-ring/20 focus-visible:bg-ring/30"
-    />
+      // The SplitPane look: a 1 px line lit on hover and focus, an 8 px grip.
+      className="group/edge absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none outline-none"
+    >
+      <span
+        aria-hidden
+        className="absolute inset-y-0 left-1 w-px group-hover/edge:bg-primary/60 group-focus-visible/edge:bg-primary"
+      />
+    </div>
   );
 }

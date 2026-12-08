@@ -1,14 +1,22 @@
 import type { ITheme } from '@xterm/xterm';
 
-/** Terminal palettes matching the StudentHub tokens (`--terminal-bg`, primary blue). */
+/**
+ * Terminal palettes matching the app tokens: the background is `--terminal-bg`
+ * (index.css, = `background` #0F1117 in the dark theme), the cursor and the
+ * selection use `primary` (#3B82F6), the ANSI hues are the palette's own families
+ * (blue/emerald/amber/red, the lighter steps for text on dark). Every colour that
+ * is text keeps ≥ 3.9:1 on the background (ANSI black is a background colour);
+ * `TERMINAL_MIN_CONTRAST` still lifts anything a program pairs badly.
+ */
 export const TERMINAL_THEMES: Record<'dark' | 'light', ITheme> = {
   dark: {
-    background: '#0f1115',
+    background: '#0f1117',
     foreground: '#e4e8ef',
-    cursor: '#5b8def',
-    cursorAccent: '#0f1115',
-    selectionBackground: 'rgba(91, 141, 239, 0.32)',
-    black: '#1b2030',
+    cursor: '#3b82f6',
+    cursorAccent: '#0f1117',
+    selectionBackground: 'rgba(59, 130, 246, 0.35)',
+    selectionInactiveBackground: 'rgba(148, 163, 184, 0.22)',
+    black: '#202735',
     red: '#f87171',
     green: '#34d399',
     yellow: '#fbbf24',
@@ -16,7 +24,8 @@ export const TERMINAL_THEMES: Record<'dark' | 'light', ITheme> = {
     magenta: '#c084fc',
     cyan: '#22d3ee',
     white: '#cbd5e1',
-    brightBlack: '#475569',
+    // Dim text (prompts' hints, autosuggestions): 4:1 instead of 2.5:1.
+    brightBlack: '#64748b',
     brightRed: '#fca5a5',
     brightGreen: '#6ee7b7',
     brightYellow: '#fde68a',
@@ -31,9 +40,11 @@ export const TERMINAL_THEMES: Record<'dark' | 'light', ITheme> = {
     cursor: '#2563eb',
     cursorAccent: '#fafbfd',
     selectionBackground: 'rgba(37, 99, 235, 0.2)',
+    selectionInactiveBackground: 'rgba(100, 116, 139, 0.18)',
     black: '#0b1a33',
     red: '#dc2626',
-    green: '#059669',
+    // emerald-700: 5.4:1 on the light canvas (emerald-600 was 3.6:1).
+    green: '#047857',
     yellow: '#b45309',
     blue: '#1d4ed8',
     magenta: '#9333ea',

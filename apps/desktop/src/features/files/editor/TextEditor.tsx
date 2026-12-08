@@ -1,13 +1,26 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AlertTriangle, Loader2, RotateCcw, Save, WrapText } from 'lucide-react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { AlertTriangle, ChevronRight, RotateCcw, Save, WrapText } from 'lucide-react';
 import type { TextFile } from '@jafari-terminal/shared-types';
 
 import { confirmDestructive } from '../../../app/confirm';
 import { OS } from '../../../app/platform';
-import { Button, IconButton } from '../../../components/Button';
+import { Button } from '../../../components/Button';
 import { Dialog } from '../../../components/Dialog';
 import { api } from '../../../ipc/api';
 import { describeError, toIpcError } from '../../../ipc/errors';
+import { t } from '../../../shared/i18n';
+import { cn } from '../../../shared/lib/utils';
+import { ErrorState } from '../../../shared/ui/error-state';
+import { LoadingState } from '../../../shared/ui/loading-state';
+import { Toolbar, ToolbarActions, type ToolbarAction } from '../../../shared/ui/toolbar';
 import { toast } from '../../../stores/toasts';
 import { formatSize } from '../format';
 import type { CodeEditorHandle } from './CodeEditor';
@@ -64,12 +77,12 @@ function ModalEditor({ target }: { target: EditTarget }) {
     <Dialog
       open
       title={`${dirty ? '● ' : ''}${target.name}`}
-      description={`${target.where}: ${target.path}`}
+      description={target.where}
       onClose={() => void close()}
       width={1100}
     >
-      <div className="flex h-[min(70vh,720px)] min-h-64 flex-col">
-        <EditorDoc target={target} onDirty={setDirty} onClose={() => void close()} />
+      <div className="-mx-1 flex h-[70vh] max-h-180 min-h-64 flex-col overflow-hidden rounded-lg border border-border">
+        <EditorDoc target={target} onDirty={setDirty} />
       </div>
     </Dialog>
   );
@@ -86,14 +99,17 @@ export function EditorDoc({
   target,
   active = true,
   onDirty,
-  onClose,
+  actions,
+  onOpenDir,
 }: {
   target: EditTarget;
   /** Shown now (a hidden tab keeps its text and undo history). */
   active?: boolean;
   onDirty: (dirty: boolean) => void;
-  /** Adds a «Закрыть» button (the modal editor). */
-  onClose?: () => void;
+  /** More commands for the file's toolbar (show in files, Git changes…). */
+  actions?: readonly ToolbarAction[];
+  /** A folder of the path bar was clicked (shown as links only with it). */
+  onOpenDir?: (dir: string) => void;
 }) {
   // What was read, for which request (`target` + `generation`): anything
   // else is still loading — no state reset inside the effect.
@@ -103,6 +119,7 @@ export function EditorDoc({
   const [conflict, setConflict] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [wrap, setWrap] = useState(readWrap);
+  const [cursor, setCursor] = useState({ line: 1, col: 1 });
   const handle = useRef<CodeEditorHandle | null>(null);
   // ── s7a: links ── «open at line N» from another section
   const jump = useEditorJump((s) => s.byKey[docKey(target)] ?? null);
@@ -206,13 +223,54 @@ export function EditorDoc({
 
   const file = load.state === 'ready' ? load.file : null;
   const sep = file ? lineSeparatorOf(file.content) : '\n';
+  const saveState = saving
+    ? t('ui3.terminal.editor.saving')
+    : dirty
+      ? t('ui3.terminal.editor.unsaved')
+      : t('ui3.terminal.editor.saved');
+
+  const toolbar: ToolbarAction[] = [
+    {
+      id: 'save',
+      label: t('ui3.terminal.editor.save'),
+      icon: <Save size={16} />,
+      shortcut: `${MOD}S`,
+      variant: 'primary',
+      pinned: true,
+      busy: saving,
+      disabled: !file || !dirty,
+      onSelect: () => void save(),
+    },
+    ...(actions ?? []),
+    {
+      id: 'reload',
+      label: t('ui3.terminal.editor.reload'),
+      icon: <RotateCcw size={16} />,
+      iconOnly: true,
+      separatorBefore: true,
+      disabled: load.state === 'loading',
+      onSelect: () => void reload(),
+    },
+    {
+      id: 'wrap',
+      label: t('ui3.terminal.editor.wrap'),
+      icon: <WrapText size={16} />,
+      iconOnly: true,
+      pressed: wrap,
+      onSelect: toggleWrap,
+    },
+  ];
 
   return (
-    <div className={active ? 'flex min-h-0 flex-1 flex-col gap-2' : 'hidden'} hidden={!active}>
+    <div className={active ? 'flex min-h-0 flex-1 flex-col' : 'hidden'} hidden={!active}>
+      <Toolbar label={t('ui3.terminal.editor.toolbar', { name: target.name })}>
+        <Breadcrumbs path={target.path} onOpenDir={onOpenDir} />
+        <ToolbarActions align="end" actions={toolbar} />
+      </Toolbar>
       {conflict && (
         <div
           role="alert"
-          className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warning/40 bg-warning/10 px-(--pad-x) py-2 text-body"
         >
           <AlertTriangle size={16} className="shrink-0 text-warning" />
           <span className="min-w-0 flex-1">
@@ -226,36 +284,18 @@ export function EditorDoc({
           </Button>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-border">
-        {load.state === 'loading' && (
-          <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-            <Loader2 size={16} className="animate-spin" /> Загрузка…
-          </div>
-        )}
+      <div className="min-h-0 flex-1 overflow-hidden">
+        {load.state === 'loading' && <LoadingState variant="block" className="h-full" />}
         {load.state === 'error' && (
-          <div
-            role="alert"
-            className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm"
-          >
-            <AlertTriangle size={20} className="text-destructive" />
-            <p className="max-w-md">{load.message}</p>
-            <Button
-              size="sm"
-              icon={<RotateCcw size={16} />}
-              onClick={() => setGeneration((g) => g + 1)}
-            >
-              Повторить
-            </Button>
-          </div>
+          <ErrorState
+            className="h-full"
+            title={t('ui3.terminal.editor.openFailed')}
+            message={load.message}
+            onRetry={() => setGeneration((g) => g + 1)}
+          />
         )}
         {file && (
-          <Suspense
-            fallback={
-              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                <Loader2 size={16} className="animate-spin" />
-              </div>
-            }
-          >
+          <Suspense fallback={<LoadingState variant="block" className="h-full" />}>
             <CodeEditor
               key={generation}
               initial={file.content}
@@ -265,6 +305,7 @@ export function EditorDoc({
               label={`Содержимое ${target.name}`}
               onChange={() => !dirty && setDirty(true)}
               onSave={() => void save()}
+              onCursor={(line, col) => setCursor({ line, col })}
               handleRef={handle}
               // ── s7a: links ──
               jumpTo={jump}
@@ -273,31 +314,65 @@ export function EditorDoc({
           </Suspense>
         )}
       </div>
-      <div className="flex h-(--control-md) shrink-0 items-center gap-3 text-xs text-muted-foreground">
+      {/* The editor's own status bar (ТЗ §13), apart from the connection's. */}
+      <div
+        aria-label={t('ui3.terminal.editor.status')}
+        className="flex h-(--h-xs) shrink-0 items-center gap-3 overflow-hidden border-t border-border bg-card px-(--pad-x) text-caption whitespace-nowrap text-muted-foreground tabular-nums"
+      >
         <span>{LANGUAGE_LABELS[language]}</span>
-        <span>UTF-8 · {sep === '\r\n' ? 'CRLF' : 'LF'}</span>
-        {file && <span>{formatSize(file.size)}</span>}
-        <IconButton
-          label={wrap ? 'Не переносить строки' : 'Переносить строки'}
-          icon={<WrapText size={16} />}
-          aria-pressed={wrap}
-          onClick={toggleWrap}
-        />
-        <span className="ml-auto hidden truncate md:inline">
-          {MOD}S — сохранить · {MOD}F — поиск и замена · {MOD}
+        <span>UTF-8</span>
+        <span>{sep === '\r\n' ? 'CRLF' : 'LF'}</span>
+        <span>{file ? formatSize(file.size) : '—'}</span>
+        <span>{t('ui3.terminal.editor.cursor', { line: cursor.line, col: cursor.col })}</span>
+        <span className={cn(dirty && !saving && 'text-warning')}>{saveState}</span>
+        <span className="ml-auto hidden truncate lg:inline">
+          {MOD}F — поиск и замена · {MOD}
           {OS === 'macos' ? '⌥' : 'Alt+'}G — к строке
         </span>
-        {onClose && <Button onClick={onClose}>Закрыть</Button>}
-        <Button
-          variant="primary"
-          icon={<Save size={16} />}
-          busy={saving}
-          disabled={!file || !dirty}
-          onClick={() => void save()}
-        >
-          Сохранить
-        </Button>
       </div>
     </div>
+  );
+}
+
+/**
+ * The file's path as breadcrumbs: the folders (links to them when `onOpenDir`
+ * is given), then the name. A long path gives way from the start; the full
+ * path is in the tooltip.
+ */
+function Breadcrumbs({ path, onOpenDir }: { path: string; onOpenDir?: (dir: string) => void }) {
+  const sep = path.includes('/') || !path.includes('\\') ? '/' : '\\';
+  const parts = path.split(sep);
+  const name = parts.pop() ?? path;
+  const crumbs: ReactNode[] = parts.map((part, i) => {
+    const dir = parts.slice(0, i + 1).join(sep) || sep;
+    const text = part || sep;
+    return (
+      <span key={dir} className="flex min-w-0 shrink items-center">
+        {onOpenDir ? (
+          <button
+            type="button"
+            onClick={() => onOpenDir(dir)}
+            className="min-w-0 truncate rounded-sm px-0.5 hover:bg-accent hover:text-foreground"
+          >
+            {text}
+          </button>
+        ) : (
+          <span className="min-w-0 truncate px-0.5">{text}</span>
+        )}
+        {i > 0 || part ? (
+          <ChevronRight aria-hidden className="size-(--icon-sm) shrink-0 opacity-60" />
+        ) : null}
+      </span>
+    );
+  });
+  return (
+    <nav
+      aria-label={t('ui3.terminal.editor.path')}
+      title={path}
+      className="flex min-w-0 flex-1 items-center overflow-hidden font-mono text-caption text-muted-foreground"
+    >
+      {crumbs}
+      <span className="shrink-0 truncate px-0.5 font-medium text-foreground">{name}</span>
+    </nav>
   );
 }

@@ -63,20 +63,17 @@ export function SearchBar({ sessionId }: { sessionId: string }) {
   };
 
   const toggle = (k: keyof typeof opts, label: string, icon: React.ReactNode) => (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      aria-pressed={opts[k]}
+    <IconButton
+      label={label}
+      icon={icon}
+      pressed={opts[k]}
+      className="rounded-sm"
       onClick={() => {
         const next = { ...opts, [k]: !opts[k] };
         setOpts(next);
         find('next', true, query, next);
       }}
-      className={`flex size-(--control-sm) items-center justify-center rounded-sm transition-colors ${opts[k] ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-    >
-      {icon}
-    </button>
+    />
   );
 
   return (
@@ -87,7 +84,7 @@ export function SearchBar({ sessionId }: { sessionId: string }) {
       // exactly the bar height. Controls are 4 px in: radius 8 − 4 = 4 (rounded-sm).
       // A narrow split pane: the field gives way, the bar never spills into
       // the neighbouring pane.
-      className="absolute top-(--content-pad) right-(--content-pad) z-10 flex max-w-[calc(100%-var(--content-pad)*2)] flex-col rounded-(--radius-surface) bg-popover shadow-float ring-1 ring-border ring-inset"
+      className="absolute top-(--s-2) right-(--pad-x) z-10 flex max-w-[calc(100%-var(--pad-x)*2)] flex-col rounded-(--radius-surface) bg-popover shadow-float ring-1 ring-border ring-inset"
     >
       <div className="flex h-(--h-md) min-w-0 items-center gap-1 px-1">
         <input
@@ -125,19 +122,22 @@ export function SearchBar({ sessionId }: { sessionId: string }) {
               : `${result.index + 1} из ${result.count}`}
         </span>
         <IconButton
-          label="Предыдущее (Shift+Enter)"
+          label="Предыдущее"
+          shortcut="Shift+Enter"
           className="rounded-sm"
           icon={<ArrowUp size={16} />}
           onClick={() => find('prev')}
         />
         <IconButton
-          label="Следующее (Enter)"
+          label="Следующее"
+          shortcut="Enter"
           className="rounded-sm"
           icon={<ArrowDown size={16} />}
           onClick={() => find('next')}
         />
         <IconButton
-          label="Закрыть поиск (Esc)"
+          label="Закрыть поиск"
+          shortcut="Esc"
           className="rounded-sm"
           icon={<X size={16} />}
           onClick={close}
