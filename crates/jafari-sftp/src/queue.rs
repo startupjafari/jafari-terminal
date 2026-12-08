@@ -481,12 +481,12 @@ impl TransferQueue {
             return Ok(Outcome::Skipped);
         };
         let started = Instant::now();
-        let mut last = Instant::now();
+        let mut last = None;
         let mut done = 0u64;
         let mut buf = vec![0u8; CHUNK];
-        let progress = |done: u64, last: &mut Instant, force: bool| {
-            if force || last.elapsed() >= PROGRESS_EVERY {
-                *last = Instant::now();
+        let progress = |done: u64, last: &mut Option<Instant>, force: bool| {
+            if force || last.is_none_or(|instant| instant.elapsed() >= PROGRESS_EVERY) {
+                *last = Some(Instant::now());
                 let rate = done as f64 / started.elapsed().as_secs_f64().max(1e-3);
                 self.update(id, |i| {
                     i.transferred = done;

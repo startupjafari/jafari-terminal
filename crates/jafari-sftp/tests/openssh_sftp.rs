@@ -326,8 +326,15 @@ async fn cancel_leaves_no_partial_files_and_retry_completes() {
     let dir = scratch(&fx, "cancel").await;
     let local = tempfile::tempdir().unwrap();
     let f = local.path().join("huge.bin");
-    std::fs::write(&f, data(64 << 20, 3)).unwrap();
-    let q = queue();
+    std::fs::write(&f, data(2 << 20, 3)).unwrap();
+    let q = Arc::new_cyclic(|weak: &std::sync::Weak<TransferQueue>| {
+        let weak = weak.clone();
+        TransferQueue::new(1, move |info| {
+            if info.attempts == 1 && info.state == TransferState::Running && info.transferred > 0 {
+                assert!(weak.upgrade().unwrap().cancel(&info.id));
+            }
+        })
+    });
     let t = q
         .upload(
             "b1",
@@ -339,14 +346,6 @@ async fn cancel_leaves_no_partial_files_and_retry_completes() {
         .await
         .unwrap()
         .remove(0);
-    tokio::time::timeout(Duration::from_secs(20), async {
-        while q.get(&t.id).unwrap().transferred < (1 << 20) {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap();
-    assert!(q.cancel(&t.id));
     assert_eq!(
         wait(&q, &t.id, Duration::from_secs(10)).await.state,
         TransferState::Cancelled
@@ -362,7 +361,7 @@ async fn cancel_leaves_no_partial_files_and_retry_completes() {
     );
     assert_eq!(
         fx.fs.stat(&format!("{dir}/huge.bin")).await.unwrap().size,
-        64 << 20
+        2 << 20
     );
     fx.fs.remove(&dir).await.unwrap();
 }

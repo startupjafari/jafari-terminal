@@ -2,10 +2,16 @@
 //! one reader and one writer thread per terminal feed bounded channels.
 
 use std::io::{self, Read, Write};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::sync::{Arc, Mutex};
 
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use tokio::sync::{mpsc, watch};
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject,
+};
 
 use crate::{ExitInfo, PtyError, PtyResult, READ_CHUNK, SpawnOptions, home_dir, terminal_env};
 
@@ -18,6 +24,8 @@ pub(crate) struct PtyImpl {
     master: Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     exit: watch::Receiver<Option<ExitInfo>>,
+    // Closing the job also terminates descendants after the shell exits.
+    _job: OwnedHandle,
 }
 
 pub(crate) struct ReaderImpl {
@@ -32,6 +40,34 @@ pub(crate) struct WriterImpl {
 }
 
 type Spawned = (PtyImpl, ReaderImpl, WriterImpl, Option<u32>);
+
+/// Enroll the shell before it receives input so its descendants inherit the job.
+#[allow(unsafe_code)]
+fn shell_job(process: RawHandle) -> io::Result<OwnedHandle> {
+    // SAFETY: null parameters create an unnamed job with default security.
+    let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+    if job.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the non-null handle belongs to this caller.
+    let job = unsafe { OwnedHandle::from_raw_handle(job) };
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    // SAFETY: both handles are live and the buffer matches the information class.
+    let assigned = unsafe {
+        SetInformationJobObject(
+            job.as_raw_handle(),
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&limits).cast(),
+            std::mem::size_of_val(&limits) as u32,
+        ) != 0
+            && AssignProcessToJobObject(job.as_raw_handle(), process) != 0
+    };
+    if !assigned {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(job)
+}
 
 pub(crate) fn spawn(
     opts: &SpawnOptions,
@@ -59,6 +95,17 @@ pub(crate) fn spawn(
     })?;
     drop(pair.slave);
     let pid = child.process_id();
+    let job = child
+        .as_raw_handle()
+        .ok_or_else(|| io::Error::other("missing shell process handle"))
+        .and_then(shell_job)
+        .map_err(|error| {
+            let _ = child.kill();
+            PtyError::Spawn {
+                program: opts.shell.program.display().to_string(),
+                reason: format!("could not contain shell process tree: {error}"),
+            }
+        })?;
     let killer = child.clone_killer();
 
     let mut reader = pair
@@ -130,6 +177,7 @@ pub(crate) fn spawn(
             master: Arc::new(Mutex::new(Some(pair.master))),
             killer: Mutex::new(killer),
             exit: exit_rx,
+            _job: job,
         },
         ReaderImpl {
             rx: out_rx,
