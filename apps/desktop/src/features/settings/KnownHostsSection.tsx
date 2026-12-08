@@ -11,12 +11,14 @@ import { api } from '../../ipc/api';
 import { openFile } from '../../ipc/dialog';
 import { describeError } from '../../ipc/errors';
 import { useProfiles } from '../../stores/profiles';
+import { t } from '../../shared/i18n';
 import { toast } from '../../stores/toasts';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { Badge } from '../../shared/ui/badge';
 import { plural } from '../metrics/format';
 import { ErrorNote } from './controls';
-import { GroupBlock, Section } from './SettingsView';
+import { problemDetail, reportProblem } from './saveStatus';
+import { BlockTitle, GroupBlock, Section } from './SettingsView';
 
 /**
  * Trusted host keys (ADR-0003): Settings → Безопасность. A new key is never
@@ -48,7 +50,7 @@ async function removeKeys(keys: KnownHost[]) {
     if (!yes) return;
     for (const k of keys) await api.knownHostDelete(k.id);
   } catch (e) {
-    toast.error(describeError(e));
+    reportProblem(t('settings.knownHosts.deleteFailed'))(e);
   }
 }
 
@@ -150,7 +152,9 @@ function useKnownHosts() {
   const [importError, setImportError] = useState<string | null>(null);
 
   useEffect(() => {
-    loadKnownHosts().catch((e) => toast.error(describeError(e)));
+    loadKnownHosts().catch(
+      reportProblem(t('settings.knownHosts.loadFailed'), () => loadKnownHosts()),
+    );
   }, [loadKnownHosts]);
 
   // Picking only fills the field: importing trusts keys, so it stays a separate click.
@@ -183,7 +187,7 @@ function useKnownHosts() {
           (r.stats.invalid ? `, ошибок ${r.stats.invalid}` : ''),
       );
     } catch (e) {
-      setImportError(describeError(e));
+      setImportError(problemDetail(e));
     } finally {
       setBusy(false);
     }
@@ -212,12 +216,10 @@ export function KnownHostsSection() {
       }
     >
       <GroupBlock id="knownHostsImport" className="flex flex-col gap-3 py-4">
-        <div>
-          <p className="text-sm font-medium">Импорт из known_hosts</p>
-          <p className="text-[13px] text-muted-foreground">
-            Ключи из файла OpenSSH становятся доверенными; хэшированные имена и шаблоны пропускаются
-          </p>
-        </div>
+        <BlockTitle
+          label="Импорт из known_hosts"
+          hint="Ключи из файла OpenSSH становятся доверенными; хэшированные имена и шаблоны пропускаются"
+        />
         <div className="flex flex-wrap items-center gap-2">
           <TextInput
             aria-label="Путь к known_hosts"
@@ -239,7 +241,7 @@ export function KnownHostsSection() {
           </Button>
         </div>
         {importError && (
-          <div role="alert" className="text-[13px]">
+          <div role="alert" className="text-caption">
             <ErrorNote
               tone="destructive"
               message="Не удалось импортировать ключи — проверьте путь к файлу и права на чтение"

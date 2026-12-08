@@ -129,7 +129,7 @@ export function HotkeysSection({
           />
         </GroupBlock>
         {conflicts.size > 0 && (
-          <GroupBlock className="flex items-start gap-2 bg-warning/10 text-[13px] text-warning">
+          <GroupBlock className="flex items-start gap-2 bg-warning/10 text-caption text-warning">
             <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
             <span>
               Одно сочетание назначено нескольким действиям — срабатывает только первое. Измените
@@ -140,17 +140,17 @@ export function HotkeysSection({
         {/* The table's header: what each column holds. */}
         <div
           aria-hidden
-          className="flex h-9 items-center gap-2 bg-muted/40 px-4 text-xs font-medium text-muted-foreground"
+          className="flex h-(--h-table-header) items-center gap-2 bg-muted/40 px-4 text-caption font-medium text-muted-foreground"
         >
           <span className="flex-1">Действие</span>
           <span>Сочетание{rebound > 0 && ` · изменено: ${rebound}`}</span>
         </div>
         {shown.length === 0 ? (
-          <p className="px-4 py-6 text-center text-sm text-muted-foreground">Ничего не найдено</p>
+          <p className="px-4 py-6 text-center text-body text-muted-foreground">Ничего не найдено</p>
         ) : (
           shownGroups.map((g) => (
             <div key={g} className="flex flex-col">
-              <p className="bg-muted/20 px-4 pt-3 pb-1 text-xs font-semibold text-muted-foreground">
+              <p className="bg-muted/20 px-4 pt-3 pb-1 text-caption font-semibold text-muted-foreground">
                 {g}
               </p>
               <ul className="flex flex-col pb-1" aria-label={g}>
@@ -229,12 +229,12 @@ function HotkeyRow({
       data-setting={`hotkey:${a.id}`}
       // The name keeps 160 px; in a narrow window the chord and its buttons
       // go under it rather than squeezing it away.
-      className="flex min-h-(--h-lg) flex-wrap items-center gap-x-3 gap-y-1 px-4 py-1 text-sm transition-colors hover:bg-muted/50 data-[found]:bg-primary/10"
+      className="flex min-h-(--h-lg) flex-wrap items-center gap-x-3 gap-y-1 px-4 py-1 text-body transition-colors hover:bg-muted/50 data-[found]:bg-primary/10"
     >
       <span className="min-w-40 flex-1 break-words">
         {a.label}
         {conflict && conflict.length > 0 && (
-          <span className="mt-0.5 flex items-center gap-1 text-xs text-warning">
+          <span className="mt-0.5 flex items-center gap-1 text-caption text-warning">
             <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
             Конфликт: {conflict.map((o) => `«${o.label}»`).join(', ')}
           </span>
@@ -248,7 +248,7 @@ function HotkeyRow({
             aria-label={`Новое сочетание для «${a.label}»`}
             placeholder="Нажмите сочетание… (Esc — отмена)"
             // Desktop focus: the field's own 2 px ring (styles/desktop.css), no halo.
-            className="h-(--h-sm) w-60 max-w-full rounded-md border border-ring bg-background px-2 text-xs dark:bg-input/30"
+            className="h-(--h-md) w-60 max-w-full rounded-md border border-ring bg-background px-2 text-body dark:bg-input/30"
             onBlur={onBlur}
             onKeyDown={(e) => {
               e.preventDefault();
@@ -309,7 +309,7 @@ function HotkeyRow({
         </span>
       </span>
       {error && (
-        <p role="alert" className="basis-full text-xs text-destructive">
+        <p role="alert" className="basis-full text-caption text-destructive">
           {error}
         </p>
       )}

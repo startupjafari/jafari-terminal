@@ -46,7 +46,7 @@ export function Segments<T extends string>({
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            'h-full rounded-sm px-3 text-sm font-medium whitespace-nowrap transition-colors',
+            'h-full rounded-sm px-3 text-label whitespace-nowrap transition-colors',
             value === o.value
               ? 'bg-card text-foreground ring-1 ring-border'
               : 'text-muted-foreground hover:text-foreground',
@@ -80,12 +80,10 @@ export function Section({
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3">
       <header className="flex min-h-7 flex-wrap items-end gap-x-3 gap-y-1">
         <div className="min-w-48 flex-1">
-          <h2 id={id} className="text-[15px] leading-6 font-semibold text-foreground">
+          <h2 id={id} className="text-heading text-foreground">
             {title}
           </h2>
-          {subtitle && (
-            <p className="text-[13px] leading-snug break-words text-muted-foreground">{subtitle}</p>
-          )}
+          {subtitle && <p className="text-caption break-words text-muted-foreground">{subtitle}</p>}
         </div>
         {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
       </header>
@@ -100,9 +98,9 @@ export function Section({
 }
 
 /**
- * A setting: its name (14 px) and description (13 px) on the left, the
- * control on the right, both on the row's vertical centre; at least 56 px
- * high. `id` makes it a target of the settings search (`search.ts`). The
+ * A setting: its name (`label` role) and description (`caption`, muted) on
+ * the left, the control (`--h-md` high) on the right, both on the row's
+ * vertical centre; at least 56 px high. `id` makes it a target of the settings search (`search.ts`). The
  * text keeps 240 px: where the control does not fit beside it, the control
  * goes under the text, to the right, instead of squeezing or cutting it.
  */
@@ -124,16 +122,27 @@ export function Row({
       className="flex min-h-14 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 transition-colors data-[found]:bg-primary/10"
     >
       <div className="min-w-0 flex-1 basis-60">
-        <p className="text-sm leading-5 font-medium break-words text-foreground">{label}</p>
+        <p className="text-label break-words text-foreground">{label}</p>
         {hint && (
-          <div className="mt-0.5 text-[13px] leading-snug break-words text-muted-foreground">
-            {hint}
-          </div>
+          <div className="mt-0.5 text-caption break-words text-muted-foreground">{hint}</div>
         )}
       </div>
       <div className="ml-auto flex max-w-full min-w-0 shrink-0 flex-wrap items-center justify-end gap-2">
         {children}
       </div>
+    </div>
+  );
+}
+
+/**
+ * The name and description over a block that is not a one-line row (the
+ * theme cards, an import form, a preview): the same type as a row's.
+ */
+export function BlockTitle({ label, hint }: { label: string; hint?: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-label break-words text-foreground">{label}</p>
+      {hint && <div className="mt-0.5 text-caption break-words text-muted-foreground">{hint}</div>}
     </div>
   );
 }

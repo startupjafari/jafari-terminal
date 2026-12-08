@@ -9,11 +9,12 @@ import type {
 import { Choice } from '../../components/Choice';
 import { TextInput } from '../../components/Field';
 import { api } from '../../ipc/api';
+import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { SmartVizSettingsSection } from '../smartviz/SmartVizSettings';
 import { DEFAULT_FONT_STACK, TERMINAL_THEMES } from '../terminal/theme';
 import { CONTROL_WIDTH, NumberInput, Toggle } from './controls';
-import { GroupBlock, Row, Section } from './SettingsView';
+import { BlockTitle, GroupBlock, Row, Section } from './SettingsView';
 import { useResolvedTheme } from './useResolvedTheme';
 import './settings.css';
 
@@ -131,8 +132,11 @@ export function TerminalPane({
           checked={value.cursorBlink}
           onChange={(cursorBlink) => onChange({ cursorBlink })}
         />
-        <GroupBlock id="terminalPreview" className="flex flex-col gap-2 py-4">
-          <p className="text-sm font-medium">Предпросмотр</p>
+        <GroupBlock id="terminalPreview" className="flex flex-col gap-3 py-4">
+          <BlockTitle
+            label={t('settings.preview.terminal')}
+            hint={t('settings.preview.terminalNote')}
+          />
           <TerminalPreview
             // The field as typed: the preview follows before it is saved.
             fontFamily={fontFamily}

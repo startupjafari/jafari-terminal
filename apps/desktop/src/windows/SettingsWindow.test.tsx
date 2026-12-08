@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { AUX_PANE_EVENT } from '../app/auxWindows';
 import { setOsForTesting } from '../app/platform';
+import { resetSaveStatusForTesting } from '../features/settings/saveStatus';
 import { useShortcuts } from '../features/shortcuts/store';
 import { CORE_EVENT } from '../ipc/events';
 import { resetWindowChromeForTesting, type WindowChromeInfo } from '../layouts/windowChrome';
@@ -121,6 +122,7 @@ describe('settings window', () => {
     useShortcuts.setState({ revealHotkeys: false });
   });
   afterEach(() => {
+    resetSaveStatusForTesting();
     setOsForTesting(null);
     resetWindowChromeForTesting();
     delete (window as unknown as Record<string, unknown>).__JAFARI_TERMINAL_AUX_PANE__;
@@ -377,7 +379,75 @@ describe('settings window', () => {
     // Nothing matches: said so.
     await user.clear(screen.getByRole('searchbox', { name: 'Поиск по настройкам' }));
     await user.type(screen.getByRole('searchbox', { name: 'Поиск по настройкам' }), 'qqqzzz');
-    expect(screen.getByText('Ничего не найдено')).toBeInTheDocument();
+    expect(screen.getByText('Ничего не найдено по запросу «qqqzzz»')).toBeInTheDocument();
+  });
+
+  it('the search finds a setting by its description and lights the words', async () => {
+    setOsForTesting('linux');
+    core();
+    render(<SettingsWindow />);
+    await screen.findByRole('switch', { name: 'Системные уведомления' });
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('searchbox', { name: 'Поиск по настройкам' }), 'моноширинный');
+    const hits = screen.getByRole('list', { name: 'Найденные настройки' });
+    const hit = within(hits).getByRole('button', { name: /Шрифт/ });
+    // The description it was found by is shown under the name, the word lit.
+    expect(hit.querySelector('[data-hit-hint]')).toHaveTextContent(/моноширинный набор/);
+    expect(hit.querySelector('mark')).toHaveTextContent('моноширинный');
+    await user.click(hit);
+    expect(screen.getByRole('heading', { level: 1, name: 'Терминал' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.querySelector('[data-setting="fontFamily"]')).toHaveAttribute('data-found'),
+    );
+  });
+
+  it('a 44 px title row of its own, and no connection status bar', async () => {
+    setOsForTesting('windows');
+    core();
+    const { container } = render(<SettingsWindow />);
+    await screen.findByRole('switch', { name: 'Системные уведомления' });
+    const header = container.querySelector('[data-slot="settings-header"]')!;
+    expect(header.className).toContain('h-(--h-header)');
+    expect(container.querySelector('[data-slot="settings-sidebar"]')!.className).toContain(
+      'w-[220px]',
+    );
+    expect(screen.queryByRole('region', { name: /Строка состояния/ })).toBeNull();
+    expect(screen.queryByLabelText(/Строка состояния/)).toBeNull();
+  });
+
+  it('a failed save: a short message in the header, details and «Повторить» on click', async () => {
+    setOsForTesting('linux');
+    const c = core();
+    render(<SettingsWindow />);
+    const toggle = await screen.findByRole('switch', { name: 'Системные уведомления' });
+    const user = userEvent.setup();
+    // The core refuses the next save.
+    let refuse = true;
+    mockIPC(
+      (cmd, args) => {
+        if (cmd === 'settings_save' && refuse)
+          throw { code: 'storage.failure', message: 'disk full' };
+        if (cmd === 'settings_save') {
+          c.setSettings((args as { settings: Settings }).settings);
+          return c.settings();
+        }
+        if (cmd === 'settings_get') return c.settings();
+        return null;
+      },
+      { shouldMockEvents: true },
+    );
+    await user.click(toggle);
+    const problem = await screen.findByRole('button', { name: /Настройка не сохранена/ });
+    await user.click(problem);
+    expect(await screen.findByText(/Код ошибки: storage\.failure/)).toBeInTheDocument();
+    refuse = false;
+    await user.click(screen.getByRole('button', { name: 'Повторить' }));
+    await waitFor(() => expect(c.settings().systemNotifications).toBe(false));
+    // Saved: the problem is gone, the header says so.
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /Настройка не сохранена/ })).toBeNull(),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Сохранено');
   });
 
   it('«Сбросить раздел» asks first, then puts only that pane back', async () => {
