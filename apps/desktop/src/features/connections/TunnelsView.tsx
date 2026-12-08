@@ -273,7 +273,11 @@ export function TunnelsView() {
                 focused={focused}
                 onSelectionChange={(next, focus) => {
                   setSelected(next);
-                  useUi.getState().selectTunnel(focus);
+                  // The sidebar follows a selected tunnel; a cleared selection
+                  // clears it too (else it would select the row again).
+                  useUi
+                    .getState()
+                    .selectTunnel(focus && next.includes(focus) ? focus : (next[0] ?? null));
                 }}
                 typeahead={(t) => t.name}
                 onActivate={(rows) => {
