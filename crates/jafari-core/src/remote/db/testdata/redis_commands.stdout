@@ -1,0 +1,24 @@
+OK
+
+@@jt:end
+(integer) 2
+
+@@jt:end
+"hello world"
+
+@@jt:end
+1) "f1"
+2) "v1"
+3) "f 2"
+4) "it's"
+
+@@jt:end
+(nil)
+
+@@jt:end
+(error) ERR value is not an integer or out of range
+
+@@jt:end
+(integer) 4
+
+@@jt:end

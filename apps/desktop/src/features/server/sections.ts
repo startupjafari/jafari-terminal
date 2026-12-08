@@ -6,7 +6,9 @@ import {
   FileBadge,
   // ── end st4b ──
   Boxes,
+  Database,
   FileCode2,
+  GitBranch,
   FolderTree,
   Globe,
   LayoutDashboard,
@@ -212,7 +214,31 @@ export const SECTIONS: readonly SectionDef[] = [
     needsCapabilities: true,
   },
   // ── end st6a ──
+  // ── st6b: git/db ──
+  {
+    id: 'git',
+    label: 'section.git',
+    icon: GitBranch,
+    View: lazy(() => import('./git/GitSection')),
+    unavailable: (caps) => (caps.gitVersion || caps.tools.includes('git') ? null : 'reason.noGit'),
+    needsCapabilities: true,
+  },
+  {
+    id: 'db',
+    label: 'section.db',
+    icon: Database,
+    View: lazy(() => import('./db/DbSection')),
+    unavailable: (caps) =>
+      DB_CLIENTS.some((c) => caps.tools.includes(c)) ? null : 'reason.noDbClient',
+    needsCapabilities: true,
+  },
+  // ── end st6b ──
 ];
+
+// ── st6b: git/db ──
+/** Database clients the Database Manager can drive (one is enough). */
+const DB_CLIENTS = ['psql', 'mysql', 'mariadb', 'sqlite3', 'redis-cli', 'mongosh'];
+// ── end st6b ──
 
 export const DEFAULT_SECTION = 'terminal';
 

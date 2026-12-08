@@ -1,0 +1,3 @@
+ERROR:  column "bogus" does not exist
+LINE 1: select bogus
+               ^

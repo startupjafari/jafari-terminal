@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-db-table"
+description = "Enables the db_table command without any pre-configured scope."
+commands.allow = ["db_table"]
+
+[[permission]]
+identifier = "deny-db-table"
+description = "Denies the db_table command without any pre-configured scope."
+commands.deny = ["db_table"]

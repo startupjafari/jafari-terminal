@@ -1,0 +1,4 @@
+column_namedata_typeis_nullablecolumn_defaultcaseidintegerNOnextval('jt_demo_id_seq'::regclass)1nametextNO'x'::text0notetextYES0
+@@jt:end 3 00000
+namedefinitionjt_demo_pkeyCREATE UNIQUE INDEX jt_demo_pkey ON public.jt_demo USING btree (id)
+@@jt:end 1 00000

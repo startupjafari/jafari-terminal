@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ci-settings"
+description = "Enables the ci_settings command without any pre-configured scope."
+commands.allow = ["ci_settings"]
+
+[[permission]]
+identifier = "deny-ci-settings"
+description = "Denies the ci_settings command without any pre-configured scope."
+commands.deny = ["ci_settings"]

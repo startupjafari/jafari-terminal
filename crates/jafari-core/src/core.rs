@@ -236,6 +236,14 @@ impl Core {
         self.remote.audit().recent(limit.clamp(1, 1000)).await
     }
 
+    // ── st6b: git/db (also st4a: net/http) ──
+    /// The secret store, for modules that keep their own secrets under their
+    /// own key prefix (database passwords, CI tokens, HTTP client auth).
+    pub(crate) fn secret_store(&self) -> Arc<SecretStore> {
+        self.secrets.clone()
+    }
+    // ── end st6b ──
+
     pub fn paths(&self) -> &Paths {
         &self.paths
     }
@@ -243,14 +251,6 @@ impl Core {
     pub(crate) fn storage(&self) -> &Storage {
         &self.storage
     }
-
-    // ── st4a: net/http ──
-    /// The secret store, for modules that keep their own secrets (HTTP
-    /// client auth) under their own key prefix.
-    pub(crate) fn secret_store(&self) -> &Arc<SecretStore> {
-        &self.secrets
-    }
-    // ── end st4a ──
 
     /// Runs blocking storage work off the async workers (ADR-0005).
     async fn db<T, F>(&self, f: F) -> CoreResult<T>

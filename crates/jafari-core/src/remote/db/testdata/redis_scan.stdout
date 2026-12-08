@@ -1,0 +1,7 @@
+@keyspace
+# Keyspace
+db0:keys=4,expires=0,avg_ttl=0,subexpiry=0
+@keys
+jt:hash
+jt:str
+@end

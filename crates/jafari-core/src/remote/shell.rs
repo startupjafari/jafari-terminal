@@ -111,6 +111,14 @@ impl Script {
         self
     }
 
+    // ── st6b: git/db ──
+    /// Appends another script (built by the same rules) after this one.
+    pub fn append(mut self, other: Script) -> Self {
+        self.parts.extend(other.parts);
+        self
+    }
+    // ── end st6b ──
+
     /// The script body (what `sh -c` runs).
     pub fn body(&self) -> String {
         self.parts.join(" ")

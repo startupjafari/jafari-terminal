@@ -48,6 +48,11 @@ pub mod sudo_choice;
 // ── st5: sysadmin (users/permissions, scheduler, packages) ──
 pub mod sysadmin;
 // ── end st5 ──
+// ── st6b: git/db ──
+pub mod db;
+pub mod git;
+pub mod jsonstore;
+// ── end st6b ──
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -84,7 +89,7 @@ pub struct RunOptions {
     pub sudo: Sudo,
     /// The user saw the preview and confirmed (actions only).
     pub confirmed: bool,
-    // ── st4a: net/http ──
+    // ── st4a: net/http (also st6b: git/db) ──
     /// Bytes for the command's stdin (after the sudo password, if any):
     /// secrets a tool reads from stdin (`curl --config -`) instead of its
     /// command line, so they never show in `ps`, the preview or the audit.

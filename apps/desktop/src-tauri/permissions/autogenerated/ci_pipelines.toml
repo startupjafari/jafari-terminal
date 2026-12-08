@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ci-pipelines"
+description = "Enables the ci_pipelines command without any pre-configured scope."
+commands.allow = ["ci_pipelines"]
+
+[[permission]]
+identifier = "deny-ci-pipelines"
+description = "Denies the ci_pipelines command without any pre-configured scope."
+commands.deny = ["ci_pipelines"]

@@ -1,0 +1,52 @@
+<?xml version="1.0"?>
+
+<resultset statement="select c.column_name, c.data_type, c.is_nullable, c.column_default, case when exists (select 1 from information_schema.table_constraints tc join information_schema.key_column_usage k on k.constraint_name = tc.constraint_name and k.table_schema = tc.table_schema and k.table_name = tc.table_name where tc.constraint_type = 'PRIMARY KEY' and tc.table_schema = c.table_schema and tc.table_name = c.table_name and k.column_name = c.column_name) then 1 else 0 end from information_schema.columns c where c.table_schema = 'jt' and c.table_name = 'jt_demo' order by c.ordinal_position
+" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="column_name">id</field>
+	<field name="data_type">int</field>
+	<field name="is_nullable">NO</field>
+	<field name="column_default" xsi:nil="true" />
+	<field name="case when exists (select 1 from information_schema.table_constraints tc join information_schema.key_column_usage k on k.constraint_name = tc.constraint_name and k.table_schema = tc.table_schema and k.table_name = tc.table_name where tc.constraint_type = '">1</field>
+  </row>
+
+  <row>
+	<field name="column_name">name</field>
+	<field name="data_type">varchar</field>
+	<field name="is_nullable">NO</field>
+	<field name="column_default">'x'</field>
+	<field name="case when exists (select 1 from information_schema.table_constraints tc join information_schema.key_column_usage k on k.constraint_name = tc.constraint_name and k.table_schema = tc.table_schema and k.table_name = tc.table_name where tc.constraint_type = '">0</field>
+  </row>
+
+  <row>
+	<field name="column_name">note</field>
+	<field name="data_type">text</field>
+	<field name="is_nullable">YES</field>
+	<field name="column_default">NULL</field>
+	<field name="case when exists (select 1 from information_schema.table_constraints tc join information_schema.key_column_usage k on k.constraint_name = tc.constraint_name and k.table_schema = tc.table_schema and k.table_name = tc.table_name where tc.constraint_type = '">0</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="SELECT ROW_COUNT() AS `@@jt:end`" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="@@jt:end">-1</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="select index_name as name, group_concat(column_name order by seq_in_index) as columns, case when max(non_unique) = 0 then 'unique' else '' end as kind from information_schema.statistics where table_schema = 'jt' and table_name = 'jt_demo' group by index_name order by 1
+" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="name">PRIMARY</field>
+	<field name="columns">id</field>
+	<field name="kind">unique</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="SELECT ROW_COUNT() AS `@@jt:end`" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="@@jt:end">-1</field>
+  </row>
+</resultset>

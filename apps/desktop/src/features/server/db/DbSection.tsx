@@ -1,0 +1,303 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Database, Pencil, Plus, RefreshCw, Trash2, Zap } from 'lucide-react';
+import type { DbConnection, DbConnections } from '@jafari-terminal/shared-types';
+
+import { Button, IconButton } from '../../../components/Button';
+import { confirmDestructive } from '../../../app/confirm';
+import { t } from '../../../shared/i18n';
+import { Badge } from '../../../shared/ui/badge';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { cn } from '../../../shared/lib/utils';
+import { toast } from '../../../stores/toasts';
+import { useCapabilities } from '../capabilities';
+import type { SectionViewProps } from '../sections';
+import { dbApi } from './api';
+import { ConnectionForm, engineLabel } from './ConnectionForm';
+import { ActivityView, DiagnosticsView } from './DbStatus';
+import { MongoView, QueryView, RedisKeysView, StructureView } from './DbViews';
+import { describeDbError } from './errors';
+
+type Tab = 'structure' | 'query' | 'keys' | 'collections' | 'activity' | 'diagnostics';
+
+/** The connection open per SSH session survives switching sections. */
+const chosen = new Map<string, string>();
+
+/**
+ * Database Manager (ТЗ §21): saved connections of this server (PostgreSQL,
+ * MySQL, MariaDB, Redis, MongoDB, SQLite) reached through the server's own
+ * client over SSH; structure, data, SQL editor with history and export,
+ * active connections and performance diagnostics. Writes are confirmed and
+ * audited; a read-only connection refuses them.
+ */
+export default function DbSection({ sessionId, compact }: SectionViewProps) {
+  const [list, setList] = useState<DbConnections | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(chosen.get(sessionId) ?? null);
+  const [form, setForm] = useState<{ existing: DbConnection | null } | null>(null);
+  const caps = useCapabilities((s) => s.bySession[sessionId]);
+  const tools = caps && 'caps' in caps && caps.caps ? caps.caps.tools : [];
+
+  const load = useCallback(
+    () =>
+      dbApi.connections(sessionId).then(
+        (l) => {
+          setList(l);
+          setError(null);
+          setSelected((cur) =>
+            cur && l.connections.some((c) => c.id === cur) ? cur : (l.connections[0]?.id ?? null),
+          );
+        },
+        (e: unknown) => setError(describeDbError(e)),
+      ),
+    [sessionId],
+  );
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const pick = (id: string) => {
+    chosen.set(sessionId, id);
+    setSelected(id);
+  };
+
+  const remove = async (c: DbConnection) => {
+    const ok = await confirmDestructive({
+      title: t('db.deleteTitle', { name: c.name }),
+      message: t('db.deleteMessage'),
+      action: t('db.delete'),
+    });
+    if (!ok) return;
+    try {
+      await dbApi.remove(sessionId, c.id);
+      await load();
+    } catch (e) {
+      toast.error(describeDbError(e));
+    }
+  };
+
+  const conn = list?.connections.find((c) => c.id === selected) ?? null;
+
+  return (
+    <div className={cn('flex h-full min-h-0 bg-background', compact ? 'flex-col' : 'flex-row')}>
+      <aside
+        className={cn(
+          'flex shrink-0 flex-col border-border',
+          compact ? 'max-h-40 border-b' : 'w-60 border-r',
+        )}
+        aria-label={t('db.connections')}
+      >
+        <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
+          <span className="flex-1 text-sm font-medium">{t('db.connections')}</span>
+          <IconButton
+            label={t('db.newConnection')}
+            icon={<Plus size={16} />}
+            onClick={() => setForm({ existing: null })}
+          />
+        </div>
+        {error && (
+          <p role="alert" className="p-2 text-sm text-destructive whitespace-pre-wrap">
+            {error}
+          </p>
+        )}
+        <ul className="min-h-0 flex-1 overflow-auto py-1">
+          {list?.connections.map((c) => (
+            <li key={c.id}>
+              <div
+                className={cn(
+                  'group flex items-center gap-1 px-2 py-1 text-sm',
+                  c.id === selected ? 'bg-primary/10 text-primary' : 'hover:bg-muted',
+                )}
+              >
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 flex-col text-left"
+                  aria-current={c.id === selected}
+                  onClick={() => pick(c.id)}
+                >
+                  <span className="truncate font-medium">{c.name}</span>
+                  <span className="truncate text-caption text-muted-foreground">
+                    {engineLabel(c.engine)}
+                    {c.readOnly && ` · ${t('db.ro')}`}
+                  </span>
+                </button>
+                <IconButton
+                  label={t('db.editConnection')}
+                  icon={<Pencil size={14} />}
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  onClick={() => setForm({ existing: c })}
+                />
+                <IconButton
+                  label={t('db.delete')}
+                  icon={<Trash2 size={14} />}
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  onClick={() => void remove(c)}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      </aside>
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {conn ? (
+          <ConnectionView key={conn.id} sessionId={sessionId} conn={conn} />
+        ) : (
+          <div className="flex flex-1 items-center justify-center p-6">
+            <EmptyState
+              icon={<Database size={24} />}
+              title={list ? t('db.noConnections') : t('git.loading')}
+              description={list ? t('db.noConnectionsHint') : undefined}
+              action={
+                list ? (
+                  <Button
+                    size="sm"
+                    icon={<Plus size={16} />}
+                    onClick={() => setForm({ existing: null })}
+                  >
+                    {t('db.newConnection')}
+                  </Button>
+                ) : undefined
+              }
+            />
+          </div>
+        )}
+      </main>
+      {form && (
+        <ConnectionForm
+          sessionId={sessionId}
+          existing={form.existing}
+          readOnlyDefault={list?.readOnlyDefault ?? false}
+          tools={tools}
+          onClose={() => setForm(null)}
+          onSaved={(c) => {
+            setForm(null);
+            pick(c.id);
+            void load();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ConnectionView({ sessionId, conn }: { sessionId: string; conn: DbConnection }) {
+  const redis = conn.engine === 'redis';
+  const mongo = conn.engine === 'mongo';
+  const tabs: { value: Tab; label: string }[] = redis
+    ? [
+        { value: 'keys', label: t('db.tab.keys') },
+        { value: 'query', label: t('db.tab.commands') },
+        { value: 'activity', label: t('db.tab.clients') },
+        { value: 'diagnostics', label: t('db.tab.diagnostics') },
+      ]
+    : mongo
+      ? [
+          { value: 'collections', label: t('db.tab.collections') },
+          { value: 'activity', label: t('db.tab.activity') },
+          { value: 'diagnostics', label: t('db.tab.diagnostics') },
+        ]
+      : [
+          { value: 'structure', label: t('db.tab.structure') },
+          { value: 'query', label: t('db.tab.query') },
+          ...(conn.engine === 'sqlite'
+            ? []
+            : [{ value: 'activity' as const, label: t('db.tab.activity') }]),
+          { value: 'diagnostics', label: t('db.tab.diagnostics') },
+        ];
+  const [tab, setTab] = useState<Tab>(tabs[0]!.value);
+  const [ping, setPing] = useState<{ version: string; ms: number } | null>(null);
+  const [pingError, setPingError] = useState<string | null>(null);
+  const [pinging, setPinging] = useState(true);
+
+  const fetchPing = useCallback(
+    () =>
+      dbApi
+        .ping(sessionId, conn.id)
+        .then(
+          (p) => {
+            setPing({ version: p.version, ms: p.durationMs });
+            setPingError(null);
+          },
+          (e: unknown) => {
+            setPing(null);
+            setPingError(describeDbError(e));
+          },
+        )
+        .finally(() => setPinging(false)),
+    [sessionId, conn.id],
+  );
+
+  useEffect(() => {
+    void fetchPing();
+  }, [fetchPing]);
+
+  const test = () => {
+    setPinging(true);
+    return fetchPing();
+  };
+
+  const where =
+    conn.engine === 'sqlite'
+      ? conn.database
+      : `${conn.user ? `${conn.user}@` : ''}${conn.host || 'localhost'}${conn.port ? `:${conn.port}` : ''}${conn.database ? ` / ${conn.database}` : ''}`;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1.5 text-sm">
+        <Database size={16} aria-hidden className="text-muted-foreground" />
+        <span className="font-medium">{conn.name}</span>
+        <span className="min-w-0 truncate text-muted-foreground">
+          {engineLabel(conn.engine)} · {where}
+        </span>
+        {conn.readOnly ? (
+          <Badge variant="info" title={t('db.readOnlyHint')}>
+            {t('db.ro')}
+          </Badge>
+        ) : (
+          <Badge variant="warning" title={t('db.writableHint')}>
+            {t('db.rw')}
+          </Badge>
+        )}
+        <span className="ml-auto flex items-center gap-2">
+          {ping && (
+            <span className="truncate text-caption text-muted-foreground" title={ping.version}>
+              <Zap size={12} className="inline text-success" aria-hidden />{' '}
+              {ping.version.slice(0, 60)} · {ping.ms} мс
+            </span>
+          )}
+          <IconButton
+            label={t('db.test')}
+            icon={<RefreshCw size={16} className={cn(pinging && 'animate-spin')} />}
+            onClick={() => void test()}
+          />
+        </span>
+      </div>
+      {pingError && (
+        <p
+          role="alert"
+          className="border-b border-border bg-destructive/10 px-3 py-1 text-sm whitespace-pre-wrap"
+        >
+          {pingError}
+        </p>
+      )}
+      <div className="shrink-0 border-b border-border px-2 py-1">
+        <SegmentedTabs
+          compact
+          items={tabs}
+          value={tab}
+          onChange={setTab}
+          aria-label={t('db.tabs')}
+        />
+      </div>
+      <div className="min-h-0 flex-1">
+        {tab === 'structure' && <StructureView sessionId={sessionId} conn={conn} />}
+        {tab === 'query' && <QueryView sessionId={sessionId} conn={conn} />}
+        {tab === 'keys' && <RedisKeysView sessionId={sessionId} conn={conn} />}
+        {tab === 'collections' && <MongoView sessionId={sessionId} conn={conn} />}
+        {tab === 'activity' && <ActivityView sessionId={sessionId} conn={conn} />}
+        {tab === 'diagnostics' && <DiagnosticsView sessionId={sessionId} conn={conn} />}
+      </div>
+    </div>
+  );
+}

@@ -80,6 +80,9 @@ pub const TOOLS: &[&str] = &[
     "redis-cli",
     "mongosh",
     "sqlite3",
+    // ── st6b: git/db ──
+    "mariadb",
+    // ── end st6b ──
 ];
 
 /// The detection script (constant text, no runtime values).
@@ -95,7 +98,7 @@ pub fn script() -> Script {
             "echo @tools; for t in bash sudo systemctl journalctl service rc-service crontab docker \
 podman kubectl helm git openssl keytool curl wget ss netstat ip ping traceroute dig nslookup \
 lsblk findmnt du df ps top ufw firewall-cmd nft iptables apt-get dnf yum pacman apk zypper \
-tar gzip zip unzip python3 psql mysql redis-cli mongosh sqlite3; \
+tar gzip zip unzip python3 psql mysql redis-cli mongosh sqlite3 mariadb; \
 do command -v \"$t\" >/dev/null 2>&1 && echo \"$t\"; done;",
         )
         .raw("echo @sudo; if [ \"$(id -u 2>/dev/null)\" = 0 ]; then echo root; \

@@ -1,0 +1,85 @@
+<?xml version="1.0"?>
+
+<resultset statement="select version()
+" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="version()">8.4.13</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="SELECT ROW_COUNT() AS `@@jt:end`" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="@@jt:end">-1</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="show databases
+" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="Database">app</field>
+  </row>
+
+  <row>
+	<field name="Database">information_schema</field>
+  </row>
+
+  <row>
+	<field name="Database">jt</field>
+  </row>
+
+  <row>
+	<field name="Database">mysql</field>
+  </row>
+
+  <row>
+	<field name="Database">performance_schema</field>
+  </row>
+
+  <row>
+	<field name="Database">sys</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="SELECT ROW_COUNT() AS `@@jt:end`" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="@@jt:end">-1</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="select table_schema, table_name, table_type, table_rows, data_length + index_length from information_schema.tables where table_schema not in ('mysql','information_schema','performance_schema','sys') order by 1, 2 limit 5001
+" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="TABLE_SCHEMA">app</field>
+	<field name="TABLE_NAME">t</field>
+	<field name="TABLE_TYPE">BASE TABLE</field>
+	<field name="TABLE_ROWS">3</field>
+	<field name="data_length + index_length">16384</field>
+  </row>
+
+  <row>
+	<field name="TABLE_SCHEMA">jt</field>
+	<field name="TABLE_NAME">jt_demo</field>
+	<field name="TABLE_TYPE">BASE TABLE</field>
+	<field name="TABLE_ROWS">1</field>
+	<field name="data_length + index_length">16384</field>
+  </row>
+
+  <row>
+	<field name="TABLE_SCHEMA">jt</field>
+	<field name="TABLE_NAME">jt_demo_view</field>
+	<field name="TABLE_TYPE">VIEW</field>
+	<field name="TABLE_ROWS" xsi:nil="true" />
+	<field name="data_length + index_length" xsi:nil="true" />
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="SELECT ROW_COUNT() AS `@@jt:end`" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="@@jt:end">-1</field>
+  </row>
+</resultset>

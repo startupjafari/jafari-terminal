@@ -1,0 +1,1 @@
+ERROR 1792 (25006) at line 4: Cannot execute statement in a READ ONLY transaction.

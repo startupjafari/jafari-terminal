@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-db-history-clear"
+description = "Enables the db_history_clear command without any pre-configured scope."
+commands.allow = ["db_history_clear"]
+
+[[permission]]
+identifier = "deny-db-history-clear"
+description = "Denies the db_history_clear command without any pre-configured scope."
+commands.deny = ["db_history_clear"]

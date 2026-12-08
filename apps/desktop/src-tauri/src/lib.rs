@@ -30,6 +30,10 @@ pub mod commands_sysadmin;
 // ── st6a: kubernetes ──
 mod commands_k8s;
 // ── end st6a ──
+// ── st6b: git/db ──
+pub mod commands_db;
+pub mod commands_git;
+// ── end st6b ──
 pub mod main_windows;
 pub mod tray;
 pub mod window;
@@ -295,6 +299,42 @@ jafari_terminal_commands![
     k8s_diff,
     k8s_replace,
     // ── end st6a ──
+    // ── st6b: git/db ──
+    git_discover,
+    git_repo_add,
+    git_repo_remove,
+    git_overview,
+    git_log,
+    git_diff,
+    git_files,
+    git_commit,
+    git_sync,
+    git_checkout,
+    git_branch_create,
+    git_branch_delete,
+    git_stash_push,
+    git_stash,
+    ci_settings,
+    ci_config_save,
+    ci_config_delete,
+    ci_pipelines,
+    ci_jobs,
+    ci_log,
+    db_connections,
+    db_connection_save,
+    db_connection_delete,
+    db_ping,
+    db_schema,
+    db_table,
+    db_browse,
+    db_query,
+    db_activity,
+    db_diagnostics,
+    db_redis_keys,
+    db_redis_key,
+    db_history,
+    db_history_clear,
+    // ── end st6b ──
 ];
 
 /// A workspace for the UI to open as soon as it listens: `--workspace <id>`

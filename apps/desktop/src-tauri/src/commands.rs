@@ -31,6 +31,10 @@ pub use crate::commands_net::*;
 // ── st6a: kubernetes ──
 pub use crate::commands_k8s::*;
 // ── end st6a ──
+// ── st6b: git/db ──
+pub use crate::commands_db::*;
+pub use crate::commands_git::*;
+// ── end st6b ──
 
 #[tauri::command]
 pub async fn app_info(core: CoreState<'_>) -> CmdResult<AppInfo> {

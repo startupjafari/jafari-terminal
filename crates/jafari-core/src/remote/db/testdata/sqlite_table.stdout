@@ -1,0 +1,2 @@
+nametypecase when "notnull" then 'NO' else 'YES' enddflt_valuecase when pk > 0 then 1 else 0 endidINTEGERYES1nameTEXTNO'x'0noteTEXTYES0@@jt:end0namedefinitionjt_demo_noteCREATE INDEX jt_demo_note on jt_demo(note)
+@@jt:end0

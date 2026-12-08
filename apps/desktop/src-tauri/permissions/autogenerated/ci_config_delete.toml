@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ci-config-delete"
+description = "Enables the ci_config_delete command without any pre-configured scope."
+commands.allow = ["ci_config_delete"]
+
+[[permission]]
+identifier = "deny-ci-config-delete"
+description = "Denies the ci_config_delete command without any pre-configured scope."
+commands.deny = ["ci_config_delete"]

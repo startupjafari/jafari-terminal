@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ci-config-save"
+description = "Enables the ci_config_save command without any pre-configured scope."
+commands.allow = ["ci_config_save"]
+
+[[permission]]
+identifier = "deny-ci-config-save"
+description = "Denies the ci_config_save command without any pre-configured scope."
+commands.deny = ["ci_config_save"]
