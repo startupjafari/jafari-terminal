@@ -41,6 +41,48 @@ impl AuthMethod {
     }
 }
 
+/// The server's environment (ТЗ §3, §26): shown on its tab, and every
+/// action on a `production` server asks for confirmation. Its own dimension,
+/// never derived from the group (a production server may sit in «Databases»).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Environment {
+    #[default]
+    None,
+    Production,
+    Staging,
+    Development,
+    Test,
+}
+
+impl Environment {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Production => "production",
+            Self::Staging => "staging",
+            Self::Development => "development",
+            Self::Test => "test",
+        }
+    }
+
+    fn parse(s: &str) -> rusqlite::Result<Self> {
+        match s {
+            "none" => Ok(Self::None),
+            "production" => Ok(Self::Production),
+            "staging" => Ok(Self::Staging),
+            "development" => Ok(Self::Development),
+            "test" => Ok(Self::Test),
+            other => Err(rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                format!("unknown environment {other}").into(),
+            )),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -73,6 +115,7 @@ pub struct SshProfile {
     pub last_connected_at: Option<i64>,
     /// Shown first and offered in the "new tab" menu.
     pub favorite: bool,
+    pub environment: Environment,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -95,6 +138,9 @@ pub struct SshProfileInput {
     pub term_type: String,
     #[serde(default)]
     pub notes: String,
+    /// Absent in calls from older clients (CLI 0.1): no environment.
+    #[serde(default)]
+    pub environment: Environment,
 }
 
 impl SshProfileInput {
@@ -115,6 +161,7 @@ impl SshProfileInput {
             auto_reconnect: true,
             term_type: "xterm-256color".into(),
             notes: String::new(),
+            environment: Environment::None,
         }
     }
 }
@@ -243,6 +290,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<SshProfile> {
         updated_at: r.get("updated_at")?,
         last_connected_at: r.get("last_connected_at")?,
         favorite: r.get("favorite")?,
+        environment: Environment::parse(&r.get::<_, String>("environment")?)?,
     })
 }
 
@@ -310,8 +358,8 @@ impl Storage {
         self.conn().execute(
             "INSERT INTO ssh_profiles (id, name, group_id, host, port, username, auth_method, key_path,
                 jump_profile_id, keepalive_secs, keepalive_max, connect_timeout_secs, auto_reconnect,
-                term_type, notes, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16)",
+                term_type, notes, environment, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?17, ?16, ?16)",
             params![
                 id,
                 input.name,
@@ -328,7 +376,8 @@ impl Storage {
                 input.auto_reconnect,
                 input.term_type,
                 input.notes,
-                now
+                now,
+                input.environment.as_str()
             ],
         )?;
         self.get_profile(&id)
@@ -342,7 +391,7 @@ impl Storage {
             "UPDATE ssh_profiles SET name = ?2, group_id = ?3, host = ?4, port = ?5, username = ?6,
                 auth_method = ?7, key_path = ?8, jump_profile_id = ?9, keepalive_secs = ?10,
                 keepalive_max = ?11, connect_timeout_secs = ?12, auto_reconnect = ?13,
-                term_type = ?14, notes = ?15, updated_at = ?16
+                term_type = ?14, notes = ?15, updated_at = ?16, environment = ?17
              WHERE id = ?1",
             params![
                 id,
@@ -360,7 +409,8 @@ impl Storage {
                 input.auto_reconnect,
                 input.term_type,
                 input.notes,
-                now_ms()
+                now_ms(),
+                input.environment.as_str()
             ],
         )?;
         self.get_profile(id)

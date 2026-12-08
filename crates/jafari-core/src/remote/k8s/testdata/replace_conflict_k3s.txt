@@ -1,0 +1,2 @@
+Error from server (Conflict): error when replacing "c2.yaml": Operation cannot be fulfilled on configmaps "web-config": the object has been modified; please apply your changes to the latest version and try again
+rc=1

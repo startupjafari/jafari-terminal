@@ -131,6 +131,8 @@ describe('tunnel notices', () => {
     id: 't1',
     state,
     listening: null,
+    runningSince: null,
+    reconnects: 0,
     error: code ? { code, message: 'x' } : null,
     stats: { active: 0, total: 0, bytesOut: 0, bytesIn: 0, failed: 0 },
     revision: 1,
@@ -224,6 +226,7 @@ describe('transfer watch', () => {
     errorCode: null,
     bytesPerSec: 0,
     attempts: 1,
+    resumedFrom: 0,
     ...more,
   });
   const batched = vi.mocked(notifyBatched);

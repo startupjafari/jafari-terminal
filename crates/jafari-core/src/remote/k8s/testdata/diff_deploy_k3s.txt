@@ -1,0 +1,20 @@
+--- /tmp/LIVE-3345348423/apps.v1.Deployment.demo.web
++++ /tmp/MERGED-532438117/apps.v1.Deployment.demo.web
+@@ -7,14 +7,14 @@
+       {"apiVersion":"apps/v1","kind":"Deployment","metadata":{"annotations":{"kubernetes.io/change-cause":"initial nginx"},"name":"web","namespace":"demo"},"spec":{"replicas":2,"selector":{"matchLabels":{"app":"web"}},"template":{"metadata":{"labels":{"app":"web"}},"spec":{"containers":[{"image":"nginx:1.27-alpine","name":"nginx","ports":[{"containerPort":80}],"resources":{"requests":{"cpu":"50m","memory":"32Mi"}}},{"command":["sh","-c","while true; do echo tick $(date); sleep 5; done"],"image":"busybox:1.36","name":"sidecar"}]}}}}
+     kubernetes.io/change-cause: bump nginx
+   creationTimestamp: "2026-12-07T12:55:34Z"
+-  generation: 4
++  generation: 5
+   name: web
+   namespace: demo
+   resourceVersion: "830"
+   uid: c71e3296-8971-4077-9d8f-0dcb8f35fbcd
+ spec:
+   progressDeadlineSeconds: 600
+-  replicas: 2
++  replicas: 3
+   revisionHistoryLimit: 10
+   selector:
+     matchLabels:
+rc=1

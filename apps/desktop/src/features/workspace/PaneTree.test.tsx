@@ -109,6 +109,8 @@ describe('terminal pane context menu', () => {
       'Найти…',
       'Очистить',
       '---',
+      // «Файлы сервера рядом» is for SSH panes only.
+      '',
       ...SPLIT_CLOSE,
     ]);
     fakeTerm({ selection: true });

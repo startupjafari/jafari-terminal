@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { parentPath } from '../../stores/files';
-import { formatMode, formatSize, parseMode } from './format';
+import { formatEta, formatMode, formatSize, parseMode } from './format';
 
 describe('file formatting', () => {
   it('formats sizes and modes', () => {
@@ -26,5 +26,15 @@ describe('file formatting', () => {
     expect(parentPath('local', '/home/u/')).toBe('/home');
     expect(parentPath('local', 'C:\\Users\\u')).toBe('C:\\Users');
     expect(parentPath('local', 'C:\\Users')).toBe('C:\\');
+  });
+});
+
+describe('formatEta', () => {
+  it('says how long is left at the current speed', () => {
+    expect(formatEta(5_000, 1_000)).toBe('5 с');
+    expect(formatEta(180_000, 1_000)).toBe('3 мин');
+    expect(formatEta(3_900_000, 1_000)).toBe('1 ч 05 мин');
+    expect(formatEta(5_000, 0)).toBe('');
+    expect(formatEta(0, 1_000)).toBe('');
   });
 });

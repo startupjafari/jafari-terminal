@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-db-schema"
+description = "Enables the db_schema command without any pre-configured scope."
+commands.allow = ["db_schema"]
+
+[[permission]]
+identifier = "deny-db-schema"
+description = "Denies the db_schema command without any pre-configured scope."
+commands.deny = ["db_schema"]

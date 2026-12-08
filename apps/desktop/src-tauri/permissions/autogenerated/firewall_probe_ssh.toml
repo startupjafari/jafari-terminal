@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-firewall-probe-ssh"
+description = "Enables the firewall_probe_ssh command without any pre-configured scope."
+commands.allow = ["firewall_probe_ssh"]
+
+[[permission]]
+identifier = "deny-firewall-probe-ssh"
+description = "Denies the firewall_probe_ssh command without any pre-configured scope."
+commands.deny = ["firewall_probe_ssh"]

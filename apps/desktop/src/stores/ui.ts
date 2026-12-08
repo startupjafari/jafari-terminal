@@ -6,7 +6,16 @@ import { create } from 'zustand';
  * the start page, opened at launch. The sidebar (features/sidebar) is a source
  * list of objects; the main area is the terminals, or a list the sidebar opened.
  */
-export type View = 'home' | 'terminals' | 'servers' | 'tunnels' | 'history' | LegacyView;
+export type View =
+  | 'home'
+  | 'terminals'
+  | 'servers'
+  | 'tunnels'
+  | 'history'
+  // ── s7c: automation page (ADR-0032) ──
+  | 'automation'
+  // ── end s7c ──
+  | LegacyView;
 
 /**
  * `connections` is the old name of `servers` (`setView` maps it). Settings and

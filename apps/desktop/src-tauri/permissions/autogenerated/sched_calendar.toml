@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sched-calendar"
+description = "Enables the sched_calendar command without any pre-configured scope."
+commands.allow = ["sched_calendar"]
+
+[[permission]]
+identifier = "deny-sched-calendar"
+description = "Denies the sched_calendar command without any pre-configured scope."
+commands.deny = ["sched_calendar"]

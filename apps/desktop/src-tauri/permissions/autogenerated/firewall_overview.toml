@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-firewall-overview"
+description = "Enables the firewall_overview command without any pre-configured scope."
+commands.allow = ["firewall_overview"]
+
+[[permission]]
+identifier = "deny-firewall-overview"
+description = "Denies the firewall_overview command without any pre-configured scope."
+commands.deny = ["firewall_overview"]

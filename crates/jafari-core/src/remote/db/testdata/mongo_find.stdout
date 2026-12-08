@@ -1,0 +1,1 @@
+@@jt:json [{"_id":{"$oid":"6b178ef01c12410e3fc24a6c"},"n":1,"tags":["a","b"],"sub":{"x":1}},{"_id":{"$oid":"6b178ef01c12410e3fc24a6d"},"n":2,"tags":["c"]}]

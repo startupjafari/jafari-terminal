@@ -1,0 +1,2 @@
+du: cannot read directory '/var/log/private': Permission denied
+du: cannot read directory '/var/log/unattended-upgrades': Permission denied

@@ -1,0 +1,13 @@
+@@jt:plan
+Reading package lists...
+Building dependency tree...
+Reading state information...
+The following packages will be REMOVED:
+  bash
+WARNING: The following essential packages will be removed.
+This should NOT be done unless you know exactly what you are doing!
+  bash
+0 upgraded, 0 newly installed, 1 to remove and 6 not upgraded.
+Remv bash [5.2.15-2+b13]
+@@jt:rc 0
+@@jt:end

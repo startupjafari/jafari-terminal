@@ -1,0 +1,1 @@
+ls: cannot open directory '/proc/2029/fd': Permission denied

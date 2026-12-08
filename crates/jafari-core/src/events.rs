@@ -44,6 +44,16 @@ pub enum CoreEvent {
     /// Jafari Terminal CLI asked the Desktop window to open a saved workspace
     /// (`jafari workspace open`, ADR-0010).
     WorkspaceOpenRequested { id: String },
+    /// A remote operation (server tools) was queued, started or finished.
+    OperationChanged {
+        operation: Box<crate::remote::ops::OperationInfo>,
+    },
+    // ── s7c: automation (runbooks) ──
+    /// A runbook run started, progressed (a step on a server) or ended.
+    AutomationRunChanged {
+        run: Box<crate::remote::automation::RunInfo>,
+    },
+    // ── end s7c ──
 }
 
 /// Broadcast bus. A slow subscriber loses old events (and is told how many)

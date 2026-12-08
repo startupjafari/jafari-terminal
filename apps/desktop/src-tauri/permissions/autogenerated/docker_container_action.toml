@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-docker-container-action"
+description = "Enables the docker_container_action command without any pre-configured scope."
+commands.allow = ["docker_container_action"]
+
+[[permission]]
+identifier = "deny-docker-container-action"
+description = "Denies the docker_container_action command without any pre-configured scope."
+commands.deny = ["docker_container_action"]

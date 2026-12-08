@@ -11,6 +11,7 @@ import {
 } from '../../app/contextMenu';
 import { Button } from '../../components/Button';
 import { cn } from '../../shared/lib/utils';
+import { tabMode } from '../server/mode';
 import { useLayout } from '../../stores/layout';
 import { useSessions } from '../../stores/sessions';
 import { SessionBanner } from '../terminal/SessionBanner';
@@ -19,7 +20,7 @@ import { SearchBar } from '../terminal/SearchBar';
 import { getTerm } from '../terminal/registry';
 import { useBroadcast } from '../../stores/broadcast';
 import { useUi } from '../../stores/ui';
-import { leaves, type Node, type TerminalTab } from './layout';
+import { findTab, leaves, type Node, type TerminalTab } from './layout';
 import { isProductionGroup, useSessionGroup } from './serverGroup';
 import { specLabel } from './titles';
 
@@ -32,6 +33,7 @@ export function paneMenu(paneId: string): CtxItem[] {
   const store = useLayout.getState();
   const pane = store.layout.panes[paneId];
   if (!pane) return [];
+  const tab = findTab(store.layout, paneId);
   // The terminal actions work on the focused pane: make it this one.
   const focus = () => store.focusPane(paneId);
   const split = (direction: SplitDirection) => () => {
@@ -93,6 +95,16 @@ export function paneMenu(paneId: string): CtxItem[] {
       },
     },
     'separator',
+    pane.spec.type === 'ssh' &&
+      tab && {
+        label: tabMode(tab) === 'hybrid' ? 'Скрыть файлы сервера' : 'Файлы сервера рядом',
+        action: () => {
+          focus();
+          const store = useLayout.getState();
+          if (tabMode(tab) === 'hybrid') store.setServerView(tab.id, { mode: 'visual' });
+          else store.setServerView(tab.id, { mode: 'hybrid', section: 'files' });
+        },
+      },
     ...paneItems,
   ];
 }

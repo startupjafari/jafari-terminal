@@ -61,6 +61,7 @@ export function defaultProfileInput(): SshProfileInput {
     autoReconnect: true,
     termType: 'xterm-256color',
     notes: '',
+    environment: 'none',
   };
 }
 
@@ -80,5 +81,6 @@ export function toInput(p: SshProfile): SshProfileInput {
     autoReconnect: p.autoReconnect,
     termType: p.termType,
     notes: p.notes,
+    environment: p.environment,
   };
 }

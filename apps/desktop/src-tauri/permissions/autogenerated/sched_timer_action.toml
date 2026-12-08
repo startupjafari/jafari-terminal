@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sched-timer-action"
+description = "Enables the sched_timer_action command without any pre-configured scope."
+commands.allow = ["sched_timer_action"]
+
+[[permission]]
+identifier = "deny-sched-timer-action"
+description = "Denies the sched_timer_action command without any pre-configured scope."
+commands.deny = ["sched_timer_action"]

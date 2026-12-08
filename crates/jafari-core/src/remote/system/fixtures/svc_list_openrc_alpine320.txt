@@ -1,0 +1,97 @@
+@version
+rc-status (OpenRC [DOCKER]) 0.54
+@list
+binfmt
+bootmisc
+cgroups
+consolefont
+devfs
+dmesg
+firstboot
+fsck
+hostname
+hwclock
+hwdrivers
+killprocs
+local
+localmount
+loopback
+machine-id
+modloop
+modules
+mount-ro
+mtab
+net-online
+netmount
+networking
+numlock
+osclock
+procfs
+root
+runsvdir
+s6-svscan
+save-keymaps
+save-termencoding
+savecache
+seedrng
+sshd
+staticroute
+swap
+swclock
+sysctl
+sysfs
+sysfsconf
+termencoding
+@status
+Runlevel: boot
+Runlevel: nonetwork
+Runlevel: default
+ sshd                                                              [  stopped  ]
+Runlevel: sysinit
+Runlevel: shutdown
+Dynamic Runlevel: hotplugged
+Dynamic Runlevel: needed/wanted
+Dynamic Runlevel: manual
+@runlevels
+               binfmt |                                        
+             bootmisc |                                        
+              cgroups |                                        
+          consolefont |                                        
+                devfs |                                        
+                dmesg |                                        
+            firstboot |                                        
+                 fsck |                                        
+             hostname | boot                                   
+              hwclock |                                        
+            hwdrivers |                                        
+            killprocs |                                        
+                local |                                        
+           localmount |                                        
+             loopback |                                        
+           machine-id |                                        
+              modloop |                                        
+              modules |                                        
+             mount-ro |                                        
+                 mtab |                                        
+           net-online |                                        
+             netmount |                                        
+           networking |                                        
+              numlock |                                        
+              osclock |                                        
+               procfs |                                        
+                 root |                                        
+             runsvdir |                                        
+            s6-svscan |                                        
+         save-keymaps |                                        
+    save-termencoding |                                        
+            savecache |                                        
+              seedrng |                                        
+                 sshd |      default                           
+          staticroute |                                        
+                 swap |                                        
+              swclock |                                        
+               sysctl |                                        
+                sysfs |                                        
+            sysfsconf |                                        
+         termencoding |                                        
+@end

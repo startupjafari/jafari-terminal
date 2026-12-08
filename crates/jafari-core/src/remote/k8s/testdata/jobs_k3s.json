@@ -1,0 +1,300 @@
+{
+    "apiVersion": "v1",
+    "items": [
+        {
+            "apiVersion": "batch/v1",
+            "kind": "Job",
+            "metadata": {
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"batch/v1\",\"kind\":\"Job\",\"metadata\":{\"annotations\":{},\"name\":\"broken\",\"namespace\":\"demo\"},\"spec\":{\"backoffLimit\":0,\"template\":{\"spec\":{\"containers\":[{\"command\":[\"sh\",\"-c\",\"echo failing \\u003e\\u00262; exit 3\"],\"image\":\"busybox:1.36\",\"name\":\"broken\"}],\"restartPolicy\":\"Never\"}}}}\n"
+                },
+                "creationTimestamp": "2026-12-07T12:55:34Z",
+                "generation": 1,
+                "labels": {
+                    "batch.kubernetes.io/controller-uid": "d2bb92c6-68f5-4136-9e7e-19ee464968d3",
+                    "batch.kubernetes.io/job-name": "broken",
+                    "controller-uid": "d2bb92c6-68f5-4136-9e7e-19ee464968d3",
+                    "job-name": "broken"
+                },
+                "name": "broken",
+                "namespace": "demo",
+                "resourceVersion": "683",
+                "uid": "d2bb92c6-68f5-4136-9e7e-19ee464968d3"
+            },
+            "spec": {
+                "backoffLimit": 0,
+                "completionMode": "NonIndexed",
+                "completions": 1,
+                "manualSelector": false,
+                "parallelism": 1,
+                "podReplacementPolicy": "TerminatingOrFailed",
+                "selector": {
+                    "matchLabels": {
+                        "batch.kubernetes.io/controller-uid": "d2bb92c6-68f5-4136-9e7e-19ee464968d3"
+                    }
+                },
+                "suspend": false,
+                "template": {
+                    "metadata": {
+                        "creationTimestamp": null,
+                        "labels": {
+                            "batch.kubernetes.io/controller-uid": "d2bb92c6-68f5-4136-9e7e-19ee464968d3",
+                            "batch.kubernetes.io/job-name": "broken",
+                            "controller-uid": "d2bb92c6-68f5-4136-9e7e-19ee464968d3",
+                            "job-name": "broken"
+                        }
+                    },
+                    "spec": {
+                        "containers": [
+                            {
+                                "command": [
+                                    "sh",
+                                    "-c",
+                                    "echo failing \u003e\u00262; exit 3"
+                                ],
+                                "image": "busybox:1.36",
+                                "imagePullPolicy": "IfNotPresent",
+                                "name": "broken",
+                                "resources": {},
+                                "terminationMessagePath": "/dev/termination-log",
+                                "terminationMessagePolicy": "File"
+                            }
+                        ],
+                        "dnsPolicy": "ClusterFirst",
+                        "restartPolicy": "Never",
+                        "schedulerName": "default-scheduler",
+                        "securityContext": {},
+                        "terminationGracePeriodSeconds": 30
+                    }
+                }
+            },
+            "status": {
+                "conditions": [
+                    {
+                        "lastProbeTime": "2026-12-07T12:55:44Z",
+                        "lastTransitionTime": "2026-12-07T12:55:44Z",
+                        "message": "Job has reached the specified backoff limit",
+                        "reason": "BackoffLimitExceeded",
+                        "status": "True",
+                        "type": "FailureTarget"
+                    },
+                    {
+                        "lastProbeTime": "2026-12-07T12:55:44Z",
+                        "lastTransitionTime": "2026-12-07T12:55:44Z",
+                        "message": "Job has reached the specified backoff limit",
+                        "reason": "BackoffLimitExceeded",
+                        "status": "True",
+                        "type": "Failed"
+                    }
+                ],
+                "failed": 1,
+                "ready": 0,
+                "startTime": "2026-12-07T12:55:34Z",
+                "terminating": 0,
+                "uncountedTerminatedPods": {}
+            }
+        },
+        {
+            "apiVersion": "batch/v1",
+            "kind": "Job",
+            "metadata": {
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"batch/v1\",\"kind\":\"Job\",\"metadata\":{\"annotations\":{},\"name\":\"migrate\",\"namespace\":\"demo\"},\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"command\":[\"sh\",\"-c\",\"echo migrating; sleep 2; echo done\"],\"image\":\"busybox:1.36\",\"name\":\"migrate\"}],\"restartPolicy\":\"Never\"}}}}\n"
+                },
+                "creationTimestamp": "2026-12-07T12:55:34Z",
+                "generation": 1,
+                "labels": {
+                    "batch.kubernetes.io/controller-uid": "7a7b64e6-ae98-4778-ba69-30fe28c5151f",
+                    "batch.kubernetes.io/job-name": "migrate",
+                    "controller-uid": "7a7b64e6-ae98-4778-ba69-30fe28c5151f",
+                    "job-name": "migrate"
+                },
+                "name": "migrate",
+                "namespace": "demo",
+                "resourceVersion": "690",
+                "uid": "7a7b64e6-ae98-4778-ba69-30fe28c5151f"
+            },
+            "spec": {
+                "backoffLimit": 6,
+                "completionMode": "NonIndexed",
+                "completions": 1,
+                "manualSelector": false,
+                "parallelism": 1,
+                "podReplacementPolicy": "TerminatingOrFailed",
+                "selector": {
+                    "matchLabels": {
+                        "batch.kubernetes.io/controller-uid": "7a7b64e6-ae98-4778-ba69-30fe28c5151f"
+                    }
+                },
+                "suspend": false,
+                "template": {
+                    "metadata": {
+                        "creationTimestamp": null,
+                        "labels": {
+                            "batch.kubernetes.io/controller-uid": "7a7b64e6-ae98-4778-ba69-30fe28c5151f",
+                            "batch.kubernetes.io/job-name": "migrate",
+                            "controller-uid": "7a7b64e6-ae98-4778-ba69-30fe28c5151f",
+                            "job-name": "migrate"
+                        }
+                    },
+                    "spec": {
+                        "containers": [
+                            {
+                                "command": [
+                                    "sh",
+                                    "-c",
+                                    "echo migrating; sleep 2; echo done"
+                                ],
+                                "image": "busybox:1.36",
+                                "imagePullPolicy": "IfNotPresent",
+                                "name": "migrate",
+                                "resources": {},
+                                "terminationMessagePath": "/dev/termination-log",
+                                "terminationMessagePolicy": "File"
+                            }
+                        ],
+                        "dnsPolicy": "ClusterFirst",
+                        "restartPolicy": "Never",
+                        "schedulerName": "default-scheduler",
+                        "securityContext": {},
+                        "terminationGracePeriodSeconds": 30
+                    }
+                }
+            },
+            "status": {
+                "completionTime": "2026-12-07T12:55:45Z",
+                "conditions": [
+                    {
+                        "lastProbeTime": "2026-12-07T12:55:45Z",
+                        "lastTransitionTime": "2026-12-07T12:55:45Z",
+                        "message": "Reached expected number of succeeded pods",
+                        "reason": "CompletionsReached",
+                        "status": "True",
+                        "type": "SuccessCriteriaMet"
+                    },
+                    {
+                        "lastProbeTime": "2026-12-07T12:55:45Z",
+                        "lastTransitionTime": "2026-12-07T12:55:45Z",
+                        "message": "Reached expected number of succeeded pods",
+                        "reason": "CompletionsReached",
+                        "status": "True",
+                        "type": "Complete"
+                    }
+                ],
+                "ready": 0,
+                "startTime": "2026-12-07T12:55:34Z",
+                "succeeded": 1,
+                "terminating": 0,
+                "uncountedTerminatedPods": {}
+            }
+        },
+        {
+            "apiVersion": "batch/v1",
+            "kind": "Job",
+            "metadata": {
+                "annotations": {
+                    "batch.kubernetes.io/cronjob-scheduled-timestamp": "2026-12-07T12:56:00Z"
+                },
+                "creationTimestamp": "2026-12-07T12:56:00Z",
+                "generation": 1,
+                "labels": {
+                    "batch.kubernetes.io/controller-uid": "738518e7-463d-4785-9286-4b6da403b4d0",
+                    "batch.kubernetes.io/job-name": "report-29944136",
+                    "controller-uid": "738518e7-463d-4785-9286-4b6da403b4d0",
+                    "job-name": "report-29944136"
+                },
+                "name": "report-29944136",
+                "namespace": "demo",
+                "ownerReferences": [
+                    {
+                        "apiVersion": "batch/v1",
+                        "blockOwnerDeletion": true,
+                        "controller": true,
+                        "kind": "CronJob",
+                        "name": "report",
+                        "uid": "8663f8b8-1fe7-48dd-9984-645e1cb3c7e6"
+                    }
+                ],
+                "resourceVersion": "838",
+                "uid": "738518e7-463d-4785-9286-4b6da403b4d0"
+            },
+            "spec": {
+                "backoffLimit": 6,
+                "completionMode": "NonIndexed",
+                "completions": 1,
+                "manualSelector": false,
+                "parallelism": 1,
+                "podReplacementPolicy": "TerminatingOrFailed",
+                "selector": {
+                    "matchLabels": {
+                        "batch.kubernetes.io/controller-uid": "738518e7-463d-4785-9286-4b6da403b4d0"
+                    }
+                },
+                "suspend": false,
+                "template": {
+                    "metadata": {
+                        "creationTimestamp": null,
+                        "labels": {
+                            "batch.kubernetes.io/controller-uid": "738518e7-463d-4785-9286-4b6da403b4d0",
+                            "batch.kubernetes.io/job-name": "report-29944136",
+                            "controller-uid": "738518e7-463d-4785-9286-4b6da403b4d0",
+                            "job-name": "report-29944136"
+                        }
+                    },
+                    "spec": {
+                        "containers": [
+                            {
+                                "command": [
+                                    "sh",
+                                    "-c",
+                                    "date"
+                                ],
+                                "image": "busybox:1.36",
+                                "imagePullPolicy": "IfNotPresent",
+                                "name": "report",
+                                "resources": {},
+                                "terminationMessagePath": "/dev/termination-log",
+                                "terminationMessagePolicy": "File"
+                            }
+                        ],
+                        "dnsPolicy": "ClusterFirst",
+                        "restartPolicy": "OnFailure",
+                        "schedulerName": "default-scheduler",
+                        "securityContext": {},
+                        "terminationGracePeriodSeconds": 30
+                    }
+                }
+            },
+            "status": {
+                "completionTime": "2026-12-07T12:56:03Z",
+                "conditions": [
+                    {
+                        "lastProbeTime": "2026-12-07T12:56:03Z",
+                        "lastTransitionTime": "2026-12-07T12:56:03Z",
+                        "message": "Reached expected number of succeeded pods",
+                        "reason": "CompletionsReached",
+                        "status": "True",
+                        "type": "SuccessCriteriaMet"
+                    },
+                    {
+                        "lastProbeTime": "2026-12-07T12:56:03Z",
+                        "lastTransitionTime": "2026-12-07T12:56:03Z",
+                        "message": "Reached expected number of succeeded pods",
+                        "reason": "CompletionsReached",
+                        "status": "True",
+                        "type": "Complete"
+                    }
+                ],
+                "ready": 0,
+                "startTime": "2026-12-07T12:56:00Z",
+                "succeeded": 1,
+                "terminating": 0,
+                "uncountedTerminatedPods": {}
+            }
+        }
+    ],
+    "kind": "List",
+    "metadata": {
+        "resourceVersion": ""
+    }
+}

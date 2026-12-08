@@ -1,21 +1,12 @@
-import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useState } from 'react';
 
 import { cn } from '../../shared/lib/utils';
-import {
-  CHIP_NAMES,
-  chartSpec,
-  chipView,
-  seriesStats,
-  TONE_CLASS,
-  splitRuns,
-  svgPoints,
-  type ChartSpec,
-  type ChipId,
-} from './chips';
-import { ago, DASH, duration, freshness, type Freshness } from './format';
+import { CHIP_NAMES, chartSpec, chipView, type ChipId } from './chips';
+import { ago, DASH, duration, freshness } from './format';
 import type { HostInfo, Sample } from './parse';
 import { HISTORY_MS, latest, useMetrics, type HostMetrics } from './store';
 import { useNow } from './summary';
+import { readout, TimeChart } from './TimeChart';
 
 /** What the process table is: the reference command it mirrors. */
 export const TOP_COMMAND = 'ps aux --sort=-%cpu | head -6';
@@ -49,9 +40,10 @@ export function MetricPanel({ id, sessionId }: { id: ChipId; sessionId: string }
         </span>
       </div>
       {spec ? (
-        <Chart
+        <TimeChart
           spec={spec}
-          samples={samples}
+          times={samples.map((x) => x.at)}
+          windowMs={HISTORY_MS}
           fresh={fresh}
           hover={hover >= 0 ? hover : null}
           onHover={(i) => setHoverAt(i === null ? null : (samples[i]?.at ?? null))}
@@ -61,192 +53,6 @@ export function MetricPanel({ id, sessionId }: { id: ChipId; sessionId: string }
       )}
       <div role="separator" className="h-px shrink-0 bg-border" />
       <TopProcesses sessionId={sessionId} metrics={m} />
-    </div>
-  );
-}
-
-/** «14:03:12 · 23%», «14:03:12 · ↓ приём 1.2 МБ/с · ↑ отдача 80 КБ/с». */
-function readout(spec: ChartSpec, i: number, at: number): string {
-  const one = spec.series.length === 1;
-  const values = spec.series.map((s) => {
-    const v = spec.fmt(s.values[i] ?? null);
-    return one ? v : `${s.label} ${v}`;
-  });
-  return [new Date(at).toLocaleTimeString('ru-RU'), ...values].join(' · ');
-}
-
-/** Chart box, in SVG units = CSS px (the popover is 400 px wide with 12 px padding). */
-const CW = 376;
-const CH = 96;
-
-function Chart({
-  spec,
-  samples,
-  fresh,
-  hover,
-  onHover,
-}: {
-  spec: ChartSpec;
-  samples: Sample[];
-  fresh: Freshness | null;
-  hover: number | null;
-  onHover: (i: number | null) => void;
-}) {
-  const end = samples[samples.length - 1]?.at ?? 0;
-  const start = end - HISTORY_MS;
-  const x = (at: number) => ((at - start) / HISTORY_MS) * CW;
-  const y = (v: number) => CH - 1 - (Math.min(v, spec.max) / spec.max) * (CH - 2);
-  const enough = samples.length >= 2;
-  const single = spec.series.length === 1;
-
-  const onMove = (e: ReactPointerEvent<SVGSVGElement>) => {
-    if (!enough) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    const at = start + ((e.clientX - r.left) / Math.max(1, r.width)) * HISTORY_MS;
-    let best = 0;
-    for (let i = 1; i < samples.length; i += 1) {
-      if (Math.abs(samples[i]!.at - at) < Math.abs(samples[best]!.at - at)) best = i;
-    }
-    onHover(best);
-  };
-
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="relative">
-        <svg
-          role="img"
-          aria-label={`${spec.series.map((s) => s.label).join(', ')} за 15 минут`}
-          viewBox={`0 0 ${CW} ${CH}`}
-          preserveAspectRatio="none"
-          className="block h-24 w-full overflow-visible"
-          onPointerMove={onMove}
-          onPointerLeave={() => onHover(null)}
-        >
-          <line
-            x1={0}
-            x2={CW}
-            y1={CH - 0.5}
-            y2={CH - 0.5}
-            className="stroke-border"
-            vectorEffect="non-scaling-stroke"
-          />
-          {spec.thresholds
-            .filter((t) => t < spec.max)
-            .map((t) => (
-              <line
-                key={t}
-                x1={0}
-                x2={CW}
-                y1={y(t)}
-                y2={y(t)}
-                className="stroke-muted-foreground/40"
-                strokeDasharray="2 4"
-                vectorEffect="non-scaling-stroke"
-              />
-            ))}
-          {enough &&
-            spec.series.map((s) => {
-              const parts = splitRuns(
-                s.values.map((v, i) => (v === null ? null : [x(samples[i]!.at), y(v)])),
-              );
-              return (
-                <g key={s.label} className={s.cls}>
-                  {single &&
-                    parts.map((run) => (
-                      <polygon
-                        key={`a${run[0]![0]}`}
-                        points={`${svgPoints(run)} ${run[run.length - 1]![0].toFixed(1)},${CH} ${run[0]![0].toFixed(1)},${CH}`}
-                        fill="currentColor"
-                        fillOpacity={0.12}
-                      />
-                    ))}
-                  {parts.map((run) => (
-                    <polyline
-                      key={`l${run[0]![0]}`}
-                      points={svgPoints(run)}
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                      strokeDasharray={s.dashed ? '4 4' : undefined}
-                      strokeLinejoin="round"
-                      strokeLinecap="round"
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  ))}
-                </g>
-              );
-            })}
-          {hover !== null && samples[hover] && (
-            <g>
-              <line
-                x1={x(samples[hover]!.at)}
-                x2={x(samples[hover]!.at)}
-                y1={0}
-                y2={CH}
-                className="stroke-muted-foreground/60"
-                vectorEffect="non-scaling-stroke"
-              />
-              {spec.series.map((s) => {
-                const v = s.values[hover];
-                return v === null || v === undefined ? null : (
-                  <circle
-                    key={s.label}
-                    cx={x(samples[hover]!.at)}
-                    cy={y(v)}
-                    r={4}
-                    className={cn(s.cls, 'stroke-popover')}
-                    fill="currentColor"
-                    strokeWidth={2}
-                  />
-                );
-              })}
-            </g>
-          )}
-        </svg>
-        {!enough && (
-          <div className="absolute inset-0 grid place-items-center text-muted-foreground">
-            Собираем данные…
-          </div>
-        )}
-      </div>
-      <div className="flex items-center justify-between gap-2 text-muted-foreground">
-        <span>−15 мин</span>
-        <span className={cn('truncate', fresh?.stale && TONE_CLASS.warn)}>
-          {fresh ? fresh.text : 'сейчас'}
-        </span>
-      </div>
-      <div className="flex flex-col gap-1">
-        {spec.series.map((s) => {
-          const st = seriesStats(s.values);
-          return (
-            <div key={s.label} className="flex items-center justify-between gap-2">
-              <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
-                {!single && (
-                  <svg aria-hidden viewBox="0 0 16 8" className={cn('h-2 w-4 shrink-0', s.cls)}>
-                    <line
-                      x1={0}
-                      x2={16}
-                      y1={4}
-                      y2={4}
-                      stroke="currentColor"
-                      strokeWidth={2}
-                      strokeDasharray={s.dashed ? '4 4' : undefined}
-                    />
-                  </svg>
-                )}
-                {single ? 'за 15 мин' : s.label}
-              </span>
-              <span className="text-right text-foreground tabular-nums">
-                <span className="text-muted-foreground">мин</span> {spec.fmt(st.min)}
-                {' · '}
-                <span className="text-muted-foreground">макс</span> {spec.fmt(st.max)}
-                {' · '}
-                <span className="text-muted-foreground">сейчас</span> {spec.fmt(st.now)}
-              </span>
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 }

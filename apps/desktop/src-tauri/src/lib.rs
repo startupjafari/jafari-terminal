@@ -10,6 +10,36 @@ use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
 pub mod chrome;
 mod command_names;
 pub mod commands;
+// ── st3a: Docker + Log Viewer ──
+pub mod commands_docker;
+pub mod commands_logs;
+// ── end st3a ──
+// ── st3b: services, processes, storage, archives ──
+pub mod commands_system;
+// ── end st3b ──
+// ── st4a: net/http ──
+pub mod commands_net;
+// ── end st4a ──
+// ── st4b: certificates, firewall, tunnels ──
+pub mod commands_certs;
+pub mod commands_firewall;
+// ── end st4b ──
+// ── st5: sysadmin ──
+pub mod commands_sysadmin;
+// ── end st5 ──
+// ── st6a: kubernetes ──
+mod commands_k8s;
+// ── end st6a ──
+// ── st6b: git/db ──
+pub mod commands_db;
+pub mod commands_git;
+// ── end st6b ──
+// ── s7a: links between modules ──
+pub mod commands_links;
+// ── end s7a ──
+// ── s7c: automation (runbooks) ──
+pub mod commands_automation;
+// ── end s7c ──
 pub mod main_windows;
 pub mod tray;
 pub mod window;
@@ -96,6 +126,13 @@ jafari_terminal_commands![
     transfer_retry,
     transfer_resolve,
     transfers_clear,
+    files_search,
+    files_cancel,
+    files_compare,
+    files_sync,
+    files_chmod_recursive,
+    files_read_text,
+    files_write_text,
     tunnels_list,
     tunnel_statuses,
     tunnel_create,
@@ -136,6 +173,189 @@ jafari_terminal_commands![
     window_controls,
     session_host_probe,
     profiles_import_ssh_config,
+    server_capabilities,
+    server_metrics,
+    server_inventory,
+    operations_list,
+    operation_cancel,
+    audit_list,
+    // ── st3a: Docker + Log Viewer ──
+    docker_info,
+    docker_containers,
+    docker_stats,
+    docker_images,
+    docker_volumes,
+    docker_networks,
+    docker_disk_usage,
+    docker_inspect,
+    docker_container_env,
+    docker_container_ls,
+    docker_container_cat,
+    docker_volume_ls,
+    docker_container_action,
+    docker_image_action,
+    docker_volume_action,
+    docker_network_action,
+    docker_compose_projects,
+    docker_compose_services,
+    docker_compose_config,
+    docker_compose_action,
+    docker_cleanup_plan,
+    docker_prune,
+    docker_open_terminal,
+    logs_sources,
+    logs_journal_units,
+    logs_stream_start,
+    logs_stream_stop,
+    logs_export,
+    // ── end st3a ──
+    // ── st3b: services, processes, storage, archives ──
+    services_list,
+    service_detail,
+    service_action,
+    services_daemon_reload,
+    processes_list,
+    process_detail,
+    process_signal,
+    process_renice,
+    storage_overview,
+    storage_usage,
+    storage_scan,
+    storage_docker,
+    storage_remove_files,
+    archive_list,
+    archive_create,
+    archive_extract,
+    // ── end st3b ──
+    // ── st4a: net/http ──
+    net_overview,
+    net_traffic,
+    net_ports,
+    net_diagnose,
+    net_diag_history,
+    net_diag_history_clear,
+    http_send,
+    http_history,
+    http_history_delete,
+    http_saved,
+    http_save,
+    http_saved_delete,
+    http_import_curl,
+    http_export_curl,
+    // ── end st4a ──
+    // ── st4b: certificates, firewall ──
+    cert_scan,
+    cert_inspect,
+    cert_keystore,
+    cert_verify,
+    cert_tls,
+    cert_key_match,
+    cert_env,
+    cert_convert,
+    cert_keystore_import,
+    cert_keystore_delete,
+    cert_check_hostname,
+    cert_export_local,
+    firewall_overview,
+    firewall_rules,
+    firewall_review,
+    firewall_apply,
+    firewall_confirm,
+    firewall_rollback,
+    firewall_probe_ssh,
+    firewall_export_local,
+    // ── end st4b ──
+    // ── st5: sysadmin (users/permissions, scheduler, packages) ──
+    users_overview,
+    users_action,
+    users_keys,
+    users_keys_change,
+    users_perms,
+    users_perms_change,
+    sched_overview,
+    sched_cron_check,
+    sched_cron_edit,
+    sched_cron_run,
+    sched_timer_action,
+    sched_calendar,
+    pkg_overview,
+    pkg_search,
+    pkg_details,
+    pkg_repos,
+    pkg_history,
+    pkg_plan,
+    pkg_change,
+    pkg_refresh,
+    // ── end st5 ──
+    // ── st6a: kubernetes ──
+    k8s_overview,
+    k8s_list,
+    k8s_top,
+    k8s_describe,
+    k8s_manifest,
+    k8s_logs,
+    k8s_rollout_history,
+    k8s_scale,
+    k8s_rollout_restart,
+    k8s_rollout_undo,
+    k8s_delete,
+    k8s_secret_reveal,
+    k8s_exec,
+    k8s_port_forward,
+    k8s_diff,
+    k8s_replace,
+    // ── end st6a ──
+    // ── st6b: git/db ──
+    git_discover,
+    git_repo_add,
+    git_repo_remove,
+    git_overview,
+    git_log,
+    git_diff,
+    git_files,
+    git_commit,
+    git_sync,
+    git_checkout,
+    git_branch_create,
+    git_branch_delete,
+    git_stash_push,
+    git_stash,
+    ci_settings,
+    ci_config_save,
+    ci_config_delete,
+    ci_pipelines,
+    ci_jobs,
+    ci_log,
+    db_connections,
+    db_connection_save,
+    db_connection_delete,
+    db_ping,
+    db_schema,
+    db_table,
+    db_browse,
+    db_query,
+    db_activity,
+    db_diagnostics,
+    db_redis_keys,
+    db_redis_key,
+    db_history,
+    db_history_clear,
+    // ── end st6b ──
+    // ── s7a: links between modules ──
+    server_terminal_cd,
+    // ── end s7a ──
+    // ── s7c: automation (runbooks) ──
+    automation_catalog,
+    automation_runbooks,
+    automation_runbook_save,
+    automation_runbook_delete,
+    automation_plan,
+    automation_plan_discard,
+    automation_start,
+    automation_cancel,
+    automation_runs,
+    automation_runs_clear,
+    // ── end s7c ──
 ];
 
 /// A workspace for the UI to open as soon as it listens: `--workspace <id>`
@@ -263,6 +483,10 @@ pub fn build<R: Runtime>(builder: tauri::Builder<R>, core: Arc<Core>) -> tauri::
             // Tunnels the user marked "start with the app".
             let core = app.state::<Arc<Core>>().inner().clone();
             tauri::async_runtime::spawn(async move { core.tunnels().autostart().await });
+            // ── s7d: engine housekeeping (closed sessions, reconnects) ──
+            let core = app.state::<Arc<Core>>().inner().clone();
+            tauri::async_runtime::spawn(core.housekeeping());
+            // ── end s7d ──
             Ok(())
         })
         .invoke_handler(invoke_handler())

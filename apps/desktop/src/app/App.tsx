@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 
 import { reportToCore } from '../boot';
 import { api } from '../ipc/api';
@@ -9,6 +9,15 @@ import { ConnectionEditors } from '../features/connections/editors';
 import { HistoryPanel } from '../features/connections/HistoryPanel';
 import { HomeView } from '../features/home/HomeView';
 import { startMetricsPolling } from '../features/metrics/store';
+import { useCapabilities } from '../features/server/capabilities';
+import { serverFilesView } from '../features/server/files';
+import { useMonitor } from '../features/server/monitor';
+// ── s7d ──
+import { startPageActivity } from '../features/server/perf/activity';
+// ── end s7d ──
+import { useServerEditor } from '../features/files/editor/store';
+import { ConfirmOperationHost } from '../features/server/ConfirmOperation';
+import { useOperations } from '../features/server/operations';
 import { TunnelsView } from '../features/connections/TunnelsView';
 import { ServersView } from '../features/servers/ServersView';
 import { BroadcastDialog } from '../features/broadcast/Broadcast';
@@ -50,6 +59,11 @@ import { appShortcutDef, setCustomBindings } from './shortcuts';
 import { applyTheme } from './theme';
 import { startWindowTitle } from './windowTitle';
 import { isFirstWindow, isPrimaryWindow, openWindowContent, startWindows } from './windows';
+// ── s7c: automation (ADR-0032) ──
+import { AutomationHost } from '../features/automation/host';
+import { useAutomationRuns } from '../features/automation/runs';
+const AutomationView = lazy(() => import('../features/automation/AutomationView'));
+// ── end s7c ──
 
 export function App() {
   const view = useUi((s) => s.view);
@@ -123,6 +137,8 @@ export function App() {
       .catch(fail);
     // WebViews mask the GPU name; the core knows whether GL is software.
     api.appInfo().then((info) => setSoftwareGlHint(info.softwareGl), fail);
+    // Operations already running (another window started them).
+    useOperations.getState().load().catch(fail);
     const initial = [
       useGroups.getState().load().catch(fail),
       useProfiles.getState().load().catch(fail),
@@ -143,10 +159,21 @@ export function App() {
         case 'sessionChanged':
           useSessions.getState().applyEvent(event);
           if (event.session.state !== 'connected') useBroadcast.getState().drop(event.session.id);
+          // Server Workspace: what the server can do, once per connection (ТЗ §25).
+          else if (event.session.kind.type === 'ssh')
+            void useCapabilities.getState().ensure(event.session.id);
           break;
         case 'sessionClosed':
           useSessions.getState().applyEvent(event);
           useBroadcast.getState().drop(event.id);
+          useCapabilities.getState().drop(event.id);
+          // The server's own file browser and editor tabs end with the session.
+          void useFiles.getState().close(serverFilesView(event.id), { forget: true });
+          useServerEditor.getState().forget(event.id);
+          useMonitor.getState().forget(event.id);
+          break;
+        case 'operationChanged':
+          useOperations.getState().apply(event.operation);
           break;
         case 'snippetsChanged':
           useSnippets.getState().load().catch(fail);
@@ -169,6 +196,11 @@ export function App() {
         case 'secretsChanged':
           useProfiles.getState().loadSecrets().catch(fail);
           break;
+        // ── s7c: automation (ADR-0032) ──
+        case 'automationRunChanged':
+          useAutomationRuns.getState().apply(event.run);
+          break;
+        // ── end s7c ──
         case 'workspaceOpenRequested':
           // Every window hears it; the primary one (brought forward) opens it.
           if (isPrimaryWindow()) openRequestedWorkspace(event.id).catch(fail);
@@ -193,7 +225,11 @@ export function App() {
     const stopMenu = startNativeMenu();
     setNotificationGate(isPrimaryWindow);
     const stopNotifications = startNotifications();
+    // ── s7d: server monitors pause while nobody can see them ──
+    const stopActivity = startPageActivity();
+    // ── end s7d ──
     return () => {
+      stopActivity();
       stopAutosave();
       stopWindows();
       stopTitle();
@@ -215,12 +251,21 @@ export function App() {
       {view === 'servers' && <ServersView />}
       {view === 'tunnels' && <TunnelsView />}
       {view === 'history' && <HistoryPanel />}
+      {/* ── s7c: automation (ADR-0032) ── */}
+      {view === 'automation' && (
+        <Suspense fallback={null}>
+          <AutomationView />
+        </Suspense>
+      )}
+      <AutomationHost />
+      {/* ── end s7c ── */}
       <CommandPalette />
       <ConnectionEditors />
       <SnippetPicker />
       <SnippetRunDialog />
       <BroadcastDialog />
       <LogConfirm />
+      <ConfirmOperationHost />
       <CloseConfirm />
       <AboutDialog />
       <ShortcutsDialog />

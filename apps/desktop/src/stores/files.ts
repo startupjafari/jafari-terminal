@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type {
+  ChmodScope,
   ConflictPolicy,
   FileEntry,
   SftpBrowser,
@@ -67,6 +68,9 @@ interface FilesState {
   /** The transfer queue under the panels is unfolded (remembered between runs). */
   transfersOpen: boolean;
   setTransfersOpen: (open: boolean) => void;
+  /** Dot files are listed (remembered between runs; off by default). */
+  showHidden: boolean;
+  setShowHidden: (show: boolean) => void;
   /** Opens the tab's SFTP channel over `sessionId` (closing one over another session). */
   open: (tabId: string, sessionId: string) => Promise<void>;
   reopen: (tabId: string) => Promise<void>;
@@ -85,7 +89,17 @@ interface FilesState {
   mkdir: (tabId: string, side: Side, name: string) => Promise<void>;
   rename: (tabId: string, side: Side, path: string, name: string) => Promise<void>;
   remove: (tabId: string, side: Side, paths: string[]) => Promise<void>;
-  chmod: (tabId: string, side: Side, path: string, mode: number) => Promise<void>;
+  /**
+   * Sets permissions; with `scope`, below a directory too (what the scope
+   * names). Resolves when done (errors are toasts).
+   */
+  chmod: (
+    tabId: string,
+    side: Side,
+    path: string,
+    mode: number,
+    scope?: ChmodScope | null,
+  ) => Promise<void>;
   /** Copies the given paths to the other side's current directory. */
   copy: (tabId: string, from: Side, paths: string[]) => Promise<void>;
   uploadPaths: (tabId: string, paths: string[]) => Promise<void>;
@@ -129,6 +143,7 @@ export function activeTransfers(
 }
 
 const OPEN_KEY = 'jafari-terminal.sftp.transfersOpen';
+const HIDDEN_KEY = 'jafari-terminal.sftp.showHidden';
 
 function readTransfersOpen(): boolean {
   try {
@@ -136,6 +151,24 @@ function readTransfersOpen(): boolean {
   } catch {
     return true;
   }
+}
+
+function readShowHidden(): boolean {
+  try {
+    return localStorage.getItem(HIDDEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Names starting with a dot are hidden (Unix convention, both sides). */
+export const isHiddenName = (name: string) => name.startsWith('.');
+
+/** A request id for a cancellable file operation. */
+export function newRequestId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
 export const useFiles = create<FilesState>((set, get) => {
@@ -166,6 +199,16 @@ export const useFiles = create<FilesState>((set, get) => {
     transfers: {},
     policy: 'ask',
     transfersOpen: readTransfersOpen(),
+    showHidden: readShowHidden(),
+
+    setShowHidden: (showHidden) => {
+      set({ showHidden });
+      try {
+        localStorage.setItem(HIDDEN_KEY, showHidden ? '1' : '0');
+      } catch {
+        // Storage unavailable: the choice lasts for this session only.
+      }
+    },
 
     setTransfersOpen: (transfersOpen) => {
       set({ transfersOpen });
@@ -337,10 +380,25 @@ export const useFiles = create<FilesState>((set, get) => {
       await get().refresh(tabId, side);
     },
 
-    chmod: async (tabId, side, path, mode) => {
+    chmod: async (tabId, side, path, mode, scope) => {
       const b = view(tabId).browser;
       try {
-        if (side === 'local') await api.localChmod(path, mode);
+        if (scope) {
+          if (side === 'remote' && !b) return;
+          const r = await api.filesChmodRecursive(
+            newRequestId(),
+            side,
+            side === 'remote' ? b!.id : null,
+            path,
+            mode,
+            scope,
+          );
+          if (r.failedCount > 0)
+            toast.error(
+              `Права изменены: ${r.changed}, не удалось: ${r.failedCount}.\n${r.failed.slice(0, 3).join('\n')}`,
+            );
+          else toast.success(`Права изменены: ${r.changed}`);
+        } else if (side === 'local') await api.localChmod(path, mode);
         else if (b) await api.sftpChmod(b.id, path, mode);
         await get().refresh(tabId, side);
       } catch (e) {

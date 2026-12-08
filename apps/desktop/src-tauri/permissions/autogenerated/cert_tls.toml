@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cert-tls"
+description = "Enables the cert_tls command without any pre-configured scope."
+commands.allow = ["cert_tls"]
+
+[[permission]]
+identifier = "deny-cert-tls"
+description = "Denies the cert_tls command without any pre-configured scope."
+commands.deny = ["cert_tls"]

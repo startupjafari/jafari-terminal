@@ -1,0 +1,62 @@
+<?xml version="1.0"?>
+
+<resultset statement="select 1 as a, NULL as `b c`, concat('x', char(10), 'y&lt;&amp;&gt;') as t
+" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="a">1</field>
+	<field name="b c" xsi:nil="true" />
+	<field name="t">x
+y&lt;&amp;&gt;</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="SELECT ROW_COUNT() AS `@@jt:end`" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="@@jt:end">-1</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="SELECT ROW_COUNT() AS `@@jt:end`" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="@@jt:end">0</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="SELECT ROW_COUNT() AS `@@jt:end`" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="@@jt:end">2</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="select * from q where 1 = 0
+" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"></resultset>
+<?xml version="1.0"?>
+
+<resultset statement="SELECT ROW_COUNT() AS `@@jt:end`" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="@@jt:end">-1</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="select * from q order by x
+" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="x">1</field>
+  </row>
+
+  <row>
+	<field name="x">2</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="SELECT ROW_COUNT() AS `@@jt:end`" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="@@jt:end">-1</field>
+  </row>
+</resultset>

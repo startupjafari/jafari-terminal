@@ -1,0 +1,81 @@
+depth=1 C = KZ, O = Jafari Test, CN = Jafari Test Intermediate
+verify error:num=20:unable to get local issuer certificate
+verify return:1
+depth=0 C = KZ, ST = Almaty, O = Jafari Test, OU = "Ops, Inc", CN = www.example.test
+verify return:1
+CONNECTED(00000003)
+---
+Certificate chain
+ 0 s:C = KZ, ST = Almaty, O = Jafari Test, OU = "Ops, Inc", CN = www.example.test
+   i:C = KZ, O = Jafari Test, CN = Jafari Test Intermediate
+   a:PKEY: id-ecPublicKey, 256 (bit); sigalg: RSA-SHA256
+   v:NotBefore: Dec  8 04:30:47 2026 GMT; NotAfter: Jan  9 04:30:47 2028 GMT
+-----BEGIN CERTIFICATE-----
+MIIDuTCCAiGgAwIBAgIUUyQm1nMZ83LwzXstESsFLY0TU54wDQYJKoZIhvcNAQEL
+BQAwRjELMAkGA1UEBhMCS1oxFDASBgNVBAoMC0phZmFyaSBUZXN0MSEwHwYDVQQD
+DBhKYWZhcmkgVGVzdCBJbnRlcm1lZGlhdGUwHhcNMjYxMjA4MDQzMDQ3WhcNMjgw
+MTA5MDQzMDQ3WjBiMQswCQYDVQQGEwJLWjEPMA0GA1UECAwGQWxtYXR5MRQwEgYD
+VQQKDAtKYWZhcmkgVGVzdDERMA8GA1UECwwIT3BzLCBJbmMxGTAXBgNVBAMMEHd3
+dy5leGFtcGxlLnRlc3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATIgGsdi08H
+pURSlv+ztdbIskjWxfqJD+KzzKFNmHvw1Ggst2RZrDB0bEC/yOR4+jQP02XjXXBv
+EbOtCrfxEHjao4HNMIHKMFkGA1UdEQRSMFCCEHd3dy5leGFtcGxlLnRlc3SCEiou
+YXBpLmV4YW1wbGUudGVzdIcECgAABYcQIAENuAAAAAAAAAAAAAAAAYEQb3BzQGV4
+YW1wbGUudGVzdDAdBgNVHSUEFjAUBggrBgEFBQcDAQYIKwYBBQUHAwIwDgYDVR0P
+AQH/BAQDAgeAMB0GA1UdDgQWBBRcMc+9+UPEGdw44hU/HUONACxmrjAfBgNVHSME
+GDAWgBTEzLDlVd5irf/k+WdBy7e54BNGqDANBgkqhkiG9w0BAQsFAAOCAYEAH2TJ
+KAep04oZ80VAAAdStn02Q5lqK1/fhjleR8bHcYOyo1PZ9Yj7CsQC11Foh+olAmCp
+cd4LbRqPkSdoOm2V2/DSTs47zraBB6wCmZw8C16WnlVNSlv7XuwtbLahXQZytOdz
+bBspsU9nGba/7Waf/0/zkCfMAMGOQg98n2noAKpZQqrhPD4fuN8sP8Qhyqt/HvV3
+MYJ2yy3lYA+4jHxGh7AVIHesscmQc1CIxGeBNgZIT6+0zsaI/e2C2HdWELStQL6e
+qG5kfqaM4AvpTosqibYBgCC0FBnv+VkO0ZVjAHuzcpesh+cpZWPOm/1RaiRJHK9I
+Seo/5Bnb0H2WsA8DBVQp9ro9sQYcXV1M18STv70AIL1oq39elfZPTqatjI8sFRIS
+SDua2qrPPycnRNv4cL2DE1LKy0oLaAfYhq1rojYxR/rHgdJvIhveE9KojXofsFT8
+vK2dMpvzFuoyjHdXB3eXiHjxH3ToGKeTvFSVFlaLsSVSgg2rBsD7fOND2RAW
+-----END CERTIFICATE-----
+ 1 s:C = KZ, O = Jafari Test, CN = Jafari Test Intermediate
+   i:C = KZ, O = Jafari Test, CN = Jafari Test Root CA
+   a:PKEY: rsaEncryption, 3072 (bit); sigalg: ecdsa-with-SHA384
+   v:NotBefore: Dec  8 04:30:47 2026 GMT; NotAfter: Dec  7 04:30:47 2031 GMT
+-----BEGIN CERTIFICATE-----
+MIIDWzCCAuCgAwIBAgIURCl7U8colT8JM3PxghAFgmWt4swwCgYIKoZIzj0EAwMw
+QTELMAkGA1UEBhMCS1oxFDASBgNVBAoMC0phZmFyaSBUZXN0MRwwGgYDVQQDDBNK
+YWZhcmkgVGVzdCBSb290IENBMB4XDTI2MTIwODA0MzA0N1oXDTMxMTIwNzA0MzA0
+N1owRjELMAkGA1UEBhMCS1oxFDASBgNVBAoMC0phZmFyaSBUZXN0MSEwHwYDVQQD
+DBhKYWZhcmkgVGVzdCBJbnRlcm1lZGlhdGUwggGiMA0GCSqGSIb3DQEBAQUAA4IB
+jwAwggGKAoIBgQD/fJFYGEBnVjdsOpFxD50WWnik0F7vsKEIdEXLjN8YxfBnyjTu
+ijhGxcV/K2LGWQNUvQOg+xzcDBX3dkBRQWEc8WsLJv/hrK4MD5SlB1njYimmZViJ
+mrTftDshF840t26Wy9fYHZGAWrp1uWY4Vm75Th83FfUzLYFqFERje3SxPO/DCX0G
+TVoB+nR0Gavr4SUw8XXIxBTt1vcNyaf4bQBDqHC1+ovNceNmAMFFvnRACQGQASw/
+A0V8fEWhoXeBtcKbrYLq3wyNHH0iWoy0abr30XJeNDocqx2Ie3Y/oGudWKAubQ9+
+PHIuhqLquxr8jNbtiW72fpdY3MaAnZockIhZ7C6VMvZJE8OiUaC0tcbponyPHIYY
+P2FXXCMVO45Obn5RotiKYtDtdqC9c3yiLUhhPvmQM0qDrZZzJJ485qFatWN04W4J
+y1pHlgoK0X8finvGuOaMzoPzirFDEB9p85WQTIO3EpUPthROZKdnLUWufalDdt/e
+mPtQ6a77YOh3Dt0CAwEAAaNmMGQwEgYDVR0TAQH/BAgwBgEB/wIBADAOBgNVHQ8B
+Af8EBAMCAQYwHQYDVR0OBBYEFMTMsOVV3mKt/+T5Z0HLt7ngE0aoMB8GA1UdIwQY
+MBaAFMIYoWntabAa3x9jhofMpGdU9QmLMAoGCCqGSM49BAMDA2kAMGYCMQDL3fM5
+0ao3l2ZbbK3bNU9LLakgm9BnonrrOzFVEIUjwdz4eOh6uEBHWllgSBzVENMCMQCO
+R2CZcAo0a6JoVpSc14sL8yuX+sOd/5ua77OEuRpwHUN2dbdPTDYdKn64rcUvzxc=
+-----END CERTIFICATE-----
+---
+Server certificate
+subject=C = KZ, ST = Almaty, O = Jafari Test, OU = "Ops, Inc", CN = www.example.test
+issuer=C = KZ, O = Jafari Test, CN = Jafari Test Intermediate
+---
+No client certificate CA names sent
+Peer signing digest: SHA256
+Peer signature type: ECDSA
+Server Temp Key: X25519, 253 bits
+---
+SSL handshake has read 2196 bytes and written 400 bytes
+Verification error: unable to get local issuer certificate
+---
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+Server public key is 256 bit
+This TLS version forbids renegotiation.
+Compression: NONE
+Expansion: NONE
+No ALPN negotiated
+Early data was not sent
+Verify return code: 20 (unable to get local issuer certificate)
+---
+DONE

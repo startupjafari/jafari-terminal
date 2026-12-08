@@ -1,5 +1,16 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
-import type { ConnectionGroup, GroupInput, Settings } from '@jafari-terminal/shared-types';
+import type {
+  ConnectionGroup,
+  GroupInput,
+  MetricsSample,
+  ServerCapabilities,
+  ServerInventory,
+  Settings,
+} from '@jafari-terminal/shared-types';
+
+// ── st3b: services, processes, storage ──
+import { fakeProcesses, fakeServices, fakeStorage } from './fakeSystem';
+// ── end st3b ──
 
 export interface FakeCoreOptions {
   /** Settings to start from instead of the defaults below. */
@@ -35,6 +46,11 @@ export function defaultSettings(): Settings {
     },
     sessionLogging: { autoLog: false, stripAnsi: true, maxFileMib: 10, keepFiles: 5 },
     keybindings: {},
+    // ── s7d ──
+    monitoring: { intervals: {} },
+    // ── s7b ──
+    smartViz: { enabled: true, muted: [] },
+    // ── end s7b ──
   };
 }
 
@@ -74,6 +90,10 @@ export function createFakeCore(
   let autosave: unknown = null;
   let tunnels: unknown[] = [];
   let snippets: Record<string, unknown>[] = [];
+  // The editor's files (files_read_text / files_write_text) and the metrics poll.
+  const textFiles: Record<string, string> = {};
+  let textVersion = 1;
+  let metricsTick = 0;
   let history: unknown[] = [];
   let sid = 1;
 
@@ -147,9 +167,11 @@ export function createFakeCore(
           id: `p${seq++}`,
           passwordSaved: false,
           favorite: false,
+          environment: 'none',
           createdAt: 1,
           updatedAt: 1,
           lastConnectedAt: null,
+          ...('environment' in input ? { environment: input.environment } : {}),
         };
         profiles.push(p);
         return p;
@@ -242,7 +264,43 @@ export function createFakeCore(
       case 'sftp_open':
         return { id: 'b1', sessionId: a.sessionId, home: '/srv' };
       case 'sftp_list':
-        return [];
+        // The server's home: one config file to open in the editor.
+        return a.path === '/srv'
+          ? [
+              {
+                name: 'nginx.conf',
+                path: '/srv/nginx.conf',
+                kind: 'file',
+                size: 26,
+                modified: 1,
+                permissions: 0o644,
+                linkTarget: null,
+              },
+            ]
+          : [];
+      case 'files_read_text':
+        return {
+          path: a.path,
+          content: textFiles[a.path as string] ?? 'server {\n  listen 80;\n}\n',
+          size: 26,
+          modified: 1,
+          version: `v${textVersion}`,
+          backup: null,
+        };
+      case 'files_write_text': {
+        if (a.expectedVersion !== null && a.expectedVersion !== `v${textVersion}`)
+          throw { code: 'sftp.changed', message: 'the file changed' };
+        textVersion += 1;
+        textFiles[a.path as string] = a.content as string;
+        return {
+          path: a.path,
+          content: a.content,
+          size: (a.content as string).length,
+          modified: 2,
+          version: `v${textVersion}`,
+          backup: '/data/backups/editor/0000000000001-remote-srv_nginx.conf',
+        };
+      }
       case 'transfer_upload':
         return (a.localPaths as string[]).map((p, i) => ({
           id: `t${i}`,
@@ -315,6 +373,8 @@ export function createFakeCore(
           id: a.id,
           state: 'starting',
           listening: null,
+          runningSince: null,
+          reconnects: 0,
           error: null,
           revision: 1,
           stats: { active: 0, total: 0, bytesOut: 0, bytesIn: 0, failed: 0 },
@@ -334,6 +394,27 @@ export function createFakeCore(
         return [{ id: 'bash', name: 'Bash', program: '/bin/bash', args: [] }];
       case 'system_accent':
         return null;
+      // Server Workspace (features/server): a typical Ubuntu server.
+      case 'server_capabilities':
+        return fakeCapabilities();
+      case 'server_metrics':
+        return fakeMetrics((metricsTick += 1));
+      case 'server_inventory':
+        return fakeInventory();
+      case 'operations_list':
+        return [];
+      case 'operation_cancel':
+        return null;
+      case 'audit_list':
+        return [];
+      // ── st3b: services, processes, storage ──
+      case 'services_list':
+        return fakeServices();
+      case 'processes_list':
+        return fakeProcesses();
+      case 'storage_overview':
+        return fakeStorage();
+      // ── end st3b ──
       // The title bar (chrome.rs): Windows/Linux switch live, as the core does there.
       case 'app_window_chrome':
         return { chrome: settings.windowChrome, live: true };
@@ -351,6 +432,7 @@ export function createFakeCore(
   return {
     handle,
     calls,
+    textFiles: () => textFiles,
     groups: () => groups,
     settings: () => settings,
     setSnippets: (x: Record<string, unknown>[]) => {
@@ -365,5 +447,110 @@ export function createFakeCore(
     setAutosave: (l: unknown) => {
       autosave = l;
     },
+  };
+}
+
+/** What `server_capabilities` answers in tests: a systemd server with Docker. */
+export function fakeCapabilities(over: Partial<ServerCapabilities> = {}): ServerCapabilities {
+  return {
+    posix: true,
+    os: 'Linux',
+    kernel: '6.8.0-45-generic',
+    arch: 'x86_64',
+    hostname: 'web-01',
+    distroId: 'ubuntu',
+    distroName: 'Ubuntu 24.04.1 LTS',
+    distroVersion: '24.04',
+    shell: '/bin/bash',
+    user: 'deploy',
+    uid: 1000,
+    groups: ['deploy', 'docker'],
+    cpus: 4,
+    init: 'systemd',
+    packageManager: 'apt',
+    tools: ['bash', 'sudo', 'systemctl', 'docker', 'git', 'openssl'],
+    // ── st5: admin tools (ADR-0027) ──
+    adminTools: ['useradd', 'usermod', 'gpasswd', 'chpasswd'],
+    // ── end st5 ──
+    sudo: 'password',
+    docker: { installed: true, daemon: true, serverVersion: '27.3.1', problem: null },
+    kubectlContext: null,
+    gitVersion: '2.43.0',
+    opensslVersion: 'OpenSSL 3.0.13',
+    sftp: true,
+    detectedAt: 1_700_000_000_000,
+    durationMs: 120,
+    ...over,
+  };
+}
+
+/**
+ * One `server_metrics` answer: counters that grow with `tick` (one tick =
+ * 5 s of a 4-core server at 25 %), so two answers give rates.
+ */
+export function fakeMetrics(tick: number): MetricsSample {
+  const jiffies = (idle: number, busy: number) => ({
+    idle: idle * tick,
+    total: (idle + busy) * tick,
+  });
+  return {
+    at: 1_700_000_000_000 + tick * 5000,
+    cpu: jiffies(1500, 500),
+    cores: [jiffies(375, 125), jiffies(375, 125), jiffies(375, 125), jiffies(375, 125)],
+    load: [0.84, 0.6, 0.5],
+    procsRunning: 2,
+    procsTotal: 187,
+    uptimeSecs: 86_400 * 3,
+    mem: {
+      total: 8 * 1024 ** 3,
+      available: 5 * 1024 ** 3,
+      swapTotal: 2 * 1024 ** 3,
+      swapFree: 2 * 1024 ** 3,
+    },
+    disks: [
+      { name: 'sda', readBytes: tick * 512_000, writtenBytes: tick * 1_024_000, busyMs: tick },
+    ],
+    net: [
+      { name: 'eth0', rx: tick * 5_120_000, tx: tick * 1_024_000, virtual: false },
+      { name: 'docker0', rx: tick * 999_000_000, tx: 0, virtual: true },
+    ],
+    top: [
+      {
+        pid: 1234,
+        user: 'www-data',
+        cpu: 12.5,
+        mem: 3.1,
+        rssKb: 65_536,
+        elapsed: '01:02:03',
+        command: 'nginx: worker process',
+      },
+    ],
+  };
+}
+
+export function fakeInventory(): ServerInventory {
+  return {
+    at: 1_700_000_000_000,
+    mounts: [
+      {
+        source: '/dev/sda1',
+        mount: '/',
+        size: 50 * 1024 ** 3,
+        used: 20 * 1024 ** 3,
+        avail: 30 * 1024 ** 3,
+        pct: 40,
+      },
+      {
+        source: '/dev/sdb1',
+        mount: '/var/lib/docker',
+        size: 100 * 1024 ** 3,
+        used: 93 * 1024 ** 3,
+        avail: 7 * 1024 ** 3,
+        pct: 93,
+      },
+    ],
+    users: [{ name: 'deploy', tty: 'pts/0', since: '2026-12-07 10:00 (10.0.0.5)' }],
+    services: { total: 48, running: 31, failed: 1, failedUnits: ['backup.service'] },
+    containers: { total: 5, running: 4 },
   };
 }

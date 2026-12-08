@@ -1,0 +1,5 @@
+--------------
+create table jt_should_not_exist(x int)
+--------------
+
+ERROR 1792 (25006) at line 4: Cannot execute statement in a READ ONLY transaction

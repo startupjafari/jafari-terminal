@@ -25,6 +25,7 @@ const transfer = (
   errorCode: null,
   bytesPerSec: 0,
   attempts: 1,
+  resumedFrom: 0,
   ...more,
 });
 

@@ -71,7 +71,8 @@ jobs:
 
       - name: Tests before packaging
         if: (inputs.platforms == 'all' || inputs.platforms == matrix.key)
-        run: cargo test --workspace --locked
+        # All failures at once: a platform-only break shows in one run.
+        run: cargo test --workspace --locked --no-fail-fast
 
       - name: Build installers
         id: build

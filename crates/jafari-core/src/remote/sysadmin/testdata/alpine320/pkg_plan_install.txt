@@ -1,0 +1,6 @@
+@@jt:plan
+(1/2) Installing pcre (8.45-r3)
+(2/2) Installing nginx (1.26.3-r0)
+OK: 11 MiB in 22 packages
+@@jt:rc 0
+@@jt:end

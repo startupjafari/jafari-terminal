@@ -1,0 +1,134 @@
+@@jt:installed
+libgcc	14.3.1-4.fc41	x86_64	281172	GCC version 14 shared support library
+publicsuffix-list-dafsa	20250616-1.fc41	noarch	70762	Cross-vendor public domain suffix database in DAFSA form
+libssh-config	0.11.3-1.fc41	noarch	277	Configuration files for libssh
+fedora-release-identity-container	41-33	noarch	1481	Package providing the identity for Fedora Container Base Image
+fedora-gpg-keys	41-3	noarch	131254	Fedora RPM keys
+fedora-repos	41-3	noarch	4971	Fedora package repositories
+fedora-release-common	41-33	noarch	20212	Fedora release files
+fedora-release-container	41-33	noarch	0	Base package for Fedora container specific default configurations
+setup	2.15.0-8.fc41	noarch	738024	A set of system configuration and setup files
+filesystem	3.18-23.fc41	x86_64	106	The basic directory layout for a Linux system
+basesystem	11-21.fc41	noarch	0	The skeleton package which defines a simple Fedora system
+pcre2-syntax	10.44-1.fc41.1	noarch	257634	Documentation for PCRE2 regular expressions
+ncurses-base	6.5-2.20240629.fc41	noarch	334084	Descriptions of common terminals
+bash	5.2.32-1.fc41	x86_64	8546628	The GNU Bourne Again shell
+ncurses-libs	6.5-2.20240629.fc41	x86_64	998631	Ncurses libraries
+glibc-minimal-langpack	2.40-28.fc41	x86_64	0	Minimal language packs for glibc.
+glibc-common	2.40-28.fc41	x86_64	1094203	Common binaries and locale data for glibc
+glibc	2.40-28.fc41	x86_64	7003866	The GNU libc libraries
+zlib-ng-compat	2.2.3-2.fc41	x86_64	145288	Zlib implementation provided by zlib-ng
+xz-libs	1:5.8.1-2.fc41	x86_64	223141	Libraries for decoding LZMA compression
+libstdc++	14.3.1-4.fc41	x86_64	2896467	GNU Standard C++ Library
+bzip2-libs	1.0.8-19.fc41	x86_64	82636	Libraries for applications using bzip2
+libzstd	1.5.7-1.fc41	x86_64	823246	Zstd shared library
+gmp	1:6.3.0-2.fc41	x86_64	830912	GNU arbitrary precision library
+fmt	11.0.2-2.fc41	x86_64	270436	Small, safe and fast formatting library for C++
+libxml2	2.12.10-1.fc41	x86_64	1801364	Library providing XML and HTML support
+popt	1.19-7.fc41	x86_64	140146	C library for parsing command line parameters
+libxcrypt	4.5.2-1.fc41	x86_64	296333	Extended crypt library for descrypt, md5crypt, bcrypt, and others
+libattr	2.5.2-4.fc41	x86_64	29197	Dynamic library for extended attribute support
+libacl	2.3.2-2.fc41	x86_64	40978	Dynamic library for access control list support
+json-c	0.17-4.fc41	x86_64	84356	JSON implementation in C
+pcre2	10.44-1.fc41.1	x86_64	669178	Perl-compatible regular expression library
+libeconf	0.6.2-3.fc41	x86_64	59384	Enhanced config file parser library
+libffi	3.4.6-3.fc41	x86_64	88459	A portable foreign function interface library
+libuuid	2.40.4-1.fc41	x86_64	40845	Universally unique ID library
+gdbm-libs	1:1.23-7.fc41	x86_64	124794	Libraries files for gdbm
+libtasn1	4.20.0-1.fc41	x86_64	184723	The ASN.1 library used in GNUTLS
+p11-kit	0.25.5-4.fc41	x86_64	2303481	Library for loading and sharing PKCS#11 modules
+libunistring	1.1-8.fc41	x86_64	1812909	GNU Unicode string library
+libidn2	2.3.8-1.fc41	x86_64	569988	Library to support IDNA2008 internationalized domain names
+crypto-policies	20250707-1.git836bbee.fc41	noarch	147207	System-wide crypto policies
+libblkid	2.40.4-1.fc41	x86_64	263346	Block device ID library
+grep	3.11-9.fc41	x86_64	1042234	Pattern matching utilities
+elfutils-libelf	0.194-1.fc41	x86_64	1177140	Library to read and write ELF files
+sqlite-libs	3.46.1-5.fc41	x86_64	1567792	Shared library for the sqlite3 embeddable SQL database engine.
+lz4-libs	1.10.0-1.fc41	x86_64	148949	Libaries for lz4
+libsepol	3.7-2.fc41	x86_64	837459	SELinux binary policy manipulation library
+libselinux	3.7-5.fc41	x86_64	185373	SELinux library and simple utilities
+sed	4.9-3.fc41	x86_64	882168	A GNU stream text editor
+libmount	2.40.4-1.fc41	x86_64	357210	Device mounting library
+libsmartcols	2.40.4-1.fc41	x86_64	180474	Formatting library for ls-like programs
+lua-libs	5.4.8-1.fc41	x86_64	291811	Libraries for lua
+libcom_err	1.47.1-6.fc41	x86_64	68809	Common error description library
+readline	8.2-10.fc41	x86_64	505013	A library for editing typed command lines
+gdbm	1:1.23-7.fc41	x86_64	471911	A GNU set of database routines which use extensible hashing
+findutils	1:4.10.0-4.fc41	x86_64	1938903	The GNU versions of find utilities (find and xargs)
+libpsl	0.21.5-4.fc41	x86_64	82480	C library for the Publix Suffix List
+cyrus-sasl-lib	2.1.28-27.fc41	x86_64	2411986	Shared libraries needed by applications which use Cyrus SASL
+nettle	3.10-3.fc41	x86_64	812057	A low-level cryptographic library
+mpfr	4.2.1-5.fc41	x86_64	852021	C library for multiple-precision floating-point computations
+gawk	5.3.0-4.fc41	x86_64	1799613	The GNU version of the AWK text processing utility
+file-libs	5.45-7.fc41	x86_64	10414350	Libraries for applications using libmagic
+libcap-ng	0.8.5-3.fc41	x86_64	70835	Alternate posix capabilities library
+audit-libs	4.1.1-1.fc41	x86_64	396399	Dynamic library for libaudit
+pam-libs	1.6.1-8.fc41	x86_64	142343	Shared libraries of the PAM package
+libcap	2.70-4.fc41	x86_64	225536	Library for getting and setting POSIX.1e capabilities
+systemd-libs	256.17-1.fc41	x86_64	2125144	systemd libraries
+sdbus-cpp	1.5.0-3.fc41	x86_64	328190	High-level C++ D-Bus library
+libsemanage	3.7-2.fc41	x86_64	300510	SELinux binary policy manipulation library
+shadow-utils	2:4.15.1-12.fc41	x86_64	4302198	Utilities for managing accounts and shadow password files
+libtool-ltdl	2.4.7-12.fc41	x86_64	67752	Runtime libraries for GNU Libtool Dynamic Module Loader
+libgomp	14.3.1-4.fc41	x86_64	536199	GCC OpenMP v4.5 shared support library
+alternatives	1.31-1.fc41	x86_64	66401	A tool to maintain symbolic links determining default commands
+p11-kit-trust	0.25.5-4.fc41	x86_64	404900	System trust module from p11-kit
+gnutls	3.8.10-1.fc41	x86_64	4022527	A TLS protocol implementation
+glib2	2.82.5-1.fc41	x86_64	15376471	A library of handy utility functions
+keyutils-libs	1.6.3-4.fc41	x86_64	55675	Key utilities library
+libverto	0.3.2-9.fc41	x86_64	30173	Main loop abstraction library
+libyaml	0.2.5-16.fc41	x86_64	137619	YAML 1.1 parser and emitter written in C
+libbrotli	1.1.0-5.fc41	x86_64	857682	Library for brotli lossless compression algorithm
+libnghttp2	1.62.1-3.fc41	x86_64	178316	A library implementing the HTTP/2 protocol
+elfutils-default-yama-scope	0.194-1.fc41	noarch	1810	Default yama attach scope sysctl setting
+elfutils-libs	0.194-1.fc41	x86_64	703181	Libraries to handle compiled objects
+vim-data	2:9.1.1914-1.fc41	noarch	10442	Shared data for Vi and Vim
+coreutils-common	9.5-12.fc41	x86_64	11695851	coreutils common optional components
+openssl-libs	1:3.2.6-2.fc41	x86_64	8211698	A general purpose cryptography library with TLS implementation
+coreutils	9.5-12.fc41	x86_64	5767298	A set of basic GNU tools commonly used in shell scripts
+ca-certificates	2024.2.69_v8.0.401-1.0.fc41	noarch	2473347	The Mozilla CA root certificate bundle
+krb5-libs	1.21.3-5.fc41	x86_64	2422253	The non-admin shared libraries used by Kerberos 5
+libtirpc	1.3.6-1.rc3.fc41	x86_64	202362	Transport Independent RPC Library
+zchunk-libs	1.5.1-1.fc41	x86_64	103581	Zchunk library
+libnsl2	2.0.1-2.fc41	x86_64	59334	Public client interface library for NIS(YP) and NIS+
+libssh	0.11.3-1.fc41	x86_64	584905	A library implementing the SSH protocol
+gzip	1.13-2.fc41	x86_64	398386	GNU data compression program
+cracklib	2.9.11-6.fc41	x86_64	244683	A password-checking library
+libpwquality	1.4.5-11.fc41	x86_64	427802	A library for password generation and password quality checking
+pam	1.6.1-8.fc41	x86_64	1896146	An extensible library which provides authentication for applications
+authselect-libs	1.5.0-8.fc41	x86_64	841968	Utility library used by the authselect tool
+libevent	2.1.12-14.fc41	x86_64	917178	Abstract asynchronous event notification library
+openldap	2.6.10-1.fc41	x86_64	661463	LDAP support libraries
+libcurl	8.9.1-4.fc41	x86_64	841846	A library for getting files from web servers
+curl	8.9.1-4.fc41	x86_64	815270	A utility for getting files from remote servers (FTP, HTTP, and others)
+rpm-sequoia	1.7.0-5.fc41	x86_64	2534478	Implementation of the RPM PGP interface using Sequoia
+rpm-libs	4.20.1-1.fc41	x86_64	747528	Libraries for manipulating RPM packages
+librepo	1.20.0-1.fc41	x86_64	258641	Repodata downloading library
+rpm-build-libs	4.20.1-1.fc41	x86_64	215736	Libraries for building RPM packages
+libmodulemd	2.15.2-1.fc41	x86_64	735182	Module metadata manipulation library
+libsolv	0.7.35-1.fc41	x86_64	1007028	Package dependency solver
+libdnf5	5.2.17.0-1.fc41	x86_64	3925415	Package management library
+libdnf5-cli	5.2.17.0-1.fc41	x86_64	955302	Library for working with a terminal in a command-line package manager
+dnf5	5.2.17.0-1.fc41	x86_64	2884636	Command-line package manager
+libarchive	3.7.4-4.fc41	x86_64	948855	A library for handling streaming archive formats
+rpm	4.20.1-1.fc41	x86_64	3217102	The RPM package management system
+dnf5-plugins	5.2.17.0-1.fc41	x86_64	1420728	Plugins for dnf5
+sudo	1.9.17-2.p1.fc41	x86_64	5335973	Allows restricted root access for specified users
+authselect	1.5.0-8.fc41	x86_64	161336	Configures authentication and identity sources from supported profiles
+vim-minimal	2:9.1.1914-1.fc41	x86_64	1801070	A minimal version of the VIM editor
+util-linux-core	2.40.4-1.fc41	x86_64	1523959	The most essential utilities from the util-linux suite
+tar	2:1.35-4.fc41	x86_64	3093248	GNU file archiving program
+zstd	1.5.7-1.fc41	x86_64	1789681	Zstd compression library
+xz	1:5.8.1-2.fc41	x86_64	1378565	LZMA compression utilities
+bzip2	1.0.8-19.fc41	x86_64	97949	File compression utility
+tzdata	2025b-1.fc41	noarch	1698382	Timezone data
+rootfiles	8.1-37.fc41	noarch	817	The basic required files for the root user's directory
+gpg-pubkey	e99d6ad1-64d2612c	(none)	0	Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+cronie-anacron	1.7.2-2.fc41	x86_64	46924	Utility for running regular jobs
+cronie	1.7.2-2.fc41	x86_64	317304	Cron daemon for executing programs at set times
+crontabs	1.11^20190603git9e74f2d-4.fc41	noarch	21331	Root crontab files used to schedule the execution of programs
+nano	8.1-1.fc41	x86_64	2991908	A small text editor
+@@jt:updates 100
+xz.x86_64      1:5.8.1-4.fc41 updates
+xz-libs.x86_64 1:5.8.1-4.fc41 updates
+@@jt:end

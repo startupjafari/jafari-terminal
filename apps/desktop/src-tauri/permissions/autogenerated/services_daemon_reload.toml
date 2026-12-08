@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-services-daemon-reload"
+description = "Enables the services_daemon_reload command without any pre-configured scope."
+commands.allow = ["services_daemon_reload"]
+
+[[permission]]
+identifier = "deny-services-daemon-reload"
+description = "Denies the services_daemon_reload command without any pre-configured scope."
+commands.deny = ["services_daemon_reload"]

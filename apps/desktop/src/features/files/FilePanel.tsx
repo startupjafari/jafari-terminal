@@ -4,8 +4,11 @@ import {
   ArrowUp,
   CornerLeftUp,
   Download,
+  Eye,
+  EyeOff,
   File,
   FilePen,
+  FileText,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -14,6 +17,7 @@ import {
   Monitor,
   Plug,
   RefreshCw,
+  Search,
   Server,
   Shield,
   Trash2,
@@ -31,9 +35,18 @@ import {
 import { cn } from '../../shared/lib/utils';
 import { Input } from '../../shared/ui/input';
 import { describeError } from '../../ipc/errors';
-import { parentPath, useFiles, viewOf, type PanelState, type Side } from '../../stores/files';
+import {
+  isHiddenName,
+  parentPath,
+  useFiles,
+  viewOf,
+  type PanelState,
+  type Side,
+} from '../../stores/files';
 import { toast } from '../../stores/toasts';
+import { useEditor, type EditTarget } from './editor/store';
 import { ChmodDialog, NameDialog } from './FileDialogs';
+import { SearchDialog } from './SearchDialog';
 import { formatMode, formatSize, formatTime } from './format';
 
 const DRAG_TYPE = 'application/x-jafari-terminal-files';
@@ -55,6 +68,8 @@ const pathOf = (e: FileEntry) => e.path;
 const rank = (e: FileEntry) => (isUp(e) ? 0 : e.kind === 'dir' ? 1 : 2);
 const nameOf = (e: FileEntry) => e.name;
 const BY_NAME = { column: 'name', direction: 'asc' } as const;
+/** Largest file the editor opens (the core refuses bigger ones too). */
+const MAX_EDIT = 5 * 1024 * 1024;
 
 /** What a command acts on: the selection, else the cursor row (never `..`). */
 function targetOf(p: PanelState): string[] {
@@ -128,6 +143,12 @@ export function FilePanel({
   title,
   disabled,
   placeholder,
+  compact = false,
+  headerExtra,
+  onEdit,
+  // ── s7a: links ──
+  extraMenu,
+  // ── end s7a ──
 }: {
   /** The SFTP tab whose browser this panel shows. */
   tabId: string;
@@ -136,6 +157,19 @@ export function FilePanel({
   disabled?: boolean;
   /** What a disabled panel shows instead of files (why, and what to do). */
   placeholder?: React.ReactNode;
+  /**
+   * The narrow panel beside a terminal: fewer buttons in the path bar (the
+   * context menu and the keys still have every command).
+   */
+  compact?: boolean;
+  /** Extra buttons at the end of the path bar. */
+  headerExtra?: React.ReactNode;
+  /** Where a file opens for editing; the modal editor when absent. */
+  onEdit?: (target: EditTarget) => void;
+  // ── s7a: links ──
+  /** More commands (links to the server's sections) for a row or the folder. */
+  extraMenu?: (target: { entry: FileEntry | null; dir: string }) => CtxItem[];
+  // ── end s7a ──
 }) {
   const panel = useFiles((s) => viewOf(s, tabId)[side]);
   const hasBrowser = useFiles((s) => !!viewOf(s, tabId).browser);
@@ -143,7 +177,9 @@ export function FilePanel({
   const now = () => viewOf(useFiles.getState(), tabId)[side];
   const other: Side = side === 'local' ? 'remote' : 'local';
   const [pathDraft, setPathDraft] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<'mkdir' | 'rename' | 'chmod' | null>(null);
+  const [dialog, setDialog] = useState<'mkdir' | 'rename' | 'chmod' | 'search' | null>(null);
+  const showHidden = useFiles((s) => s.showHidden);
+  const browserId = useFiles((s) => viewOf(s, tabId).browser?.id ?? null);
   const [dropping, setDropping] = useState(false);
 
   const target = targetOf(panel);
@@ -162,19 +198,48 @@ export function FilePanel({
     if (now().entries.some((e) => e.path === from)) setPanel({ cursor: from });
   };
 
+  /** Opens a file of this side in the text editor. */
+  const edit = (e: FileEntry) => {
+    if (e.kind !== 'file' && e.kind !== 'symlink') return;
+    if (side === 'remote' && !browserId) return;
+    const target: EditTarget = {
+      side,
+      browserId: side === 'remote' ? browserId : null,
+      path: e.path,
+      name: e.name,
+      where: title,
+    };
+    if (onEdit) onEdit(target);
+    else useEditor.getState().open(target);
+  };
+
   const openPath = (path: string | null) => {
     if (path === UP) return void goUp();
     const e = now().entries.find((x) => x.path === path);
     if (e?.kind === 'dir') void files.navigate(tabId, side, e.path);
+    // A file small enough for the editor opens in it (Enter, double click).
+    else if (e?.kind === 'file' && e.size <= MAX_EDIT) edit(e);
+  };
+
+  /** Shows a search match: its folder, with the cursor on it. */
+  const reveal = async (e: FileEntry) => {
+    setDialog(null);
+    await files.navigate(tabId, side, parentPath(side, e.path));
+    if (now().entries.some((x) => x.path === e.path))
+      setPanel({ cursor: e.path, selected: [e.path] });
   };
 
   // `..` heads a listing that has a parent; an empty folder shows its hint instead.
   const hasParent = !!panel.path && parentPath(side, panel.path) !== panel.path;
   const hidden = !!disabled || !!panel.error;
+  const shown = useMemo(
+    () => (showHidden ? panel.entries : panel.entries.filter((e) => !isHiddenName(e.name))),
+    [panel.entries, showHidden],
+  );
   const rows = useMemo(() => {
     if (hidden) return [];
-    return panel.entries.length > 0 && hasParent ? [UP_ENTRY, ...panel.entries] : panel.entries;
-  }, [hidden, panel.entries, hasParent]);
+    return panel.entries.length > 0 && hasParent ? [UP_ENTRY, ...shown] : shown;
+  }, [hidden, panel.entries.length, shown, hasParent]);
 
   const removeEntries = async (paths: string[]) => {
     if (paths.length === 0) return;
@@ -228,10 +293,20 @@ export function FilePanel({
           label: side === 'local' ? 'Загрузить на сервер' : 'Скачать на компьютер',
           action: () => files.copy(tabId, side, paths),
         },
+      one &&
+        (one.kind === 'file' || one.kind === 'symlink') && {
+          label: 'Редактировать… (F4)',
+          action: () => edit(one),
+        },
       'separator',
       one && { label: 'Переименовать…', action: onOne('rename') },
       { label: 'Новая папка…', action: () => setDialog('mkdir') },
       one?.permissions != null && { label: 'Права…', action: onOne('chmod') },
+      // ── s7a: links ──
+      ...(extraMenu
+        ? ['separator' as const, ...extraMenu({ entry: one ?? null, dir: p.path })]
+        : []),
+      // ── end s7a ──
       'separator',
       paths.length > 0 && { label: 'Удалить', action: () => removeEntries(paths) },
     ];
@@ -241,18 +316,40 @@ export function FilePanel({
   const folderMenu = (): CtxItem[] => [
     { label: 'Новая папка…', action: () => setDialog('mkdir') },
     { label: 'Обновить', action: () => files.refresh(tabId, side) },
+    'separator',
+    { label: 'Найти файлы… (Alt+F7)', action: () => setDialog('search') },
+    {
+      label: useFiles.getState().showHidden ? 'Не показывать скрытые' : 'Показывать скрытые',
+      action: () => files.setShowHidden(!useFiles.getState().showHidden),
+    },
+    // ── s7a: links ──
+    ...(extraMenu ? ['separator' as const, ...extraMenu({ entry: null, dir: now().path })] : []),
+    // ── end s7a ──
   ];
 
   /**
    * Norton keys on top of the table's own (arrows, Shift ranges, Ctrl+A,
    * Enter, Delete, Shift+F10): F5 copy to the other side, F7 new folder,
-   * F2 rename, F8 delete, Backspace up a level.
+   * F2 rename, F8 delete, Backspace up a level; F4 edits the file, Alt+F7
+   * searches, Ctrl+H shows or hides dot files.
    */
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (disabled || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (disabled) return;
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'F7') {
+      e.preventDefault();
+      setDialog('search');
+      return;
+    }
+    if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      files.setShowHidden(!useFiles.getState().showHidden);
+      return;
+    }
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
     const paths = targetOf(now());
     const keys: Record<string, () => void> = {
       Backspace: () => void goUp(),
+      F4: () => current && edit(current),
       F5: () => canCopy && void files.copy(tabId, side, paths),
       F7: () => setDialog('mkdir'),
       F2: () => current && setDialog('rename'),
@@ -344,42 +441,66 @@ export function FilePanel({
           disabled={disabled}
           onClick={() => void files.refresh(tabId, side)}
         />
-        <span className="mx-1 h-4 w-px bg-border" aria-hidden />
         <IconButton
-          label="Новая папка (F7)"
-          icon={<FolderPlus size={16} />}
+          label={showHidden ? 'Скрыть скрытые файлы (Ctrl+H)' : 'Показать скрытые файлы (Ctrl+H)'}
+          icon={showHidden ? <Eye size={16} /> : <EyeOff size={16} />}
+          aria-pressed={showHidden}
           disabled={disabled}
-          onClick={() => setDialog('mkdir')}
+          onClick={() => files.setShowHidden(!showHidden)}
         />
         <IconButton
-          label="Переименовать (F2)"
-          icon={<FilePen size={16} />}
-          disabled={disabled || !current}
-          onClick={() => setDialog('rename')}
+          label="Найти файлы (Alt+F7)"
+          icon={<Search size={16} />}
+          disabled={disabled || !panel.path}
+          onClick={() => setDialog('search')}
         />
-        <IconButton
-          label="Права"
-          icon={<Shield size={16} />}
-          disabled={disabled || !current || current.permissions == null}
-          onClick={() => setDialog('chmod')}
-        />
-        <IconButton
-          label="Удалить (Del)"
-          icon={<Trash2 size={16} />}
-          disabled={disabled || target.length === 0}
-          className="hover:bg-destructive/10 hover:text-destructive"
-          onClick={() => void removeEntries(target)}
-        />
+        {!compact && (
+          <>
+            <span className="mx-1 h-4 w-px bg-border" aria-hidden />
+            <IconButton
+              label="Редактировать (F4)"
+              icon={<FileText size={16} />}
+              disabled={disabled || !current || current.kind === 'dir' || current.kind === 'other'}
+              onClick={() => current && edit(current)}
+            />
+            <IconButton
+              label="Новая папка (F7)"
+              icon={<FolderPlus size={16} />}
+              disabled={disabled}
+              onClick={() => setDialog('mkdir')}
+            />
+            <IconButton
+              label="Переименовать (F2)"
+              icon={<FilePen size={16} />}
+              disabled={disabled || !current}
+              onClick={() => setDialog('rename')}
+            />
+            <IconButton
+              label="Права"
+              icon={<Shield size={16} />}
+              disabled={disabled || !current || current.permissions == null}
+              onClick={() => setDialog('chmod')}
+            />
+            <IconButton
+              label="Удалить (Del)"
+              icon={<Trash2 size={16} />}
+              disabled={disabled || target.length === 0}
+              className="hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => void removeEntries(target)}
+            />
+          </>
+        )}
+        {headerExtra}
         <Button
           size="sm"
           variant="primary"
-          className="ml-1"
+          className={compact ? 'ml-1 px-2' : 'ml-1'}
           disabled={!canCopy}
           title={side === 'local' ? 'Загрузить на сервер (F5)' : 'Скачать на компьютер (F5)'}
           icon={side === 'local' ? <Upload size={16} /> : <Download size={16} />}
           onClick={() => void files.copy(tabId, side, target)}
         >
-          {side === 'local' ? 'Загрузить' : 'Скачать'}
+          {compact ? null : side === 'local' ? 'Загрузить' : 'Скачать'}
         </Button>
       </header>
       <DataTable
@@ -433,8 +554,11 @@ export function FilePanel({
           )
         }
       />
-      <footer className="flex h-(--control-sm) shrink-0 items-center border-t border-border px-3 text-xs text-muted-foreground">
-        {panel.entries.length} объектов
+      <footer className="flex h-(--control-sm) shrink-0 items-center truncate border-t border-border px-3 text-xs text-muted-foreground">
+        {shown.length} объектов
+        {shown.length < panel.entries.length
+          ? ` (+${panel.entries.length - shown.length} скрытых)`
+          : ''}
         {panel.selected.length > 1 ? ` · выбрано ${panel.selected.length}` : ''} ·{' '}
         {other === 'remote' ? 'F5 — на сервер' : 'F5 — на компьютер'}
       </footer>
@@ -464,10 +588,23 @@ export function FilePanel({
         open={dialog === 'chmod' && !!current}
         name={current?.name ?? ''}
         mode={current?.permissions ?? 0o644}
+        isDir={current?.kind === 'dir'}
         onClose={() => setDialog(null)}
-        onSubmit={(m) => {
+        onSubmit={(m, scope) => {
           setDialog(null);
-          if (current) void files.chmod(tabId, side, current.path, m);
+          if (current) void files.chmod(tabId, side, current.path, m, scope);
+        }}
+      />
+      <SearchDialog
+        open={dialog === 'search'}
+        side={side}
+        browserId={browserId}
+        root={panel.path}
+        onClose={() => setDialog(null)}
+        onReveal={(e) => void reveal(e)}
+        onEdit={(e) => {
+          setDialog(null);
+          edit(e);
         }}
       />
     </section>

@@ -96,7 +96,15 @@ describe('file panel context menu', () => {
     expect(v().local.selected).toEqual(['/home/me/a.txt']);
     // No SFTP open: nothing to upload to.
     await waitFor(() =>
-      expect(menuLabels()).toEqual(['Переименовать…', 'Новая папка…', 'Права…', '---', 'Удалить']),
+      expect(menuLabels()).toEqual([
+        'Редактировать… (F4)',
+        '---',
+        'Переименовать…',
+        'Новая папка…',
+        'Права…',
+        '---',
+        'Удалить',
+      ]),
     );
 
     setView({ browser: { id: 'b1', sessionId: 's1', home: '/srv' } });
@@ -164,7 +172,15 @@ describe('file panel context menu', () => {
   it('empty space has the folder menu; the keyboard opens the selection menu', async () => {
     const list = renderLocal();
     fireEvent.contextMenu(list);
-    await waitFor(() => expect(menuLabels()).toEqual(['Новая папка…', 'Обновить']));
+    await waitFor(() =>
+      expect(menuLabels()).toEqual([
+        'Новая папка…',
+        'Обновить',
+        '---',
+        'Найти файлы… (Alt+F7)',
+        'Показывать скрытые',
+      ]),
+    );
 
     resetMenus();
     act(() => useFiles.getState().select(T, 'local', '/home/me/docs', 'single'));

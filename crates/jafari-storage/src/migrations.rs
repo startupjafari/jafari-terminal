@@ -136,6 +136,14 @@ const SCHEMA: &[&str] = &[
     ) STRICT;
     CREATE INDEX history_started ON connection_history(started_at DESC);
     "#,
+    // v6 — v0.2 Server Workspace: the server's environment (its tab badge,
+    // confirmations on production). ADD COLUMN only: rebuilding the table
+    // with foreign_keys=ON would clear group_id/jump links (see
+    // docs/architecture/MODERNIZATION_PLAN.md §3.1).
+    r#"
+    ALTER TABLE ssh_profiles ADD COLUMN environment TEXT NOT NULL DEFAULT 'none'
+        CHECK (environment IN ('none', 'production', 'staging', 'development', 'test'));
+    "#,
 ];
 
 fn migrations() -> Migrations<'static> {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
 import type {
+  SshProfile,
   TunnelProfile,
   TunnelState,
   TunnelStatus,
@@ -28,6 +29,11 @@ import {
 } from './commands';
 import { editTunnel } from './editors';
 import { privilegedPortHint } from './TunnelDialog';
+// ── st4b: tunnel manager (ТЗ §22) ──
+import { t as tr } from '../../shared/i18n';
+import { TunnelRoute } from './TunnelRoute';
+import { formatUptime } from './tunnelRouteModel';
+// ── end st4b ──
 
 export const KIND_LABEL: Record<TunnelType, string> = {
   local: 'Local (L)',
@@ -224,7 +230,16 @@ export function TunnelsView() {
                 contextMenu={tunnelsMenu}
               />
             </div>
-            {current && <TunnelDetails tunnel={current} status={statuses[current.id]} />}
+            {current && (
+              <TunnelDetails
+                tunnel={current}
+                status={statuses[current.id]}
+                // ── st4b ──
+                server={profiles.find((p) => p.id === current.profileId)}
+                profiles={profiles}
+                // ── end st4b ──
+              />
+            )}
           </>
         )}
       </div>
@@ -236,10 +251,31 @@ export function TunnelsView() {
 function TunnelDetails({
   tunnel: t,
   status: st,
+  server,
+  profiles,
 }: {
   tunnel: TunnelProfile;
   status?: TunnelStatus;
+  server?: SshProfile;
+  profiles: readonly SshProfile[];
 }) {
+  // ── st4b: route and uptime ──
+  const jump = server?.jumpProfileId
+    ? profiles.find((p) => p.id === server.jumpProfileId)
+    : undefined;
+  const [now, setNow] = useState(() => Date.now());
+  const since = st?.state === 'running' ? st.runningSince : null;
+  useEffect(() => {
+    if (since == null) return;
+    const tick = () => setNow(Date.now());
+    const first = window.setTimeout(tick, 0);
+    const id = window.setInterval(tick, 1000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(id);
+    };
+  }, [since]);
+  // ── end st4b ──
   const state = st?.state ?? 'stopped';
   const active = state !== 'stopped' && state !== 'error';
   return (
@@ -285,6 +321,16 @@ function TunnelDetails({
           Удалить
         </Button>
       </div>
+      {/* ── st4b ── */}
+      <TunnelRoute tunnel={t} server={server} jump={jump} />
+      {st && (since != null || st.reconnects > 0) && (
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {since != null && tr('tun.uptime', { time: formatUptime(now - since) })}
+          {since != null && st.reconnects > 0 && ' · '}
+          {st.reconnects > 0 && tr('tun.reconnects', { n: st.reconnects })}
+        </p>
+      )}
+      {/* ── end st4b ── */}
       {state === 'running' && st && (
         <p className="text-xs text-muted-foreground tabular-nums">
           соединений: {st.stats.active} активных / {st.stats.total} всего

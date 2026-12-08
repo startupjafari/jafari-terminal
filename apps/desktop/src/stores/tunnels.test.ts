@@ -10,6 +10,8 @@ const status = (state: TunnelStatus['state'], revision: number): TunnelStatus =>
   id: 't1',
   state,
   listening: state === 'running' ? '127.0.0.1:15432' : null,
+  runningSince: null,
+  reconnects: 0,
   error: state === 'error' ? { code: 'tunnel.reconnect_failed', message: 'x' } : null,
   stats: { active: 0, total: 0, bytesOut: 0, bytesIn: 0, failed: 0 },
   revision,

@@ -1,0 +1,12 @@
+@@jt:now
+1796706327
++0000
+tester
+@@jt:crontab 1
+crontab: must be suid to work properly
+@@jt:periodic /etc/periodic/15min
+@@jt:periodic /etc/periodic/hourly
+@@jt:periodic /etc/periodic/daily
+@@jt:periodic /etc/periodic/weekly
+@@jt:periodic /etc/periodic/monthly
+@@jt:end

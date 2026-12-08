@@ -1,0 +1,53 @@
+Name:                   web
+Namespace:              demo
+CreationTimestamp:      Mon, 07 Dec 2026 12:55:34 +0000
+Labels:                 <none>
+Annotations:            deployment.kubernetes.io/revision: 3
+                        kubernetes.io/change-cause: bump nginx
+Selector:               app=web
+Replicas:               2 desired | 2 updated | 3 total | 2 available | 1 unavailable
+StrategyType:           RollingUpdate
+MinReadySeconds:        0
+RollingUpdateStrategy:  25% max unavailable, 25% max surge
+Pod Template:
+  Labels:       app=web
+  Annotations:  kubectl.kubernetes.io/restartedAt: 2026-12-07T12:55:51Z
+  Containers:
+   nginx:
+    Image:      nginx:1.27.3-alpine
+    Port:       80/TCP
+    Host Port:  0/TCP
+    Requests:
+      cpu:        50m
+      memory:     32Mi
+    Environment:  <none>
+    Mounts:       <none>
+   sidecar:
+    Image:      busybox:1.36
+    Port:       <none>
+    Host Port:  <none>
+    Command:
+      sh
+      -c
+      while true; do echo tick $(date); sleep 5; done
+    Environment:   <none>
+    Mounts:        <none>
+  Volumes:         <none>
+  Node-Selectors:  <none>
+  Tolerations:     <none>
+Conditions:
+  Type           Status  Reason
+  ----           ------  ------
+  Available      True    MinimumReplicasAvailable
+  Progressing    True    ReplicaSetUpdated
+OldReplicaSets:  web-5cd8d4fcd6 (1/1 replicas created), web-df8b49d5 (0/0 replicas created)
+NewReplicaSet:   web-6688695c (2/2 replicas created)
+Events:
+  Type    Reason             Age   From                   Message
+  ----    ------             ----  ----                   -------
+  Normal  ScalingReplicaSet  27s   deployment-controller  Scaled up replica set web-5cd8d4fcd6 to 2
+  Normal  ScalingReplicaSet  11s   deployment-controller  Scaled up replica set web-df8b49d5 to 1
+  Normal  ScalingReplicaSet  10s   deployment-controller  Scaled down replica set web-df8b49d5 to 0 from 1
+  Normal  ScalingReplicaSet  10s   deployment-controller  Scaled up replica set web-6688695c to 1 from 0
+  Normal  ScalingReplicaSet  1s    deployment-controller  Scaled down replica set web-5cd8d4fcd6 to 1 from 2
+  Normal  ScalingReplicaSet  1s    deployment-controller  Scaled up replica set web-6688695c to 2 from 1

@@ -1,0 +1,25 @@
+@sys
+hz 100
+page 4096
+self 8
+btime 1796638607
+cpus 4
+@uptime
+65380.72 235481.68
+@mem
+MemTotal:       12251692 kB
+MemFree:          387292 kB
+MemAvailable:    6683712 kB
+Buffers:         1463484 kB
+Cached:          4209980 kB
+SwapTotal:       8388608 kB
+SwapFree:        8285328 kB
+@ps
+PID   USER     COMMAND
+    1 root     sshd: /usr/sbin/sshd -D -e [listener] 0 of 64-128 startups
+    8 root     sh -c LC_ALL=C; export LC_ALL; echo @sys; echo "hz $(getconf CLK_TCK 2>/dev/null || echo 100)"; echo "page $(getconf PAGESIZE 2>/dev/null || echo 4096)"; echo "self $$"; grep '^btime' /proc/stat 2>/dev/null; echo "cpus $(grep -c '^processor' /proc/cpuinfo 2>/dev/null)"; echo @uptime; cat /proc/uptime 2>/dev/null; echo @mem; grep -E '^(MemTotal|MemFree|MemAvailable|Buffers|Cached|SwapTotal|SwapFree):' /proc/meminfo 2>/dev/null; echo @ps; ps -eo pid,user:32,args 2>/dev/null || ps -o pid,user,args 2>/dev/null; echo @stat; cat /proc/[0-9]*/stat 2>/dev/null; echo @end
+   23 root     ps -o pid,user,args
+@stat
+1 (sshd) S 0 1 1 0 -1 4194560 1448 556 2 3 1 0 14 0 20 0 1 0 6537854 6795264 1169 18446744073709551615 103990515150848 103990515633665 140722271563136 0 0 0 0 4096 81925 1 0 0 17 2 0 0 0 0 0 103990515953040 103990515967072 103991535443968 140722271563619 140722271563640 140722271563640 140722271563753 0
+8 (sh) S 0 8 8 0 -1 4194560 1021 535 0 0 1 0 0 0 20 0 1 0 6538069 1679360 227 18446744073709551615 102578017374208 102578018001556 140732657877648 0 0 0 0 4 65538 1 0 0 17 1 0 0 0 0 0 102578018146352 102578018160688 102579051237376 140732657880403 140732657880973 140732657880973 140732657881072 0
+@end

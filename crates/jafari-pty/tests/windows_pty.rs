@@ -147,14 +147,22 @@ async fn closing_cmd_with_a_child_20_times_leaves_nothing() {
         );
     }
     // No orphaned ping.exe from our runs (the CI runner starts none itself).
+    // Closing the pseudo console ends its processes asynchronously, so the last
+    // run's ping gets the same grace as the shell (`wait_gone`); a real leak
+    // outlives it.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while ping_running() {
+        assert!(Instant::now() <= deadline, "ping.exe left behind");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+fn ping_running() -> bool {
     let out = std::process::Command::new("tasklist")
         .args(["/FI", "IMAGENAME eq PING.EXE", "/NH"])
         .output()
         .unwrap();
-    assert!(
-        !String::from_utf8_lossy(&out.stdout)
-            .to_ascii_uppercase()
-            .contains("PING.EXE"),
-        "ping.exe left behind"
-    );
+    String::from_utf8_lossy(&out.stdout)
+        .to_ascii_uppercase()
+        .contains("PING.EXE")
 }

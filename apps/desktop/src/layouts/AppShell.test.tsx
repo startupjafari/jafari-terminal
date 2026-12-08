@@ -55,14 +55,12 @@ describe('AppShell', () => {
   beforeEach(seed);
   afterEach(() => vi.restoreAllMocks());
 
-  it('always shows the sidebar: 220–320 px, remembered, a double click puts 240 back', () => {
+  it('shows the sidebar: 220–320 px, remembered, a double click puts 240 back', () => {
     shell();
     const sidebar = screen.getByRole('complementary', { name: 'Боковая панель' });
     expect(within(sidebar).getByRole('tree', { name: 'Серверы и туннели' })).toBeInTheDocument();
     expect(within(sidebar).getByRole('searchbox')).toBeInTheDocument();
     expect(screen.getByRole('main')).toHaveTextContent('Содержимое');
-    // Nothing hides it any more.
-    expect(screen.queryByRole('button', { name: /боковую панель/ })).toBeNull();
 
     const edge = within(sidebar).getByRole('separator', { name: 'Ширина боковой панели' });
     expect(edge).toHaveAttribute('aria-valuenow', '240');
@@ -78,6 +76,22 @@ describe('AppShell', () => {
     fireEvent.doubleClick(edge);
     expect(sidebar).toHaveStyle({ width: '240px' });
     expect(localStorage.getItem('jafari-terminal.sidebar.width')).toBe('240');
+  });
+
+  it('collapses to a rail and back, remembered (ТЗ §3)', () => {
+    shell();
+    fireEvent.click(screen.getByRole('button', { name: 'Свернуть боковую панель' }));
+    const rail = screen.getByRole('complementary', { name: 'Боковая панель' });
+    expect(rail).toHaveAttribute('data-collapsed');
+    expect(within(rail).queryByRole('tree')).toBeNull();
+    expect(localStorage.getItem('jafari-terminal.sidebar.collapsed')).toBe('1');
+    // The content keeps going.
+    expect(screen.getByRole('main')).toHaveTextContent('Содержимое');
+    fireEvent.click(within(rail).getByRole('button', { name: 'Показать боковую панель' }));
+    expect(
+      within(screen.getByRole('complementary', { name: 'Боковая панель' })).getByRole('tree'),
+    ).toBeInTheDocument();
+    expect(localStorage.getItem('jafari-terminal.sidebar.collapsed')).toBe('0');
   });
 
   it('a stored width outside the range comes back inside it', () => {
@@ -125,8 +139,12 @@ describe('AppShell with the integrated title bar (ADR-0019)', () => {
     expect(header.firstElementChild).toBe(corner);
     expect(corner.style.width).toBe('68px');
     expect(header).toHaveAttribute('data-tauri-drag-region', 'true');
-    // macOS keeps its menus in the menu bar: no «≡».
-    expect(within(header).queryByRole('button')).toBeNull();
+    // macOS keeps its menus in the menu bar: no «≡», only the collapse button.
+    expect(
+      within(header)
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Свернуть боковую панель']);
     const bar = slot(container, 'title-bar')!;
     expect(bar.parentElement).toBe(slot(container, 'main-column'));
     expect(bar.style.height).toBe('var(--h-lg)');

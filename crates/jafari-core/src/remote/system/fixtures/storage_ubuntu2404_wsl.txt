@@ -1,0 +1,152 @@
+@uptime
+65486.80 235830.07
+@lsblk
+NAME="sda" KNAME="sda" PKNAME="" TYPE="disk" SIZE="758038528" FSTYPE="ext4" MOUNTPOINT="" LABEL="" UUID="" MODEL="Virtual Disk" ROTA="1" RO="1" TRAN=""
+NAME="sdb" KNAME="sdb" PKNAME="" TYPE="disk" SIZE="102121472" FSTYPE="ext4" MOUNTPOINT="/usr/src/linux-headers-6.18.58.1-microsoft-standard-WSL2" LABEL="" UUID="" MODEL="Virtual Disk" ROTA="1" RO="1" TRAN=""
+NAME="sdc" KNAME="sdc" PKNAME="" TYPE="disk" SIZE="8589938688" FSTYPE="swap" MOUNTPOINT="[SWAP]" LABEL="" UUID="e3a31561-2fa2-4a55-9c6a-4620c8dd09ad" MODEL="Virtual Disk" ROTA="1" RO="0" TRAN=""
+NAME="sdd" KNAME="sdd" PKNAME="" TYPE="disk" SIZE="1099511627776" FSTYPE="ext4" MOUNTPOINT="/mnt/wslg/distro" LABEL="" UUID="cf533124-4918-44a2-adf5-696a8082687f" MODEL="Virtual Disk" ROTA="1" RO="0" TRAN=""
+@partitions
+major minor  #blocks  name
+
+   1        0       4096 ram0
+   1        1       4096 ram1
+   1        2       4096 ram2
+   1        3       4096 ram3
+   1        4       4096 ram4
+   1        5       4096 ram5
+   1        6       4096 ram6
+   1        7       4096 ram7
+   1        8       4096 ram8
+   1        9       4096 ram9
+   1       10       4096 ram10
+   1       11       4096 ram11
+   1       12       4096 ram12
+   1       13       4096 ram13
+   1       14       4096 ram14
+   1       15       4096 ram15
+   8        0     740272 sda
+   8       16      99728 sdb
+   8       32    8388612 sdc
+   8       48 1073741824 sdd
+@mounts
+none /usr/lib/modules/6.18.58.1-microsoft-standard-WSL2 overlay rw,nosuid,nodev,noatime,lowerdir=/modules/6.18.58.1-microsoft-standard-WSL2/modules,upperdir=/lib/modules/6.18.58.1-microsoft-standard-WSL2/rw/upper,workdir=/lib/modules/6.18.58.1-microsoft-standard-WSL2/rw/work,uuid=on 0 0
+/dev/sdb /usr/src/linux-headers-6.18.58.1-microsoft-standard-WSL2 ext4 ro,relatime 0 0
+none /mnt/wsl tmpfs rw,relatime 0 0
+drivers /usr/lib/wsl/drivers 9p ro,nosuid,nodev,noatime,aname=drivers;fmask=222;dmask=222,cache=0x5,access=client,msize=65536,trans=fd,rfd=8,wfd=8 0 0
+/dev/sdd / ext4 rw,relatime,discard,errors=remount-ro,data=ordered 0 0
+none /mnt/wslg tmpfs rw,relatime 0 0
+/dev/sdd /mnt/wslg/distro ext4 ro,relatime,discard,errors=remount-ro,data=ordered 0 0
+none /usr/lib/wsl/lib overlay rw,nosuid,nodev,noatime,lowerdir=/gpu_lib_packaged:/gpu_lib_inbox,upperdir=/gpu_lib/rw/upper,workdir=/gpu_lib/rw/work,uuid=on 0 0
+rootfs /init rootfs ro,size=6120724k,nr_inodes=1530181 0 0
+none /dev devtmpfs rw,nosuid,relatime,size=6120724k,nr_inodes=1530181,mode=755 0 0
+sysfs /sys sysfs rw,nosuid,nodev,noexec,noatime 0 0
+proc /proc proc rw,nosuid,nodev,noexec,noatime 0 0
+devpts /dev/pts devpts rw,nosuid,noexec,noatime,gid=5,mode=620,ptmxmode=000 0 0
+none /run tmpfs rw,nosuid,nodev,mode=755 0 0
+none /run/lock tmpfs rw,nosuid,nodev,noexec,noatime 0 0
+none /run/shm tmpfs rw,nosuid,nodev,noatime 0 0
+none /dev/shm tmpfs rw,nosuid,nodev,noatime 0 0
+none /run/user tmpfs rw,nosuid,nodev,noexec,noatime,mode=755 0 0
+binfmt_misc /proc/sys/fs/binfmt_misc binfmt_misc rw,relatime 0 0
+cgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nodev,noexec,relatime,nsdelegate 0 0
+none /mnt/wslg/versions.txt overlay rw,relatime,lowerdir=/systemvhd,upperdir=/system/rw/upper,workdir=/system/rw/work,uuid=on 0 0
+none /mnt/wslg/doc overlay rw,relatime,lowerdir=/systemvhd,upperdir=/system/rw/upper,workdir=/system/rw/work,uuid=on 0 0
+none /tmp/.X11-unix tmpfs ro,relatime 0 0
+C:\134 /mnt/c 9p rw,noatime,aname=drvfs;path=C:\;uid=1000;gid=1000;metadata;umask=22;fmask=11;symlinkroot=/mnt/,cache=0x5,access=client,msize=65536,trans=fd,rfd=6,wfd=6 0 0
+D:\134 /mnt/d 9p rw,noatime,aname=drvfs;path=D:\;uid=1000;gid=1000;metadata;umask=22;fmask=11;symlinkroot=/mnt/,cache=0x5,access=client,msize=65536,trans=fd,rfd=6,wfd=6 0 0
+W:\134 /mnt/w 9p rw,noatime,aname=drvfs;path=W:\;uid=1000;gid=1000;metadata;umask=22;fmask=11;symlinkroot=/mnt/,cache=0x5,access=client,msize=65536,trans=fd,rfd=6,wfd=6 0 0
+none /run/user tmpfs rw,relatime 0 0
+none /proc/sys/fs/binfmt_misc/status tmpfs rw,nosuid,nodev,mode=755 0 0
+mqueue /dev/mqueue mqueue rw,nosuid,nodev,noexec,relatime 0 0
+hugetlbfs /dev/hugepages hugetlbfs rw,nosuid,nodev,relatime,pagesize=2M 0 0
+debugfs /sys/kernel/debug debugfs rw,nosuid,nodev,noexec,relatime 0 0
+tracefs /sys/kernel/tracing tracefs rw,nosuid,nodev,noexec,relatime 0 0
+fusectl /sys/fs/fuse/connections fusectl rw,nosuid,nodev,noexec,relatime 0 0
+configfs /sys/kernel/config configfs rw,nosuid,nodev,noexec,relatime 0 0
+/dev/sdd /var/lib/docker ext4 rw,relatime,discard,errors=remount-ro,data=ordered 0 0
+overlay /var/lib/docker/rootfs/overlayfs/29f3dfeef59e8637a6f7ff8a1cc6a41336d5fd96b3cfffdbe3a03606dea12f67 overlay rw,relatime,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/9786/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/9273/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/9272/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/9271/fs,upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/9787/fs,workdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/9787/work 0 0
+overlay /var/lib/docker/rootfs/overlayfs/1182392bd0a3b0e54da021bc5c3bbec632147d51d75f4d7bfbcb3d465c3f673f overlay rw,relatime,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/998/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/997/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/996/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/995/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/994/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/993/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/992/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/991/fs,upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/999/fs,workdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/999/work 0 0
+overlay /var/lib/docker/rootfs/overlayfs/68fa988170465cdc733c4fed3dfe9bef67fb15df2ec9c292e74aed11f709ceab overlay rw,relatime,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/42/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/41/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/40/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/39/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/38/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/37/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/36/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/35/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/34/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/33/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/32/fs,upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/43/fs,workdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/43/work 0 0
+overlay /var/lib/docker/rootfs/overlayfs/a118dffa47263511ffcc75870cb850dc3d6427a006391dc640ca7f6e7c5cdd23 overlay rw,relatime,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/30/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/27/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/26/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/25/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/24/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/23/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/22/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/21/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/20/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/19/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/18/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/17/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/16/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/15/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/14/fs,upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/31/fs,workdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/31/work 0 0
+nsfs /run/docker/netns/c0983990d72d nsfs rw 0 0
+nsfs /run/docker/netns/8556e019fec5 nsfs rw 0 0
+nsfs /run/docker/netns/bcdca955a4c8 nsfs rw 0 0
+nsfs /run/docker/netns/e004c0bd49ad nsfs rw 0 0
+overlay /var/lib/docker/rootfs/overlayfs/58addf8e2cfe20f825462af55b0e025dd414a3544cd656d078c800110e1c7e3d overlay rw,relatime,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12386/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12385/fs,upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12387/fs,workdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12387/work 0 0
+nsfs /run/docker/netns/efe85c4ec01c nsfs rw 0 0
+overlay /var/lib/docker/rootfs/overlayfs/46cd7f06f1d3cab7c668b99076e7bbae90ccc877015d9871fe33e93dc6b17863 overlay rw,relatime,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12397/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12293/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12292/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12291/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12290/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12289/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12288/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12287/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12286/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12285/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/11804/fs,upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12398/fs,workdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12398/work 0 0
+nsfs /run/docker/netns/f7edc0be7506 nsfs rw 0 0
+overlay /var/lib/docker/rootfs/overlayfs/3c047bb47f1cdbd6e02ce215d1f68c9bf451743d6c4ebeb5193857f587f217da overlay rw,relatime,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12440/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12403/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12402/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12396/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12395/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12394/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12393/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12392/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/11714/fs,upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12441/fs,workdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12441/work 0 0
+nsfs /run/docker/netns/a4c23dbd6802 nsfs rw 0 0
+overlay /var/lib/docker/rootfs/overlayfs/5efdcce63177a9ac171019fd93cd43bf8f63a925701cb294269bac4a9ad2c10f overlay rw,relatime,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12442/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12421/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12418/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12417/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12414/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12413/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12412/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12411/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12410/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12409/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12405/fs,upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12443/fs,workdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12443/work 0 0
+nsfs /run/docker/netns/fca12f7232e6 nsfs rw 0 0
+overlay /var/lib/docker/rootfs/overlayfs/c099331ab85b2ee8ab0d2c38764cc72cb61dfae5efac2f2cf3a1771a3536e6e4 overlay rw,relatime,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12444/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/997/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/996/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/995/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/994/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/993/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/992/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/991/fs,upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12445/fs,workdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12445/work 0 0
+nsfs /run/docker/netns/b529c0071045 nsfs rw 0 0
+overlay /var/lib/docker/rootfs/overlayfs/136eb9d716f2e7a93b94872f759858e0e782654fc399b804cd69c7b43460da35 overlay rw,relatime,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12450/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/11705/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/11704/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/11698/fs,upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12451/fs,workdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12451/work 0 0
+nsfs /run/docker/netns/a57a98f10207 nsfs rw 0 0
+@df
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+none               6125844         0   6125844       0% /usr/lib/modules/6.18.58.1-microsoft-standard-WSL2
+/dev/sdb             99148     99148         0     100% /usr/src/linux-headers-6.18.58.1-microsoft-standard-WSL2
+none               6125844         4   6125840       1% /mnt/wsl
+drivers          249404400  77314584 172089816      31% /usr/lib/wsl/drivers
+/dev/sdd        1055762868 316914616 685144780      32% /
+none               6125844        44   6125800       1% /mnt/wslg
+none               6125844         0   6125844       0% /usr/lib/wsl/lib
+rootfs             6120724      3412   6117312       1% /init
+none               6125844      1352   6124492       1% /run
+none               6125844         0   6125844       0% /run/lock
+none               6125844         0   6125844       0% /run/shm
+none               6125844        80   6125764       1% /mnt/wslg/versions.txt
+none               6125844        80   6125764       1% /mnt/wslg/doc
+C:\              249404400  77314584 172089816      31% /mnt/c
+D:\              976744444  31530396 945214048       4% /mnt/d
+W:\              500089852 369959340 130130512      74% /mnt/w
+@dfi
+Filesystem       Inodes   IUsed    IFree IUse% Mounted on
+none            1531461       6  1531455    1% /usr/lib/modules/6.18.58.1-microsoft-standard-WSL2
+/dev/sdb           2256    2247        9  100% /usr/src/linux-headers-6.18.58.1-microsoft-standard-WSL2
+none            1531461       2  1531459    1% /mnt/wsl
+drivers             999 -999001  1000000     - /usr/lib/wsl/drivers
+/dev/sdd       67108864 3886689 63222175    6% /
+none            1531461      22  1531439    1% /mnt/wslg
+none            1531461       5  1531456    1% /usr/lib/wsl/lib
+rootfs          1530181      12  1530169    1% /init
+none            1531461     842  1530619    1% /run
+none            1531461       2  1531459    1% /run/lock
+none            1531461       1  1531460    1% /run/shm
+none            1531461      56  1531405    1% /mnt/wslg/versions.txt
+none            1531461      56  1531405    1% /mnt/wslg/doc
+C:\                 999 -999001  1000000     - /mnt/c
+D:\                 999 -999001  1000000     - /mnt/d
+W:\                 999 -999001  1000000     - /mnt/w
+@diskstats
+   1       0 ram0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       1 ram1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       2 ram2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       3 ram3 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       4 ram4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       5 ram5 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       6 ram6 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       7 ram7 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       8 ram8 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       9 ram9 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      10 ram10 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      11 ram11 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      12 ram12 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      13 ram13 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      14 ram14 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      15 ram15 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       0 loop0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       1 loop1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       2 loop2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       3 loop3 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       4 loop4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       5 loop5 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       6 loop6 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       7 loop7 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   8       0 sda 978 443 348706 802 0 0 0 0 0 416 802 0 0 0 0 0 0
+   8      16 sdb 176 120 10458 91 0 0 0 0 0 8038696 91 0 0 0 0 0 0
+   8      32 sdc 11287 5218 135968 24689 4494 127841 1058664 241418 0 31264 266113 0 0 0 0 2 4
+   8      48 sdd 1916622 463651 66155234 5675983 1303381 3062939 94542072 16188473 0 3469452 23984788 228219 36338 274225672 1082415 278681 1037915
+@end

@@ -1,0 +1,1853 @@
+@uptime
+9897.44 29120.50
+@version
+systemd 255 (255.4-1ubuntu8.18)
+@files
+apparmor.service                             enabled         enabled
+apport-autoreport.service                    static          -
+apport-coredump-hook@.service                static          -
+apport-forward@.service                      static          -
+apport.service                               enabled         enabled
+apt-daily-upgrade.service                    static          -
+apt-daily.service                            static          -
+apt-news.service                             static          -
+autovt@.service                              alias           -
+cloud-config.service                         enabled         enabled
+cloud-final.service                          enabled         enabled
+cloud-init-hotplugd.service                  static          -
+cloud-init-local.service                     enabled         enabled
+cloud-init.service                           enabled         enabled
+console-getty.service                        masked-runtime  disabled
+console-setup.service                        enabled         enabled
+container-getty@.service                     static          -
+containerd.service                           enabled         enabled
+cron.service                                 enabled         enabled
+cryptdisks-early.service                     masked          enabled
+cryptdisks.service                           masked          enabled
+dbus-org.freedesktop.hostname1.service       alias           -
+dbus-org.freedesktop.locale1.service         alias           -
+dbus-org.freedesktop.login1.service          alias           -
+dbus-org.freedesktop.resolve1.service        alias           -
+dbus-org.freedesktop.timedate1.service       alias           -
+dbus-org.freedesktop.timesync1.service       alias           -
+dbus.service                                 static          -
+debug-shell.service                          disabled        disabled
+dmesg.service                                enabled         enabled
+docker.service                               enabled         enabled
+dpkg-db-backup.service                       static          -
+e2scrub@.service                             static          -
+e2scrub_all.service                          static          -
+e2scrub_fail@.service                        static          -
+e2scrub_reap.service                         enabled         enabled
+emergency.service                            static          -
+esm-cache.service                            static          -
+fstrim.service                               static          -
+getty-static.service                         static          -
+getty@.service                               enabled         enabled
+hwclock.service                              masked          enabled
+initrd-cleanup.service                       static          -
+initrd-parse-etc.service                     static          -
+initrd-switch-root.service                   static          -
+initrd-udevadm-cleanup-db.service            static          -
+keyboard-setup.service                       enabled         enabled
+kmod-static-nodes.service                    static          -
+kmod.service                                 alias           -
+landscape-client.service                     enabled         enabled
+ldconfig.service                             static          -
+logrotate.service                            static          -
+man-db.service                               static          -
+modprobe@.service                            static          -
+motd-news.service                            static          -
+netplan-ovs-cleanup.service                  enabled-runtime enabled
+networkd-dispatcher.service                  enabled         enabled
+NetworkManager-wait-online.service           masked-runtime  enabled
+nftables.service                             disabled        enabled
+packagekit-offline-update.service            static          -
+packagekit.service                           static          -
+pam_namespace.service                        static          -
+polkit.service                               static          -
+procps.service                               alias           -
+quotaon.service                              static          -
+rc-local.service                             static          -
+rescue.service                               static          -
+rsync.service                                disabled        enabled
+rsyslog.service                              enabled         enabled
+serial-getty@.service                        disabled        enabled
+setvtrgb.service                             enabled         enabled
+snapd.apparmor.service                       enabled         enabled
+snapd.autoimport.service                     enabled         enabled
+snapd.core-fixup.service                     enabled         enabled
+snapd.failure.service                        static          -
+snapd.recovery-chooser-trigger.service       enabled         enabled
+snapd.seeded.service                         enabled         enabled
+snapd.service                                enabled         enabled
+snapd.snap-repair.service                    static          -
+snapd.system-shutdown.service                enabled         enabled
+sudo.service                                 masked          enabled
+syslog.service                               alias           -
+system-update-cleanup.service                static          -
+systemd-ask-password-console.service         static          -
+systemd-ask-password-wall.service            static          -
+systemd-backlight@.service                   static          -
+systemd-battery-check.service                static          -
+systemd-binfmt.service                       static          -
+systemd-boot-check-no-failures.service       disabled        disabled
+systemd-bsod.service                         static          -
+systemd-confext.service                      disabled        enabled
+systemd-exit.service                         static          -
+systemd-firstboot.service                    static          -
+systemd-fsck-root.service                    static          -
+systemd-fsck@.service                        static          -
+systemd-fsckd.service                        static          -
+systemd-growfs-root.service                  static          -
+systemd-growfs@.service                      static          -
+systemd-halt.service                         static          -
+systemd-hibernate-resume.service             static          -
+systemd-hibernate.service                    static          -
+systemd-hostnamed.service                    static          -
+systemd-hwdb-update.service                  static          -
+systemd-hybrid-sleep.service                 static          -
+systemd-initctl.service                      static          -
+systemd-journal-catalog-update.service       static          -
+systemd-journal-flush.service                static          -
+systemd-journald.service                     static          -
+systemd-journald@.service                    static          -
+systemd-kexec.service                        static          -
+systemd-localed.service                      static          -
+systemd-logind.service                       static          -
+systemd-machine-id-commit.service            static          -
+systemd-modules-load.service                 static          -
+systemd-network-generator.service            disabled        enabled
+systemd-networkd-wait-online.service         masked-runtime  enabled
+systemd-networkd-wait-online@.service        disabled        enabled
+systemd-networkd.service                     disabled        enabled
+systemd-pcrextend@.service                   static          -
+systemd-pcrfs-root.service                   static          -
+systemd-pcrfs@.service                       static          -
+systemd-pcrlock-file-system.service          disabled        enabled
+systemd-pcrlock-firmware-code.service        disabled        enabled
+systemd-pcrlock-firmware-config.service      disabled        enabled
+systemd-pcrlock-machine-id.service           disabled        enabled
+systemd-pcrlock-make-policy.service          disabled        enabled
+systemd-pcrlock-secureboot-authority.service disabled        enabled
+systemd-pcrlock-secureboot-policy.service    disabled        enabled
+systemd-pcrmachine.service                   static          -
+systemd-pcrphase-initrd.service              static          -
+systemd-pcrphase-sysinit.service             static          -
+systemd-pcrphase.service                     static          -
+systemd-poweroff.service                     static          -
+systemd-pstore.service                       enabled         enabled
+systemd-quotacheck.service                   static          -
+systemd-random-seed.service                  static          -
+systemd-reboot.service                       static          -
+systemd-remount-fs.service                   enabled-runtime enabled
+systemd-repart.service                       static          -
+systemd-resolved.service                     enabled         enabled
+systemd-rfkill.service                       static          -
+systemd-soft-reboot.service                  static          -
+systemd-storagetm.service                    static          -
+systemd-suspend-then-hibernate.service       static          -
+systemd-suspend.service                      static          -
+systemd-sysctl.service                       static          -
+systemd-sysext.service                       disabled        enabled
+systemd-sysext@.service                      static          -
+systemd-sysupdate-reboot.service             indirect        enabled
+systemd-sysupdate.service                    indirect        enabled
+systemd-sysusers.service                     static          -
+systemd-time-wait-sync.service               disabled        disabled
+systemd-timedated.service                    static          -
+systemd-timesyncd.service                    enabled         enabled
+systemd-tmpfiles-clean.service               static          -
+systemd-tmpfiles-setup-dev-early.service     static          -
+systemd-tmpfiles-setup-dev.service           static          -
+systemd-tmpfiles-setup.service               static          -
+systemd-tpm2-setup-early.service             static          -
+systemd-tpm2-setup.service                   static          -
+systemd-udev-settle.service                  static          -
+systemd-udev-trigger.service                 static          -
+systemd-udevd.service                        static          -
+systemd-update-done.service                  static          -
+systemd-update-utmp-runlevel.service         static          -
+systemd-update-utmp.service                  static          -
+systemd-user-sessions.service                static          -
+systemd-volatile-root.service                static          -
+ua-reboot-cmds.service                       enabled         enabled
+ua-timer.service                             static          -
+ubuntu-advantage.service                     enabled         enabled
+udev.service                                 alias           -
+unattended-upgrades.service                  enabled         enabled
+usbmuxd.service                              static          -
+user-runtime-dir@.service                    static          -
+user@.service                                static          -
+uuidd.service                                indirect        enabled
+wsl-mnt-guard.service                        generated       -
+wsl-pro.service                              enabled         enabled
+wslg.service                                 generated       -
+x11-common.service                           masked          enabled
+@show
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=apparmor.service
+Description=Load AppArmor profiles
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/apparmor.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=apport-autoreport.service
+Description=Process error reports when automatic reporting is enabled
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/apport-autoreport.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=apport.service
+Description=automatic crash report generation
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/apport.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=apt-daily-upgrade.service
+Description=Daily apt upgrade and clean activities
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/apt-daily-upgrade.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=apt-daily.service
+Description=Daily apt download activities
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/apt-daily.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=auditd.service
+Description=auditd.service
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=connman.service
+Description=connman.service
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=console-getty.service
+Description=console-getty.service
+LoadState=masked
+ActiveState=inactive
+SubState=dead
+FragmentPath=/run/systemd/generator/console-getty.service
+UnitFileState=masked-runtime
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=console-screen.service
+Description=console-screen.service
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=5351000
+Id=console-setup.service
+Description=Set console font and keymap
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/console-setup.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=2164694
+
+MainPID=2113
+Result=success
+NRestarts=0
+MemoryCurrent=1171886080
+CPUUsageNSec=236164192000
+Id=containerd.service
+Description=containerd container runtime
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/system/containerd.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=122372174
+
+MainPID=2029
+Result=success
+NRestarts=0
+MemoryCurrent=634880
+CPUUsageNSec=27489000
+Id=cron.service
+Description=Regular background program processing daemon
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/system/cron.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=115709518
+
+MainPID=2030
+Result=success
+NRestarts=0
+MemoryCurrent=1961984
+CPUUsageNSec=353514000
+Id=dbus.service
+Description=D-Bus System Message Bus
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/system/dbus.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=117238310
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=display-manager.service
+Description=display-manager.service
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=448881000
+Id=dmesg.service
+Description=Save initial kernel messages after boot
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/dmesg.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=115711542
+
+MainPID=2202
+Result=success
+NRestarts=0
+MemoryCurrent=946835456
+CPUUsageNSec=196799960000
+Id=docker.service
+Description=Docker Application Container Engine
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/system/docker.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=132514645
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=dpkg-db-backup.service
+Description=Daily dpkg database backup service
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/dpkg-db-backup.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=e2scrub_all.service
+Description=Online ext4 Metadata Check for All Filesystems
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/e2scrub_all.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=10394000
+Id=e2scrub_reap.service
+Description=Remove Stale Online ext4 Metadata Check Snapshots
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/e2scrub_reap.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=emergency.service
+Description=Emergency Shell
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/emergency.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=firewalld.service
+Description=firewalld.service
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=fstrim.service
+Description=Discard unused blocks on filesystems from /etc/fstab
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/fstrim.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=getty-static.service
+Description=getty on tty2-tty6 if dbus and logind are not available
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/getty-static.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=2062
+Result=success
+NRestarts=0
+MemoryCurrent=282624
+CPUUsageNSec=5739000
+Id=getty@tty1.service
+Description=Getty on tty1
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/system/getty@.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=116404230
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=initrd-cleanup.service
+Description=Cleaning Up and Shutting Down Daemons
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/initrd-cleanup.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=initrd-parse-etc.service
+Description=Mountpoints Configured in the Real Root
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/initrd-parse-etc.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=initrd-switch-root.service
+Description=Switch Root
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/initrd-switch-root.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=initrd-udevadm-cleanup-db.service
+Description=Cleanup udev Database
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/initrd-udevadm-cleanup-db.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=kbd.service
+Description=kbd.service
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=23595000
+Id=keyboard-setup.service
+Description=Set the console keyboard layout
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/keyboard-setup.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=2064134
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=3178000
+Id=kmod-static-nodes.service
+Description=Create List of Static Device Nodes
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/kmod-static-nodes.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=2043466
+
+MainPID=0
+Result=exec-condition
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=385129000
+Id=landscape-client.service
+Description=Landscape client daemons
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/landscape-client.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=ldconfig.service
+Description=Rebuild Dynamic Linker Cache
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/ldconfig.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=logrotate.service
+Description=Rotate log files
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/logrotate.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=man-db.service
+Description=Daily man-db regeneration
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/man-db.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=2849000
+Id=modprobe@configfs.service
+Description=Load Kernel Module configfs
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/modprobe@.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=3003000
+Id=modprobe@dm_mod.service
+Description=Load Kernel Module dm_mod
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/modprobe@.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=2536000
+Id=modprobe@drm.service
+Description=Load Kernel Module drm
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/modprobe@.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=3015000
+Id=modprobe@efi_pstore.service
+Description=Load Kernel Module efi_pstore
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/modprobe@.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=2984000
+Id=modprobe@fuse.service
+Description=Load Kernel Module fuse
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/modprobe@.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=4170000
+Id=modprobe@loop.service
+Description=Load Kernel Module loop
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/modprobe@.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=motd-news.service
+Description=Message of the Day
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/motd-news.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=netplan-ovs-cleanup.service
+Description=OpenVSwitch configuration for cleanup
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/run/systemd/system/netplan-ovs-cleanup.service
+UnitFileState=enabled-runtime
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=networkd-dispatcher.service
+Description=Dispatcher daemon for systemd-networkd
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/networkd-dispatcher.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=NetworkManager.service
+Description=NetworkManager.service
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=ovsdb-server.service
+Description=ovsdb-server.service
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=plymouth-quit-wait.service
+Description=plymouth-quit-wait.service
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=plymouth-start.service
+Description=plymouth-start.service
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=rc-local.service
+Description=/etc/rc.local Compatibility
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/rc-local.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=rescue.service
+Description=Rescue Shell
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/rescue.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=2071
+Result=success
+NRestarts=0
+MemoryCurrent=3096576
+CPUUsageNSec=116330000
+Id=rsyslog.service
+Description=System Logging Service
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/system/rsyslog.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=117284578
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=5048000
+Id=setvtrgb.service
+Description=Set console scheme
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/setvtrgb.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=116386350
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=snapd.apparmor.service
+Description=Load AppArmor profiles managed internally by snapd
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/snapd.apparmor.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=snapd.autoimport.service
+Description=Auto import assertions from block devices
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/snapd.autoimport.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=snapd.core-fixup.service
+Description=Automatically repair incorrect owner/permissions on core devices
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/snapd.core-fixup.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=snapd.failure.service
+Description=Failure handling of the snapd snap
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/snapd.failure.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=snapd.recovery-chooser-trigger.service
+Description=Wait for the Ubuntu Core chooser trigger
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/snapd.recovery-chooser-trigger.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=54212000
+Id=snapd.seeded.service
+Description=Wait until snapd is fully seeded
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/snapd.seeded.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=117735194
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=171312000
+Id=snapd.service
+Description=Snap Daemon
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/snapd.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=117615342
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=snapd.snap-repair.service
+Description=Automatically fetch and run repair assertions
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/snapd.snap-repair.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=snapd.system-shutdown.service
+Description=Ubuntu core (all-snaps) system shutdown helper setup service
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/snapd.system-shutdown.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-ask-password-console.service
+Description=Dispatch Password Requests to Console
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-ask-password-console.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-ask-password-wall.service
+Description=Forward Password Requests to Wall
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-ask-password-wall.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-battery-check.service
+Description=Check battery level during early boot
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-battery-check.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=9550000
+Id=systemd-binfmt.service
+Description=Set Up Additional Binary Formats
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/systemd-binfmt.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=2172683
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-bsod.service
+Description=Displays emergency message in full screen.
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-bsod.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-firstboot.service
+Description=First Boot Wizard
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-firstboot.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-fsck-root.service
+Description=File System Check on Root Device
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-fsck-root.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-fsckd.service
+Description=File System Check Daemon to report status
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-fsckd.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-hibernate-resume.service
+Description=Resume from hibernation
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-hibernate-resume.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-hwdb-update.service
+Description=Rebuild Hardware Database
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-hwdb-update.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-initctl.service
+Description=initctl Compatibility Daemon
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-initctl.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-journal-catalog-update.service
+Description=Rebuild Journal Catalog
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-journal-catalog-update.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=4628000
+Id=systemd-journal-flush.service
+Description=Flush Journal to Persistent Storage
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/systemd-journal-flush.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=2320330
+
+MainPID=55
+Result=success
+NRestarts=0
+MemoryCurrent=13627392
+CPUUsageNSec=345095000
+Id=systemd-journald.service
+Description=Journal Service
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/system/systemd-journald.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=2055670
+
+MainPID=2038
+Result=success
+NRestarts=0
+MemoryCurrent=2752512
+CPUUsageNSec=106756000
+Id=systemd-logind.service
+Description=User Login Management
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/system/systemd-logind.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=117219586
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-machine-id-commit.service
+Description=Commit a transient machine-id on disk
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-machine-id-commit.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=4714000
+Id=systemd-modules-load.service
+Description=Load Kernel Modules
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/systemd-modules-load.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=2056198
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-networkd.service
+Description=Network Configuration
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-networkd.service
+UnitFileState=disabled
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-pcrmachine.service
+Description=TPM2 PCR Machine ID Measurement
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-pcrmachine.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-pcrphase-initrd.service
+Description=TPM2 PCR Barrier (initrd)
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-pcrphase-initrd.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-pcrphase-sysinit.service
+Description=TPM2 PCR Barrier (Initialization)
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-pcrphase-sysinit.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-pcrphase.service
+Description=TPM2 PCR Barrier (User)
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-pcrphase.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-pstore.service
+Description=Platform Persistent Storage Archival
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-pstore.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-random-seed.service
+Description=Load/Save OS Random Seed
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-random-seed.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=3876000
+Id=systemd-remount-fs.service
+Description=Remount Root and Kernel File Systems
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/systemd-remount-fs.service
+UnitFileState=enabled-runtime
+ActiveEnterTimestampMonotonic=2047325
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-repart.service
+Description=Repartition Root Disk
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-repart.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=2021
+Result=success
+NRestarts=0
+MemoryCurrent=3145728
+CPUUsageNSec=80578000
+Id=systemd-resolved.service
+Description=Network Name Resolution
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/system/systemd-resolved.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=115689090
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-soft-reboot.service
+Description=Reboot System Userspace
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-soft-reboot.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=5181000
+Id=systemd-sysctl.service
+Description=Apply Kernel Variables
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/systemd-sysctl.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=2121701
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-sysext.service
+Description=Merge System Extension Images into /usr/ and /opt/
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-sysext.service
+UnitFileState=disabled
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-sysusers.service
+Description=Create System Users
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-sysusers.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=2022
+Result=success
+NRestarts=0
+MemoryCurrent=1511424
+CPUUsageNSec=81270000
+Id=systemd-timesyncd.service
+Description=Network Time Synchronization
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/system/systemd-timesyncd.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=115678537
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=19052000
+Id=systemd-tmpfiles-clean.service
+Description=Cleanup of Temporary Directories
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-tmpfiles-clean.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=7192000
+Id=systemd-tmpfiles-setup-dev-early.service
+Description=Create Static Device Nodes in /dev gracefully
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/systemd-tmpfiles-setup-dev-early.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=2130903
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=3768000
+Id=systemd-tmpfiles-setup-dev.service
+Description=Create Static Device Nodes in /dev
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/systemd-tmpfiles-setup-dev.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=2148172
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=5763571000
+Id=systemd-tmpfiles-setup.service
+Description=Create Volatile Files and Directories
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/systemd-tmpfiles-setup.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=115619451
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-tpm2-setup-early.service
+Description=TPM2 SRK Setup (Early)
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-tpm2-setup-early.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-tpm2-setup.service
+Description=TPM2 SRK Setup
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-tpm2-setup.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-udev-settle.service
+Description=Wait for udev To Complete Device Initialization
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-udev-settle.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=33066000
+Id=systemd-udev-trigger.service
+Description=Coldplug All udev Devices
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/systemd-udev-trigger.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=2086062
+
+MainPID=104
+Result=success
+NRestarts=0
+MemoryCurrent=8957952
+CPUUsageNSec=3739461000
+Id=systemd-udevd.service
+Description=Rule-based Manager for Device Events and Files
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/system/systemd-udevd.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=2261168
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-update-done.service
+Description=Update is Completed
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-update-done.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=4487000
+Id=systemd-update-utmp-runlevel.service
+Description=Record Runlevel Change in UTMP
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/systemd-update-utmp-runlevel.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=5813000
+Id=systemd-update-utmp.service
+Description=Record System Boot/Shutdown in UTMP
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/systemd-update-utmp.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=115656431
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=3962000
+Id=systemd-user-sessions.service
+Description=Permit User Sessions
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/usr/lib/systemd/system/systemd-user-sessions.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=115822678
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=systemd-vconsole-setup.service
+Description=systemd-vconsole-setup.service
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=ua-auto-attach.service
+Description=ua-auto-attach.service
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=ua-reboot-cmds.service
+Description=Ubuntu Pro reboot cmds
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/ua-reboot-cmds.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=ua-timer.service
+Description=Ubuntu Pro Timer for running repeated jobs
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/ua-timer.service
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=ubuntu-advantage-cloud-id-shim.service
+Description=ubuntu-advantage-cloud-id-shim.service
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=ubuntu-advantage.service
+Description=Ubuntu Pro Background Auto Attach
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/ubuntu-advantage.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+
+MainPID=2108
+Result=success
+NRestarts=0
+MemoryCurrent=10641408
+CPUUsageNSec=54972000
+Id=unattended-upgrades.service
+Description=Unattended Upgrades Shutdown
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/system/unattended-upgrades.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=117236224
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=uuidd.service
+Description=Daemon for generating UUIDs
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/uuidd.service
+UnitFileState=indirect
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=3261000
+Id=wsl-mnt-guard.service
+Description=WSL Cross-Distribution Mount Guard
+LoadState=loaded
+ActiveState=active
+SubState=exited
+FragmentPath=/run/systemd/generator/wsl-mnt-guard.service
+UnitFileState=generated
+ActiveEnterTimestampMonotonic=115813447
+
+MainPID=292703
+Result=success
+NRestarts=5
+MemoryCurrent=10637312
+CPUUsageNSec=300107000
+Id=wsl-pro.service
+Description=Bridge to Ubuntu Pro agent on Windows
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/system/wsl-pro.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=9441049512
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=wslg.service
+Description=WSLg Remount Service
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/run/systemd/generator/wslg.service
+UnitFileState=generated
+ActiveEnterTimestampMonotonic=0
+
+MainPID=0
+Result=success
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=[not set]
+Id=zfs-mount.service
+Description=zfs-mount.service
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+
+Id=jafari-demo-worker.service
+Description=Demo worker that exits with an error
+LoadState=loaded
+ActiveState=failed
+SubState=failed
+FragmentPath=/etc/systemd/system/jafari-demo-worker.service
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+MainPID=0
+Result=exit-code
+NRestarts=5
+MemoryCurrent=[not set]
+CPUUsageNSec=41000
+@end

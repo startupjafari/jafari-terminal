@@ -1,0 +1,137 @@
+<?xml version="1.0"?>
+
+<resultset statement="show global status where Variable_name in ('Uptime','Threads_connected','Threads_running','Max_used_connections','Questions','Slow_queries','Aborted_connects','Aborted_clients','Created_tmp_disk_tables','Innodb_buffer_pool_read_requests','Innodb_buffer_pool_reads','Innodb_row_lock_waits','Innodb_row_lock_time_avg','Table_locks_waited')
+" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="Variable_name">Aborted_clients</field>
+	<field name="Value">0</field>
+  </row>
+
+  <row>
+	<field name="Variable_name">Aborted_connects</field>
+	<field name="Value">1</field>
+  </row>
+
+  <row>
+	<field name="Variable_name">Created_tmp_disk_tables</field>
+	<field name="Value">0</field>
+  </row>
+
+  <row>
+	<field name="Variable_name">Innodb_buffer_pool_read_requests</field>
+	<field name="Value">18161</field>
+  </row>
+
+  <row>
+	<field name="Variable_name">Innodb_buffer_pool_reads</field>
+	<field name="Value">1040</field>
+  </row>
+
+  <row>
+	<field name="Variable_name">Innodb_row_lock_time_avg</field>
+	<field name="Value">0</field>
+  </row>
+
+  <row>
+	<field name="Variable_name">Innodb_row_lock_waits</field>
+	<field name="Value">0</field>
+  </row>
+
+  <row>
+	<field name="Variable_name">Max_used_connections</field>
+	<field name="Value">1</field>
+  </row>
+
+  <row>
+	<field name="Variable_name">Questions</field>
+	<field name="Value">107</field>
+  </row>
+
+  <row>
+	<field name="Variable_name">Slow_queries</field>
+	<field name="Value">0</field>
+  </row>
+
+  <row>
+	<field name="Variable_name">Table_locks_waited</field>
+	<field name="Value">0</field>
+  </row>
+
+  <row>
+	<field name="Variable_name">Threads_connected</field>
+	<field name="Value">1</field>
+  </row>
+
+  <row>
+	<field name="Variable_name">Threads_running</field>
+	<field name="Value">2</field>
+  </row>
+
+  <row>
+	<field name="Variable_name">Uptime</field>
+	<field name="Value">57485</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="SELECT ROW_COUNT() AS `@@jt:end`" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="@@jt:end">-1</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="select ID as id, USER as user, DB as db, COMMAND as command, TIME as seconds, STATE as state, left(INFO, 300) as query from information_schema.PROCESSLIST where COMMAND &lt;&gt; 'Sleep' and TIME &gt;= 5 order by TIME desc limit 50
+" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="id">5</field>
+	<field name="user">event_scheduler</field>
+	<field name="db" xsi:nil="true" />
+	<field name="command">Daemon</field>
+	<field name="seconds">57483</field>
+	<field name="state">Waiting on empty queue</field>
+	<field name="query" xsi:nil="true" />
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="SELECT ROW_COUNT() AS `@@jt:end`" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="@@jt:end">-1</field>
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="select concat(table_schema, '.', table_name) as `table`, table_rows as `rows`, data_length as data_bytes, index_length as index_bytes, data_free as free_bytes from information_schema.tables where table_schema not in ('mysql','information_schema','performance_schema','sys') order by data_length + index_length desc limit 30
+" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="table">app.t</field>
+	<field name="rows">3</field>
+	<field name="data_bytes">16384</field>
+	<field name="index_bytes">0</field>
+	<field name="free_bytes">0</field>
+  </row>
+
+  <row>
+	<field name="table">jt.jt_demo</field>
+	<field name="rows">1</field>
+	<field name="data_bytes">16384</field>
+	<field name="index_bytes">0</field>
+	<field name="free_bytes">0</field>
+  </row>
+
+  <row>
+	<field name="table">jt.jt_demo_view</field>
+	<field name="rows" xsi:nil="true" />
+	<field name="data_bytes" xsi:nil="true" />
+	<field name="index_bytes" xsi:nil="true" />
+	<field name="free_bytes" xsi:nil="true" />
+  </row>
+</resultset>
+<?xml version="1.0"?>
+
+<resultset statement="SELECT ROW_COUNT() AS `@@jt:end`" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <row>
+	<field name="@@jt:end">-1</field>
+  </row>
+</resultset>

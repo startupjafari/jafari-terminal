@@ -2,12 +2,17 @@
 //! local side, and the shared transfer queue.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use jafari_sftp::ops::{
+    self, CancelFlag, ChmodReport, ChmodScope, CompareResult, Fs, SearchResult, SyncDirection,
+    SyncItem, SyncOp, TextFile,
+};
 use jafari_sftp::{
     ConflictPolicy, FileEntry, LocalFs, RemoteFs, SftpError, TransferInfo, TransferQueue,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::events::{CoreEvent, EventBus};
@@ -27,14 +32,66 @@ pub(crate) fn sftp_err(e: SftpError) -> CoreError {
     CoreError::domain(e.code(), e.to_string())
 }
 
+/// Which side of a file browser an operation is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum FileSide {
+    Local,
+    Remote,
+}
+
+/// What a sync started: the transfers it queued and what it deleted.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SyncReport {
+    pub queued: Vec<TransferInfo>,
+    #[ts(type = "number")]
+    pub deleted: u64,
+    /// Items that could not be started or deleted, with why.
+    pub errors: Vec<String>,
+}
+
 #[derive(Debug)]
 pub struct Files {
     browsers: Mutex<HashMap<String, (String, RemoteFs)>>,
     queue: TransferQueue,
+    /// Long operations (search, compare, recursive chmod) by request id: the
+    /// UI cancels them with that id.
+    running: Mutex<HashMap<String, CancelFlag>>,
+    /// Where the editor keeps the previous contents of a saved file (local,
+    /// private to the user); `None` keeps no copies (tests).
+    backups: Option<std::path::PathBuf>,
 }
 
+/// Backups the editor keeps; older ones are removed after a save.
+pub const KEEP_BACKUPS: usize = 200;
+
+/// Removes the operation's cancel flag when it ends, however it ends.
+struct Running<'a> {
+    files: &'a Files,
+    id: String,
+    flag: CancelFlag,
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        let mut running = self.files.running.lock().unwrap_or_else(|p| p.into_inner());
+        if running
+            .get(&self.id)
+            .is_some_and(|f| Arc::ptr_eq(f, &self.flag))
+        {
+            running.remove(&self.id);
+        }
+    }
+}
+
+/// Most operations one window may have running at once.
+const MAX_RUNNING: usize = 16;
+
 impl Files {
-    pub(crate) fn new(events: EventBus) -> Self {
+    pub(crate) fn new(events: EventBus, backups: Option<std::path::PathBuf>) -> Self {
         let queue = TransferQueue::new(
             jafari_sftp::queue::DEFAULT_CONCURRENCY,
             move |t: &TransferInfo| {
@@ -46,7 +103,235 @@ impl Files {
         Self {
             browsers: Mutex::new(HashMap::new()),
             queue,
+            running: Mutex::new(HashMap::new()),
+            backups,
         }
+    }
+
+    fn fs(&self, side: FileSide, browser: Option<&str>) -> CoreResult<Fs> {
+        match side {
+            FileSide::Local => Ok(Fs::Local),
+            FileSide::Remote => {
+                let b = browser.ok_or_else(|| {
+                    CoreError::invalid("browserId", "required for the remote side")
+                })?;
+                Ok(Fs::Remote(self.remote(b)?))
+            }
+        }
+    }
+
+    fn start(&self, request_id: &str) -> CoreResult<Running<'_>> {
+        if request_id.is_empty() || request_id.len() > 64 {
+            return Err(CoreError::invalid("requestId", "1..=64 characters"));
+        }
+        let mut running = self.running.lock().unwrap_or_else(|p| p.into_inner());
+        if running.len() >= MAX_RUNNING {
+            return Err(CoreError::invalid(
+                "requestId",
+                "too many operations running",
+            ));
+        }
+        let flag: CancelFlag = Arc::new(AtomicBool::new(false));
+        // The same id again: the older run is cancelled, the newer one counts.
+        if let Some(old) = running.insert(request_id.to_owned(), flag.clone()) {
+            old.store(true, Ordering::Relaxed);
+        }
+        Ok(Running {
+            files: self,
+            id: request_id.to_owned(),
+            flag,
+        })
+    }
+
+    /// Stops a search, comparison or recursive change; false if none runs.
+    pub fn cancel_operation(&self, request_id: &str) -> bool {
+        let running = self.running.lock().unwrap_or_else(|p| p.into_inner());
+        running.get(request_id).is_some_and(|f| {
+            f.store(true, Ordering::Relaxed);
+            true
+        })
+    }
+
+    pub async fn search(
+        &self,
+        request_id: &str,
+        side: FileSide,
+        browser: Option<&str>,
+        root: &str,
+        pattern: &str,
+        include_hidden: bool,
+    ) -> CoreResult<SearchResult> {
+        let fs = self.fs(side, browser)?;
+        let run = self.start(request_id)?;
+        ops::search(&fs, root, pattern, include_hidden, &run.flag)
+            .await
+            .map_err(sftp_err)
+    }
+
+    pub async fn compare(
+        &self,
+        request_id: &str,
+        browser: &str,
+        local_root: &str,
+        remote_root: &str,
+        include_hidden: bool,
+    ) -> CoreResult<CompareResult> {
+        let remote = self.fs(FileSide::Remote, Some(browser))?;
+        let run = self.start(request_id)?;
+        ops::compare(
+            &Fs::Local,
+            local_root,
+            &remote,
+            remote_root,
+            include_hidden,
+            &run.flag,
+        )
+        .await
+        .map_err(sftp_err)
+    }
+
+    /// Carries out the items of a sync plan the user confirmed: copies and
+    /// overwrites go to the transfer queue, deletions run here — and only
+    /// with `allow_delete` (the user confirmed them separately).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn sync_apply(
+        &self,
+        browser: &str,
+        local_root: &str,
+        remote_root: &str,
+        direction: SyncDirection,
+        items: &[SyncItem],
+        policy: ConflictPolicy,
+        allow_delete: bool,
+    ) -> CoreResult<SyncReport> {
+        if items.is_empty() || items.len() > ops::COMPARE_MAX_ENTRIES {
+            return Err(CoreError::invalid(
+                "items",
+                format!("1..={} items", ops::COMPARE_MAX_ENTRIES),
+            ));
+        }
+        if !allow_delete && items.iter().any(|i| i.op == SyncOp::Delete) {
+            return Err(CoreError::invalid("items", "deletions were not confirmed"));
+        }
+        let remote = self.remote(browser)?;
+        let remote_fs = Fs::Remote(remote.clone());
+        let mut report = SyncReport {
+            queued: Vec::new(),
+            deleted: 0,
+            errors: Vec::new(),
+        };
+        for item in items {
+            // Paths are rebuilt from the roots and checked components: the
+            // UI cannot point a sync outside the two folders.
+            let local = Fs::Local
+                .join_rel(local_root, &item.rel)
+                .map_err(sftp_err)?;
+            let remote_path = remote_fs
+                .join_rel(remote_root, &item.rel)
+                .map_err(sftp_err)?;
+            if item.rel.is_empty() {
+                return Err(CoreError::invalid("items", "an item is the root itself"));
+            }
+            let r = match (item.op, direction) {
+                (SyncOp::Delete, SyncDirection::Upload) => {
+                    remote.remove(&remote_path).await.map(|()| {
+                        report.deleted += 1;
+                    })
+                }
+                (SyncOp::Delete, SyncDirection::Download) => {
+                    LocalFs.remove(&local).await.map(|()| {
+                        report.deleted += 1;
+                    })
+                }
+                (op, SyncDirection::Upload) => {
+                    let p = if op == SyncOp::Overwrite {
+                        ConflictPolicy::Overwrite
+                    } else {
+                        policy
+                    };
+                    self.queue
+                        .upload(browser, &remote, &local, &remote_fs.parent(&remote_path), p)
+                        .await
+                        .map(|t| report.queued.extend(t))
+                }
+                (op, SyncDirection::Download) => {
+                    let p = if op == SyncOp::Overwrite {
+                        ConflictPolicy::Overwrite
+                    } else {
+                        policy
+                    };
+                    self.queue
+                        .download(browser, &remote, &remote_path, &Fs::Local.parent(&local), p)
+                        .await
+                        .map(|t| report.queued.extend(t))
+                }
+            };
+            if let Err(e) = r {
+                if matches!(e, SftpError::Disconnected) {
+                    return Err(sftp_err(e));
+                }
+                report.errors.push(format!("{}: {e}", item.rel));
+            }
+        }
+        Ok(report)
+    }
+
+    pub async fn chmod_recursive(
+        &self,
+        request_id: &str,
+        side: FileSide,
+        browser: Option<&str>,
+        path: &str,
+        mode: u32,
+        scope: ChmodScope,
+    ) -> CoreResult<ChmodReport> {
+        let fs = self.fs(side, browser)?;
+        let run = self.start(request_id)?;
+        ops::chmod_recursive(&fs, path, mode, scope, &run.flag)
+            .await
+            .map_err(sftp_err)
+    }
+
+    pub async fn read_text(
+        &self,
+        side: FileSide,
+        browser: Option<&str>,
+        path: &str,
+    ) -> CoreResult<TextFile> {
+        ops::read_text(&self.fs(side, browser)?, path)
+            .await
+            .map_err(sftp_err)
+    }
+
+    pub async fn write_text(
+        &self,
+        side: FileSide,
+        browser: Option<&str>,
+        path: &str,
+        content: &str,
+        expected_version: Option<&str>,
+    ) -> CoreResult<TextFile> {
+        let fs = self.fs(side, browser)?;
+        let backup = self
+            .backups
+            .as_deref()
+            .map(|dir| backup_path(dir, side, path));
+        let mut saved = ops::write_text(&fs, path, content, expected_version, backup.as_deref())
+            .await
+            .map_err(sftp_err)?;
+        if let (Some(dir), Some(file)) = (self.backups.as_deref(), backup) {
+            // Only a file that existed had something to keep.
+            if file.exists() {
+                saved.backup = Some(file.display().to_string());
+            }
+            prune_backups(dir, KEEP_BACKUPS);
+        }
+        Ok(saved)
+    }
+
+    /// The folder the editor keeps backups in.
+    pub fn backups_dir(&self) -> Option<String> {
+        self.backups.as_deref().map(|d| d.display().to_string())
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, (String, RemoteFs)>> {
@@ -230,3 +515,95 @@ pub(crate) fn check_batch(paths: &[String]) -> CoreResult<()> {
 }
 
 pub(crate) type SharedFiles = Arc<Files>;
+
+/// `<dir>/<ms>-<side>-<path with separators as _>`: sorts by time, says
+/// where the file was, and is one plain name on every OS.
+fn backup_path(dir: &std::path::Path, side: FileSide, path: &str) -> std::path::PathBuf {
+    let side = match side {
+        FileSide::Local => "local",
+        FileSide::Remote => "remote",
+    };
+    let mut name: String = path
+        .trim_start_matches(['/', '\\'])
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '.' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if name.len() > 120 {
+        // Keep the end: the file name matters more than the folders.
+        let cut = name.len() - 120;
+        let cut = (cut..name.len())
+            .find(|&i| name.is_char_boundary(i))
+            .unwrap_or(cut);
+        name = name[cut..].to_owned();
+    }
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    dir.join(format!("{ms:013}-{side}-{name}"))
+}
+
+/// Keeps the newest `keep` backups (names start with the time).
+fn prune_backups(dir: &std::path::Path, keep: usize) {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut names: Vec<_> = read
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.path())
+        .collect();
+    if names.len() <= keep {
+        return;
+    }
+    names.sort();
+    for old in &names[..names.len() - keep] {
+        let _ = std::fs::remove_file(old);
+    }
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::*;
+
+    #[test]
+    fn backup_names_are_flat_and_sorted_by_time() {
+        let dir = std::path::Path::new("/data/backups");
+        let p = backup_path(
+            dir,
+            FileSide::Remote,
+            "/etc/nginx/sites-enabled/my site.conf",
+        );
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            name.ends_with("-remote-etc_nginx_sites-enabled_my_site.conf"),
+            "{name}"
+        );
+        assert_eq!(p.parent().unwrap(), dir);
+        let long = format!("/{}/file.txt", "a".repeat(300));
+        let n = backup_path(dir, FileSide::Local, &long);
+        assert!(n.file_name().unwrap().len() < 160);
+        assert!(n.to_string_lossy().ends_with("file.txt"));
+    }
+
+    #[test]
+    fn pruning_keeps_the_newest() {
+        let tmp = tempfile::tempdir().unwrap();
+        for i in 0..5 {
+            std::fs::write(tmp.path().join(format!("000000000000{i}-local-x")), "x").unwrap();
+        }
+        prune_backups(tmp.path(), 2);
+        let mut left: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["0000000000003-local-x", "0000000000004-local-x"]);
+    }
+}

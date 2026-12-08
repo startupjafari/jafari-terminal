@@ -84,6 +84,10 @@ pub struct Core {
     host_keys: HostKeys,
     files: SharedFiles,
     tunnels: crate::tunnels::TunnelManager,
+    remote: crate::remote::RemoteEngine,
+    // ── s7c: automation (runbooks) ──
+    automation: crate::remote::automation::AutomationState,
+    // ── end s7c ──
 }
 
 impl Core {
@@ -128,11 +132,24 @@ impl Core {
         };
         let tunnels = crate::tunnels::TunnelManager::new(ctx.clone());
         let sessions = SessionManager::new(ctx);
+        let remote = crate::remote::RemoteEngine::new(
+            crate::remote::ops::OperationQueue::new(events.clone()),
+            crate::remote::audit::AuditLog::new(paths.data_dir.join("audit").join("audit.log")),
+            storage.clone(),
+        );
+        let files = Arc::new(Files::new(
+            events.clone(),
+            Some(paths.data_dir.join("backups").join("editor")),
+        ));
         Self {
+            remote,
+            // ── s7c: automation ──
+            automation: Default::default(),
+            // ── end s7c ──
             paths,
             storage,
             sessions,
-            files: Arc::new(Files::new(events.clone())),
+            files,
             tunnels,
             events,
             streams,
@@ -174,6 +191,71 @@ impl Core {
     ) -> CoreResult<crate::hostprobe::HostProbe> {
         crate::hostprobe::run(&self.sessions, session_id, kind).await
     }
+
+    /// Server tools' engine (ТЗ §24): capabilities, operations, audit.
+    pub fn remote(&self) -> &crate::remote::RemoteEngine {
+        &self.remote
+    }
+
+    // ── s7c: automation (runbooks) ──
+    /// Runbook plans and runs in progress (ADR-0032).
+    pub(crate) fn automation(&self) -> &crate::remote::automation::AutomationState {
+        &self.automation
+    }
+    // ── end s7c ──
+
+    /// What the server behind SSH session `session_id` can do (cached per
+    /// connection; `refresh` probes again).
+    pub async fn server_capabilities(
+        &self,
+        session_id: &str,
+        refresh: bool,
+    ) -> CoreResult<crate::remote::capabilities::ServerCapabilities> {
+        Ok((*self
+            .remote
+            .capabilities(&self.sessions, session_id, refresh)
+            .await?)
+            .clone())
+    }
+
+    /// One Overview poll of the server (ТЗ §4).
+    pub async fn server_metrics(
+        &self,
+        session_id: &str,
+    ) -> CoreResult<crate::remote::metrics::MetricsSample> {
+        self.remote.metrics(&self.sessions, session_id).await
+    }
+
+    /// Mounts, users, services and containers of the server (ТЗ §4).
+    pub async fn server_inventory(
+        &self,
+        session_id: &str,
+    ) -> CoreResult<crate::remote::metrics::ServerInventory> {
+        self.remote.inventory(&self.sessions, session_id).await
+    }
+
+    pub fn operations(&self) -> Vec<crate::remote::ops::OperationInfo> {
+        self.remote.operations().list()
+    }
+
+    pub fn cancel_operation(&self, id: &str) -> CoreResult<()> {
+        self.remote.operations().cancel(id)
+    }
+
+    pub async fn audit_recent(
+        &self,
+        limit: usize,
+    ) -> CoreResult<Vec<crate::remote::audit::AuditEntry>> {
+        self.remote.audit().recent(limit.clamp(1, 1000)).await
+    }
+
+    // ── st6b: git/db (also st4a: net/http) ──
+    /// The secret store, for modules that keep their own secrets under their
+    /// own key prefix (database passwords, CI tokens, HTTP client auth).
+    pub(crate) fn secret_store(&self) -> Arc<SecretStore> {
+        self.secrets.clone()
+    }
+    // ── end st6b ──
 
     pub fn paths(&self) -> &Paths {
         &self.paths

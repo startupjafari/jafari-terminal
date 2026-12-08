@@ -1,0 +1,35 @@
+@@jt:hits
+Warning: Repository 'Update repository of openSUSE Backports' metadata expired since 2026-07-10 11:19:15 UTC.
+Warning: Repository 'Main Update Repository' metadata expired since 2026-10-13 22:33:04 UTC.
+
+
+
+S  | Name                          | Summary                                                                         | Type
+---+-------------------------------+---------------------------------------------------------------------------------+-----------
+   | dehydrated-nginx              | Nginx Integration for dehydrated                                                | package
+   | fcgiwrap-nginx                | System services for using fcgiwrap with nginx                                   | package
+   | nginx                         | A HTTP server and IMAP/POP3 proxy server                                        | package
+   | nginx                         | A HTTP server and IMAP/POP3 proxy server                                        | srcpackage
+   | nginx-geolite-asn             | IP ASN geolocation databases for nginx                                          | package
+   | nginx-geolite-city            | Free IP city geolocation databases for nginx                                    | package
+   | nginx-geolite-country         | Free IP country geolocation databases for nginx                                 | package
+   | nginx-macros                  | Just some macros to make packaging nginx and modules easier                     | package
+   | nginx-module-brotli           | NGINX module for Brotli compression                                             | package
+   | nginx-module-cookie-flag      | The Nginx module for adding cookie flag                                         | package
+   | nginx-module-devel-kit        | Additional generic tools for nginx module development                           | package
+   | nginx-module-devel-kit-source | The nginx-module-devel-kit source                                               | package
+   | nginx-module-http-auth-digest | Digest Authentication for Nginx                                                 | package
+   | nginx-module-njs              | NGINX module for NGINX Javascript                                               | package
+   | nginx-module-set-misc         | Various set_xxx directives added to nginx's rewrite module                      | package
+   | nginx-module-sticky-ng        | Nginx module to add a sticky cookie to be forwarded to the same upstream server | package
+   | nginx-module-vts              | Nginx virtual host traffic status module                                        | package
+   | nginx-module-zstd             | NGINX module for Zstandard compression                                          | package
+   | nginx-source                  | The nginx source                                                                | package
+   | openQA-single-instance-nginx  | Convenience package for a single-instance setup using nginx proxy               | package
+   | pagure-web-nginx              | Nginx configuration for Pagure                                                  | package
+   | pcp-pmda-nginx                | Performance Co-Pilot (PCP) metrics for the Nginx Webserver                      | package
+   | python-azure-mgmt-nginx       | Microsoft Azure Nginx Management Client Library for Python                      | srcpackage
+   | python3-certbot-nginx         | Nginx plugin for Certbot                                                        | package
+   | python311-azure-mgmt-nginx    | Microsoft Azure Nginx Management Client Library for Python                      | package
+   | rubygem-passenger-nginx       | Passenger Nginx module                                                          | package
+@@jt:end

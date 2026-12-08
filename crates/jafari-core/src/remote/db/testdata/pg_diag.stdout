@@ -1,0 +1,9 @@
+connectionscommitsrollbackscache_hit_pctdeadlocksconflictstemp_filestemp_sizesizestats_reset120211099.460000 bytes7727 kB
+@@jt:end 1 00000
+piduserstatedurationwaitquery
+@@jt:end 0 00000
+locktypemodegrantedpiduserdurationquery
+@@jt:end 0 00000
+tableseq_scanidx_scanlive_rowsdead_rowslast_autovacuumlast_autoanalyzepublic.t221public.jt_demo1030
+@@jt:end 2 00000
+@@jt:end 0 42P01

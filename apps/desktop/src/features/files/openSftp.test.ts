@@ -172,6 +172,7 @@ describe('showTransfers', () => {
           errorCode: null,
           bytesPerSec: 0,
           attempts: 0,
+          resumedFrom: 0,
         },
       },
     }));

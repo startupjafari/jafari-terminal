@@ -20,6 +20,7 @@ pub mod hostprobe;
 pub mod logging;
 pub mod paths;
 pub mod platform;
+pub mod remote;
 pub mod session;
 pub mod sshconfig;
 pub mod tunnels;

@@ -1,0 +1,4 @@
+# Recorded server outputs are byte-exact: no CRLF conversion on Windows
+# checkouts (parsers are tested on what a POSIX server really sends).
+crates/**/testdata/** -text
+crates/**/fixtures/** -text

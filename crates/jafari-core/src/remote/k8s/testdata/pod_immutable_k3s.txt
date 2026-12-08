@@ -1,0 +1,13 @@
+The Pod "db-0" is invalid: spec: Forbidden: pod updates may not change fields other than `spec.containers[*].image`,`spec.initContainers[*].image`,`spec.activeDeadlineSeconds`,`spec.tolerations` (only additions to existing tolerations),`spec.terminationGracePeriodSeconds` (allow it to be set to 1 if it was previously negative)
+  core.PodSpec{
+  	... // 2 identical fields
+  	Containers:                    {{Name: "db", Image: "busybox:1.36", Command: {"sh", "-c", "echo started; sleep 100000"}, VolumeMounts: {{Name: "data", MountPath: "/data"}, {Name: "kube-api-access-njqcg", ReadOnly: true, MountPath: "/var/run/secrets/kubernetes.io/serviceaccount"}}, ...}},
+  	EphemeralContainers:           nil,
+- 	RestartPolicy:                 "Always",
++ 	RestartPolicy:                 "Never",
+  	TerminationGracePeriodSeconds: &30,
+  	ActiveDeadlineSeconds:         nil,
+  	... // 26 identical fields
+  }
+
+rc=1

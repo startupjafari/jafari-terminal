@@ -14,7 +14,7 @@ jafari-security.workspace = true
 jafari-ssh.workspace = true
 jafari-sftp.workspace = true
 jafari-tunnels.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["process"] } # st4a: local ping/traceroute
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -24,6 +24,22 @@ tracing-appender.workspace = true
 ts-rs.workspace = true
 directories.workspace = true
 uuid.workspace = true
+# ── st4a: net/http ── (ADR-0025: HTTP client, TLS check, DNS from this computer)
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12", "logging"] }
+rustls-native-certs = "0.8"
+hyper = { version = "1.13", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+url = "2.5"
+base64 = "0.23"
+# ── end st4a ──
+# ── st4b: certificates ──
+x509-cert.workspace = true
+sha2.workspace = true
+sha1.workspace = true
+# ── end st4b ──
 
 [dev-dependencies]
 jafari-ssh = { workspace = true, features = ["test-server"] }

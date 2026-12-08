@@ -1,0 +1,2 @@
+error: the namespace from the provided object "demo" does not match the namespace "other". You must pass '--namespace=demo' to perform this operation.
+rc=1

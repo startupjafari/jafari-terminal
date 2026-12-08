@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pkg-overview"
+description = "Enables the pkg_overview command without any pre-configured scope."
+commands.allow = ["pkg_overview"]
+
+[[permission]]
+identifier = "deny-pkg-overview"
+description = "Denies the pkg_overview command without any pre-configured scope."
+commands.deny = ["pkg_overview"]

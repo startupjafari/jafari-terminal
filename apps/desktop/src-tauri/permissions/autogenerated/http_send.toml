@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-http-send"
+description = "Enables the http_send command without any pre-configured scope."
+commands.allow = ["http_send"]
+
+[[permission]]
+identifier = "deny-http-send"
+description = "Denies the http_send command without any pre-configured scope."
+commands.deny = ["http_send"]

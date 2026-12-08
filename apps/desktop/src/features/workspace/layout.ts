@@ -9,6 +9,7 @@
 import type {
   LayoutNode,
   PaneSpec,
+  ServerView,
   SplitDirection,
   TabLayout,
   WorkspaceLayout,
@@ -38,6 +39,11 @@ export interface TerminalTab extends TabBase {
   kind: 'terminal';
   root: Node;
   activePane: PaneId;
+  /**
+   * Server Workspace state (features/server): the open section and the mode
+   * while the tab shows a server. Absent = the terminal, visual mode.
+   */
+  server?: ServerView;
 }
 
 export interface SftpTab extends TabBase {
@@ -102,6 +108,19 @@ export function activePane(state: LayoutState): Pane | undefined {
 
 function updateTab(state: LayoutState, tabId: string, f: (t: TabState) => TabState): LayoutState {
   return { ...state, tabs: state.tabs.map((t) => (t.id === tabId ? f(t) : t)) };
+}
+
+/** Changes a terminal tab's server section and/or mode. */
+export function setServerView(
+  state: LayoutState,
+  tabId: string,
+  patch: Partial<ServerView>,
+): LayoutState {
+  return updateTab(state, tabId, (t) =>
+    t.kind === 'terminal'
+      ? { ...t, server: { section: 'terminal', mode: 'visual', ...t.server, ...patch } }
+      : t,
+  );
 }
 
 function updateTerminal(
@@ -453,6 +472,7 @@ export function toWorkspaceLayout(state: LayoutState): WorkspaceLayout {
       ...common,
       root: toNode(t.root),
       activePane: Math.max(0, leaves(t.root).indexOf(t.activePane)),
+      ...(t.server ? { server: t.server } : {}),
     };
   });
   const active = state.tabs.findIndex((t) => t.id === state.activeTab);
@@ -485,7 +505,13 @@ export function fromWorkspaceLayout(layout: WorkspaceLayout): LayoutState {
     }
     const root = toNode(t.root);
     const ids = leaves(root);
-    return { ...common, kind: 'terminal', root, activePane: ids[t.activePane] ?? ids[0]! };
+    return {
+      ...common,
+      kind: 'terminal',
+      root,
+      activePane: ids[t.activePane] ?? ids[0]!,
+      ...(t.server ? { server: t.server } : {}),
+    };
   });
   return {
     tabs: orderPinned(tabs),

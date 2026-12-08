@@ -1,6 +1,7 @@
 import { House, Plus } from 'lucide-react';
 
 import { Button } from '../../components/Button';
+import { TextEditorHost } from '../files/editor/TextEditor';
 import { SftpTabView } from '../files/SftpTab';
 import { activeTab } from '../workspace/layout';
 import { PaneTree } from '../workspace/PaneTree';
@@ -9,6 +10,7 @@ import { useUi } from '../../stores/ui';
 import { PasteConfirm } from './PasteConfirm';
 import { BroadcastBar } from '../broadcast/Broadcast';
 import { SnippetsPane } from '../snippets/SnippetsPane';
+import { ServerWorkspace } from '../server/ServerWorkspace';
 
 /**
  * The active tab's panes or SFTP browser. The tab row is the shell's (above
@@ -48,13 +50,16 @@ export function TerminalView() {
             </div>
           ) : (
             <div role="tabpanel" aria-label="Панели вкладки" className="absolute inset-0">
-              <PaneTree key={tab.id} tab={tab} />
+              <ServerWorkspace tab={tab}>
+                <PaneTree key={tab.id} tab={tab} />
+              </ServerWorkspace>
             </div>
           )}
         </div>
         <SnippetsPane />
       </div>
       <PasteConfirm />
+      <TextEditorHost />
     </div>
   );
 }

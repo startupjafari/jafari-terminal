@@ -1,0 +1,5 @@
+@@jt:table
+ID Command line                          Date and time       Action(s) Altered
+ 2 dnf -q -y install cronie nano         2026-12-08 05:02:36                 4
+ 1 dnf5 --config /builddir/result/image/ 2025-11-30 07:47:02               124
+@@jt:end

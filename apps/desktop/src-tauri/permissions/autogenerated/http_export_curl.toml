@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-http-export-curl"
+description = "Enables the http_export_curl command without any pre-configured scope."
+commands.allow = ["http_export_curl"]
+
+[[permission]]
+identifier = "deny-http-export-curl"
+description = "Denies the http_export_curl command without any pre-configured scope."
+commands.deny = ["http_export_curl"]

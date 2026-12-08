@@ -102,6 +102,7 @@ async fn requests_auth_single_instance_and_cleanup() {
                         spec: PaneSpec::Local { shell_id: None },
                     },
                     active_pane: 0,
+                    server: None,
                 }],
                 active_tab: 0,
             },

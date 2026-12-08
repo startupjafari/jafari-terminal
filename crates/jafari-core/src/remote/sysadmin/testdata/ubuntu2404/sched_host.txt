@@ -1,0 +1,290 @@
+@@jt:now
+1796706362
++0500
+deploy
+@@jt:crontab 1
+no crontab for deploy
+@@jt:system /etc/crontab
+# /etc/crontab: system-wide crontab
+# Unlike any other crontab you don't have to run the `crontab'
+# command to install the new version when you edit this file
+# and files in /etc/cron.d. These files also have username fields,
+# that none of the other crontabs do.
+
+SHELL=/bin/sh
+# You can also override PATH, but by default, newer versions inherit it from the environment
+#PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Example of job definition:
+# .---------------- minute (0 - 59)
+# |  .------------- hour (0 - 23)
+# |  |  .---------- day of month (1 - 31)
+# |  |  |  .------- month (1 - 12) OR jan,feb,mar,apr ...
+# |  |  |  |  .---- day of week (0 - 6) (Sunday=0 or 7) OR sun,mon,tue,wed,thu,fri,sat
+# |  |  |  |  |
+# *  *  *  *  * user-name command to be executed
+17 *	* * *	root	cd / && run-parts --report /etc/cron.hourly
+25 6	* * *	root	test -x /usr/sbin/anacron || { cd / && run-parts --report /etc/cron.daily; }
+47 6	* * 7	root	test -x /usr/sbin/anacron || { cd / && run-parts --report /etc/cron.weekly; }
+52 6	1 * *	root	test -x /usr/sbin/anacron || { cd / && run-parts --report /etc/cron.monthly; }
+#
+@@jt:system /etc/cron.d/e2scrub_all
+30 3 * * 0 root test -e /run/systemd/system || SERVICE_MODE=1 /usr/lib/x86_64-linux-gnu/e2fsprogs/e2scrub_all_cron
+10 3 * * * root test -e /run/systemd/system || SERVICE_MODE=1 /sbin/e2scrub_all -A -r
+@@jt:periodic /etc/cron.hourly
+@@jt:periodic /etc/cron.daily
+apport
+apt-compat
+dpkg
+logrotate
+man-db
+@@jt:periodic /etc/cron.weekly
+man-db
+@@jt:periodic /etc/cron.monthly
+@@jt:timers
+Unit=apport-autoreport.service
+TimersMonotonic={ OnUnitActiveUSec=3h ; next_elapse=0 }
+TimersMonotonic={ OnStartupUSec=1h ; next_elapse=0 }
+NextElapseUSecRealtime=
+LastTriggerUSec=
+Result=success
+Id=apport-autoreport.timer
+Description=Process error reports when automatic reporting is enabled (timer based)
+ActiveState=inactive
+UnitFileState=enabled
+
+Unit=apt-daily-upgrade.service
+TimersCalendar={ OnCalendar=*-*-* 06:00:00 ; next_elapse=@1796778000 }
+NextElapseUSecRealtime=Wed 2026-12-09 06:43:30 +05
+LastTriggerUSec=Tue 2026-12-08 06:31:51 +05
+Result=success
+Id=apt-daily-upgrade.timer
+Description=Daily apt upgrade and clean activities
+ActiveState=active
+UnitFileState=enabled
+
+Unit=apt-daily.service
+TimersCalendar={ OnCalendar=*-*-* 06,18:00:00 ; next_elapse=@1796691600 }
+NextElapseUSecRealtime=Tue 2026-12-08 16:15:18 +05
+LastTriggerUSec=Mon 2026-12-07 23:36:03 +05
+Result=success
+Id=apt-daily.timer
+Description=Daily apt download activities
+ActiveState=active
+UnitFileState=enabled
+
+Unit=dpkg-db-backup.service
+TimersCalendar={ OnCalendar=*-*-* 00:00:00 ; next_elapse=@1796756400 }
+NextElapseUSecRealtime=Wed 2026-12-09 00:00:00 +05
+LastTriggerUSec=Tue 2026-12-08 00:00:00 +05
+Result=success
+Id=dpkg-db-backup.timer
+Description=Daily dpkg database backup timer
+ActiveState=active
+UnitFileState=enabled
+
+Unit=e2scrub_all.service
+TimersCalendar={ OnCalendar=Sun *-*-* 03:10:00 ; next_elapse=@1797113400 }
+NextElapseUSecRealtime=Sun 2026-12-13 03:10:17 +05
+LastTriggerUSec=Sun 2026-12-06 03:10:26 +05
+Result=success
+Id=e2scrub_all.timer
+Description=Periodic ext4 Online Metadata Check for All Filesystems
+ActiveState=active
+UnitFileState=enabled
+
+Unit=fstrim.service
+TimersCalendar={ OnCalendar=Mon *-*-* 00:00:00 ; next_elapse=(null) }
+NextElapseUSecRealtime=
+LastTriggerUSec=
+Result=success
+Id=fstrim.timer
+Description=Discard unused filesystem blocks once a week
+ActiveState=inactive
+UnitFileState=enabled
+
+Unit=logrotate.service
+TimersCalendar={ OnCalendar=*-*-* 00:00:00 ; next_elapse=@1796756400 }
+NextElapseUSecRealtime=Wed 2026-12-09 00:00:00 +05
+LastTriggerUSec=Tue 2026-12-08 00:00:00 +05
+Result=success
+Id=logrotate.timer
+Description=Daily rotation of log files
+ActiveState=active
+UnitFileState=enabled
+
+Unit=man-db.service
+TimersCalendar={ OnCalendar=*-*-* 00:00:00 ; next_elapse=@1796756400 }
+NextElapseUSecRealtime=Wed 2026-12-09 07:31:03 +05
+LastTriggerUSec=Tue 2026-12-08 10:02:08 +05
+Result=success
+Id=man-db.timer
+Description=Daily man-db regeneration
+ActiveState=active
+UnitFileState=enabled
+
+Unit=motd-news.service
+TimersMonotonic={ OnStartupUSec=1min ; next_elapse=1min 1.703726s }
+TimersCalendar={ OnCalendar=*-*-* 00,12:00:00 ; next_elapse=@1796713200 }
+NextElapseUSecRealtime=Tue 2026-12-08 15:46:38 +05
+LastTriggerUSec=Tue 2026-12-08 08:58:51 +05
+Result=success
+Id=motd-news.timer
+Description=Message of the Day
+ActiveState=active
+UnitFileState=enabled
+
+Unit=snapd.snap-repair.service
+TimersMonotonic={ OnStartupUSec=15min ; next_elapse=0 }
+TimersCalendar={ OnCalendar=*-*-* 05,11,17,23:00:00 ; next_elapse=(null) }
+NextElapseUSecRealtime=
+LastTriggerUSec=
+Result=success
+Id=snapd.snap-repair.timer
+Description=Timer to automatically fetch and run repair assertions
+ActiveState=inactive
+UnitFileState=enabled
+
+Unit=systemd-sysupdate-reboot.service
+TimersCalendar={ OnCalendar=*-*-* 04:10:00 ; next_elapse=(null) }
+NextElapseUSecRealtime=
+LastTriggerUSec=
+Result=success
+Id=systemd-sysupdate-reboot.timer
+Description=Reboot Automatically After System Update
+ActiveState=inactive
+UnitFileState=disabled
+
+Unit=systemd-sysupdate.service
+TimersMonotonic={ OnUnitActiveUSec=2h ; next_elapse=0 }
+TimersMonotonic={ OnBootUSec=15min ; next_elapse=0 }
+TimersCalendar={ OnCalendar=Sat *-*-* 00:00:00 ; next_elapse=(null) }
+NextElapseUSecRealtime=
+LastTriggerUSec=
+Result=success
+Id=systemd-sysupdate.timer
+Description=Automatic System Update
+ActiveState=inactive
+UnitFileState=disabled
+
+Unit=systemd-tmpfiles-clean.service
+TimersMonotonic={ OnUnitActiveUSec=1d ; next_elapse=1d 15min 1.996743s }
+TimersMonotonic={ OnBootUSec=15min ; next_elapse=15min 1.703726s }
+NextElapseUSecRealtime=
+LastTriggerUSec=Mon 2026-12-07 15:31:49 +05
+Result=success
+Id=systemd-tmpfiles-clean.timer
+Description=Daily Cleanup of Temporary Directories
+ActiveState=active
+UnitFileState=static
+
+Unit=ua-timer.service
+TimersMonotonic={ OnStartupUSec=1min ; next_elapse=0 }
+TimersMonotonic={ OnUnitActiveUSec=6h ; next_elapse=0 }
+NextElapseUSecRealtime=
+LastTriggerUSec=
+Result=success
+Id=ua-timer.timer
+Description=Ubuntu Pro Timer for running repeated jobs
+ActiveState=inactive
+UnitFileState=enabled
+@@jt:timer_services
+Result=success
+ExecMainExitTimestamp=
+ExecStart={ path=/usr/share/apport/whoopsie-upload-all ; argv[]=/usr/share/apport/whoopsie-upload-all --timeout 20 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+User=
+Id=apport-autoreport.service
+ActiveState=inactive
+
+Result=success
+ExecMainExitTimestamp=@1796693528
+ExecStart={ path=/usr/lib/apt/apt.systemd.daily ; argv[]=/usr/lib/apt/apt.systemd.daily install ; ignore_errors=no ; start_time=[@1796693511] ; stop_time=[@1796693528] ; pid=692214 ; code=exited ; status=0 }
+User=
+Id=apt-daily-upgrade.service
+ActiveState=inactive
+
+Result=success
+ExecMainExitTimestamp=@1796668581
+ExecStart={ path=/usr/lib/apt/apt.systemd.daily ; argv[]=/usr/lib/apt/apt.systemd.daily update ; ignore_errors=no ; start_time=[@1796668563] ; stop_time=[@1796668581] ; pid=488132 ; code=exited ; status=0 }
+User=
+Id=apt-daily.service
+ActiveState=inactive
+
+Result=success
+ExecMainExitTimestamp=@1796670000
+ExecStart={ path=/usr/libexec/dpkg/dpkg-db-backup ; argv[]=/usr/libexec/dpkg/dpkg-db-backup ; ignore_errors=no ; start_time=[@1796670000] ; stop_time=[@1796670000] ; pid=500227 ; code=exited ; status=0 }
+User=
+Id=dpkg-db-backup.service
+ActiveState=inactive
+
+Result=success
+ExecMainExitTimestamp=
+ExecStart={ path=/sbin/e2scrub_all ; argv[]=/sbin/e2scrub_all ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+User=
+Id=e2scrub_all.service
+ActiveState=inactive
+
+Result=success
+ExecMainExitTimestamp=
+ExecStart={ path=/sbin/fstrim ; argv[]=/sbin/fstrim --listed-in /etc/fstab:/proc/self/mountinfo --verbose --quiet-unsupported ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+User=
+Id=fstrim.service
+ActiveState=inactive
+
+Result=success
+ExecMainExitTimestamp=@1796670000
+ExecStart={ path=/usr/sbin/logrotate ; argv[]=/usr/sbin/logrotate /etc/logrotate.conf ; ignore_errors=no ; start_time=[@1796670000] ; stop_time=[@1796670000] ; pid=500228 ; code=exited ; status=0 }
+User=
+Id=logrotate.service
+ActiveState=inactive
+
+Result=success
+ExecMainExitTimestamp=@1796706133
+ExecStart={ path=/usr/bin/install ; argv[]=/usr/bin/install -d -o man -g man -m 0755 /var/cache/man ; ignore_errors=no ; start_time=[@1796706128] ; stop_time=[@1796706128] ; pid=933722 ; code=exited ; status=0 }
+ExecStart={ path=/usr/bin/mandb ; argv[]=/usr/bin/mandb --quiet ; ignore_errors=no ; start_time=[@1796706128] ; stop_time=[@1796706133] ; pid=933741 ; code=exited ; status=0 }
+User=man
+Id=man-db.service
+ActiveState=inactive
+
+Result=success
+ExecMainExitTimestamp=@1796702332
+ExecStart={ path=/etc/update-motd.d/50-motd-news ; argv[]=/etc/update-motd.d/50-motd-news --force ; ignore_errors=no ; start_time=[@1796702331] ; stop_time=[@1796702332] ; pid=764723 ; code=exited ; status=0 }
+User=
+Id=motd-news.service
+ActiveState=inactive
+
+Result=success
+ExecMainExitTimestamp=
+ExecStart={ path=/usr/lib/snapd/snap-repair ; argv[]=/usr/lib/snapd/snap-repair run ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+User=
+Id=snapd.snap-repair.service
+ActiveState=inactive
+
+Result=success
+ExecMainExitTimestamp=
+ExecStart={ path=/usr/lib/systemd/systemd-sysupdate ; argv[]=/usr/lib/systemd/systemd-sysupdate reboot ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+User=
+Id=systemd-sysupdate-reboot.service
+ActiveState=inactive
+
+Result=success
+ExecMainExitTimestamp=
+ExecStart={ path=/usr/lib/systemd/systemd-sysupdate ; argv[]=/usr/lib/systemd/systemd-sysupdate update ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+User=
+Id=systemd-sysupdate.service
+ActiveState=inactive
+
+Result=success
+ExecMainExitTimestamp=@1796639509
+ExecStart={ path=systemd-tmpfiles ; argv[]=systemd-tmpfiles --clean ; ignore_errors=no ; start_time=[@1796639509] ; stop_time=[@1796639509] ; pid=7378 ; code=exited ; status=0 }
+User=
+Id=systemd-tmpfiles-clean.service
+ActiveState=inactive
+
+Result=success
+ExecMainExitTimestamp=
+ExecStart={ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 /usr/lib/ubuntu-advantage/timer.py ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+User=
+Id=ua-timer.service
+ActiveState=inactive
+@@jt:end

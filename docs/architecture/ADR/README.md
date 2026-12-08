@@ -29,6 +29,20 @@
 | [0018](0018-desktop-shell-plugins.md) | Плагины Tauri для оболочки: window-state, single-instance, dialog (без прав `fs`), notification | Accepted |
 | [0019](0019-integrated-title-bar.md) | Встроенный заголовок окна: вкладки в строке заголовка (по умолчанию), системный — настройкой | Accepted |
 | [0020](0020-grid-home-kpi.md) | Сетка 4 px и токены размеров, вкладка «Домой», показатели сервера без агента в строке статуса, меню страницей на Windows | Accepted |
+| [0021](0021-server-workspace-engine.md) | Server Workspace и единый движок удалённых команд | Accepted |
+| [0022](0022-overview-files-editor-hybrid.md) | Обзор с метриками, файлы и редактор сервера, гибридный режим | Accepted |
+| [0023](0023-docker-logs-streaming.md) | Docker Manager, Log Viewer и потоковый движок (follow/tail) | Accepted |
+| [0024](0024-services-processes-storage-archives.md) | Службы, процессы, диски и архивы сервера | Accepted |
+| [0025](0025-network-http-client.md) | Сетевой менеджер и HTTP/API-клиент | Accepted |
+| [0026](0026-certs-firewall-tunnels.md) | Сертификаты, межсетевой экран с безопасным откатом, менеджер туннелей | Accepted |
+| [0027](0027-users-scheduler-packages.md) | Пользователи и права, планировщик, пакеты | Accepted |
+| [0028](0028-kubernetes-manager.md) | Kubernetes Manager | Accepted |
+| [0029](0029-git-ci-database-manager.md) | Git и CI/CD, менеджер баз данных — через инструменты самого сервера | Accepted |
+| [0030](0030-links-between-modules.md) | Связи между модулями — намерения в каждом разделе и сквозные ссылки | Accepted |
+| [0031](0031-smart-command-visualization.md) | Smart Command Visualization | Accepted |
+| [0032](0032-automation-runbooks.md) | Автоматизация повторяющихся операций — сценарии из команд реестра | Accepted |
+| [0033](0033-performance-and-workspace-modes.md) | Производительность серверных инструментов и режимы рабочего пространства | Accepted |
+| [0034](0034-unification-and-windows-correctness.md) | Долги объединения волны 1 (stdin, sudo, X.509) и корректность на Windows | Accepted |
 
 ## Шаблон
 

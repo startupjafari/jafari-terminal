@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-db-redis-key"
+description = "Enables the db_redis_key command without any pre-configured scope."
+commands.allow = ["db_redis_key"]
+
+[[permission]]
+identifier = "deny-db-redis-key"
+description = "Denies the db_redis_key command without any pre-configured scope."
+commands.deny = ["db_redis_key"]

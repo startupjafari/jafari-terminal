@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-automation-runbook-delete"
+description = "Enables the automation_runbook_delete command without any pre-configured scope."
+commands.allow = ["automation_runbook_delete"]
+
+[[permission]]
+identifier = "deny-automation-runbook-delete"
+description = "Denies the automation_runbook_delete command without any pre-configured scope."
+commands.deny = ["automation_runbook_delete"]

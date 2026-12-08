@@ -1,0 +1,5 @@
+@@jt:repo core
+https://fastly.mirror.pkgbuild.com/core/os/x86_64
+@@jt:repo extra
+https://fastly.mirror.pkgbuild.com/extra/os/x86_64
+@@jt:end

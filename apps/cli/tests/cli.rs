@@ -259,6 +259,7 @@ async fn desktop_commands_through_the_control_channel() {
                         spec: PaneSpec::Local { shell_id: None },
                     },
                     active_pane: 0,
+                    server: None,
                 }],
                 active_tab: 0,
             },

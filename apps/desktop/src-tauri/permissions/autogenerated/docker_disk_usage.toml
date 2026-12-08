@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-docker-disk-usage"
+description = "Enables the docker_disk_usage command without any pre-configured scope."
+commands.allow = ["docker_disk_usage"]
+
+[[permission]]
+identifier = "deny-docker-disk-usage"
+description = "Denies the docker_disk_usage command without any pre-configured scope."
+commands.deny = ["docker_disk_usage"]

@@ -1,0 +1,80 @@
+@@jt:hits
+extra/certbot-nginx 5.10.0-1
+    Nginx plugin for Certbot
+extra/kubectl-ingress-nginx 1.12.0-2 (kubectl-plugins)
+    kubectl plugin for managing NGINX Ingress Controller for Kubernetes
+extra/nginx 1.30.8-1
+    Lightweight HTTP server and IMAP/POP3 proxy server
+extra/nginx-mainline 1.31.10-1
+    Lightweight HTTP server and IMAP/POP3 proxy server, mainline release
+extra/nginx-mainline-mod-geoip 1.31.10-1
+    GeoIP module for nginx-mainline
+extra/nginx-mainline-mod-image-filter 1.31.10-1
+    Module for nginx-mainline that transforms images in JPEG, GIF, PNG, and WebP formats
+extra/nginx-mainline-mod-mail 1.31.10-1
+    Mail module for nginx-mainline to proxy IMAP, POP3 and SMTP protocols
+extra/nginx-mainline-mod-perl 1.31.10-1
+    Module for nginx-mainline to implement location and variable handlers in Perl
+extra/nginx-mainline-mod-stream 1.31.10-1
+    Module for nginx-mainline to proxy TCP and UDP data streams
+extra/nginx-mainline-mod-xslt 1.31.10-1
+    Module for nginx-mainline to transform XML responses with XSLT stylesheets
+extra/nginx-mainline-src 1.31.10-1
+    Source code of nginx-mainline 1.31.10, useful for building modules
+extra/nginx-mod-acme 0.4.2-3
+    Nginx module adding support for the ACME protocol
+extra/nginx-mod-auth-pam 1.5.5-23
+    Nginx module to use PAM for simple http authentication
+extra/nginx-mod-brotli 1:1.0.0rc-30
+    Brotli compression filter module for nginx
+extra/nginx-mod-cache_purge 4.0.2-1
+    Nginx module with ability to purge content from FastCGI, proxy, SCGI and uWSGI caches
+extra/nginx-mod-echo 0.66-1
+    Nginx module that provides directives "echo", "sleep", "time" and more
+extra/nginx-mod-geoip 1.30.8-1
+    GeoIP module for nginx
+extra/nginx-mod-geoip2 3.4-26
+    Nginx GeoIP2 module
+extra/nginx-mod-headers-more 0.42-1
+    Nginx module to set and clear input and output headers
+extra/nginx-mod-image-filter 1.30.8-1
+    Module for nginx that transforms images in JPEG, GIF, PNG, and WebP formats
+extra/nginx-mod-mail 1.30.8-1
+    Mail module for nginx to proxy IMAP, POP3 and SMTP protocols
+extra/nginx-mod-memc 0.21-7
+    Extended version of the standard memcached module for nginx
+extra/nginx-mod-modsecurity 1:1.0.4-15
+    ModSecurity v3 Nginx Connector (module for nginx)
+extra/nginx-mod-naxsi 1.7-19
+    Nginx Anti XSS & SQL Injection
+extra/nginx-mod-ndk 0.34+0.3.4-7
+    Nginx module that adds additional generic tools that module developers can use in their own modules
+extra/nginx-mod-njs 1.0.2-9
+    nginScript module for nginx
+extra/nginx-mod-njs-stream 1.0.2-9
+    nginScript module for nginx streams
+extra/nginx-mod-passenger 6.2.2-3
+    Passenger nginx module
+extra/nginx-mod-perl 1.30.8-1
+    Module for nginx to implement location and variable handlers in Perl
+extra/nginx-mod-redis 0.3.9-35
+    Nginx module for redis caching
+extra/nginx-mod-redis2 0.15-35
+    Nginx upstream module for the Redis 2.0 protocol
+extra/nginx-mod-set-misc 0.34+0.3.4-7
+    Nginx module that adds various set_xxx directives
+extra/nginx-mod-srcache 0.34-7
+    Nginx module for transparent subrequest-based caching layout for arbitrary locations
+extra/nginx-mod-stream 1.30.8-1
+    Module for nginx to proxy TCP and UDP data streams
+extra/nginx-mod-xslt 1.30.8-1
+    Module for nginx to transform XML responses with XSLT stylesheets
+extra/nginx-src 1.30.8-1
+    Source code of nginx 1.30.8, useful for building modules
+extra/pcp-pmda-nginx 7.2.3-1
+    PCP Performance Metrics Domain Agent (PMDA) for collecting metrics from Nginx
+extra/prometheus-nginx-exporter 1.5.3-1
+    NGINX Prometheus Exporter for NGINX and NGINX Plus
+extra/rhit 2.0.4-2
+    A nginx log explorer
+@@jt:end

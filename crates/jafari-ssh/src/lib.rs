@@ -52,6 +52,17 @@ impl ServerKey {
     }
 }
 
+// ── st5: authorized_keys fingerprints ──
+/// `SHA256:<base64>` of an OpenSSH public key given as its base64 blob (the
+/// second field of an `authorized_keys` line), as `ssh-keygen -lf` prints
+/// it; `None` when the blob is not a public key.
+pub fn public_key_fingerprint(b64: &str) -> Option<String> {
+    russh::keys::parse_public_key_base64(b64)
+        .ok()
+        .map(|k| k.fingerprint(HashAlg::Sha256).to_string())
+}
+// ── end st5 ──
+
 /// The core's decision about a presented key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "verdict", rename_all = "camelCase")]
@@ -934,6 +945,129 @@ impl Exec {
         }
         Ok((String::from_utf8_lossy(&out).into_owned(), code))
     }
+
+    /// Like [`Exec::output`], for the remote execution engine: optional
+    /// `stdin` (sent, then EOF — a sudo password never appears on the
+    /// command line), stdout and stderr kept apart, each bounded by `limit`
+    /// bytes, and `cancel`: when it completes first the command gets SIGTERM
+    /// and the channel is closed (OpenSSH delivers the signal from 8.1 on;
+    /// older servers still close the pipes).
+    pub async fn run<C>(
+        mut self,
+        stdin: Option<&[u8]>,
+        limit: usize,
+        cancel: C,
+    ) -> SshResult<ExecOutput>
+    where
+        C: std::future::Future<Output = ()>,
+    {
+        if let Some(bytes) = stdin {
+            self.ch
+                .data(bytes)
+                .await
+                .map_err(|e| SshError::Channel(e.to_string()))?;
+        }
+        // No more input: commands that read stdin (sudo -S, cat) do not wait.
+        let _ = self.ch.eof().await;
+        let mut out = ExecOutput::default();
+        let keep = |buf: &mut Vec<u8>, data: &[u8], truncated: &mut bool| {
+            let room = limit.saturating_sub(buf.len());
+            if data.len() > room {
+                *truncated = true;
+            }
+            buf.extend_from_slice(&data[..data.len().min(room)]);
+        };
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        tokio::pin!(cancel);
+        loop {
+            tokio::select! {
+                msg = self.ch.wait() => match msg {
+                    None | Some(ChannelMsg::Close) => break,
+                    Some(ChannelMsg::Data { data }) => keep(&mut stdout, &data, &mut out.truncated),
+                    Some(ChannelMsg::ExtendedData { data, .. }) => keep(&mut stderr, &data, &mut out.truncated),
+                    Some(ChannelMsg::ExitStatus { exit_status }) => out.exit_code = Some(exit_status),
+                    Some(ChannelMsg::ExitSignal { signal_name, .. }) => out.signal = Some(format!("{signal_name:?}")),
+                    Some(_) => {}
+                },
+                () = &mut cancel => {
+                    out.cancelled = true;
+                    let _ = self.ch.signal(russh::Sig::TERM).await;
+                    let _ = self.ch.close().await;
+                    break;
+                }
+            }
+        }
+        out.stdout = String::from_utf8_lossy(&stdout).into_owned();
+        out.stderr = String::from_utf8_lossy(&stderr).into_owned();
+        Ok(out)
+    }
+
+    // ── st3a: streaming exec (follow/tail) ──
+
+    /// Sends `bytes` to the command's stdin and then EOF (a sudo password
+    /// for a streamed command; never on the command line).
+    pub async fn send_stdin(&mut self, bytes: Option<&[u8]>) -> SshResult<()> {
+        if let Some(bytes) = bytes {
+            self.ch
+                .data(bytes)
+                .await
+                .map_err(|e| SshError::Channel(e.to_string()))?;
+        }
+        let _ = self.ch.eof().await;
+        Ok(())
+    }
+
+    /// The next piece of a long-running command's output (`tail -F`,
+    /// `docker logs -f`), or `None` once the channel is closed (the command
+    /// ended or the connection dropped). The caller must keep calling it
+    /// promptly: russh hands channel data over a bounded queue, and a reader
+    /// that stalls would stall the whole connection, shell included.
+    pub async fn next_event(&mut self) -> Option<ExecEvent> {
+        loop {
+            match self.ch.wait().await? {
+                ChannelMsg::Data { data } => return Some(ExecEvent::Stdout(data.to_vec())),
+                ChannelMsg::ExtendedData { data, .. } => {
+                    return Some(ExecEvent::Stderr(data.to_vec()));
+                }
+                ChannelMsg::ExitStatus { exit_status } => {
+                    return Some(ExecEvent::Exit(exit_status));
+                }
+                ChannelMsg::Close => return None,
+                _ => {}
+            }
+        }
+    }
+
+    /// Stops the command: SIGTERM (OpenSSH ≥ 8.1 delivers it), then the
+    /// channel is closed so older servers hang the pipes up.
+    pub async fn stop(&mut self) {
+        let _ = self.ch.signal(russh::Sig::TERM).await;
+        let _ = self.ch.close().await;
+    }
+}
+
+/// A piece of a running command's output ([`Exec::next_event`]).
+#[derive(Debug, PartialEq, Eq)]
+pub enum ExecEvent {
+    Stdout(Vec<u8>),
+    Stderr(Vec<u8>),
+    Exit(u32),
+}
+
+// ── end st3a ──
+
+/// What a command run by [`Exec::run`] produced.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExecOutput {
+    pub stdout: String,
+    pub stderr: String,
+    /// `None` when the command was killed by a signal or cancelled.
+    pub exit_code: Option<u32>,
+    pub signal: Option<String>,
+    /// Some output was dropped (more than the limit).
+    pub truncated: bool,
+    /// Stopped by the caller before it ended.
+    pub cancelled: bool,
 }
 
 /// What the remote shell produced.

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-storage-remove-files"
+description = "Enables the storage_remove_files command without any pre-configured scope."
+commands.allow = ["storage_remove_files"]
+
+[[permission]]
+identifier = "deny-storage-remove-files"
+description = "Denies the storage_remove_files command without any pre-configured scope."
+commands.deny = ["storage_remove_files"]

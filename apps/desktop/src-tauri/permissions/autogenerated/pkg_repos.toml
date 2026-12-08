@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pkg-repos"
+description = "Enables the pkg_repos command without any pre-configured scope."
+commands.allow = ["pkg_repos"]
+
+[[permission]]
+identifier = "deny-pkg-repos"
+description = "Denies the pkg_repos command without any pre-configured scope."
+commands.deny = ["pkg_repos"]

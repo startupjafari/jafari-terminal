@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jafari_security::SecretString;
+use jafari_sftp::ops::{self, ChmodScope, Fs, SyncDirection, SyncOp};
 use jafari_sftp::{
     ConflictPolicy, EntryKind, RemoteFs, SftpError, TransferInfo, TransferQueue, TransferState,
 };
@@ -327,11 +328,17 @@ async fn cancel_leaves_no_partial_files_and_retry_completes() {
     let local = tempfile::tempdir().unwrap();
     let f = local.path().join("huge.bin");
     std::fs::write(&f, data(2 << 20, 3)).unwrap();
+    // Cancelled from the transfer's own first progress report: it cannot
+    // finish before the cancel, however fast the link (ADR-0034).
     let q = Arc::new_cyclic(|weak: &std::sync::Weak<TransferQueue>| {
         let weak = weak.clone();
-        TransferQueue::new(1, move |info| {
-            if info.attempts == 1 && info.state == TransferState::Running && info.transferred > 0 {
-                assert!(weak.upgrade().unwrap().cancel(&info.id));
+        TransferQueue::new(1, move |info: &TransferInfo| {
+            if info.attempts == 1
+                && info.state == TransferState::Running
+                && info.transferred > 0
+                && let Some(q) = weak.upgrade()
+            {
+                q.cancel(&info.id);
             }
         })
     });
@@ -455,13 +462,291 @@ async fn connection_drop_then_retry_on_new_session() {
     let local = tempfile::tempdir().unwrap();
     let f = local.path().join("payload.bin");
     std::fs::write(&f, data(96 << 20, 11)).unwrap();
-    let q = queue();
+    // The server is restarted from inside the transfer's progress report,
+    // once 2 MiB are out: the report runs on the transfer's own task, so it
+    // cannot finish while the server goes down — before this the restart
+    // raced a fast loopback upload and the test failed with «Done» (ADR-0034).
+    let restarted = Arc::new(std::sync::Mutex::new(None::<bool>));
+    let q = {
+        let restarted = restarted.clone();
+        let container = fx.container.clone();
+        TransferQueue::new(3, move |info: &TransferInfo| {
+            if info.attempts != 1
+                || info.state != TransferState::Running
+                || info.transferred < (2 << 20)
+            {
+                return;
+            }
+            let mut r = restarted.lock().unwrap();
+            if r.is_none() {
+                *r = Some(
+                    std::process::Command::new("docker")
+                        .args(["restart", "-t", "0", &container])
+                        .status()
+                        .is_ok_and(|s| s.success()),
+                );
+            }
+        })
+    };
     let t = q
         .upload(
             "b1",
             &fx.fs,
             &f.display().to_string(),
             &dir,
+            ConflictPolicy::Overwrite,
+        )
+        .await
+        .unwrap()
+        .remove(0);
+    let failed = wait(&q, &t.id, Duration::from_secs(45)).await;
+    assert_eq!(
+        *restarted.lock().unwrap(),
+        Some(true),
+        "docker restart ran: {failed:?}"
+    );
+    assert_eq!(failed.state, TransferState::Failed, "{failed:?}");
+    assert_eq!(
+        failed.error_code.as_deref(),
+        Some("sftp.disconnected"),
+        "{failed:?}"
+    );
+    // Reconnect (container keeps its host keys and files on restart).
+    let mut fresh = None;
+    for _ in 0..50 {
+        if let Some(f) = fixture().await {
+            fresh = Some(f);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let fresh = fresh.expect("server back");
+    let kept = q.get(&t.id).unwrap().resumed_from;
+    assert!(
+        kept > 0,
+        "the part written before the drop is kept: {failed:?}"
+    );
+    let again = q.retry(&t.id, Some(fresh.fs.clone())).unwrap();
+    assert_eq!(again.transferred, kept, "a retry continues, not restarts");
+    let done = wait(&q, &t.id, Duration::from_secs(90)).await;
+    assert_eq!(done.state, TransferState::Done);
+    assert!(
+        done.resumed_from > 0 && done.resumed_from <= kept,
+        "resumed from the part on the server: {done:?}"
+    );
+    // Byte for byte the source: the continued part has no gap or overlap.
+    let back = tempfile::tempdir().unwrap();
+    let d = q
+        .download(
+            "b1",
+            &fresh.fs,
+            &format!("{dir}/payload.bin"),
+            &back.path().display().to_string(),
+            ConflictPolicy::Overwrite,
+        )
+        .await
+        .unwrap()
+        .remove(0);
+    wait(&q, &d.id, Duration::from_secs(90)).await;
+    assert!(
+        std::fs::read(back.path().join("payload.bin")).unwrap() == std::fs::read(&f).unwrap(),
+        "the resumed upload equals the source"
+    );
+    let names: Vec<_> = fresh
+        .fs
+        .list(&dir)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    assert_eq!(
+        names,
+        ["payload.bin"],
+        "the interrupted .part was replaced, not left behind"
+    );
+    fresh.fs.remove(&dir).await.unwrap();
+}
+
+fn no_cancel() -> ops::CancelFlag {
+    Arc::new(std::sync::atomic::AtomicBool::new(false))
+}
+
+/// Search, compare with a sync plan carried out through the queue, recursive
+/// permissions and the editor's save with its conflict check — on the server.
+#[tokio::test]
+async fn remote_search_compare_sync_chmod_and_edit() {
+    let _g = GATE.read().await;
+    let fx = fx!(());
+    let dir = scratch(&fx, "ops2").await;
+    fx.conn
+        .exec(&format!(
+            "cd '{dir}' && mkdir -p etc/nginx .hidden && echo a > etc/nginx/site.conf \
+             && echo b > .hidden/x.conf && echo c > readme.md && echo old > shared.txt"
+        ))
+        .await
+        .unwrap();
+    let remote = Fs::Remote(fx.fs.clone());
+
+    let r = ops::search(&remote, &dir, "*.conf", false, &no_cancel())
+        .await
+        .unwrap();
+    assert_eq!(r.matches.len(), 1, "{r:?}");
+    assert_eq!(r.matches[0].path, format!("{dir}/etc/nginx/site.conf"));
+    let r = ops::search(&remote, &dir, "*.conf", true, &no_cancel())
+        .await
+        .unwrap();
+    assert_eq!(r.matches.len(), 2);
+
+    // Local tree: one new file, one changed, readme.md only on the server.
+    let local = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(local.path().join("etc/nginx")).unwrap();
+    std::fs::write(local.path().join("etc/nginx/site.conf"), "a\n").unwrap();
+    std::fs::write(local.path().join("shared.txt"), "newer content\n").unwrap();
+    std::fs::write(local.path().join("new.txt"), "n").unwrap();
+    let lroot = local.path().display().to_string();
+    let diff = ops::compare(&Fs::Local, &lroot, &remote, &dir, false, &no_cancel())
+        .await
+        .unwrap();
+    let plan = ops::plan_sync(&diff, SyncDirection::Upload, false);
+    let op_of = |rel: &str| plan.iter().find(|i| i.rel == rel).map(|i| i.op);
+    assert_eq!(op_of("new.txt"), Some(SyncOp::Copy));
+    assert_eq!(op_of("shared.txt"), Some(SyncOp::Overwrite));
+    assert_eq!(op_of("readme.md"), None, "no delete unless asked");
+    // site.conf has the same content but another time: it is overwritten too.
+    // Carry the plan out as the core does: one queued transfer per item.
+    let q = queue();
+    for item in &plan {
+        let src = Fs::Local.join_rel(&lroot, &item.rel).unwrap();
+        let dst = remote.join_rel(&dir, &item.rel).unwrap();
+        for t in q
+            .upload(
+                "b1",
+                &fx.fs,
+                &src,
+                &remote.parent(&dst),
+                ConflictPolicy::Overwrite,
+            )
+            .await
+            .unwrap()
+        {
+            assert_eq!(
+                wait(&q, &t.id, Duration::from_secs(20)).await.state,
+                TransferState::Done
+            );
+        }
+    }
+    // Times are kept on upload: the trees now compare equal (but readme.md).
+    let diff = ops::compare(&Fs::Local, &lroot, &remote, &dir, false, &no_cancel())
+        .await
+        .unwrap();
+    let rels: Vec<_> = diff.entries.iter().map(|d| d.rel.as_str()).collect();
+    assert_eq!(rels, ["readme.md"], "{diff:?}");
+
+    let report = ops::chmod_recursive(
+        &remote,
+        &format!("{dir}/etc"),
+        0o700,
+        ChmodScope::Dirs,
+        &no_cancel(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.changed, 2, "{report:?}");
+    assert_eq!(
+        fx.fs
+            .stat(&format!("{dir}/etc/nginx"))
+            .await
+            .unwrap()
+            .permissions,
+        Some(0o700)
+    );
+
+    let path = format!("{dir}/etc/nginx/site.conf");
+    fx.fs.chmod(&path, 0o640).await.unwrap();
+    let t = ops::read_text(&remote, &path).await.unwrap();
+    assert_eq!(t.content, "a\n");
+    let saved = ops::write_text(&remote, &path, "server { }\n", Some(&t.version), None)
+        .await
+        .unwrap();
+    assert_eq!(saved.content, "server { }\n");
+    assert_eq!(
+        fx.fs.stat(&path).await.unwrap().permissions,
+        Some(0o640),
+        "mode kept"
+    );
+    // Someone else changed it on the server meanwhile.
+    fx.conn
+        .exec(&format!("echo theirs > '{path}'"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        ops::write_text(&remote, &path, "mine\n", Some(&saved.version), None).await,
+        Err(SftpError::Changed(_))
+    ));
+    let names: Vec<_> = fx
+        .fs
+        .list(&format!("{dir}/etc/nginx"))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    assert_eq!(names, ["site.conf"], "no temporary file left");
+
+    // Editing through a link (sites-enabled → sites-available) saves the
+    // target and leaves the link a link.
+    let link = format!("{dir}/enabled.conf");
+    fx.conn
+        .exec(&format!("ln -s '{path}' '{link}'"))
+        .await
+        .unwrap();
+    let t = ops::read_text(&remote, &link).await.unwrap();
+    assert_eq!(t.content, "theirs\n");
+    let saved = ops::write_text(&remote, &link, "via link\n", Some(&t.version), None)
+        .await
+        .unwrap();
+    assert_eq!(saved.path, path);
+    assert_eq!(fx.fs.stat(&link).await.unwrap().kind, EntryKind::Symlink);
+    assert_eq!(
+        ops::read_text(&remote, &path).await.unwrap().content,
+        "via link\n"
+    );
+    fx.fs.remove(&dir).await.unwrap();
+}
+
+/// A download cut by a dropped connection continues from the local part.
+#[tokio::test]
+async fn download_resumes_after_connection_drop() {
+    let _g = GATE.write().await;
+    let fx = fx!(());
+    let dir = scratch(&fx, "drop-down").await;
+    let local = tempfile::tempdir().unwrap();
+    let src = local.path().join("src.bin");
+    std::fs::write(&src, data(96 << 20, 21)).unwrap();
+    let q = queue();
+    let up = q
+        .upload(
+            "b1",
+            &fx.fs,
+            &src.display().to_string(),
+            &dir,
+            ConflictPolicy::Overwrite,
+        )
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(
+        wait(&q, &up.id, Duration::from_secs(120)).await.state,
+        TransferState::Done
+    );
+    let back = tempfile::tempdir().unwrap();
+    let t = q
+        .download(
+            "b1",
+            &fx.fs,
+            &format!("{dir}/src.bin"),
+            &back.path().display().to_string(),
             ConflictPolicy::Overwrite,
         )
         .await
@@ -483,12 +768,7 @@ async fn connection_drop_then_retry_on_new_session() {
     );
     let failed = wait(&q, &t.id, Duration::from_secs(45)).await;
     assert_eq!(failed.state, TransferState::Failed, "{failed:?}");
-    assert_eq!(
-        failed.error_code.as_deref(),
-        Some("sftp.disconnected"),
-        "{failed:?}"
-    );
-    // Reconnect (container keeps its host keys and files on restart).
+    assert!(failed.resumed_from > 0, "{failed:?}");
     let mut fresh = None;
     for _ in 0..50 {
         if let Some(f) = fixture().await {
@@ -499,22 +779,14 @@ async fn connection_drop_then_retry_on_new_session() {
     }
     let fresh = fresh.expect("server back");
     q.retry(&t.id, Some(fresh.fs.clone())).unwrap();
-    assert_eq!(
-        wait(&q, &t.id, Duration::from_secs(90)).await.state,
-        TransferState::Done
-    );
-    let names: Vec<_> = fresh
-        .fs
-        .list(&dir)
-        .await
+    let done = wait(&q, &t.id, Duration::from_secs(90)).await;
+    assert_eq!(done.state, TransferState::Done, "{done:?}");
+    assert!(done.resumed_from > 0);
+    assert!(std::fs::read(back.path().join("src.bin")).unwrap() == std::fs::read(&src).unwrap());
+    let names: Vec<_> = std::fs::read_dir(back.path())
         .unwrap()
-        .into_iter()
-        .map(|e| e.name)
+        .map(|e| e.unwrap().file_name())
         .collect();
-    assert_eq!(
-        names,
-        ["payload.bin"],
-        "the interrupted .part was replaced, not left behind"
-    );
+    assert_eq!(names.len(), 1, "no part file left: {names:?}");
     fresh.fs.remove(&dir).await.unwrap();
 }

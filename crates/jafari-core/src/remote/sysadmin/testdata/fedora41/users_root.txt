@@ -1,0 +1,77 @@
+@@jt:passwd
+root:x:0:0:Super User:/root:/bin/bash
+bin:x:1:1:bin:/bin:/usr/sbin/nologin
+daemon:x:2:2:daemon:/sbin:/usr/sbin/nologin
+adm:x:3:4:adm:/var/adm:/usr/sbin/nologin
+lp:x:4:7:lp:/var/spool/lpd:/usr/sbin/nologin
+sync:x:5:0:sync:/sbin:/bin/sync
+shutdown:x:6:0:shutdown:/sbin:/sbin/shutdown
+halt:x:7:0:halt:/sbin:/sbin/halt
+mail:x:8:12:mail:/var/spool/mail:/usr/sbin/nologin
+operator:x:11:0:operator:/root:/usr/sbin/nologin
+games:x:12:100:games:/usr/games:/usr/sbin/nologin
+ftp:x:14:50:FTP User:/var/ftp:/usr/sbin/nologin
+nobody:x:65534:65534:Kernel Overflow User:/:/usr/sbin/nologin
+alice:x:1000:1001:Alice Liddell:/home/alice:/bin/bash
+bob:x:1001:1002::/home/bob:/bin/bash
+@@jt:group
+root:x:0:
+bin:x:1:
+daemon:x:2:
+sys:x:3:
+adm:x:4:
+tty:x:5:
+disk:x:6:
+lp:x:7:
+mem:x:8:
+kmem:x:9:
+wheel:x:10:alice
+cdrom:x:11:
+mail:x:12:
+man:x:15:
+dialout:x:18:
+floppy:x:19:
+games:x:20:
+utmp:x:22:
+tape:x:33:
+kvm:x:36:
+video:x:39:
+ftp:x:50:
+lock:x:54:
+audio:x:63:
+users:x:100:
+input:x:104:
+render:x:105:
+sgx:x:106:
+nobody:x:65534:
+devs:x:1000:alice,bob
+alice:x:1001:
+bob:x:1002:
+@@jt:shells
+/bin/sh
+/bin/bash
+/usr/bin/sh
+/usr/bin/bash
+@@jt:defs
+UID_MIN                  1000
+UID_MAX                 60000
+SYS_UID_MAX               999
+@@jt:who
+@@jt:last
+@@jt:lock
+root L 2024-12-27 0 99999 7 -1
+bin L 2024-12-27 0 99999 7 -1
+daemon L 2024-12-27 0 99999 7 -1
+adm L 2024-12-27 0 99999 7 -1
+lp L 2024-12-27 0 99999 7 -1
+sync L 2024-12-27 0 99999 7 -1
+shutdown L 2024-12-27 0 99999 7 -1
+halt L 2024-12-27 0 99999 7 -1
+mail L 2024-12-27 0 99999 7 -1
+operator L 2024-12-27 0 99999 7 -1
+games L 2024-12-27 0 99999 7 -1
+ftp L 2024-12-27 0 99999 7 -1
+nobody L 2024-12-27 0 99999 7 -1
+alice P 2026-12-08 0 99999 7 -1
+bob L 2026-12-08 0 99999 7 -1
+@@jt:end

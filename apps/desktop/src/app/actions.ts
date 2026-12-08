@@ -14,6 +14,7 @@ import { useSettings } from '../stores/settings';
 import { toast } from '../stores/toasts';
 import { useUi } from '../stores/ui';
 import { useStatusBar } from '../layouts/statusBarStore';
+import { useSidebar } from '../layouts/sidebarStore';
 import { openAbout } from './About';
 import { openAuxWindow } from './auxWindows';
 import { markQuit } from './background';
@@ -247,6 +248,9 @@ export async function runAction(action: AppAction): Promise<void> {
       });
     case 'toggleStatusBar':
       useStatusBar.getState().toggle();
+      return;
+    case 'toggleSidebar':
+      useSidebar.getState().toggle();
       return;
     case 'fontZoom':
       return zoomFont(action.delta);

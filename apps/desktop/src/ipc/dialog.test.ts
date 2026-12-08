@@ -1,7 +1,7 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { describe, expect, it } from 'vitest';
 
-import { ask, confirm, message, openDirectory, openFile, saveFile } from './dialog';
+import { ask, confirm, message, openDirectory, openFile, safeFileName, saveFile } from './dialog';
 import { IpcError } from './errors';
 
 /**
@@ -103,6 +103,21 @@ describe('saveFile', () => {
   it('returns null on cancel', async () => {
     record(null);
     expect(await saveFile()).toBeNull();
+  });
+
+  it('suggests names Windows accepts, paths stay as they are', async () => {
+    expect(safeFileName('*.example.com.pem')).toBe('_.example.com.pem');
+    expect(safeFileName('a:b?c|d"e<f>g.log')).toBe('a_b_c_d_e_f_g.log');
+    expect(safeFileName('con.txt')).toBe('_con.txt');
+    expect(safeFileName('trailing. ')).toBe('trailing');
+    expect(safeFileName('...')).toBe('file');
+    expect(safeFileName('/home/u/x:y.json')).toBe('/home/u/x:y.json');
+    expect(safeFileName('C:\\Users\\u\\out.json')).toBe('C:\\Users\\u\\out.json');
+    const calls = record(null);
+    await saveFile({ defaultPath: 'cert:1.pem' });
+    expect(calls[0]!.args).toEqual({
+      options: { defaultPath: 'cert_1.pem', canCreateDirectories: true },
+    });
   });
 });
 

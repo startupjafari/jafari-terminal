@@ -1,0 +1,61 @@
+{
+    "kind": "Config",
+    "apiVersion": "v1",
+    "preferences": {},
+    "clusters": [
+        {
+            "name": "broken",
+            "cluster": {
+                "server": "https://10.255.255.1:6443",
+                "insecure-skip-tls-verify": true
+            }
+        },
+        {
+            "name": "default",
+            "cluster": {
+                "server": "https://127.0.0.1:6443",
+                "certificate-authority-data": "DATA+OMITTED"
+            }
+        }
+    ],
+    "users": [
+        {
+            "name": "default",
+            "user": {
+                "client-certificate-data": "DATA+OMITTED",
+                "client-key-data": "DATA+OMITTED"
+            }
+        },
+        {
+            "name": "viewer",
+            "user": {
+                "token": "REDACTED"
+            }
+        }
+    ],
+    "contexts": [
+        {
+            "name": "broken",
+            "context": {
+                "cluster": "broken",
+                "user": "viewer"
+            }
+        },
+        {
+            "name": "default",
+            "context": {
+                "cluster": "default",
+                "user": "default"
+            }
+        },
+        {
+            "name": "viewer",
+            "context": {
+                "cluster": "default",
+                "user": "viewer",
+                "namespace": "demo"
+            }
+        }
+    ],
+    "current-context": "viewer"
+}

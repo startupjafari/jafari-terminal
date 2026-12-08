@@ -30,6 +30,10 @@ import { GroupIcon } from '../../components/GroupIcon';
 import { cn } from '../../shared/lib/utils';
 import { dragKind, readGroupDrag, readServerDrag, startGroupDrag, startServerDrag } from './dnd';
 import { dropGroupFor, rowProfile, type SidebarRow, type StatusTone } from './tree';
+// ── s7c: automation nav row ──
+import { Workflow } from 'lucide-react';
+import type { NavTarget } from './tree';
+// ── end s7c ──
 
 /** Selecting with the pointer (or Space) opens what a row stands for; arrows only move. */
 export type SelectHow = 'click' | 'move';
@@ -86,9 +90,12 @@ const TONE: Record<StatusTone, string> = {
   off: 'bg-muted-foreground/50',
 };
 
-const NAV_ICON: Record<'terminals' | 'servers', LucideIcon> = {
+const NAV_ICON: Record<NavTarget, LucideIcon> = {
   terminals: SquareTerminal,
   servers: Network,
+  // ── s7c: automation nav row ──
+  automation: Workflow,
+  // ── end s7c ──
 };
 
 type Drop = { key: string; place: 'into' | 'before' | 'after' };

@@ -86,7 +86,83 @@ pub struct Settings {
     /// Custom shortcuts: action id → chord (`Ctrl+Shift+T`). Missing = default.
     #[ts(type = "Record<string, string>")]
     pub keybindings: std::collections::BTreeMap<String, String>,
+    // ── s7d: monitoring intervals ──
+    /// How often the server tools refresh what they monitor (ТЗ §29).
+    pub monitoring: MonitoringSettings,
+    // ── end s7d ──
+    // ── s7b: smart command visualization ──
+    /// Smart Command Visualization (ТЗ §23, ADR-0031): suggestions to open a
+    /// command's result in its section. Settings saved before it existed get
+    /// the defaults (on, nothing muted).
+    pub smart_viz: SmartVizSettings,
+    // ── end s7b ──
 }
+
+// ── s7d: monitoring intervals ──
+/// Refresh intervals of the server monitors, in seconds, by monitor id
+/// (`overview`, `dockerStats` …). Only what the user changed is stored: a
+/// monitor without an entry uses the default the UI defines for it, so a
+/// better default later reaches everyone who never touched it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct MonitoringSettings {
+    #[ts(type = "Record<string, number>")]
+    pub intervals: std::collections::BTreeMap<String, u32>,
+}
+
+/// Bounds every stored interval must keep (each monitor has tighter ones in the UI).
+pub const MONITOR_INTERVAL_SECS: std::ops::RangeInclusive<u32> = 1..=3600;
+// ── end s7d ──
+
+// ── s7b: smart command visualization ──
+/// Most command kinds the user can mute (more than the app knows of).
+pub const SMART_VIZ_MAX_MUTED: usize = 64;
+
+/// Smart Command Visualization settings (ТЗ §23 «Предусмотреть отключение
+/// визуализации»).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct SmartVizSettings {
+    /// Offer to open a supported command's result in its section.
+    pub enabled: bool,
+    /// Command kinds not to suggest for (`docker.ps`, `files.ls` …), as the
+    /// UI names them; a kind this build does not know is kept as is.
+    pub muted: Vec<String>,
+}
+
+impl Default for SmartVizSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            muted: Vec::new(),
+        }
+    }
+}
+
+impl SmartVizSettings {
+    fn validate(&self) -> StorageResult<()> {
+        if self.muted.len() > SMART_VIZ_MAX_MUTED
+            || self.muted.iter().any(|k| {
+                k.is_empty()
+                    || k.len() > 40
+                    || !k
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c))
+            })
+        {
+            return Err(StorageError::invalid(
+                "smartViz.muted",
+                format!(
+                    "at most {SMART_VIZ_MAX_MUTED} command kinds of [A-Za-z0-9._-], 1..=40 long"
+                ),
+            ));
+        }
+        Ok(())
+    }
+}
+// ── end s7b ──
 
 /// Session logs (spec §2 item 16): off unless the user turns them on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -128,6 +204,12 @@ impl Default for Settings {
             system_notifications: true,
             session_logging: SessionLogSettings::default(),
             keybindings: Default::default(),
+            // ── s7d ──
+            monitoring: MonitoringSettings::default(),
+            // ── end s7d ──
+            // ── s7b ──
+            smart_viz: SmartVizSettings::default(),
+            // ── end s7b ──
         }
     }
 }
@@ -227,12 +309,31 @@ impl Settings {
         {
             return Err(StorageError::invalid("keybindings", "invalid shortcut"));
         }
+        // ── s7d: monitoring intervals ──
+        let m = &self.monitoring.intervals;
+        if m.len() > 32
+            || m.iter().any(|(k, v)| {
+                k.is_empty()
+                    || k.len() > 32
+                    || !k.chars().all(|c| c.is_ascii_alphanumeric())
+                    || !MONITOR_INTERVAL_SECS.contains(v)
+            })
+        {
+            return Err(StorageError::invalid(
+                "monitoring.intervals",
+                "monitor ids of letters and digits, 1..=3600 seconds",
+            ));
+        }
+        // ── end s7d ──
         if t.default_shell.len() > 64 || t.default_shell.chars().any(char::is_control) {
             return Err(StorageError::invalid(
                 "terminal.defaultShell",
                 "invalid shell id",
             ));
         }
+        // ── s7b ──
+        self.smart_viz.validate()?;
+        // ── end s7b ──
         Ok(())
     }
 }
@@ -678,4 +779,95 @@ mod tests {
         assert_eq!(t.renderer, TerminalRenderer::Webgl);
         assert_eq!(t.scrollback, 5_000);
     }
+
+    // ── s7d: monitoring intervals ──
+    #[test]
+    fn monitoring_intervals_default_empty_round_trip_and_are_bounded() {
+        let s = Storage::open_in_memory().unwrap();
+        assert!(s.load_settings().unwrap().monitoring.intervals.is_empty());
+        let mut v = Settings::default();
+        v.monitoring.intervals.insert("dockerStats".into(), 15);
+        assert_eq!(
+            s.save_settings(&v).unwrap().monitoring.intervals["dockerStats"],
+            15
+        );
+        for (k, secs) in [("overview", 0), ("overview", 3601), ("a b", 5), ("", 5)] {
+            let mut bad = v.clone();
+            bad.monitoring.intervals.insert(k.into(), secs);
+            assert!(s.save_settings(&bad).is_err(), "{k:?} = {secs}");
+        }
+        // A stored value out of bounds costs only the intervals.
+        s.conn()
+            .execute(
+                "UPDATE settings SET value = ?1 WHERE key = ?2",
+                params![
+                    r#"{"theme":"light","monitoring":{"intervals":{"overview":0}}}"#,
+                    KEY
+                ],
+            )
+            .unwrap();
+        let loaded = s.load_settings().unwrap();
+        assert_eq!(loaded.theme, Theme::Light);
+        assert!(loaded.monitoring.intervals.is_empty());
+    }
+    // ── end s7d ──
+
+    // ── s7b: smart command visualization ──
+    #[test]
+    fn smart_viz_defaults_round_trip_and_validation() {
+        let s = Storage::open_in_memory().unwrap();
+        let d = Settings::default();
+        assert!(d.smart_viz.enabled, "on by default");
+        assert!(d.smart_viz.muted.is_empty());
+
+        // Settings saved before the group existed: defaults, the rest kept.
+        s.conn()
+            .execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, 0)",
+                params![KEY, r#"{"theme":"light"}"#],
+            )
+            .unwrap();
+        let loaded = s.load_settings().unwrap();
+        assert_eq!(loaded.theme, Theme::Light);
+        assert_eq!(loaded.smart_viz, SmartVizSettings::default());
+
+        let mut ok = Settings::default();
+        ok.smart_viz.enabled = false;
+        ok.smart_viz.muted = vec!["docker.ps".into(), "files.ls".into()];
+        let saved = s.save_settings(&ok).unwrap();
+        assert_eq!(saved.smart_viz, ok.smart_viz);
+        let json = serde_json::to_value(&saved).unwrap();
+        assert_eq!(
+            json["smartViz"]["muted"][1], "files.ls",
+            "camelCase on the wire"
+        );
+
+        for bad_kind in ["", "docker ps", "a;b", &"x".repeat(41)] {
+            let mut bad = Settings::default();
+            bad.smart_viz.muted = vec![bad_kind.to_owned()];
+            assert!(s.save_settings(&bad).is_err(), "{bad_kind:?} rejected");
+        }
+        let mut bad = Settings::default();
+        bad.smart_viz.muted = (0..=SMART_VIZ_MAX_MUTED).map(|i| format!("k{i}")).collect();
+        assert!(s.save_settings(&bad).is_err(), "too many muted kinds");
+
+        // A damaged group does not reset the other settings.
+        s.conn()
+            .execute(
+                "UPDATE settings SET value = ?2 WHERE key = ?1",
+                params![
+                    KEY,
+                    r#"{"theme":"light","smartViz":{"enabled":false,"muted":["a b"]}}"#
+                ],
+            )
+            .unwrap();
+        let salvaged = s.load_settings().unwrap();
+        assert_eq!(salvaged.theme, Theme::Light);
+        assert!(
+            !salvaged.smart_viz.enabled,
+            "the valid field of the group is kept"
+        );
+        assert!(salvaged.smart_viz.muted.is_empty());
+    }
+    // ── end s7b ──
 }

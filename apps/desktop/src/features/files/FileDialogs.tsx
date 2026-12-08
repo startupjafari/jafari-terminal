@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import type { ChmodScope } from '@jafari-terminal/shared-types';
 
 import { Dialog, DialogActions } from '../../components/Dialog';
 import { Field, TextInput } from '../../components/Field';
 import { formatMode, parseMode } from './format';
 import { Checkbox } from '../../shared/ui/checkbox';
+import { Choice } from '../../components/Choice';
 
 export function NameDialog({
   open,
@@ -72,36 +74,50 @@ function NameForm({
 const WHO = ['Владелец', 'Группа', 'Остальные'];
 const WHAT = ['чтение', 'запись', 'выполнение'];
 
+const SCOPES: { value: ChmodScope; label: string }[] = [
+  { value: 'all', label: 'к файлам и папкам' },
+  { value: 'files', label: 'только к файлам' },
+  { value: 'dirs', label: 'только к папкам' },
+];
+
 export function ChmodDialog({
   open,
   name,
   mode,
+  isDir = false,
   onClose,
   onSubmit,
 }: {
   open: boolean;
   name: string;
   mode: number;
+  /** A folder: the mode can also go to what it holds. */
+  isDir?: boolean;
   onClose: () => void;
-  onSubmit: (mode: number) => void;
+  /** `scope` — apply below the folder too (null: this entry only). */
+  onSubmit: (mode: number, scope: ChmodScope | null) => void;
 }) {
   return (
     <Dialog open={open} title={`Права: ${name}`} onClose={onClose} width={420}>
-      {open && <ChmodForm initial={mode} onCancel={onClose} onSubmit={onSubmit} />}
+      {open && <ChmodForm initial={mode} isDir={isDir} onCancel={onClose} onSubmit={onSubmit} />}
     </Dialog>
   );
 }
 
 function ChmodForm({
   initial,
+  isDir,
   onCancel,
   onSubmit,
 }: {
   initial: number;
+  isDir: boolean;
   onCancel: () => void;
-  onSubmit: (m: number) => void;
+  onSubmit: (m: number, scope: ChmodScope | null) => void;
 }) {
   const [text, setText] = useState(initial.toString(8).padStart(3, '0'));
+  const [recursive, setRecursive] = useState(false);
+  const [scope, setScope] = useState<ChmodScope>('dirs');
   const mode = parseMode(text);
   const setBit = (bit: number, on: boolean) => {
     const m = mode ?? 0;
@@ -113,7 +129,7 @@ function ChmodForm({
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (mode !== null) onSubmit(mode);
+        if (mode !== null) onSubmit(mode, isDir && recursive ? scope : null);
       }}
     >
       <Field
@@ -156,6 +172,32 @@ function ChmodForm({
       <p className="font-mono text-xs text-muted-foreground">
         {mode !== null ? formatMode(mode) : '—'}
       </p>
+      {isDir && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <label className="flex items-center gap-2">
+            <Checkbox
+              aria-label="Применить ко вложенным"
+              checked={recursive}
+              onCheckedChange={(c) => setRecursive(c === true)}
+            />
+            Применить ко вложенным
+          </label>
+          {recursive && (
+            <Choice<ChmodScope>
+              label="Что менять внутри папки"
+              size="sm"
+              value={scope}
+              onChange={setScope}
+              options={SCOPES}
+            />
+          )}
+          {recursive && (
+            <p className="w-full text-xs text-muted-foreground">
+              Символьные ссылки не затрагиваются. Режим 755 для файлов делает их исполняемыми.
+            </p>
+          )}
+        </div>
+      )}
       <DialogActions
         primary={{ label: 'Применить', submit: true, disabled: mode === null }}
         cancel={onCancel}

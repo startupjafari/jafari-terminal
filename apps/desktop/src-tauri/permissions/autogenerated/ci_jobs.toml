@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ci-jobs"
+description = "Enables the ci_jobs command without any pre-configured scope."
+commands.allow = ["ci_jobs"]
+
+[[permission]]
+identifier = "deny-ci-jobs"
+description = "Denies the ci_jobs command without any pre-configured scope."
+commands.deny = ["ci_jobs"]

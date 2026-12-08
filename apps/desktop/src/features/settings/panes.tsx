@@ -1,4 +1,7 @@
 import {
+  // ── s7d ──
+  Gauge,
+  // ── end s7d ──
   Keyboard,
   Palette,
   ScrollText,
@@ -27,10 +30,24 @@ import { LogsSection } from './LogsSection';
 import { SecretsSection } from './SecretsSection';
 import { Row, Section, Segments } from './SettingsView';
 import { TerminalSettingsSection, Toggle } from './TerminalSettingsSection';
+// ── s7d ──
+import { MonitoringSettings } from '../server/perf/MonitoringSettings';
+// ── end s7d ──
+// ── s7b: smart visualization ──
+import { SmartVizSettingsSection } from '../smartviz/SmartVizSettings';
+// ── end s7b ──
 
 /** The Settings window's panes, in toolbar / list order. */
 export type SettingsPaneId =
-  'general' | 'appearance' | 'terminal' | 'hotkeys' | 'security' | 'logs';
+  | 'general'
+  | 'appearance'
+  | 'terminal'
+  | 'hotkeys'
+  | 'security'
+  // ── s7d ──
+  | 'monitoring'
+  // ── end s7d ──
+  | 'logs';
 
 export interface SettingsPaneMeta {
   id: SettingsPaneId;
@@ -44,6 +61,9 @@ export const SETTINGS_PANES: readonly SettingsPaneMeta[] = [
   { id: 'terminal', label: 'Терминал', icon: SquareTerminal },
   { id: 'hotkeys', label: 'Клавиши', icon: Keyboard },
   { id: 'security', label: 'Безопасность', icon: ShieldCheck },
+  // ── s7d: server monitoring intervals ──
+  { id: 'monitoring', label: 'Мониторинг', icon: Gauge },
+  // ── end s7d ──
   { id: 'logs', label: 'Журналы', icon: ScrollText },
 ];
 
@@ -174,10 +194,18 @@ export function SettingsPane({ id, settings }: { id: SettingsPaneId; settings: S
       );
     case 'terminal':
       return (
-        <TerminalSettingsSection
-          value={settings.terminal}
-          onChange={(terminal) => apply({ terminal })}
-        />
+        <>
+          <TerminalSettingsSection
+            value={settings.terminal}
+            onChange={(terminal) => apply({ terminal })}
+          />
+          {/* ── s7b ── */}
+          <SmartVizSettingsSection
+            value={settings.smartViz}
+            onChange={(smartViz) => apply({ smartViz })}
+          />
+          {/* ── end s7b ── */}
+        </>
       );
     case 'hotkeys':
       return (
@@ -193,6 +221,12 @@ export function SettingsPane({ id, settings }: { id: SettingsPaneId; settings: S
           <KnownHostsSection />
         </>
       );
+    // ── s7d ──
+    case 'monitoring':
+      return (
+        <MonitoringSettings settings={settings} onChange={(monitoring) => apply({ monitoring })} />
+      );
+    // ── end s7d ──
     case 'logs':
       return (
         <LogsSection

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-users-perms-change"
+description = "Enables the users_perms_change command without any pre-configured scope."
+commands.allow = ["users_perms_change"]
+
+[[permission]]
+identifier = "deny-users-perms-change"
+description = "Denies the users_perms_change command without any pre-configured scope."
+commands.deny = ["users_perms_change"]

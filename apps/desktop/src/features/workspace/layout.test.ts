@@ -23,6 +23,7 @@ import {
   setTabColor,
   splitPane,
   toWorkspaceLayout,
+  setServerView,
   togglePin,
   type LayoutState,
   type Pane,
@@ -182,6 +183,20 @@ describe('workspace persistence', () => {
     expect(toWorkspaceLayout(restored)).toEqual(saved);
     expect(Object.values(restored.panes).every((p) => p.sessionId === null)).toBe(true);
     expect(activePane(restored)?.spec).toEqual({ type: 'ssh', profileId: 'prof-1' });
+  });
+
+  it('keeps the Server Workspace section and mode of a tab, and only when set', () => {
+    let s = addTab(EMPTY, ssh('a'));
+    s = addTab(s, ssh('b'));
+    s = setServerView(s, s.tabs[0]!.id, { section: 'overview' });
+    const saved = toWorkspaceLayout(s);
+    expect(saved.tabs[0]!.server).toEqual({ section: 'overview', mode: 'visual' });
+    // Untouched tabs save exactly as before v0.2 (older builds read them).
+    expect('server' in saved.tabs[1]!).toBe(false);
+    const restored = fromWorkspaceLayout(saved);
+    expect(restored.tabs[0]).toMatchObject({ server: { section: 'overview', mode: 'visual' } });
+    s = setServerView(restored, restored.tabs[0]!.id, { mode: 'classic' });
+    expect(s.tabs[0]).toMatchObject({ server: { section: 'overview', mode: 'classic' } });
   });
 
   it('opening a workspace appends tabs instead of replacing them', () => {

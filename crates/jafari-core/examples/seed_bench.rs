@@ -63,6 +63,7 @@ async fn main() {
                     },
                 },
                 active_pane: 0,
+                server: None,
             })
             .collect();
         let layout = WorkspaceLayout {

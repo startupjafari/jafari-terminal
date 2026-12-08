@@ -7,4 +7,9 @@ export type TransferInfo = { id: string,
 /**
  * Which SFTP browser (remote side) this transfer belongs to.
  */
-browserId: string, direction: Direction, localPath: string, remotePath: string, size: number, transferred: number, state: TransferState, policy: ConflictPolicy, error: string | null, errorCode: string | null, bytesPerSec: number, attempts: number, };
+browserId: string, direction: Direction, localPath: string, remotePath: string, size: number, transferred: number, state: TransferState, policy: ConflictPolicy, error: string | null, errorCode: string | null, bytesPerSec: number, attempts: number, 
+/**
+ * Bytes kept from an interrupted attempt: the current (or next) attempt
+ * continues from here instead of starting over. 0 — from the start.
+ */
+resumedFrom: number, };

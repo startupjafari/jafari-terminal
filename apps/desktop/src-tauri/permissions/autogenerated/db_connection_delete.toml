@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-db-connection-delete"
+description = "Enables the db_connection_delete command without any pre-configured scope."
+commands.allow = ["db_connection_delete"]
+
+[[permission]]
+identifier = "deny-db-connection-delete"
+description = "Denies the db_connection_delete command without any pre-configured scope."
+commands.deny = ["db_connection_delete"]

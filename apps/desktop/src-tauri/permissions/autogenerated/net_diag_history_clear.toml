@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-net-diag-history-clear"
+description = "Enables the net_diag_history_clear command without any pre-configured scope."
+commands.allow = ["net_diag_history_clear"]
+
+[[permission]]
+identifier = "deny-net-diag-history-clear"
+description = "Denies the net_diag_history_clear command without any pre-configured scope."
+commands.deny = ["net_diag_history_clear"]

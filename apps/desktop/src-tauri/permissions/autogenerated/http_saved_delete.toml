@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-http-saved-delete"
+description = "Enables the http_saved_delete command without any pre-configured scope."
+commands.allow = ["http_saved_delete"]
+
+[[permission]]
+identifier = "deny-http-saved-delete"
+description = "Denies the http_saved_delete command without any pre-configured scope."
+commands.deny = ["http_saved_delete"]

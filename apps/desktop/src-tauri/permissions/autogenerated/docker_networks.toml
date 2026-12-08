@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-docker-networks"
+description = "Enables the docker_networks command without any pre-configured scope."
+commands.allow = ["docker_networks"]
+
+[[permission]]
+identifier = "deny-docker-networks"
+description = "Denies the docker_networks command without any pre-configured scope."
+commands.deny = ["docker_networks"]

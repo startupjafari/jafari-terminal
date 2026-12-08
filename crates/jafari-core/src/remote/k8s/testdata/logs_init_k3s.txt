@@ -1,0 +1,3 @@
+Defaulted container "app" out of: app, wait (init)
+Error from server (BadRequest): container "app" in pod "initwait" is waiting to start: PodInitializing
+rc=1

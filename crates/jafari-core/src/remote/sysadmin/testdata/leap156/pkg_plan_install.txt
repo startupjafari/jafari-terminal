@@ -1,0 +1,35 @@
+@@jt:plan
+Loading repository data...
+Warning: Repository 'Update repository of openSUSE Backports' metadata expired since 2026-07-10 11:19:15 UTC.
+Warning: Repository 'Main Update Repository' metadata expired since 2026-10-13 22:33:04 UTC.
+
+    Warning: Repository metadata expired: Check if 'autorefresh' is turned on (zypper lr), otherwise
+    manually refresh the repository (zypper ref). If this does not solve the issue, it could be that
+    you are using a broken mirror or the server has actually discontinued to support the repository.
+
+Reading installed packages...
+Resolving package dependencies...
+
+The following 19 NEW packages are going to be installed:
+  fontconfig libX11-6 libX11-data libXau6 libXpm4 libexpat1 libfontconfig1 libfreetype6 libgd3 libgdbm4 libjbig2 libjpeg8 libpng16-16 libtiff5 libwebp7 libxcb1 libxslt1 nginx perl
+
+19 new packages to install.
+
+Package download size:     9.9 MiB
+
+Package install size change:
+              |      50.1 MiB  required by packages that will be installed
+    50.1 MiB  |  -      0 B    released by packages that will be removed
+
+Backend:  classic_rpmtrans --dry-run
+Continue? [y/n/v/...? shows all options] (y): y
+
+Checking for file conflicts: [...done]
+Warning: 19 packages had to be excluded from file conflicts check because they are not yet downloaded.
+
+    Note: Checking for file conflicts requires not installed packages to be downloaded in advance in
+    order to access their file lists. See option '--download-in-advance / --dry-run --download-only'
+    in the zypper manual page for details.
+
+@@jt:rc 0
+@@jt:end
