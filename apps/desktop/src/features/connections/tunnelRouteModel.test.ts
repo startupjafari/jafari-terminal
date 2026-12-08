@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SshProfile, TunnelProfile } from '@jafari-terminal/shared-types';
 
-import { formatUptime, portConflict, tunnelRoute } from './tunnelRoute';
+import { formatUptime, portConflict, tunnelRoute } from './tunnelRouteModel';
 
 const profile = (id: string, over: Partial<SshProfile> = {}): SshProfile =>
   ({

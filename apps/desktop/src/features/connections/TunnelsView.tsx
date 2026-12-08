@@ -32,7 +32,7 @@ import { privilegedPortHint } from './TunnelDialog';
 // ── st4b: tunnel manager (ТЗ §22) ──
 import { t as tr } from '../../shared/i18n';
 import { TunnelRoute } from './TunnelRoute';
-import { formatUptime } from './tunnelRoute';
+import { formatUptime } from './tunnelRouteModel';
 // ── end st4b ──
 
 export const KIND_LABEL: Record<TunnelType, string> = {

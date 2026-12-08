@@ -3,7 +3,7 @@ import type { SshProfile, TunnelProfile } from '@jafari-terminal/shared-types';
 
 import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
-import { tunnelRoute, type RouteNode } from './tunnelRoute';
+import { tunnelRoute, type RouteNode } from './tunnelRouteModel';
 
 const ICON: Record<RouteNode['role'], typeof Laptop> = {
   here: Laptop,

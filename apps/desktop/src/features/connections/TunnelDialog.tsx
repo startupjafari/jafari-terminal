@@ -13,7 +13,7 @@ import { toast } from '../../stores/toasts';
 // ── st4b: tunnel manager (ТЗ §22) ──
 import { t } from '../../shared/i18n';
 import { useTunnels } from '../../stores/tunnels';
-import { portConflict } from './tunnelRoute';
+import { portConflict } from './tunnelRouteModel';
 // ── end st4b ──
 
 const isLoopback = (h: string) => h === 'localhost' || h === '::1' || /^127\./.test(h);
