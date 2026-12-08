@@ -25,6 +25,7 @@ import { ErrorState } from '../../../shared/ui/error-state';
 import { Input } from '../../../shared/ui/input';
 import { LoadingState } from '../../../shared/ui/loading-state';
 import { SearchInput } from '../../../shared/ui/search-input';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SplitPane } from '../../../shared/ui/split-pane';
 import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
 import {
@@ -164,7 +165,7 @@ export default function LogsSection({ sessionId, tabId, compact }: SectionViewPr
     <div
       role="tablist"
       aria-label={t('logs.tabs')}
-      className="flex h-(--h-toolbar) shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-2"
+      className="flex h-(--h-toolbar) shrink-0 items-center gap-1 overflow-x-auto px-2"
     >
       {list.map((tab) => (
         <TabButton
@@ -202,42 +203,53 @@ export default function LogsSection({ sessionId, tabId, compact }: SectionViewPr
       <EmptyState icon={<ScrollText />} title={t('logs.empty')} description={t('logs.emptyHint')} />
     );
 
+  // The log view: its tabs on top, the lines edge to edge in the panel.
+  const view = (
+    <Panel aria-label={t('ui3.system.logs.view')} toolbar={tabRow} className="flex-1">
+      {main}
+    </Panel>
+  );
+
   if (compact) {
     return (
       <div className="flex h-full min-h-0 flex-1 flex-col bg-background">
-        {tabRow}
-        {main}
+        <PanelLayout>{view}</PanelLayout>
       </div>
     );
   }
 
   return (
-    <SplitPane
-      direction="horizontal"
-      id="server.logs.sources"
-      defaultSize={288}
-      minSize={220}
-      maxSize={480}
-      minOtherSize={360}
-      label={t('logs.sources')}
-      className="h-full min-h-0 flex-1 bg-background"
-      firstClassName="flex flex-col border-r border-border"
-      secondClassName="flex flex-col"
-    >
-      <aside aria-label={t('logs.sources')} className="flex min-h-0 flex-1 flex-col">
-        <Toolbar label={t('logs.sources')}>
-          <span className="truncate text-label">{t('logs.sources')}</span>
-        </Toolbar>
-        <div className="shrink-0 border-b border-border px-3 py-2">
-          <SudoPicker sessionId={sessionId} />
-        </div>
-        {picker}
-      </aside>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {tabRow}
-        {main}
-      </div>
-    </SplitPane>
+    <div className="flex h-full min-h-0 flex-1 flex-col bg-background">
+      <PanelLayout>
+        <SplitPane
+          direction="horizontal"
+          gap
+          id="server.logs.sources"
+          defaultSize={288}
+          minSize={220}
+          maxSize={480}
+          minOtherSize={360}
+          label={t('logs.sources')}
+          className="min-h-0 flex-1"
+          firstClassName="flex flex-col"
+          secondClassName="flex flex-col"
+        >
+          <Panel
+            aria-label={t('logs.sources')}
+            title={t('logs.sources')}
+            toolbar={
+              <div className="px-3 py-2">
+                <SudoPicker sessionId={sessionId} />
+              </div>
+            }
+            className="flex-1"
+          >
+            {picker}
+          </Panel>
+          {view}
+        </SplitPane>
+      </PanelLayout>
+    </div>
   );
 }
 
@@ -589,7 +601,8 @@ function TabView({ tab }: { tab: LogTab }) {
           onClose={() => patch({ selected: null })}
         />
       )}
-      <footer className="flex h-(--h-xs) shrink-0 items-center gap-3 overflow-hidden border-t border-border px-(--pad-x) text-caption whitespace-nowrap text-muted-foreground tabular-nums">
+      {/* The panel's footer row: the counters of this tab. */}
+      <footer className="flex min-h-(--h-md) shrink-0 items-center gap-3 overflow-hidden border-t border-border px-3 text-caption whitespace-nowrap text-muted-foreground tabular-nums">
         <span>{t('logs.count', { shown: shown.length, total: all.length })}</span>
         {tab.buffer.evicted > 0 && <span>{t('logs.evicted', { n: tab.buffer.evicted })}</span>}
         {dropped > 0 && <span className="text-warning">{t('logs.dropped', { n: dropped })}</span>}

@@ -5,6 +5,7 @@ import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
+import { SplitPane } from '../../../shared/ui/split-pane';
 import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
 
 /**
@@ -110,12 +111,53 @@ export function Facts({ rows }: { rows: [string, ReactNode][] }) {
   );
 }
 
-/** A row of counters under a toolbar (`N процессов · M работает`), caption size. */
-export function SummaryBar({ children }: { children: ReactNode }) {
+/** Counters in a panel footer (`N процессов · M работает`): one row, never wraps. */
+export function Counters({ children }: { children: ReactNode }) {
   return (
-    <div className="flex h-(--h-xs) shrink-0 items-center gap-4 overflow-hidden border-b border-border px-(--pad-x) text-caption whitespace-nowrap text-muted-foreground tabular-nums">
+    <div className="flex min-w-0 flex-1 items-center gap-4 overflow-hidden whitespace-nowrap tabular-nums">
       {children}
     </div>
+  );
+}
+
+/**
+ * A table panel and, beside it, the details panel of the selection (ADR-0035 §8): the
+ * details are there only while something is selected — no toggle, no «pick something»
+ * placeholder. The width is remembered under `id`. The tree stays the same whether the
+ * details are shown or not (the second pane and the gutter are only hidden), so the
+ * table keeps its scroll position and state when the selection comes and goes.
+ */
+export function DetailsSplit({
+  id,
+  label,
+  defaultSize,
+  open,
+  children,
+}: {
+  id: string;
+  label: string;
+  defaultSize: number;
+  /** Something is selected: show the details panel. */
+  open: boolean;
+  children: [ReactNode, ReactNode];
+}) {
+  return (
+    <SplitPane
+      direction="horizontal"
+      gap
+      id={id}
+      primary="second"
+      defaultSize={defaultSize}
+      minSize={320}
+      minOtherSize={360}
+      label={label}
+      className={cn('min-h-0 flex-1', !open && '[&>[data-slot=split-pane-divider]]:hidden')}
+      firstClassName="flex flex-col"
+      secondClassName={cn('flex flex-col', !open && 'hidden')}
+    >
+      {children[0]}
+      {open ? children[1] : null}
+    </SplitPane>
   );
 }
 

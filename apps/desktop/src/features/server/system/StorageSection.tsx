@@ -22,19 +22,19 @@ import type {
   StorageUsageEntry,
 } from '@jafari-terminal/shared-types';
 
-import { Button } from '../../../components/Button';
+import { Button, IconButton } from '../../../components/Button';
 import { Choice } from '../../../components/Choice';
 import { DataTable, type DataTableColumn, type RowGroup } from '../../../components/DataTable';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
-import { ChartCard } from '../../../shared/ui/chart-card';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { Input } from '../../../shared/ui/input';
 import { LoadingState } from '../../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
 import { SplitPane } from '../../../shared/ui/split-pane';
 import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
-import { Toolbar, ToolbarActions, ToolbarSpacer } from '../../../shared/ui/toolbar';
+import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
 import { UsageBar } from '../../../shared/ui/usage-bar';
 import { toast } from '../../../stores/toasts';
 import { bytes, DASH, pct, rate } from '../../metrics/format';
@@ -266,39 +266,18 @@ function Overview({ sessionId, compact }: { sessionId: string; compact: boolean 
       />
     );
 
+  const auxToggle = (
+    <label className="flex min-w-0 items-center gap-2 text-caption text-muted-foreground">
+      <ToggleSwitch checked={showAux} onChange={setShowAux} label={t('ui3.system.stor.showAux')} />
+      <span className="truncate">{t('ui3.system.stor.showAux')}</span>
+    </label>
+  );
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar label={t('ui3.system.stor.overviewBar')}>
-        <label className="flex shrink-0 items-center gap-2 text-caption text-muted-foreground">
-          <ToggleSwitch
-            checked={showAux}
-            onChange={setShowAux}
-            label={t('ui3.system.stor.showAux')}
-          />
-          {t('ui3.system.stor.showAux')}
-        </label>
-        {!showAux && hiddenFs + hiddenDev > 0 && (
-          <span className="truncate text-caption text-subtle-foreground">
-            {t('ui3.system.stor.hidden', { fs: hiddenFs, dev: hiddenDev })}
-          </span>
-        )}
-        <ToolbarActions
-          align="end"
-          actions={[
-            {
-              id: 'refresh',
-              label: t('caps.refresh'),
-              icon: <RefreshCw className={cn(loading && 'animate-spin')} />,
-              iconOnly: true,
-              pinned: true,
-              onSelect: refresh,
-            },
-          ]}
-        />
-      </Toolbar>
-      {error && data && <ErrorLine text={error} />}
+    <PanelLayout>
       <SplitPane
         direction="vertical"
+        gap
         id="server.storage.overview"
         defaultSize={260}
         minSize={120}
@@ -308,37 +287,49 @@ function Overview({ sessionId, compact }: { sessionId: string; compact: boolean 
         firstClassName="flex flex-col"
         secondClassName="flex flex-col"
       >
-        <section aria-label={t('stor.filesystems')} className="flex min-h-0 flex-1 flex-col">
-          <PaneTitle>{t('stor.filesystems')}</PaneTitle>
+        <Panel
+          aria-label={t('stor.filesystems')}
+          title={t('stor.filesystems')}
+          description={data ? String(fs.length) : undefined}
+          actions={
+            <>
+              {auxToggle}
+              <IconButton
+                label={t('caps.refresh')}
+                icon={<RefreshCw className={cn(loading && 'animate-spin')} />}
+                onClick={refresh}
+              />
+            </>
+          }
+          footer={
+            !showAux && hiddenFs + hiddenDev > 0 ? (
+              <span className="truncate">
+                {t('ui3.system.stor.hidden', { fs: hiddenFs, dev: hiddenDev })}
+              </span>
+            ) : undefined
+          }
+          className="flex-1"
+        >
+          {error && data && <ErrorLine text={error} />}
           {fsTable}
-        </section>
-        <section aria-label={t('stor.devices')} className="flex min-h-0 flex-1 flex-col">
-          <PaneTitle>
-            {t('stor.devices')}
-            {data?.blockSource === 'partitions' && (
-              <span className="truncate font-normal text-subtle-foreground">
-                {t('stor.noLsblk')}
-              </span>
-            )}
-            {data && data.blockSource !== 'none' && io.length === 0 && (
-              <span className="ml-auto truncate font-normal text-subtle-foreground">
-                {t('stor.ioWait')}
-              </span>
-            )}
-          </PaneTitle>
+        </Panel>
+        <Panel
+          aria-label={t('stor.devices')}
+          title={t('stor.devices')}
+          description={
+            [
+              data?.blockSource === 'partitions' && t('stor.noLsblk'),
+              data && data.blockSource !== 'none' && io.length === 0 && t('stor.ioWait'),
+            ]
+              .filter(Boolean)
+              .join(' · ') || undefined
+          }
+          className="flex-1"
+        >
           {devBody}
-        </section>
+        </Panel>
       </SplitPane>
-    </div>
-  );
-}
-
-/** The caption row over a pane's table. */
-function PaneTitle({ children }: { children: React.ReactNode }) {
-  return (
-    <h4 className="flex h-(--h-xs) shrink-0 items-center gap-3 overflow-hidden bg-card px-(--pad-x) text-caption font-medium whitespace-nowrap text-muted-foreground">
-      {children}
-    </h4>
+    </PanelLayout>
   );
 }
 
@@ -677,33 +668,44 @@ function Analyzer({
   }, []);
   // ── end s7a ──
 
+  const form = (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        analyze(draft);
+      }}
+    >
+      <Toolbar label={t('stor.tab.analyze')} bordered={false}>
+        <Input
+          size="md"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          aria-label={t('stor.path')}
+          className="min-w-32 flex-1 font-mono"
+          spellCheck={false}
+        />
+        <RunButtons
+          running={job.running}
+          canCancel={job.canCancel}
+          onRun={() => analyze(draft)}
+          onCancel={job.cancel}
+          label={t('stor.analyze')}
+        />
+      </Toolbar>
+    </form>
+  );
+  const charts = !!u && u.entries.length > 0;
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          analyze(draft);
-        }}
+    <PanelLayout>
+      <Panel
+        aria-label={t('stor.tab.analyze')}
+        toolbar={form}
+        padded
+        scroll
+        className={charts ? 'max-h-[45%] shrink-0' : 'flex-1'}
+        bodyClassName="gap-3"
       >
-        <Toolbar label={t('stor.tab.analyze')}>
-          <Input
-            size="md"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            aria-label={t('stor.path')}
-            className="min-w-32 flex-1 font-mono"
-            spellCheck={false}
-          />
-          <RunButtons
-            running={job.running}
-            canCancel={job.canCancel}
-            onRun={() => analyze(draft)}
-            onCancel={job.cancel}
-            label={t('stor.analyze')}
-          />
-        </Toolbar>
-      </form>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
         <Note>{t('stor.analyzeNote')}</Note>
         {job.error && <ErrorLine text={job.error} className="rounded-lg border" />}
         {job.running && !u && (
@@ -769,46 +771,56 @@ function Analyzer({
             {/* ── end s7a ── */}
             {u.denied > 0 && <Note tone="warn">{t('stor.denied', { n: u.denied })}</Note>}
             {u.truncated && <Note tone="warn">{t('stor.truncated')}</Note>}
-            {u.entries.length === 0 ? (
+            {u.entries.length === 0 && (
               <EmptyState icon={<Folder />} title={t('stor.emptyDir')} fill={false} />
-            ) : (
-              <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_17rem]">
-                <ChartCard
-                  title={t('stor.biggest')}
-                  bodyClassName="min-h-0"
-                  actions={
-                    <SegmentedTabs
-                      compact
-                      aria-label={t('stor.chartKind')}
-                      value={view}
-                      onChange={setView}
-                      items={[
-                        { value: 'bars', label: t('stor.bars') },
-                        { value: 'treemap', label: t('stor.treemap') },
-                      ]}
-                    />
-                  }
-                >
-                  {view === 'bars' ? (
-                    <UsageBars usage={u} onOpen={(p) => analyze(p)} busy={job.running} />
-                  ) : (
-                    <Treemap usage={u} onOpen={(p) => analyze(p)} />
-                  )}
-                  {u.entriesTotal > u.entries.length && (
-                    <p className="mt-2 text-caption text-muted-foreground">
-                      {t('stor.moreEntries', { n: u.entriesTotal - u.entries.length })}
-                    </p>
-                  )}
-                </ChartCard>
-                <ChartCard title={t('stor.share')} bodyClassName="min-h-0">
-                  <Donut usage={u} />
-                </ChartCard>
-              </div>
             )}
           </div>
         )}
-      </div>
-    </div>
+      </Panel>
+      {u && charts && (
+        <div
+          className={cn(
+            'flex min-h-0 flex-1 flex-col gap-(--panel-gap) xl:flex-row',
+            job.running && 'opacity-60',
+          )}
+        >
+          <Panel
+            title={t('stor.biggest')}
+            actions={
+              <SegmentedTabs
+                compact
+                aria-label={t('stor.chartKind')}
+                value={view}
+                onChange={setView}
+                items={[
+                  { value: 'bars', label: t('stor.bars') },
+                  { value: 'treemap', label: t('stor.treemap') },
+                ]}
+              />
+            }
+            footer={
+              u.entriesTotal > u.entries.length ? (
+                <span className="truncate">
+                  {t('stor.moreEntries', { n: u.entriesTotal - u.entries.length })}
+                </span>
+              ) : undefined
+            }
+            padded
+            scroll
+            className="min-h-48 flex-1"
+          >
+            {view === 'bars' ? (
+              <UsageBars usage={u} onOpen={(p) => analyze(p)} busy={job.running} />
+            ) : (
+              <Treemap usage={u} onOpen={(p) => analyze(p)} />
+            )}
+          </Panel>
+          <Panel title={t('stor.share')} padded scroll className="min-h-48 shrink-0 xl:w-68">
+            <Donut usage={u} />
+          </Panel>
+        </div>
+      )}
+    </PanelLayout>
   );
 }
 
@@ -1047,59 +1059,69 @@ function Finder({
     [],
   );
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          scan();
-        }}
-      >
-        <Toolbar label={t('stor.tab.find')}>
-          <Choice
+  const form = (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        scan();
+      }}
+    >
+      <Toolbar label={t('stor.tab.find')} bordered={false}>
+        <Choice
+          size="md"
+          label={t('stor.scanKind')}
+          value={kind}
+          onChange={(v) => {
+            setKind(v);
+            job.setResult(null);
+          }}
+          options={KINDS.map((k) => ({ value: k, label: t(`stor.scan.${k}` as MessageKey) }))}
+          className="w-52 shrink-0"
+        />
+        {withPath(kind) && (
+          <Input
             size="md"
-            label={t('stor.scanKind')}
-            value={kind}
-            onChange={(v) => {
-              setKind(v);
-              job.setResult(null);
-            }}
-            options={KINDS.map((k) => ({ value: k, label: t(`stor.scan.${k}` as MessageKey) }))}
-            className="w-52 shrink-0"
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+            aria-label={t('stor.path')}
+            className="min-w-32 flex-1 font-mono"
+            spellCheck={false}
           />
-          {withPath(kind) && (
+        )}
+        {kind === 'largeFiles' && (
+          <label className="flex shrink-0 items-center gap-1 text-caption text-muted-foreground">
+            {t('stor.minMb')}
             <Input
               size="md"
-              value={path}
-              onChange={(e) => setPath(e.target.value)}
-              aria-label={t('stor.path')}
-              className="min-w-32 flex-1 font-mono"
-              spellCheck={false}
+              type="number"
+              min={1}
+              value={minMb}
+              onChange={(e) => setMinMb(e.target.value)}
+              className="w-24"
             />
-          )}
-          {kind === 'largeFiles' && (
-            <label className="flex shrink-0 items-center gap-1 text-caption text-muted-foreground">
-              {t('stor.minMb')}
-              <Input
-                size="md"
-                type="number"
-                min={1}
-                value={minMb}
-                onChange={(e) => setMinMb(e.target.value)}
-                className="w-24"
-              />
-            </label>
-          )}
-          <RunButtons
-            running={job.running}
-            canCancel={job.canCancel}
-            onRun={scan}
-            onCancel={job.cancel}
-            label={t('stor.find')}
-          />
-        </Toolbar>
-      </form>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+          </label>
+        )}
+        {!withPath(kind) && <ToolbarSpacer />}
+        <RunButtons
+          running={job.running}
+          canCancel={job.canCancel}
+          onRun={scan}
+          onCancel={job.cancel}
+          label={t('stor.find')}
+        />
+      </Toolbar>
+    </form>
+  );
+
+  return (
+    <PanelLayout>
+      <Panel
+        aria-label={t('stor.tab.find')}
+        toolbar={form}
+        padded
+        className={r ? 'shrink-0' : 'flex-1'}
+        bodyClassName="gap-3"
+      >
         <Note>{t(`stor.scanNote.${kind}` as MessageKey)}</Note>
         {job.error && <ErrorLine text={job.error} className="rounded-lg border" />}
         {job.running && !r && (
@@ -1112,74 +1134,86 @@ function Finder({
             description={t('ui3.system.stor.findIdleHint')}
           />
         )}
-        {r && (
-          <div className="flex min-h-0 flex-1 flex-col gap-2">
-            <div className="flex min-h-(--h-md) flex-wrap items-center gap-3 text-caption text-muted-foreground tabular-nums">
-              <span>
-                {t('stor.foundSummary', {
-                  n: r.count,
-                  size: bytes(r.totalBytes),
-                  ms: r.durationMs,
-                })}
-              </span>
-              {r.count > r.files.length && (
-                <span>{t('stor.foundShown', { n: r.files.length })}</span>
-              )}
-              {r.denied > 0 && (
-                <span className="text-warning">{t('stor.denied', { n: r.denied })}</span>
-              )}
-              <span className="flex-1" />
-              <Button
-                size="sm"
-                variant="danger"
-                icon={<Trash2 size={16} />}
-                disabled={removable.length === 0 || removing}
-                busy={removing}
-                onClick={() => void remove()}
-              >
-                {t('stor.removeSelected', { n: removable.length })}
-              </Button>
-            </div>
-            {selected.length > removable.length && (
-              <Note tone="warn">{t('stor.protectedSkipped')}</Note>
-            )}
-            <DataTable
-              label={t('stor.found')}
-              tableId="server.storage.found"
-              rows={r.files}
-              columns={columns}
-              getRowId={(f) => f.path}
-              selected={selected}
-              onSelectionChange={(sel) => setSelected(sel)}
-              // ── s7a: links ── a found file: its folder in «Файлы», a log in the Log Viewer
-              contextMenu={(rows) => {
-                const f = rows.length === 1 ? rows[0]! : null;
-                if (!f) return [];
-                return [
+      </Panel>
+      {r && (
+        <Panel
+          aria-label={t('stor.found')}
+          title={t('stor.found')}
+          description={t('stor.foundSummary', {
+            n: r.count,
+            size: bytes(r.totalBytes),
+            ms: r.durationMs,
+          })}
+          // The one action here removes files: the danger tone, confirmed by the engine.
+          actions={
+            <Button
+              size="sm"
+              variant="danger"
+              icon={<Trash2 size={16} />}
+              disabled={removable.length === 0 || removing}
+              busy={removing}
+              onClick={() => void remove()}
+            >
+              {t('stor.removeSelected', { n: removable.length })}
+            </Button>
+          }
+          toolbar={
+            selected.length > removable.length ? (
+              <div className="p-2">
+                <Note tone="warn">{t('stor.protectedSkipped')}</Note>
+              </div>
+            ) : undefined
+          }
+          footer={
+            r.count > r.files.length || r.denied > 0 ? (
+              <>
+                {r.count > r.files.length && (
+                  <span>{t('stor.foundShown', { n: r.files.length })}</span>
+                )}
+                {r.denied > 0 && (
+                  <span className="text-warning">{t('stor.denied', { n: r.denied })}</span>
+                )}
+              </>
+            ) : undefined
+          }
+          className="min-h-64 flex-1"
+        >
+          <DataTable
+            label={t('stor.found')}
+            tableId="server.storage.found"
+            rows={r.files}
+            columns={columns}
+            getRowId={(f) => f.path}
+            selected={selected}
+            onSelectionChange={(sel) => setSelected(sel)}
+            // ── s7a: links ── a found file: its folder in «Файлы», a log in the Log Viewer
+            contextMenu={(rows) => {
+              const f = rows.length === 1 ? rows[0]! : null;
+              if (!f) return [];
+              return [
+                linkItem(
+                  tabId,
+                  sessionId,
+                  { section: 'files', path: dirOf(f.path), select: f.path },
+                  t('links.openInFiles'),
+                ),
+                (kind === 'oldLogs' || isLogFile(f.path)) &&
                   linkItem(
                     tabId,
                     sessionId,
-                    { section: 'files', path: dirOf(f.path), select: f.path },
-                    t('links.openInFiles'),
+                    { section: 'logs', source: { type: 'file', path: f.path } },
+                    t('links.openLog'),
                   ),
-                  (kind === 'oldLogs' || isLogFile(f.path)) &&
-                    linkItem(
-                      tabId,
-                      sessionId,
-                      { section: 'logs', source: { type: 'file', path: f.path } },
-                      t('links.openLog'),
-                    ),
-                ];
-              }}
-              // ── end s7a ──
-              defaultSort={{ column: 'size', direction: 'desc' }}
-              empty={<EmptyState icon={<SearchX />} title={t('stor.nothingFound')} />}
-              className="min-h-64 flex-1"
-            />
-          </div>
-        )}
-      </div>
-    </div>
+              ];
+            }}
+            // ── end s7a ──
+            defaultSort={{ column: 'size', direction: 'desc' }}
+            empty={<EmptyState icon={<SearchX />} title={t('stor.nothingFound')} />}
+            className="min-h-0 flex-1"
+          />
+        </Panel>
+      )}
+    </PanelLayout>
   );
 }
 
@@ -1209,29 +1243,41 @@ function DockerUsage({
   const rows = job.result ?? [];
   const columns = useMemo(() => dockerColumns(), []);
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar label={t('stor.tab.docker')}>
-        <HardDrive className="size-(--icon) shrink-0 text-muted-foreground" aria-hidden />
-        <span className="truncate text-body">
-          {caps.docker.serverVersion ? `Docker ${caps.docker.serverVersion}` : 'Docker'}
-        </span>
-        <ToolbarActions
-          align="end"
-          actions={[
-            {
-              id: 'refresh',
-              label: t('caps.refresh'),
-              icon: <RefreshCw className={cn(job.running && 'animate-spin')} />,
-              iconOnly: true,
-              pinned: true,
-              onSelect: load,
-            },
-          ]}
-        />
-      </Toolbar>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+    <PanelLayout>
+      <Panel
+        aria-label={t('stor.tab.docker')}
+        title={
+          <span className="flex min-w-0 items-center gap-2">
+            <HardDrive className="size-(--icon) shrink-0 text-muted-foreground" aria-hidden />
+            <span className="truncate">
+              {caps.docker.serverVersion ? `Docker ${caps.docker.serverVersion}` : 'Docker'}
+            </span>
+          </span>
+        }
+        actions={
+          <>
+            {/* ── s7a: links ── the cleanup itself lives in Docker (with its confirmation) */}
+            <LinkButton
+              tabId={tabId}
+              sessionId={sessionId}
+              label={t('links.dockerCleanup')}
+              intent={{ section: 'docker', tab: 'cleanup' }}
+            />
+            {/* ── end s7a ── */}
+            <IconButton
+              label={t('caps.refresh')}
+              icon={<RefreshCw className={cn(job.running && 'animate-spin')} />}
+              onClick={load}
+            />
+          </>
+        }
+        footer={<span className="truncate">{t('stor.dockerNote')}</span>}
+        className="shrink-0"
+      >
         {!caps.docker.daemon && (
-          <Note tone="warn">{caps.docker.problem ?? t('stor.dockerDown')}</Note>
+          <div className="p-2">
+            <Note tone="warn">{caps.docker.problem ?? t('stor.dockerDown')}</Note>
+          </div>
         )}
         <DataTable
           label={t('stor.tab.docker')}
@@ -1245,21 +1291,10 @@ function DockerUsage({
           empty={
             <EmptyState icon={<Database />} title={t('ui3.system.stor.dockerEmpty')} fill={false} />
           }
-          className="max-h-64 min-h-40 [--dt-bg:var(--background)]"
+          className="max-h-64 min-h-40"
         />
-        <Note>{t('stor.dockerNote')}</Note>
-        {/* ── s7a: links ── the cleanup itself lives in Docker (with its confirmation) */}
-        <div>
-          <LinkButton
-            tabId={tabId}
-            sessionId={sessionId}
-            label={t('links.dockerCleanup')}
-            intent={{ section: 'docker', tab: 'cleanup' }}
-          />
-        </div>
-        {/* ── end s7a ── */}
-      </div>
-    </div>
+      </Panel>
+    </PanelLayout>
   );
 }
 

@@ -4,9 +4,7 @@ import type { ui3SystemRu } from './ui3.system.ru';
 
 export const ui3SystemEn: Record<keyof typeof ui3SystemRu, string> = {
   'ui3.system.copyName': 'Copy name',
-  'ui3.system.svc.pick': 'No service selected',
-  'ui3.system.svc.pickHint':
-    'Pick a service in the list to see its details, dependencies, unit file and journal here.',
+  'ui3.system.svc.actions': 'Service actions',
   'ui3.system.svc.shown': 'Showing {shown} of {total}',
   'ui3.system.proc.copyPid': 'Copy PID',
   'ui3.system.proc.copyCommand': 'Copy command line',
@@ -16,9 +14,6 @@ export const ui3SystemEn: Record<keyof typeof ui3SystemRu, string> = {
   'ui3.system.proc.flat': 'List',
   'ui3.system.proc.actions': 'Actions on the selected processes',
   'ui3.system.proc.every': 'every {s} s',
-  'ui3.system.proc.pick': 'No process selected',
-  'ui3.system.proc.pickHint':
-    'Pick one process to see its working folder, open files and connections here.',
   'ui3.system.proc.elapsed': 'Running for',
   'ui3.system.proc.cpuTime': 'CPU time',
   'ui3.system.stor.group.physical': 'Physical disks',
@@ -37,7 +32,6 @@ export const ui3SystemEn: Record<keyof typeof ui3SystemRu, string> = {
   'ui3.system.stor.class.ram': 'RAM disk',
   'ui3.system.stor.class.rom': 'Optical drive',
   'ui3.system.stor.class.other': 'Other',
-  'ui3.system.stor.overviewBar': 'Disks overview',
   'ui3.system.stor.showAux': 'Auxiliary devices and file systems',
   'ui3.system.stor.hidden': 'Hidden: {fs} file systems, {dev} devices',
   'ui3.system.stor.resize': 'Resize the tables',
@@ -60,4 +54,5 @@ export const ui3SystemEn: Record<keyof typeof ui3SystemRu, string> = {
   'ui3.system.logs.sourceOptions': 'Source options',
   'ui3.system.logs.noMatch': 'Nothing found',
   'ui3.system.logs.noTabs': 'No open logs',
+  'ui3.system.logs.view': 'Log view',
 };
