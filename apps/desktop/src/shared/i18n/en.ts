@@ -36,6 +36,27 @@ import { tunnelsEn } from './en.tunnels';
 // ── ui3-layout ──
 import { ui3LayoutEn } from './ui3.layout.en';
 // ── end ui3-layout ──
+// ── ui3-monitoring ──
+import { ui3MonitoringEn } from './ui3.monitoring.en';
+// ── end ui3-monitoring ──
+// ── ui3-terminal ──
+import { ui3TerminalEn } from './ui3.terminal.en';
+// ── end ui3-terminal ──
+// ── ui3-docker ──
+import { ui3DockerEn } from './ui3.docker.en';
+// ── end ui3-docker ──
+// ── ui3-system ──
+import { ui3SystemEn } from './ui3.system.en';
+// ── end ui3-system ──
+// ── ui3-net ──
+import { ui3NetEn } from './ui3.net.en';
+// ── end ui3-net ──
+// ── ui3-security ──
+import { ui3SecurityEn } from './ui3.security.en';
+// ── end ui3-security ──
+// ── ui3-modules ──
+import { ui3ModulesEn } from './ui3.modules.en';
+// ── end ui3-modules ──
 
 /** English strings: the same keys as `ru.ts` (the compiler checks it). */
 // ── ui3-settings ──
@@ -599,4 +620,25 @@ export const en: Record<MessageKey, string> = {
   // ── ui3-layout ──
   ...ui3LayoutEn,
   // ── end ui3-layout ──
+  // ── ui3-monitoring ──
+  ...ui3MonitoringEn,
+  // ── end ui3-monitoring ──
+  // ── ui3-terminal ──
+  ...ui3TerminalEn,
+  // ── end ui3-terminal ──
+  // ── ui3-docker ──
+  ...ui3DockerEn,
+  // ── end ui3-docker ──
+  // ── ui3-system ──
+  ...ui3SystemEn,
+  // ── end ui3-system ──
+  // ── ui3-net ──
+  ...ui3NetEn,
+  // ── end ui3-net ──
+  // ── ui3-security ──
+  ...ui3SecurityEn,
+  // ── end ui3-security ──
+  // ── ui3-modules ──
+  ...ui3ModulesEn,
+  // ── end ui3-modules ──
 };

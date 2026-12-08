@@ -45,6 +45,27 @@ import { ui3LayoutRu } from './ui3.layout.ru';
 // ── ui3-settings ──
 import { ui3SettingsRu } from './ui3.settings.ru';
 // ── end ui3-settings ──
+// ── ui3-monitoring ──
+import { ui3MonitoringRu } from './ui3.monitoring.ru';
+// ── end ui3-monitoring ──
+// ── ui3-terminal ──
+import { ui3TerminalRu } from './ui3.terminal.ru';
+// ── end ui3-terminal ──
+// ── ui3-docker ──
+import { ui3DockerRu } from './ui3.docker.ru';
+// ── end ui3-docker ──
+// ── ui3-system ──
+import { ui3SystemRu } from './ui3.system.ru';
+// ── end ui3-system ──
+// ── ui3-net ──
+import { ui3NetRu } from './ui3.net.ru';
+// ── end ui3-net ──
+// ── ui3-security ──
+import { ui3SecurityRu } from './ui3.security.ru';
+// ── end ui3-security ──
+// ── ui3-modules ──
+import { ui3ModulesRu } from './ui3.modules.ru';
+// ── end ui3-modules ──
 
 export const ru = {
   // ── st4a: net/http ──
@@ -602,6 +623,27 @@ export const ru = {
   // ── ui3-layout ──
   ...ui3LayoutRu,
   // ── end ui3-layout ──
+  // ── ui3-monitoring ──
+  ...ui3MonitoringRu,
+  // ── end ui3-monitoring ──
+  // ── ui3-terminal ──
+  ...ui3TerminalRu,
+  // ── end ui3-terminal ──
+  // ── ui3-docker ──
+  ...ui3DockerRu,
+  // ── end ui3-docker ──
+  // ── ui3-system ──
+  ...ui3SystemRu,
+  // ── end ui3-system ──
+  // ── ui3-net ──
+  ...ui3NetRu,
+  // ── end ui3-net ──
+  // ── ui3-security ──
+  ...ui3SecurityRu,
+  // ── end ui3-security ──
+  // ── ui3-modules ──
+  ...ui3ModulesRu,
+  // ── end ui3-modules ──
 } as const;
 
 export type MessageKey = keyof typeof ru;
