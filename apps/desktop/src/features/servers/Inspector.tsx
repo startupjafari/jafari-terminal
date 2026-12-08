@@ -1,13 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import {
-  Clock,
-  FolderTree,
-  MoreHorizontal,
-  MousePointerClick,
-  Pencil,
-  Play,
-  Server,
-} from 'lucide-react';
+import { Clock, FolderTree, MoreHorizontal, Pencil, Play, Server } from 'lucide-react';
 import type { SshProfile } from '@jafari-terminal/shared-types';
 
 import { belowElement, showContextMenu, type CtxItem } from '../../app/contextMenu';
@@ -15,7 +7,6 @@ import { Button } from '../../components/Button';
 import { GroupIcon } from '../../components/GroupIcon';
 import { cn } from '../../shared/lib/utils';
 import { Button as KitButton } from '../../shared/ui/button';
-import { EmptyState } from '../../shared/ui/empty-state';
 import { StatusIndicator } from '../../shared/ui/status-indicator';
 import { useGroups } from '../../stores/groups';
 import { useProfiles } from '../../stores/profiles';
@@ -81,17 +72,9 @@ export function Inspector({
         className="-left-(--panel-gap)"
       />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-(--panel-inset)">
-        {selected.length > 1 ? (
-          <Many list={selected} />
-        ) : current ? (
-          <Properties p={current} />
-        ) : (
-          <EmptyState
-            fill={false}
-            icon={<MousePointerClick />}
-            title="Выберите сервер, чтобы увидеть его свойства"
-          />
-        )}
+        {/* Shown only while something is selected (the view decides), so there
+            is always a server or a selection here — no «Выберите …» placeholder. */}
+        {selected.length > 1 ? <Many list={selected} /> : current && <Properties p={current} />}
       </div>
     </aside>
   );

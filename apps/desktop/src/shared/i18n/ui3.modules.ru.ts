@@ -54,4 +54,6 @@ export const ui3ModulesRu = {
   'ui3.modules.db.resizeKeys': 'Ширина списка ключей',
   'ui3.modules.db.resizeCollections': 'Ширина списка коллекций',
   'ui3.modules.db.connToolbar': 'Подключение «{name}»',
+  'ui3.modules.k8s.resizeDetails': 'Высота панели сведений об объекте',
+  'ui3.modules.tunnels.resizeDetails': 'Высота панели сведений о туннеле',
 } as const;

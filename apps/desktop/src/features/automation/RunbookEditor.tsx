@@ -184,7 +184,7 @@ export function RunbookEditor({
           <Button variant="secondary" onClick={onCancel}>
             {t('auto.cancel')}
           </Button>
-          <Button busy={busy} onClick={() => void save()}>
+          <Button variant="primary" busy={busy} onClick={() => void save()}>
             {t('auto.save')}
           </Button>
         </div>

@@ -224,7 +224,6 @@ function TunnelForm({ initial, onDone }: { initial: TunnelProfile | null; onDone
               />
               {localListen && (
                 <Button
-                  size="sm"
                   onClick={async () => {
                     // Shown for local listeners only: port 0 is refused here too.
                     const invalid = bindError(v);

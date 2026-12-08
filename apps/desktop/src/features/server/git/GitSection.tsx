@@ -30,7 +30,7 @@ import { ErrorState } from '../../../shared/ui/error-state';
 import { LoadingState } from '../../../shared/ui/loading-state';
 import { Input } from '../../../shared/ui/input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
-import { SplitPane } from '../../../shared/ui/split-pane';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { Toolbar, ToolbarActions, type ToolbarAction } from '../../../shared/ui/toolbar';
 import { Textarea } from '../../../shared/ui/textarea';
 import { cn } from '../../../shared/lib/utils';
@@ -44,6 +44,7 @@ import { gitApi } from './api';
 import { CiPanel } from './CiPanel';
 import { DiffView } from './DiffView';
 import { describeGitError, reportAction } from './errors';
+import { DetailsSplit } from '../../servers/DetailsSplit';
 // ── s7d ──
 import { cached } from '../perf/cache';
 // ── end s7d ──
@@ -278,11 +279,15 @@ export default function GitSection({ sessionId, tabId, compact }: SectionViewPro
           initial={seed}
         />
       ) : (
-        <EmptyState
-          icon={<GitBranchIcon />}
-          title={searching ? t('git.searching') : t('git.noRepos')}
-          description={searching ? undefined : t('git.noReposHint')}
-        />
+        <PanelLayout>
+          <Panel className="flex-1">
+            <EmptyState
+              icon={<GitBranchIcon />}
+              title={searching ? t('git.searching') : t('git.noRepos')}
+              description={searching ? undefined : t('git.noReposHint')}
+            />
+          </Panel>
+        </PanelLayout>
       )}
     </div>
   );
@@ -363,16 +368,26 @@ function RepoView({
 
   if (!ov && error) {
     return (
-      <ErrorState
-        title={t('git.openFailed')}
-        message={<span className="whitespace-pre-wrap">{error}</span>}
-        onRetry={() => void reload()}
-        retryLabel={t('caps.retry')}
-      />
+      <PanelLayout>
+        <Panel className="flex-1">
+          <ErrorState
+            title={t('git.openFailed')}
+            message={<span className="whitespace-pre-wrap">{error}</span>}
+            onRetry={() => void reload()}
+            retryLabel={t('caps.retry')}
+          />
+        </Panel>
+      </PanelLayout>
     );
   }
   if (!ov) {
-    return <LoadingState variant="block" label={t('git.loading')} />;
+    return (
+      <PanelLayout>
+        <Panel className="flex-1">
+          <LoadingState variant="block" label={t('git.loading')} />
+        </Panel>
+      </PanelLayout>
+    );
   }
 
   const syncActions: ToolbarAction[] = [
@@ -461,7 +476,7 @@ function RepoView({
           aria-label={t('git.tabs')}
         />
       </div>
-      <div className="min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col">
         {tab === 'changes' && (
           <ChangesTab
             sessionId={sessionId}
@@ -571,7 +586,11 @@ function ChangesTab({
 
   const byPath = useMemo(() => new Map(ov.changes.map((c) => [c.path, c])), [ov.changes]);
   const sel = selected.map((p) => byPath.get(p)).filter((c): c is GitChange => !!c);
-  const focus = focused ? byPath.get(focused) : undefined;
+  // The diff follows the selection: the focused file while it is selected,
+  // else the only selected one; nothing selected — no diff pane.
+  const focusPath =
+    focused && selected.includes(focused) ? focused : selected.length === 1 ? selected[0]! : null;
+  const focus = focusPath ? byPath.get(focusPath) : undefined;
   const target: GitDiffTarget | null = !focus
     ? null
     : focus.kind === 'untracked'
@@ -669,118 +688,130 @@ function ChangesTab({
     },
   ];
 
-  return (
-    <SplitPane
-      key={compact ? 'v' : 'h'}
-      direction={compact ? 'vertical' : 'horizontal'}
-      id={compact ? 'git.changes.v' : 'git.changes'}
-      defaultSize={compact ? 280 : 440}
-      minSize={compact ? 160 : 280}
-      minOtherSize={compact ? 120 : 240}
-      label={t('ui3.modules.git.resizeChanges')}
-      className="h-full min-h-0"
-      firstClassName="flex flex-col"
-      secondClassName="flex flex-col"
+  const diffPanel = focus && (
+    <Panel
+      aria-label={t('git.diff')}
+      className="min-h-0 flex-1"
+      title={<span title={focus.path}>{focus.path}</span>}
+      actions={
+        focus.staged && focus.unstaged ? (
+          <label className="flex items-center gap-1.5 text-body">
+            <Checkbox checked={showStaged} onCheckedChange={(v) => setShowStaged(v === true)} />
+            {t('git.showStaged')}
+          </label>
+        ) : undefined
+      }
+      scroll
     >
-      <div className="flex min-h-0 flex-1 flex-col">
-        <Toolbar label={t('ui3.modules.git.changesToolbar')} className="px-2">
-          <ToolbarActions actions={fileActions} />
-        </Toolbar>
-        {ov.changesTruncated && (
-          <p role="status" className="bg-warning/10 px-2 py-1 text-body">
-            {t('git.changesTruncated', { n: ov.changes.length })}
-          </p>
-        )}
-        <div className="min-h-0 flex-1">
-          <DataTable
-            label={t('git.tab.changes')}
-            tableId="git.changes"
-            rows={ov.changes}
-            columns={columns}
-            getRowId={(c) => c.path}
-            selected={selected}
-            focused={focused}
-            onSelectionChange={(s, f) => {
-              setSelected(s);
-              setFocused(f);
-            }}
-            typeahead={(c) => c.path}
-            // ── s7a: links ── a changed file in the editor, «Файлы», a shell there
-            contextMenu={(rows) => {
-              const c = rows.length === 1 ? rows[0]! : null;
-              if (!c) return [];
-              const abs = repo === '/' ? `/${c.path}` : `${repo}/${c.path}`;
-              return [
-                c.kind !== 'deleted' &&
+      {error && (
+        <ErrorState
+          variant="inline"
+          title={t('ui3.modules.git.diffFailed')}
+          message={<span className="whitespace-pre-wrap">{error}</span>}
+          className="m-2"
+        />
+      )}
+      {diff && !error && <DiffView diff={diff} />}
+    </Panel>
+  );
+
+  return (
+    <PanelLayout>
+      <DetailsSplit
+        key={compact ? 'v' : 'h'}
+        direction={compact ? 'vertical' : 'horizontal'}
+        id={compact ? 'git.changes.diff.v' : 'git.changes.diff'}
+        defaultSize={compact ? 240 : 480}
+        minSize={compact ? 120 : 240}
+        minOtherSize={compact ? 160 : 280}
+        label={t('ui3.modules.git.resizeChanges')}
+        details={diffPanel}
+      >
+        <Panel
+          aria-label={t('git.tab.changes')}
+          className="min-h-0 flex-1"
+          toolbar={
+            <Toolbar label={t('ui3.modules.git.changesToolbar')} bordered={false}>
+              <ToolbarActions actions={fileActions} />
+            </Toolbar>
+          }
+        >
+          {ov.changesTruncated && (
+            <p role="status" className="bg-warning/10 px-2 py-1 text-body">
+              {t('git.changesTruncated', { n: ov.changes.length })}
+            </p>
+          )}
+          <div className="min-h-0 flex-1">
+            <DataTable
+              label={t('git.tab.changes')}
+              tableId="git.changes"
+              rows={ov.changes}
+              columns={columns}
+              getRowId={(c) => c.path}
+              selected={selected}
+              focused={focused}
+              onSelectionChange={(s, f) => {
+                setSelected(s);
+                setFocused(f);
+              }}
+              typeahead={(c) => c.path}
+              // ── s7a: links ── a changed file in the editor, «Файлы», a shell there
+              contextMenu={(rows) => {
+                const c = rows.length === 1 ? rows[0]! : null;
+                if (!c) return [];
+                const abs = repo === '/' ? `/${c.path}` : `${repo}/${c.path}`;
+                return [
+                  c.kind !== 'deleted' &&
+                    linkItem(
+                      tabId,
+                      sessionId,
+                      { section: 'editor', path: abs },
+                      t('links.openEditor'),
+                    ),
                   linkItem(
                     tabId,
                     sessionId,
-                    { section: 'editor', path: abs },
-                    t('links.openEditor'),
+                    { section: 'files', path: dirOf(abs), select: abs },
+                    t('links.openInFiles'),
                   ),
-                linkItem(
-                  tabId,
-                  sessionId,
-                  { section: 'files', path: dirOf(abs), select: abs },
-                  t('links.openInFiles'),
-                ),
-                terminalItem(tabId, sessionId, dirOf(abs)),
-              ];
-            }}
-            // ── end s7a ──
-            empty={<EmptyState title={t('git.clean.none')} />}
-          />
-        </div>
-        <div className="flex shrink-0 flex-col gap-1.5 border-t border-border p-2">
-          <Textarea
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder={t('git.messagePlaceholder')}
-            aria-label={t('git.message')}
-            rows={compact ? 2 : 3}
-            spellCheck
-          />
-          <div className="flex items-center gap-2">
-            <label className="flex items-center gap-1.5 text-body">
-              <Checkbox checked={amend} onCheckedChange={(v) => setAmend(v === true)} />
-              {t('git.amend')}
-            </label>
-            <span className="text-caption text-muted-foreground">
-              {t('git.stagedCount', { n: stagedCount })}
-            </span>
-            <Button
-              size="sm"
-              variant="primary"
-              className="ml-auto"
-              disabled={busy || !message.trim() || (stagedCount === 0 && !amend)}
-              onClick={() => void commit()}
-            >
-              {t('git.commit')}
-            </Button>
+                  terminalItem(tabId, sessionId, dirOf(abs)),
+                ];
+              }}
+              // ── end s7a ──
+              empty={<EmptyState title={t('git.clean.none')} />}
+            />
           </div>
-        </div>
-      </div>
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
-        {focus?.staged && focus.unstaged && (
-          <div className="flex h-(--h-toolbar) items-center gap-2 border-b border-border px-2 text-body">
-            <label className="flex items-center gap-1.5">
-              <Checkbox checked={showStaged} onCheckedChange={(v) => setShowStaged(v === true)} />
-              {t('git.showStaged')}
-            </label>
+          <div className="flex shrink-0 flex-col gap-1.5 border-t border-border p-2">
+            <Textarea
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              placeholder={t('git.messagePlaceholder')}
+              aria-label={t('git.message')}
+              rows={compact ? 2 : 3}
+              spellCheck
+            />
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-1.5 text-body">
+                <Checkbox checked={amend} onCheckedChange={(v) => setAmend(v === true)} />
+                {t('git.amend')}
+              </label>
+              <span className="truncate text-caption text-muted-foreground">
+                {t('git.stagedCount', { n: stagedCount })}
+              </span>
+              <Button
+                size="sm"
+                variant="primary"
+                className="ml-auto shrink-0"
+                disabled={busy || !message.trim() || (stagedCount === 0 && !amend)}
+                onClick={() => void commit()}
+              >
+                {t('git.commit')}
+              </Button>
+            </div>
           </div>
-        )}
-        {error && (
-          <ErrorState
-            variant="inline"
-            title={t('ui3.modules.git.diffFailed')}
-            message={<span className="whitespace-pre-wrap">{error}</span>}
-            className="m-2"
-          />
-        )}
-        {!focus && <EmptyState title={t('git.pickFile')} />}
-        {focus && diff && !error && <DiffView diff={diff} />}
-      </div>
-    </SplitPane>
+        </Panel>
+      </DetailsSplit>
+    </PanelLayout>
   );
 }
 
@@ -876,75 +907,98 @@ function HistoryTab({
     [],
   );
 
-  return (
-    <SplitPane
-      key={compact ? 'v' : 'h'}
-      direction={compact ? 'vertical' : 'horizontal'}
-      id={compact ? 'git.history.v' : 'git.history'}
-      defaultSize={compact ? 280 : 520}
-      minSize={compact ? 160 : 280}
-      minOtherSize={compact ? 120 : 240}
-      label={t('ui3.modules.git.resizeHistory')}
-      className="h-full min-h-0"
-      firstClassName="flex flex-col"
-      secondClassName="flex flex-col"
+  const commit = focused ? commits.find((c) => c.oid === focused) : undefined;
+  const diffPanel = focused && (
+    <Panel
+      aria-label={t('git.diff')}
+      className="min-h-0 flex-1"
+      title={<span title={commit?.subject}>{commit?.subject ?? focused.slice(0, 8)}</span>}
+      description={<span className="font-mono">{focused.slice(0, 8)}</span>}
+      scroll
     >
-      <div className="flex min-h-0 flex-1 flex-col">
-        <Toolbar label={t('ui3.modules.git.historyToolbar')} className="px-2 text-body">
-          <label className="flex items-center gap-1.5">
-            <Checkbox
-              checked={all}
-              onCheckedChange={(v) => {
-                setLoading(true);
-                setAll(v === true);
-              }}
-            />
-            {t('git.allBranches')}
-          </label>
-          <span className="ml-auto truncate text-caption text-muted-foreground tabular-nums">
-            {t('git.commitsShown', { n: commits.length })}
-          </span>
-        </Toolbar>
-        <div className="min-h-0 flex-1">
+      {diffError && (
+        <ErrorState
+          variant="inline"
+          title={t('ui3.modules.git.diffFailed')}
+          message={<span className="whitespace-pre-wrap">{diffError}</span>}
+          className="m-2"
+        />
+      )}
+      {diff && !diffError && <DiffView diff={diff} />}
+    </Panel>
+  );
+
+  return (
+    <PanelLayout>
+      <DetailsSplit
+        key={compact ? 'v' : 'h'}
+        direction={compact ? 'vertical' : 'horizontal'}
+        id={compact ? 'git.history.diff.v' : 'git.history.diff'}
+        defaultSize={compact ? 240 : 440}
+        minSize={compact ? 120 : 240}
+        minOtherSize={compact ? 160 : 280}
+        label={t('ui3.modules.git.resizeHistory')}
+        details={diffPanel}
+      >
+        <Panel
+          aria-label={t('git.tab.history')}
+          className="min-h-0 flex-1"
+          toolbar={
+            <Toolbar
+              label={t('ui3.modules.git.historyToolbar')}
+              bordered={false}
+              className="text-body"
+            >
+              <label className="flex items-center gap-1.5">
+                <Checkbox
+                  checked={all}
+                  onCheckedChange={(v) => {
+                    setLoading(true);
+                    setAll(v === true);
+                  }}
+                />
+                {t('git.allBranches')}
+              </label>
+              <span className="ml-auto truncate text-caption text-muted-foreground tabular-nums">
+                {t('git.commitsShown', { n: commits.length })}
+              </span>
+            </Toolbar>
+          }
+          footer={
+            more ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="mx-auto"
+                busy={loading}
+                onClick={() => void load(commits.length)}
+              >
+                {t('git.loadMore')}
+              </Button>
+            ) : undefined
+          }
+        >
           <DataTable
             label={t('git.tab.history')}
             tableId="git.history"
+            className="min-h-0 flex-1"
             rows={commits}
             columns={columns}
             getRowId={(c) => c.oid}
             focused={focused}
             selected={focused ? [focused] : []}
-            onSelectionChange={(_s, f) => setFocused(f)}
+            // One commit at a time; Ctrl+click on it clears the selection (and the diff).
+            onSelectionChange={(sel, f) =>
+              setFocused(sel.length === 0 ? null : f && sel.includes(f) ? f : sel[0]!)
+            }
             loading={loading}
             error={error}
             onRetry={() => void load(0)}
             empty={<EmptyState title={t('git.noCommits')} />}
           />
-        </div>
-        {more && (
-          <Button
-            size="sm"
-            variant="ghost"
-            busy={loading}
-            onClick={() => void load(commits.length)}
-          >
-            {t('git.loadMore')}
-          </Button>
-        )}
-      </div>
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
-        {diffError && (
-          <ErrorState
-            variant="inline"
-            title={t('ui3.modules.git.diffFailed')}
-            message={<span className="whitespace-pre-wrap">{diffError}</span>}
-            className="m-2"
-          />
-        )}
-        {!focused && <EmptyState title={t('git.pickCommit')} />}
-        {focused && diff && !diffError && <DiffView diff={diff} />}
-      </div>
-    </SplitPane>
+        </Panel>
+      </DetailsSplit>
+    </PanelLayout>
   );
 }
 
@@ -1044,6 +1098,8 @@ function BranchesTab({
     {
       id: 'checkout',
       label: t('git.checkout'),
+      variant: 'primary',
+      pinned: true,
       disabled: busy || !branch || branch.current,
       onSelect: checkout,
     },
@@ -1060,38 +1116,44 @@ function BranchesTab({
   ];
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <Toolbar label={t('ui3.modules.git.branchesToolbar')} className="px-2">
-        <ToolbarActions actions={branchActions} className="min-w-(--h-md)" />
-        <form
-          onSubmit={(e) => void create(e)}
-          className="ml-auto flex min-w-0 shrink items-center gap-1"
-        >
-          <Input
-            size="sm"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={t('git.newBranch')}
-            aria-label={t('git.newBranch')}
-            className="w-48 min-w-24 shrink"
-            spellCheck={false}
-          />
-          <label className="flex shrink-0 items-center gap-1 text-body">
-            <Checkbox checked={switchTo} onCheckedChange={(v) => setSwitchTo(v === true)} />
-            {t('git.switchToIt')}
-          </label>
-          <Button
-            size="sm"
-            type="submit"
-            icon={<Plus className="size-(--icon)" />}
-            disabled={busy || !name.trim()}
-          >
-            {t('git.create')}
-          </Button>
-        </form>
-      </Toolbar>
-      <div className="flex min-h-0 flex-1 flex-col">
+    <PanelLayout>
+      <Panel
+        aria-label={t('git.tab.branches')}
+        className="min-h-0 flex-1"
+        toolbar={
+          <Toolbar label={t('ui3.modules.git.branchesToolbar')} bordered={false}>
+            <ToolbarActions actions={branchActions} className="min-w-(--h-md)" />
+            <form
+              onSubmit={(e) => void create(e)}
+              className="ml-auto flex min-w-0 shrink items-center gap-1"
+            >
+              <Input
+                size="sm"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={t('git.newBranch')}
+                aria-label={t('git.newBranch')}
+                className="w-48 min-w-24 shrink"
+                spellCheck={false}
+              />
+              <label className="flex shrink-0 items-center gap-1 text-body">
+                <Checkbox checked={switchTo} onCheckedChange={(v) => setSwitchTo(v === true)} />
+                {t('git.switchToIt')}
+              </label>
+              <Button
+                size="sm"
+                type="submit"
+                icon={<Plus className="size-(--icon)" />}
+                disabled={busy || !name.trim()}
+              >
+                {t('git.create')}
+              </Button>
+            </form>
+          </Toolbar>
+        }
+      >
         <DataTable
+          className="min-h-0 flex-1"
           label={t('git.tab.branches')}
           tableId="git.branches"
           rows={ov.branches}
@@ -1104,8 +1166,8 @@ function BranchesTab({
           typeahead={(b) => b.name}
           empty={<EmptyState title={t('git.noBranches')} />}
         />
-      </div>
-    </div>
+      </Panel>
+    </PanelLayout>
   );
 }
 
@@ -1195,48 +1257,61 @@ function StashTab({
   ];
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <form onSubmit={(e) => void push(e)}>
-        <Toolbar label={t('ui3.modules.git.stashToolbar')} className="px-2">
-          <Input
-            size="sm"
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder={t('git.stashMessage')}
-            aria-label={t('git.stashMessage')}
-            className="w-64 min-w-24 shrink"
-          />
-          <label className="flex shrink-0 items-center gap-1 text-body">
-            <Checkbox checked={untracked} onCheckedChange={(v) => setUntracked(v === true)} />
-            {t('git.stashUntracked')}
-          </label>
-          <Button size="sm" type="submit" disabled={busy} className="shrink-0">
-            {t('git.stashPush')}
-          </Button>
-        </Toolbar>
-      </form>
-      <DataTable
-        label={t('git.tab.stash')}
-        tableId="git.stash"
-        rows={stashes}
-        columns={columns}
-        getRowId={(st) => String(st.index)}
-        typeahead={(st) => st.message}
-        onActivate={(rows) => rows[0] && stashAct('apply', rows[0])}
-        contextMenu={(rows) => {
-          const st = rows[0];
-          if (!st || busy) return [];
-          return [
-            { label: t('git.stashApply'), action: () => stashAct('apply', st) },
-            { label: t('git.stashPop'), action: () => stashAct('pop', st) },
-            'separator',
-            { label: t('git.stashDrop'), action: () => stashAct('drop', st) },
-          ];
-        }}
-        empty={<EmptyState title={t('git.noStash')} />}
+    <PanelLayout>
+      <Panel
+        aria-label={t('git.tab.stash')}
         className="min-h-0 flex-1"
-      />
-    </div>
+        toolbar={
+          <form onSubmit={(e) => void push(e)}>
+            <Toolbar label={t('ui3.modules.git.stashToolbar')} bordered={false}>
+              <Input
+                size="sm"
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder={t('git.stashMessage')}
+                aria-label={t('git.stashMessage')}
+                className="w-64 min-w-24 shrink"
+              />
+              <label className="flex shrink-0 items-center gap-1 text-body">
+                <Checkbox checked={untracked} onCheckedChange={(v) => setUntracked(v === true)} />
+                {t('git.stashUntracked')}
+              </label>
+              <Button
+                size="sm"
+                variant="primary"
+                type="submit"
+                disabled={busy}
+                className="shrink-0"
+              >
+                {t('git.stashPush')}
+              </Button>
+            </Toolbar>
+          </form>
+        }
+      >
+        <DataTable
+          label={t('git.tab.stash')}
+          tableId="git.stash"
+          rows={stashes}
+          columns={columns}
+          getRowId={(st) => String(st.index)}
+          typeahead={(st) => st.message}
+          onActivate={(rows) => rows[0] && stashAct('apply', rows[0])}
+          contextMenu={(rows) => {
+            const st = rows[0];
+            if (!st || busy) return [];
+            return [
+              { label: t('git.stashApply'), action: () => stashAct('apply', st) },
+              { label: t('git.stashPop'), action: () => stashAct('pop', st) },
+              'separator',
+              { label: t('git.stashDrop'), action: () => stashAct('drop', st) },
+            ];
+          }}
+          empty={<EmptyState title={t('git.noStash')} />}
+          className="min-h-0 flex-1"
+        />
+      </Panel>
+    </PanelLayout>
   );
 }
 
@@ -1276,20 +1351,23 @@ const REMOTE_COLUMNS: DataTableColumn<GitOverview['remotes'][number]>[] = [
 
 function RemotesTab({ ov }: { ov: GitOverview }) {
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <DataTable
-        label={t('git.tab.remotes')}
-        tableId="git.remotes"
-        rows={ov.remotes}
-        columns={REMOTE_COLUMNS}
-        getRowId={(r) => r.name}
-        empty={<EmptyState title={t('git.noRemotes')} />}
+    <PanelLayout>
+      <Panel
+        aria-label={t('git.tab.remotes')}
         className="min-h-0 flex-1"
-      />
-      <p className="shrink-0 border-t border-border px-(--pad-x) py-2 text-caption text-muted-foreground">
-        {t('git.remotesHint')}
-      </p>
-    </div>
+        footer={t('git.remotesHint')}
+      >
+        <DataTable
+          label={t('git.tab.remotes')}
+          tableId="git.remotes"
+          rows={ov.remotes}
+          columns={REMOTE_COLUMNS}
+          getRowId={(r) => r.name}
+          empty={<EmptyState title={t('git.noRemotes')} />}
+          className="min-h-0 flex-1"
+        />
+      </Panel>
+    </PanelLayout>
   );
 }
 
@@ -1322,9 +1400,8 @@ function CiTab({
     });
   };
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-auto">
-      <section className="border-b border-border p-3">
-        <h3 className="mb-1 text-heading">{t('git.ciFiles')}</h3>
+    <PanelLayout className="overflow-y-auto">
+      <Panel title={t('git.ciFiles')} padded className="shrink-0">
         {ov.ci.length === 0 ? (
           <p className="text-body text-muted-foreground">{t('git.noCiFiles')}</p>
         ) : (
@@ -1340,8 +1417,8 @@ function CiTab({
             ))}
           </ul>
         )}
-      </section>
+      </Panel>
       <CiPanel sessionId={sessionId} repo={repo} ov={ov} />
-    </div>
+    </PanelLayout>
   );
 }

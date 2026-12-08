@@ -21,7 +21,7 @@ import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { LoadingState } from '../../../shared/ui/loading-state';
 import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
-import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
+import { Panel } from '../../../shared/ui/panel';
 import { cn } from '../../../shared/lib/utils';
 import { toast } from '../../../stores/toasts';
 import { ciApi } from './api';
@@ -110,15 +110,21 @@ export function CiPanel({
 
   if (error)
     return (
-      <ErrorState
-        variant="inline"
-        title={t('ui3.modules.git.ciFailed')}
-        message={<span className="whitespace-pre-wrap">{error}</span>}
-        onRetry={() => void load()}
-        className="m-3"
-      />
+      <Panel padded className="shrink-0">
+        <ErrorState
+          variant="inline"
+          title={t('ui3.modules.git.ciFailed')}
+          message={<span className="whitespace-pre-wrap">{error}</span>}
+          onRetry={() => void load()}
+        />
+      </Panel>
     );
-  if (!settings) return <LoadingState label={t('git.loading')} className="p-3" />;
+  if (!settings)
+    return (
+      <Panel padded className="shrink-0">
+        <LoadingState label={t('git.loading')} />
+      </Panel>
+    );
 
   if (!settings.config || editing) {
     return (
@@ -200,62 +206,64 @@ function CiForm({
   };
 
   return (
-    <form onSubmit={(e) => void save(e)} className="flex max-w-xl flex-col gap-3 p-3">
-      <h3 className="text-heading">{t('ci.setup')}</h3>
-      <p className="text-caption text-muted-foreground">{t('ci.setupHint')}</p>
-      <Field label={t('ci.provider')}>
-        {(id) => <Choice id={id} value={provider} onChange={changeProvider} options={PROVIDERS} />}
-      </Field>
-      <Field label={t('ci.baseUrl')} hint={t(`ci.baseUrlHint.${provider}` as MessageKey)}>
-        {(id) => (
-          <TextInput
-            id={id}
-            value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
-            spellCheck={false}
-          />
-        )}
-      </Field>
-      <Field label={t('ci.project')} hint={t(`ci.projectHint.${provider}` as MessageKey)}>
-        {(id) => (
-          <TextInput
-            id={id}
-            value={project}
-            onChange={(e) => setProject(e.target.value)}
-            spellCheck={false}
-          />
-        )}
-      </Field>
-      <Field
-        label={t('ci.token')}
-        hint={existing ? t('ci.tokenKeep') : t(`ci.tokenHint.${provider}` as MessageKey)}
-      >
-        {(id) => (
-          <TextInput
-            id={id}
-            type="password"
-            autoComplete="off"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-          />
-        )}
-      </Field>
-      <div className="flex gap-2">
-        <Button
-          type="submit"
-          variant="primary"
-          busy={busy}
-          disabled={!project.trim() || !baseUrl.trim()}
+    <Panel title={t('ci.setup')} description={t('ci.setupHint')} padded className="shrink-0">
+      <form onSubmit={(e) => void save(e)} className="flex max-w-xl flex-col gap-3">
+        <Field label={t('ci.provider')}>
+          {(id) => (
+            <Choice id={id} value={provider} onChange={changeProvider} options={PROVIDERS} />
+          )}
+        </Field>
+        <Field label={t('ci.baseUrl')} hint={t(`ci.baseUrlHint.${provider}` as MessageKey)}>
+          {(id) => (
+            <TextInput
+              id={id}
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              spellCheck={false}
+            />
+          )}
+        </Field>
+        <Field label={t('ci.project')} hint={t(`ci.projectHint.${provider}` as MessageKey)}>
+          {(id) => (
+            <TextInput
+              id={id}
+              value={project}
+              onChange={(e) => setProject(e.target.value)}
+              spellCheck={false}
+            />
+          )}
+        </Field>
+        <Field
+          label={t('ci.token')}
+          hint={existing ? t('ci.tokenKeep') : t(`ci.tokenHint.${provider}` as MessageKey)}
         >
-          {t('ci.save')}
-        </Button>
-        {onCancel && (
-          <Button type="button" onClick={onCancel}>
-            {t('confirm.cancel')}
+          {(id) => (
+            <TextInput
+              id={id}
+              type="password"
+              autoComplete="off"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+            />
+          )}
+        </Field>
+        <div className="flex gap-2">
+          <Button
+            type="submit"
+            variant="primary"
+            busy={busy}
+            disabled={!project.trim() || !baseUrl.trim()}
+          >
+            {t('ci.save')}
           </Button>
-        )}
-      </div>
-    </form>
+          {onCancel && (
+            <Button type="button" onClick={onCancel}>
+              {t('confirm.cancel')}
+            </Button>
+          )}
+        </div>
+      </form>
+    </Panel>
   );
 }
 
@@ -356,37 +364,41 @@ function Pipelines({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar label={t('ui3.modules.git.ciToolbar')} className="text-body">
-        <span className="shrink-0 font-medium">
-          {PROVIDERS.find((p) => p.value === config.provider)?.label}
-        </span>
-        <span className="min-w-0 truncate text-muted-foreground">
-          {config.project} · {config.baseUrl}
-        </span>
-        {!config.hasToken && (
-          <Badge variant="secondary" className="shrink-0">
-            {t('ci.noToken')}
-          </Badge>
-        )}
-        <ToolbarSpacer />
-        <IconButton
-          label={t('caps.refresh')}
-          icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
-          onClick={() => void load()}
-        />
-        <IconButton
-          label={t('ci.edit')}
-          icon={<Settings2 className="size-(--icon)" />}
-          onClick={onEdit}
-        />
-        <IconButton
-          label={t('ci.remove')}
-          icon={<Trash2 className="size-(--icon)" />}
-          onClick={() => void remove()}
-        />
-      </Toolbar>
-      <div className="flex h-64 shrink-0 flex-col border-b border-border">
+    <>
+      <Panel
+        aria-label={t('ci.pipelines')}
+        className="h-80 shrink-0"
+        title={PROVIDERS.find((p) => p.value === config.provider)?.label}
+        description={
+          <>
+            {config.project} · {config.baseUrl}
+            {!config.hasToken && (
+              <Badge variant="secondary" className="ml-2">
+                {t('ci.noToken')}
+              </Badge>
+            )}
+          </>
+        }
+        actions={
+          <>
+            <IconButton
+              label={t('caps.refresh')}
+              icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
+              onClick={() => void load()}
+            />
+            <IconButton
+              label={t('ci.edit')}
+              icon={<Settings2 className="size-(--icon)" />}
+              onClick={onEdit}
+            />
+            <IconButton
+              label={t('ci.remove')}
+              icon={<Trash2 className="size-(--icon)" />}
+              onClick={() => void remove()}
+            />
+          </>
+        }
+      >
         <DataTable
           label={t('ci.pipelines')}
           tableId="ci.pipelines"
@@ -395,14 +407,17 @@ function Pipelines({
           getRowId={(p) => p.id}
           selected={pipeline ? [pipeline] : []}
           focused={pipeline}
-          onSelectionChange={(_s, f) => setPipeline(f)}
+          // The jobs follow the selection; Ctrl+click clears it (and them).
+          onSelectionChange={(sel, f) =>
+            setPipeline(sel.length === 0 ? null : f && sel.includes(f) ? f : sel[0]!)
+          }
           loading={loading}
           error={error}
           onRetry={() => void load()}
           empty={<EmptyState title={t('ci.noPipelines')} />}
           className="min-h-0 flex-1"
         />
-      </div>
+      </Panel>
       {pipeline && (
         <Jobs
           key={pipeline}
@@ -412,7 +427,7 @@ function Pipelines({
           provider={config.provider}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -463,7 +478,13 @@ function Jobs({
   const jenkins = provider === 'jenkins';
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
+    <Panel
+      aria-label={t('ci.jobs')}
+      title={t('ci.jobs')}
+      padded
+      className="shrink-0"
+      bodyClassName="gap-2"
+    >
       {error && (
         <ErrorState
           variant="inline"
@@ -532,6 +553,6 @@ function Jobs({
           </pre>
         </div>
       )}
-    </div>
+    </Panel>
   );
 }

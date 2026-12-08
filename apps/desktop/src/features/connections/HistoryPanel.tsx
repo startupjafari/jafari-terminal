@@ -13,6 +13,7 @@ import { toast } from '../../stores/toasts';
 import { connectProfile } from '../palette/CommandPalette';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { LoadingState } from '../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../shared/ui/panel';
 import { StatusIndicator, type Status } from '../../shared/ui/status-indicator';
 
 const fail = (e: unknown) => toast.error(describeError(e));
@@ -181,6 +182,7 @@ export function HistoryPanel() {
               Обновить
             </Button>
             <Button
+              variant="danger"
               icon={<Trash2 className="size-(--icon)" />}
               disabled={!rows?.length}
               onClick={() => void clearHistory()}
@@ -190,19 +192,19 @@ export function HistoryPanel() {
           </>
         }
       />
-      <div className="flex min-h-0 flex-1 flex-col p-(--content-pad)">
-        {rows === null ? (
-          <LoadingState variant="rows" />
-        ) : rows.length === 0 ? (
-          <EmptyState
-            icon={<History />}
-            title="История пуста"
-            description="Здесь появятся подключения: к чему, когда и чем закончилось."
-          />
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-card ring-1 ring-border">
+      <PanelLayout>
+        <Panel aria-label="История подключений" className="min-h-0 flex-1">
+          {rows === null ? (
+            <LoadingState variant="rows" />
+          ) : rows.length === 0 ? (
+            <EmptyState
+              icon={<History />}
+              title="История пуста"
+              description="Здесь появятся подключения: к чему, когда и чем закончилось."
+            />
+          ) : (
             <DataTable
-              className="min-h-0 flex-1 [--dt-bg:var(--card)]"
+              className="min-h-0 flex-1"
               label="История подключений"
               tableId="history"
               rows={rows}
@@ -222,9 +224,9 @@ export function HistoryPanel() {
                 ];
               }}
             />
-          </div>
-        )}
-      </div>
+          )}
+        </Panel>
+      </PanelLayout>
     </>
   );
 }

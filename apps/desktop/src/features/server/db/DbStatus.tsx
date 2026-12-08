@@ -8,6 +8,8 @@ import { Checkbox } from '../../../shared/ui/checkbox';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { LoadingState } from '../../../shared/ui/loading-state';
 import { cn } from '../../../shared/lib/utils';
+import { Panel } from '../../../shared/ui/panel';
+import { Toolbar } from '../../../shared/ui/toolbar';
 import { dbApi } from './api';
 import { describeDbError } from './errors';
 import { ResultTable } from './ResultTable';
@@ -59,19 +61,24 @@ export function ActivityView({ sessionId, conn }: { sessionId: string; conn: DbC
   // ── end s7d ──
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-(--h-toolbar) shrink-0 items-center gap-2 border-b border-border px-(--pad-x) text-body">
-        <label className="flex items-center gap-1.5">
-          <Checkbox checked={live} onCheckedChange={(v) => setLive(v === true)} />
-          {t('db.autoRefresh')}
-        </label>
-        <IconButton
-          className="ml-auto"
-          label={t('caps.refresh')}
-          icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
-          onClick={() => void load()}
-        />
-      </div>
+    <Panel
+      aria-label={t('db.tab.activity')}
+      className="min-h-0 flex-1"
+      toolbar={
+        <Toolbar label={t('db.tab.activity')} bordered={false} className="text-body">
+          <label className="flex items-center gap-1.5">
+            <Checkbox checked={live} onCheckedChange={(v) => setLive(v === true)} />
+            {t('db.autoRefresh')}
+          </label>
+          <IconButton
+            className="ml-auto"
+            label={t('caps.refresh')}
+            icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
+            onClick={() => void load()}
+          />
+        </Toolbar>
+      }
+    >
       {error && (
         <ErrorState
           variant="inline"
@@ -87,7 +94,7 @@ export function ActivityView({ sessionId, conn }: { sessionId: string; conn: DbC
           <ResultTable rs={rs} label={t('db.tab.activity')} exportName="activity" />
         </div>
       )}
-    </div>
+    </Panel>
   );
 }
 
@@ -122,16 +129,23 @@ export function DiagnosticsView({ sessionId, conn }: { sessionId: string; conn: 
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-(--h-toolbar) shrink-0 items-center gap-2 border-b border-border px-(--pad-x) text-body">
-        <span className="text-caption text-muted-foreground">{t('db.diagHint')}</span>
-        <IconButton
-          className="ml-auto"
-          label={t('caps.refresh')}
-          icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
-          onClick={() => void load()}
-        />
-      </div>
+    <Panel
+      aria-label={t('db.tab.diagnostics')}
+      className="min-h-0 flex-1"
+      toolbar={
+        <Toolbar label={t('db.tab.diagnostics')} bordered={false} className="text-body">
+          <span className="min-w-0 truncate text-caption text-muted-foreground">
+            {t('db.diagHint')}
+          </span>
+          <IconButton
+            className="ml-auto"
+            label={t('caps.refresh')}
+            icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
+            onClick={() => void load()}
+          />
+        </Toolbar>
+      }
+    >
       {error && (
         <ErrorState
           variant="inline"
@@ -169,6 +183,6 @@ export function DiagnosticsView({ sessionId, conn }: { sessionId: string; conn: 
           </section>
         ))}
       </div>
-    </div>
+    </Panel>
   );
 }
