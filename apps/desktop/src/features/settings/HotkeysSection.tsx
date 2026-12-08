@@ -13,6 +13,7 @@ import {
   validateChord,
   type ActionDef,
 } from '../../app/shortcuts';
+import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { takeHotkeysReveal, useShortcuts } from '../shortcuts/store';
 import { normSearch, SearchField } from './controls';
@@ -294,7 +295,7 @@ function HotkeyRow({
             Изменить
           </Button>
           <IconButton
-            label={`Убрать сочетание: ${a.label}`}
+            label={t('settings.hotkeys.unbind', { action: a.label })}
             icon={<Eraser size={16} />}
             disabled={chords.length === 0}
             onClick={() => onAssign(null)}
