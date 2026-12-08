@@ -25,9 +25,10 @@ const FOUND_MS = 1600;
 
 /**
  * The Settings window's content: the one scroll container (vertical only;
- * nothing in a pane is wider than it), the pane's header — its 22 px title,
- * what it is for, «Сбросить раздел» — and its groups, the window's full width
- * with the same margin on both sides.
+ * nothing in a pane is wider than it), the pane's header — its title (the
+ * `title` role), what it is for, «Сбросить раздел» — and its groups, the
+ * window's full width with the same margin on both sides (24 px; 16 px in a
+ * narrow window).
  */
 export const SettingsContent = forwardRef<
   HTMLDivElement,
@@ -44,7 +45,7 @@ export const SettingsContent = forwardRef<
       tabIndex={-1}
       className="@container/content min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto focus:outline-none"
     >
-      <div className="flex w-full min-w-0 flex-col gap-7 px-8 pt-7 pb-10 @max-[640px]/content:px-5">
+      <div className="flex w-full min-w-0 flex-col gap-6 px-6 pt-6 pb-10 @max-[640px]/content:px-4">
         <PageHeader
           title={meta.label}
           description={meta.description}
@@ -70,10 +71,8 @@ function PageHeader({
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div className="min-w-0 flex-1 basis-72">
-        <h1 className="text-[22px] leading-7 font-semibold tracking-tight text-foreground">
-          {title}
-        </h1>
-        <p className="mt-1 text-[13px] leading-snug text-muted-foreground">{description}</p>
+        <h1 className="text-title text-foreground">{title}</h1>
+        <p className="mt-1 text-body text-muted-foreground">{description}</p>
       </div>
       {action}
     </div>
@@ -87,7 +86,7 @@ function ResetPane({ pane, settings }: { pane: SettingsPaneId; settings: Setting
   return (
     <Button
       size="md"
-      icon={<RotateCcw size={16} />}
+      icon={<RotateCcw className="size-(--icon)" />}
       disabled={!changed}
       title={changed ? undefined : 'Все параметры раздела — по умолчанию'}
       onClick={async () => {

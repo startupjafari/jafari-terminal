@@ -1,22 +1,98 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, FileText, FolderOpen, Info, RefreshCw, Trash2 } from 'lucide-react';
 import type { LogFileInfo, SessionLogSettings } from '@jafari-terminal/shared-types';
 
-import { Button, IconButton } from '../../components/Button';
 import { confirmDestructive } from '../../app/confirm';
+import type { CtxItem } from '../../app/contextMenu';
+import { Button, IconButton } from '../../components/Button';
+import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import { Dialog, DialogActions } from '../../components/Dialog';
 import { Field, TextInput } from '../../components/Field';
 import { api } from '../../ipc/api';
 import { openDirectory } from '../../ipc/dialog';
 import { describeError } from '../../ipc/errors';
-import { toast } from '../../stores/toasts';
+import { t } from '../../shared/i18n';
 import { EmptyState } from '../../shared/ui/empty-state';
+import { toast } from '../../stores/toasts';
 import { formatSize, formatTime } from '../files/format';
 import { plural } from '../metrics/format';
 import { GroupBlock, Row, Section } from './SettingsView';
-import { NumberInput, Toggle } from './controls';
+import { ErrorNote, NumberInput, Toggle } from './controls';
+import { problemDetail, reportProblem } from './saveStatus';
 
-const fail = (e: unknown) => toast.error(describeError(e));
+/** Name of a log file: its row id, typeahead and title. */
+const logName = (f: LogFileInfo) => f.name;
+const NEWEST_FIRST = { column: 'modified', direction: 'desc' } as const;
+
+/**
+ * The log files' columns: the name takes the free width; size and date
+ * start shown, the header's menu can hide them in a narrow window.
+ */
+function logColumns(
+  onExport: (name: string) => void,
+  onDelete: (files: LogFileInfo[]) => void,
+): DataTableColumn<LogFileInfo>[] {
+  return [
+    {
+      id: 'name',
+      header: 'Файл',
+      width: 240,
+      minWidth: 120,
+      grow: true,
+      selectable: true,
+      className: 'font-mono text-mono',
+      sortValue: logName,
+      cellTitle: logName,
+      cell: logName,
+    },
+    {
+      id: 'size',
+      header: 'Размер',
+      width: 90,
+      align: 'end',
+      optional: true,
+      descFirst: true,
+      className: 'text-muted-foreground',
+      sortValue: (f) => f.size,
+      cell: (f) => formatSize(f.size),
+    },
+    {
+      id: 'modified',
+      header: 'Изменён',
+      width: 150,
+      optional: true,
+      descFirst: true,
+      className: 'text-muted-foreground tabular-nums',
+      sortValue: (f) => f.modified ?? 0,
+      cell: (f) => formatTime(f.modified) || '—',
+    },
+    {
+      id: 'actions',
+      header: '',
+      width: 72,
+      align: 'end',
+      resizable: false,
+      cell: (f) => (
+        // The row menu and Delete do the same; the grid stays one Tab stop.
+        <span className="flex justify-end gap-1">
+          <IconButton
+            label={`Экспортировать ${f.name}`}
+            icon={<Download className="size-(--icon)" />}
+            tabIndex={-1}
+            onClick={() => onExport(f.name)}
+          />
+          <IconButton
+            label={`Удалить ${f.name}`}
+            icon={<Trash2 className="size-(--icon)" />}
+            tabIndex={-1}
+            className="hover:bg-destructive/10 hover:text-destructive"
+            onClick={() => onDelete([f])}
+          />
+        </span>
+      ),
+    },
+  ];
+}
 
 export function LogsSection({
   value,
@@ -26,9 +102,21 @@ export function LogsSection({
   onChange: (patch: Partial<SessionLogSettings>) => void;
 }) {
   const [files, setFiles] = useState<LogFileInfo[] | null>(null);
+  // The list could not be read: said in place of the list, details one click away.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState<string | null>(null);
-  const refresh = useCallback(() => api.sessionLogs().then(setFiles, fail), []);
+  const refresh = useCallback(
+    () =>
+      api.sessionLogs().then(
+        (list) => {
+          setFiles(list);
+          setLoadError(null);
+        },
+        (e: unknown) => setLoadError(problemDetail(e)),
+      ),
+    [],
+  );
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -37,18 +125,45 @@ export function LogsSection({
     setLoading(true);
     void refresh().finally(() => setLoading(false));
   };
-  async function removeLog(name: string) {
-    try {
-      const yes = await confirmDestructive({
-        title: `Удалить лог «${name}»?`,
-        message: 'Файл будет удалён без корзины.',
-        action: 'Удалить',
-      });
-      if (yes) await api.sessionLogDelete(name).then(refresh);
-    } catch (e) {
-      fail(e);
-    }
-  }
+  const removeLogs = useCallback(
+    async (list: LogFileInfo[]) => {
+      if (list.length === 0) return;
+      try {
+        const yes = await confirmDestructive({
+          title:
+            list.length === 1
+              ? `Удалить лог «${list[0]!.name}»?`
+              : `Удалить логи (${list.length})?`,
+          message:
+            list.length === 1
+              ? 'Файл будет удалён без корзины.'
+              : 'Файлы будут удалены без корзины.',
+          action: 'Удалить',
+        });
+        if (!yes) return;
+        for (const f of list) await api.sessionLogDelete(f.name);
+      } catch (e) {
+        reportProblem(t('settings.logs.deleteFailed'))(e);
+      }
+      await refresh();
+    },
+    [refresh],
+  );
+  const columns = useMemo(() => logColumns(setExporting, (l) => void removeLogs(l)), [removeLogs]);
+  const menu = useCallback(
+    (rows: LogFileInfo[]): CtxItem[] => {
+      const one = rows.length === 1 ? rows[0] : undefined;
+      return [
+        one && { label: 'Экспортировать…', action: () => setExporting(one.name) },
+        'separator',
+        rows.length > 0 && {
+          label: rows.length > 1 ? `Удалить логи (${rows.length})` : 'Удалить лог',
+          action: () => removeLogs(rows),
+        },
+      ];
+    },
+    [removeLogs],
+  );
   const total = (files ?? []).reduce((sum, f) => sum + f.size, 0);
   return (
     <>
@@ -70,8 +185,8 @@ export function LogsSection({
           checked={value.stripAnsi}
           onChange={(stripAnsi) => onChange({ stripAnsi })}
         />
-        <GroupBlock className="flex items-start gap-2 text-[13px] text-muted-foreground">
-          <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
+        <GroupBlock className="flex items-start gap-2 text-caption text-muted-foreground">
+          <Info aria-hidden className="size-(--icon) shrink-0" />
           <p>
             Пишется только вывод сессии, не ввод с клавиатуры. Если команда сама печатает секрет, он
             попадёт в журнал.
@@ -92,7 +207,7 @@ export function LogsSection({
             max={1024}
             onCommit={(maxFileMib) => onChange({ maxFileMib })}
           />
-          <span className="w-9 text-sm text-muted-foreground">МиБ</span>
+          <span className="w-9 text-body text-muted-foreground">МиБ</span>
         </Row>
         <Row id="keepFiles" label="Хранить файлов на сессию" hint="1–100; самые старые удаляются">
           <NumberInput
@@ -102,7 +217,7 @@ export function LogsSection({
             max={100}
             onCommit={(keepFiles) => onChange({ keepFiles })}
           />
-          <span className="w-9 text-sm text-muted-foreground">шт.</span>
+          <span className="w-9 text-body text-muted-foreground">шт.</span>
         </Row>
       </Section>
 
@@ -114,70 +229,57 @@ export function LogsSection({
             : 'Записанные журналы сессий, новые сверху'
         }
         actions={
-          <Button size="sm" icon={<RefreshCw size={14} />} busy={loading} onClick={reload}>
+          <Button
+            size="sm"
+            icon={<RefreshCw className="size-3.5" />}
+            busy={loading}
+            onClick={reload}
+          >
             Обновить
           </Button>
         }
       >
         <div data-setting="logFiles" className="transition-colors data-[found]:bg-primary/10">
-          {files === null ? null : files.length === 0 ? (
+          {loadError && files === null ? (
+            <GroupBlock className="flex flex-wrap items-start justify-between gap-3">
+              <div role="alert" className="min-w-0 flex-1 text-body">
+                <ErrorNote
+                  tone="destructive"
+                  message={t('settings.logs.loadFailed')}
+                  detail={loadError}
+                />
+              </div>
+              <Button busy={loading} onClick={reload}>
+                {t('settings.logs.retry')}
+              </Button>
+            </GroupBlock>
+          ) : files === null ? null : files.length === 0 ? (
             <EmptyState
-              icon={<FileText size={20} />}
+              icon={<FileText className="size-5" />}
               title="Журналов пока нет"
               description="Запись включается в меню вкладки, палитрой команд или для всех новых сессий выше."
               className="m-3 p-6"
             />
           ) : (
-            <>
-              <div
-                aria-hidden
-                className="flex h-9 items-center gap-3 border-b border-border bg-muted/40 px-4 text-xs font-medium text-muted-foreground"
-              >
-                <span className="min-w-0 flex-1">Файл</span>
-                <span className="w-20 text-right @max-[560px]/content:hidden">Размер</span>
-                <span className="w-36 @max-[560px]/content:hidden">Изменён</span>
-                <span className="w-[4.5rem]" />
-              </div>
-              {/* No scroll of its own: the pane is the one scroll container. */}
-              <ul aria-label="Файлы логов" className="flex flex-col divide-y divide-border">
-                {files.map((f) => (
-                  <li
-                    key={f.name}
-                    aria-label={f.name}
-                    className="flex min-h-(--h-lg) items-center gap-3 px-4 py-1 text-sm transition-colors hover:bg-muted/50"
-                  >
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate font-mono text-[13px]" title={f.name}>
-                        {f.name}
-                      </span>
-                      {/* Narrow: size and date under the name instead of their columns. */}
-                      <span className="hidden text-xs text-muted-foreground tabular-nums @max-[560px]/content:block">
-                        {formatSize(f.size)} · {formatTime(f.modified) || '—'}
-                      </span>
-                    </span>
-                    <span className="w-20 shrink-0 text-right text-[13px] text-muted-foreground tabular-nums @max-[560px]/content:hidden">
-                      {formatSize(f.size)}
-                    </span>
-                    <span className="w-36 shrink-0 text-[13px] text-muted-foreground tabular-nums @max-[560px]/content:hidden">
-                      {formatTime(f.modified) || '—'}
-                    </span>
-                    <span className="flex w-[4.5rem] shrink-0 justify-end gap-1">
-                      <IconButton
-                        label={`Экспортировать ${f.name}`}
-                        icon={<Download size={16} />}
-                        onClick={() => setExporting(f.name)}
-                      />
-                      <IconButton
-                        label={`Удалить ${f.name}`}
-                        icon={<Trash2 size={16} />}
-                        className="hover:bg-destructive/10 hover:text-destructive"
-                        onClick={() => void removeLog(f.name)}
-                      />
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </>
+            // As high as its rows (header + files), up to 320 px: a few files
+            // show no second scroll bar inside the pane's own.
+            <div
+              className="flex max-h-80 min-h-0 flex-col overflow-hidden"
+              style={{ height: `calc(var(--table-row-height) * ${files.length + 1} + 1px)` }}
+            >
+              <DataTable
+                label="Файлы логов"
+                tableId="settings-session-logs"
+                rows={files}
+                columns={columns}
+                getRowId={logName}
+                defaultSort={NEWEST_FIRST}
+                typeahead={logName}
+                onActivate={(rows) => rows.length === 1 && setExporting(rows[0]!.name)}
+                onDelete={(rows) => void removeLogs(rows)}
+                contextMenu={menu}
+              />
+            </div>
           )}
         </div>
       </Section>
@@ -232,7 +334,7 @@ function ExportForm({ name, onDone }: { name: string; onDone: () => void }) {
         }
       }}
     >
-      <p className="font-mono text-xs break-all text-muted-foreground">{name}</p>
+      <p className="font-mono text-mono break-all text-muted-foreground">{name}</p>
       <Field
         label="Папка назначения (полный путь)"
         error={error}

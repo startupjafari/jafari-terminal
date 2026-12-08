@@ -1,6 +1,7 @@
-import { Minus, Plus, Search } from 'lucide-react';
+import { Minus, Plus, Search, X } from 'lucide-react';
 import { useState } from 'react';
 
+import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { ToggleSwitch } from '../../shared/ui/toggle-switch';
 import { Row } from './SettingsView';
@@ -56,12 +57,12 @@ export function NumberInput({
         onClick={() => stepBy(-1)}
         className="flex h-full w-8 items-center justify-center rounded-l-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
       >
-        <Minus size={16} />
+        <Minus className="size-(--icon)" />
       </button>
       <input
         aria-label={label}
         inputMode="numeric"
-        className="h-full w-16 bg-transparent text-center text-sm tabular-nums outline-none"
+        className="h-full w-16 bg-transparent text-center text-body tabular-nums outline-none"
         value={shown}
         onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, ''))}
         onBlur={commit}
@@ -85,7 +86,7 @@ export function NumberInput({
         onClick={() => stepBy(1)}
         className="flex h-full w-8 items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
       >
-        <Plus size={16} />
+        <Plus className="size-(--icon)" />
       </button>
     </div>
   );
@@ -134,9 +135,9 @@ export function ErrorNote({
     <span className="flex flex-col gap-1">
       <span className={tone === 'destructive' ? 'text-destructive' : undefined}>{message}</span>
       {detail ? (
-        <details className="group text-xs text-muted-foreground">
+        <details className="group text-caption text-muted-foreground">
           <summary className="w-fit cursor-pointer rounded-sm select-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
-            Подробности
+            {t('settings.problem.details')}
           </summary>
           <code className="mt-1 block rounded-md bg-muted px-2 py-1.5 font-mono break-all whitespace-pre-wrap select-text">
             {detail}
@@ -147,17 +148,30 @@ export function ErrorNote({
   );
 }
 
-/** A filter field for a list in a pane: a field's height, the magnifier inside. */
+/**
+ * A search field of the Settings window (the sidebar's search, a pane's
+ * list filter): a field's height (`--h-md`), the magnifier inside, Esc
+ * clears it; with `clearLabel` a × button clears it too.
+ */
 export function SearchField({
   label,
+  placeholder,
   value,
   onChange,
+  onKeyDown,
+  inputRef,
+  clearLabel,
   className,
 }: {
-  /** Accessible name and placeholder. */
+  /** Accessible name; the placeholder too unless `placeholder` is given. */
   label: string;
+  placeholder?: string;
   value: string;
   onChange: (v: string) => void;
+  /** Keys besides Esc (Enter, arrows); called first, may `preventDefault`. */
+  onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  inputRef?: React.Ref<HTMLInputElement>;
+  clearLabel?: string;
   className?: string;
 }) {
   return (
@@ -167,21 +181,35 @@ export function SearchField({
         className ?? CONTROL_WIDTH,
       )}
     >
-      <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <Search aria-hidden className="size-(--icon) shrink-0 text-muted-foreground" />
       <input
+        ref={inputRef}
         type="search"
         aria-label={label}
-        placeholder={label}
+        placeholder={placeholder ?? label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
+          onKeyDown?.(e);
+          if (e.defaultPrevented) return;
           if (e.key === 'Escape' && value) {
+            e.preventDefault();
             e.stopPropagation();
             onChange('');
           }
         }}
-        className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
+        className="h-full min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-muted-foreground/70 [&::-webkit-search-cancel-button]:hidden"
       />
+      {clearLabel && value && (
+        <button
+          type="button"
+          aria-label={clearLabel}
+          onClick={() => onChange('')}
+          className="grid size-5 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <X aria-hidden className="size-3.5" />
+        </button>
+      )}
     </label>
   );
 }

@@ -4,12 +4,12 @@ import { KeyRound, Lock, LockOpen, ShieldCheck, ShieldOff } from 'lucide-react';
 import { OS } from '../../app/platform';
 import { Button } from '../../components/Button';
 import { api } from '../../ipc/api';
-import { describeError } from '../../ipc/errors';
+import { t } from '../../shared/i18n';
 import { Badge } from '../../shared/ui/badge';
 import { useProfiles } from '../../stores/profiles';
-import { toast } from '../../stores/toasts';
 import { VaultDialog } from '../security/VaultDialog';
 import { ErrorNote } from './controls';
+import { reportProblem } from './saveStatus';
 import { Row, Section } from './SettingsView';
 
 /** The system keychain's name, as the user knows it on this OS. */
@@ -23,10 +23,8 @@ const keychainName = () =>
 /** Loads what the core knows of the keychain and the vault (once per Security pane). */
 export function useSecretsLoaded() {
   useEffect(() => {
-    useProfiles
-      .getState()
-      .loadSecrets()
-      .catch((e) => toast.error(describeError(e)));
+    const load = () => useProfiles.getState().loadSecrets();
+    load().catch(reportProblem(t('settings.secrets.loadFailed'), load));
   }, []);
   return useProfiles((s) => s.secrets);
 }
@@ -92,7 +90,7 @@ export function ProtectionSection() {
     try {
       useProfiles.setState({ secrets: await api.vaultLock() });
     } catch (e) {
-      toast.error(`Не удалось заблокировать хранилище: ${describeError(e)}`);
+      reportProblem(t('settings.secrets.lockFailed'))(e);
     } finally {
       setBusy(false);
     }

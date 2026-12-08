@@ -18,7 +18,7 @@ import { Badge } from '../../shared/ui/badge';
 import { ToggleSwitch } from '../../shared/ui/toggle-switch';
 import type { SettingsPatch } from '../../stores/settings';
 import { Toggle } from './controls';
-import { GroupBlock, Row, Section, Segments } from './SettingsView';
+import { BlockTitle, GroupBlock, Row, Section, Segments } from './SettingsView';
 
 const DENSITIES: { value: UiDensity; label: string }[] = [
   { value: 'compact', label: 'Компактная' },
@@ -46,12 +46,7 @@ export function AppearancePane({
     <>
       <Section title="Тема и цвет" subtitle="Оформление всех окон Jafari Terminal">
         <GroupBlock id="theme" className="flex flex-col gap-3 py-4">
-          <div>
-            <p className="text-sm font-medium">Тема</p>
-            <p className="text-[13px] text-muted-foreground">
-              «Как в системе» следует за светлым и тёмным режимом ОС
-            </p>
-          </div>
+          <BlockTitle label="Тема" hint="«Как в системе» следует за светлым и тёмным режимом ОС" />
           <ThemePicker value={settings.theme} onChange={(theme) => onChange({ theme })} />
         </GroupBlock>
         <Toggle
@@ -146,12 +141,12 @@ const SWATCH = {
     primary: 'oklch(0.546 0.215 262.9)',
   },
   dark: {
-    bg: 'oklch(0.177 0.009 264.3)',
-    sidebar: 'oklch(0.214 0.019 266.1)',
-    border: 'oklch(0.311 0.022 259.4)',
-    muted: 'oklch(0.261 0.024 267.1)',
-    text: 'oklch(0.714 0.019 261.3)',
-    primary: 'oklch(0.573 0.188 259.8)',
+    bg: '#0f1117',
+    sidebar: '#151a23',
+    border: '#2b3442',
+    muted: '#202735',
+    text: '#94a3b8',
+    primary: '#3b82f6',
   },
 } as const;
 
@@ -198,7 +193,7 @@ function ThemePicker({ value, onChange }: { value: Theme; onChange: (t: Theme) =
             )}
           >
             <ThemeThumb theme={t.value} />
-            <span className="flex items-center gap-1.5 px-1 text-sm font-medium">
+            <span className="flex items-center gap-1.5 px-1 text-label">
               <span
                 aria-hidden
                 className={cn(
@@ -289,14 +284,14 @@ function AppearancePreview() {
       // Decorative: no control in it can be reached or changed.
       inert
     >
-      <div className="flex h-(--h-lg) items-center gap-2 border-b border-border bg-sidebar px-3">
-        <span className="flex h-7 items-center gap-1.5 rounded-md bg-background px-2 text-[13px] font-medium ring-1 ring-border">
-          <Server className="size-4 text-muted-foreground" />
+      <div className="flex h-(--h-header) items-center gap-2 border-b border-border bg-sidebar px-3">
+        <span className="flex h-(--h-md) items-center gap-1.5 rounded-md bg-background px-2 text-label ring-1 ring-border">
+          <Server className="size-(--icon) text-muted-foreground" />
           web1
           <span className="size-1.5 rounded-full bg-success" />
         </span>
-        <span className="flex h-7 items-center gap-1.5 px-2 text-[13px] text-muted-foreground">
-          <SquareTerminal className="size-4" />
+        <span className="flex h-(--h-md) items-center gap-1.5 px-2 text-body text-muted-foreground">
+          <SquareTerminal className="size-(--icon)" />
           Локальный
         </span>
       </div>
@@ -313,13 +308,13 @@ function AppearancePreview() {
           <div
             key={name}
             className={cn(
-              'flex h-(--table-row-height) items-center gap-2 px-4 text-sm',
+              'flex h-(--table-row-height) items-center gap-2 px-4 text-body',
               i === 0 && 'bg-primary/10 text-primary',
             )}
           >
-            <Server className="size-4" />
+            <Server className="size-(--icon)" />
             {name}
-            <span className="ml-auto text-xs text-muted-foreground tabular-nums">CPU 23%</span>
+            <span className="ml-auto text-caption text-muted-foreground tabular-nums">CPU 23%</span>
           </div>
         ))}
       </div>

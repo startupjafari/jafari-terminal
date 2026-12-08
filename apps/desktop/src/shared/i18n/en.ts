@@ -35,6 +35,10 @@ import { tunnelsEn } from './en.tunnels';
 // ── end st4b ──
 
 /** English strings: the same keys as `ru.ts` (the compiler checks it). */
+// ── ui3-settings ──
+import { ui3SettingsEn } from './ui3.settings.en';
+// ── end ui3-settings ──
+
 export const en: Record<MessageKey, string> = {
   // ── st4a: net/http ──
   ...netEn,
@@ -586,4 +590,7 @@ export const en: Record<MessageKey, string> = {
   // ── s7a: links ──
   ...linksEn,
   // ── end s7a ──
+  // ── ui3-settings ──
+  ...ui3SettingsEn,
+  // ── end ui3-settings ──
 };

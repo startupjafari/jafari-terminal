@@ -39,6 +39,10 @@ import { sudoRu } from './ru.sudo';
 import { tunnelsRu } from './ru.tunnels';
 // ── end st4b ──
 
+// ── ui3-settings ──
+import { ui3SettingsRu } from './ui3.settings.ru';
+// ── end ui3-settings ──
+
 export const ru = {
   // ── st4a: net/http ──
   ...netRu,
@@ -589,6 +593,9 @@ export const ru = {
   // ── s7a: links ──
   ...linksRu,
   // ── end s7a ──
+  // ── ui3-settings ──
+  ...ui3SettingsRu,
+  // ── end ui3-settings ──
 } as const;
 
 export type MessageKey = keyof typeof ru;
