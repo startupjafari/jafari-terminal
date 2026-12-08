@@ -819,7 +819,9 @@ async fn create_copy_and_move_on_the_server_never_replace() {
     let deep = fx.fs.mkdir(&src, "deep").await.unwrap();
     for (d, n, body) in [(&src, "a.txt", "alpha"), (&deep, "b.bin", "beta")] {
         let p = ops::create_file(&remote, d, n).await.unwrap();
-        ops::write_text(&remote, &p, body, None, None).await.unwrap();
+        ops::write_text(&remote, &p, body, None, None)
+            .await
+            .unwrap();
     }
     let dst = fx.fs.mkdir(&dir, "dst").await.unwrap();
     let r = ops::copy_entries(

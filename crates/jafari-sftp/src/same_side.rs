@@ -307,9 +307,7 @@ async fn plan(
             Fs::Remote(_) => {
                 let p = normalize_remote(source)?;
                 if p == "/" {
-                    return Err(SftpError::InvalidPath(
-                        "refusing to copy or move /".into(),
-                    ));
+                    return Err(SftpError::InvalidPath("refusing to copy or move /".into()));
                 }
                 let name = name_remote(&p).to_owned();
                 let parent = parent_remote(&p);
@@ -354,9 +352,7 @@ async fn plan(
                         names_in_dest = Some(listed.into_iter().map(|e| e.name).collect());
                     }
                     let known = names_in_dest.as_ref().map_or(&planned_names, |n| n);
-                    name = unique_name(&name, |n| {
-                        known.contains(n) || planned_names.contains(n)
-                    });
+                    name = unique_name(&name, |n| known.contains(n) || planned_names.contains(n));
                     dst = child(fs, &dest, &name)?;
                 }
             }
@@ -1100,35 +1096,81 @@ mod tests {
         // Into itself or below it.
         for dest in [tmp.path().join("d"), tmp.path().join("d/inner")] {
             assert!(matches!(
-                copy(std::slice::from_ref(&d), &dest, Some("x"), ConflictPolicy::Rename).await,
+                copy(
+                    std::slice::from_ref(&d),
+                    &dest,
+                    Some("x"),
+                    ConflictPolicy::Rename
+                )
+                .await,
                 Err(SftpError::InvalidPath(_))
             ));
             assert!(matches!(
-                mv(std::slice::from_ref(&d), &dest, Some("x"), ConflictPolicy::Rename).await,
+                mv(
+                    std::slice::from_ref(&d),
+                    &dest,
+                    Some("x"),
+                    ConflictPolicy::Rename
+                )
+                .await,
                 Err(SftpError::InvalidPath(_))
             ));
         }
         // Destination missing or a file.
         assert!(matches!(
-            copy(std::slice::from_ref(&d), &tmp.path().join("nope"), None, ConflictPolicy::Ask).await,
+            copy(
+                std::slice::from_ref(&d),
+                &tmp.path().join("nope"),
+                None,
+                ConflictPolicy::Ask
+            )
+            .await,
             Err(SftpError::NotFound(_))
         ));
         assert!(matches!(
-            copy(std::slice::from_ref(&d), &tmp.path().join("f.txt"), None, ConflictPolicy::Ask).await,
+            copy(
+                std::slice::from_ref(&d),
+                &tmp.path().join("f.txt"),
+                None,
+                ConflictPolicy::Ask
+            )
+            .await,
             Err(SftpError::InvalidPath(_))
         ));
         // Nothing, a new name for several items, a bad name, a missing source.
-        assert!(copy(&[], tmp.path(), None, ConflictPolicy::Ask).await.is_err());
+        assert!(
+            copy(&[], tmp.path(), None, ConflictPolicy::Ask)
+                .await
+                .is_err()
+        );
         assert!(matches!(
-            copy(&[d.clone(), s(&tmp.path().join("f.txt"))], tmp.path(), Some("n"), ConflictPolicy::Rename).await,
+            copy(
+                &[d.clone(), s(&tmp.path().join("f.txt"))],
+                tmp.path(),
+                Some("n"),
+                ConflictPolicy::Rename
+            )
+            .await,
             Err(SftpError::InvalidPath(_))
         ));
         assert!(matches!(
-            copy(std::slice::from_ref(&d), tmp.path(), Some("../up"), ConflictPolicy::Ask).await,
+            copy(
+                std::slice::from_ref(&d),
+                tmp.path(),
+                Some("../up"),
+                ConflictPolicy::Ask
+            )
+            .await,
             Err(SftpError::InvalidPath(_))
         ));
         assert!(matches!(
-            copy(&[s(&tmp.path().join("ghost"))], tmp.path(), Some("g"), ConflictPolicy::Ask).await,
+            copy(
+                &[s(&tmp.path().join("ghost"))],
+                tmp.path(),
+                Some("g"),
+                ConflictPolicy::Ask
+            )
+            .await,
             Err(SftpError::NotFound(_))
         ));
         // A relative path.
@@ -1198,7 +1240,16 @@ mod tests {
             on: &sink,
         };
         let dst = tmp.path().join("dst/big.bin");
-        let r = copy_file(&Fs::Local, &s(&big), &s(&dst), None, None, &cancel, &mut meter).await;
+        let r = copy_file(
+            &Fs::Local,
+            &s(&big),
+            &s(&dst),
+            None,
+            None,
+            &cancel,
+            &mut meter,
+        )
+        .await;
         assert!(matches!(r, Err(SftpError::Cancelled)), "{r:?}");
         assert!(meter.now.bytes_done > 0 && meter.now.bytes_done < 4 * CHUNK as u64);
         assert!(!dst.exists(), "the partial copy is removed");
@@ -1235,7 +1286,13 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dst.join("a.txt")).unwrap(), "old");
         // Moving to where it already is.
         assert!(matches!(
-            mv(std::slice::from_ref(&a), tmp.path(), None, ConflictPolicy::Rename).await,
+            mv(
+                std::slice::from_ref(&a),
+                tmp.path(),
+                None,
+                ConflictPolicy::Rename
+            )
+            .await,
             Err(SftpError::InvalidPath(_))
         ));
         let r = mv(&[a.clone(), d.clone()], &dst, None, ConflictPolicy::Rename)

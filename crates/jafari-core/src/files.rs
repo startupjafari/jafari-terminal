@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use jafari_sftp::ops::{
-    self, CancelFlag, ChmodReport, ChmodScope, CompareResult, CopyLimits, CopyProgress,
-    CopyReport, Fs, SearchResult, SyncDirection, SyncItem, SyncOp, TextFile,
+    self, CancelFlag, ChmodReport, ChmodScope, CompareResult, CopyLimits, CopyProgress, CopyReport,
+    Fs, SearchResult, SyncDirection, SyncItem, SyncOp, TextFile,
 };
 use jafari_sftp::{
     ConflictPolicy, FileEntry, LocalFs, RemoteFs, SftpError, TransferInfo, TransferQueue,
