@@ -69,7 +69,14 @@ async fn new_local_file(path: &Path, mode: Option<u32>) -> std::io::Result<tokio
     }
     #[cfg(not(unix))]
     let _ = mode;
-    o.open(path).await
+    match o.open(path).await {
+        // Windows answers «access denied», not «exists», when the name is a
+        // folder: report what the user needs to know.
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && path.exists() => Err(
+            std::io::Error::new(std::io::ErrorKind::AlreadyExists, e.to_string()),
+        ),
+        r => r,
+    }
 }
 
 /// Opens a new remote file for writing (`CREATE|EXCLUDE`); fails with

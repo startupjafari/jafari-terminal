@@ -265,18 +265,28 @@ fn check_clean_path(field: &str, path: &str) -> CoreResult<()> {
 pub fn usage_script(path: &str) -> CoreResult<Script> {
     check_clean_path("path", path)?;
     let path = normalize(path);
+    // `du -s` of the folder, then of each entry in it: GNU's `-a -d 1` is
+    // refused by BSD du (macOS, FreeBSD), where -a, -s and -d exclude each other.
     Ok(Script::new()
         .raw("echo @du;")
         .cmd(
             Cmd::new("du")
                 .flag("-x")
                 .flag("-k")
-                .flag("-a")
-                .flag("-d")
-                .flag("1")
+                .flag("-s")
                 .operand(&path)?,
         )
-        .raw("; echo @dirs;")
+        .raw(";")
+        .cmd(
+            Cmd::new("find")
+                .operand(&path)?
+                .flag("-xdev")
+                .flag("-mindepth")
+                .flag("1")
+                .flag("-maxdepth")
+                .flag("1"),
+        )
+        .raw("-exec du -x -k -s '{}' +; echo @dirs;")
         .cmd(
             Cmd::new("find")
                 .operand(&path)?
@@ -1151,7 +1161,8 @@ NAME=\"vg0-root\" KNAME=\"dm-0\" PKNAME=\"nvme0n1p3\" TYPE=\"lvm\" SIZE=\"107374
     #[test]
     fn scripts_quote_paths_and_validate() {
         let s = usage_script("/srv/my data/").unwrap().body();
-        assert!(s.contains("du -x -k -a -d 1 '/srv/my data'"));
+        assert!(s.contains("du -x -k -s '/srv/my data' ;"), "{s}");
+        assert!(s.contains("-exec du -x -k -s '{}' +"), "{s}");
         assert!(s.contains("find '/srv/my data' -xdev -mindepth 1 -maxdepth 1 -type d"));
         assert!(usage_script("srv").is_err());
         assert!(usage_script("/srv/../etc").is_err());
