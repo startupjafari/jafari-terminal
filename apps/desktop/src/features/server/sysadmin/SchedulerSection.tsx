@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, Pause, Pencil, Play, Plus, Power, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  CalendarClock,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Power,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type {
   CalendarRuns,
   CommandOutput,
@@ -20,14 +30,17 @@ import { cn } from '../../../shared/lib/utils';
 import { Badge } from '../../../shared/ui/badge';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { LoadingState } from '../../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { SplitPane } from '../../../shared/ui/split-pane';
 import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
 import { ToolbarSpacer } from '../../../shared/ui/toolbar';
 import type { SectionViewProps } from '../sections';
 import { sysadminApi } from './api';
 import { describeCron, describeTimerRule, presetExpression, type Preset } from './cronText';
 import {
+  Detail,
   ErrorPanel,
   Notice,
   SudoControl,
@@ -318,33 +331,39 @@ export default function SchedulerSection({ sessionId, tabId }: SectionViewProps)
           onClick={reload}
         />
       </Toolbar>
-      {data.status === 'error' && !ov ? (
-        <ErrorPanel error={data.error} onRetry={reload} />
-      ) : !ov ? (
-        <LoadingState variant="rows" rows={8} />
-      ) : (
-        <>
-          {data.status === 'error' && (
-            <ErrorPanel variant="inline" error={data.error} onRetry={reload} />
-          )}
-          <Notes ov={ov} />
-          {view === 'table' ? (
-            <JobsTable
-              key={seed.n}
-              initialFilter={seed.filter}
-              initialSelect={seed.select}
-              links={jobLinks}
-              rows={rows}
-              onRun={(r) => void run(r)}
-              onToggle={(r) => void toggle(r)}
-              onEdit={(r) => setEditing({ table: r.table, entry: r.entry })}
-              onDelete={remove}
-            />
-          ) : (
-            <CalendarView sessionId={sessionId} ov={ov} rows={rows} />
-          )}
-        </>
-      )}
+      <PanelLayout>
+        {data.status === 'error' && !ov ? (
+          <Panel className="flex-1">
+            <ErrorPanel error={data.error} onRetry={reload} />
+          </Panel>
+        ) : !ov ? (
+          <Panel className="flex-1">
+            <LoadingState variant="rows" rows={8} />
+          </Panel>
+        ) : (
+          <>
+            {data.status === 'error' && (
+              <ErrorPanel variant="inline" error={data.error} onRetry={reload} />
+            )}
+            <Notes ov={ov} />
+            {view === 'table' ? (
+              <JobsTable
+                key={seed.n}
+                initialFilter={seed.filter}
+                initialSelect={seed.select}
+                links={jobLinks}
+                rows={rows}
+                onRun={(r) => void run(r)}
+                onToggle={(r) => void toggle(r)}
+                onEdit={(r) => setEditing({ table: r.table, entry: r.entry })}
+                onDelete={remove}
+              />
+            ) : (
+              <CalendarView sessionId={sessionId} ov={ov} rows={rows} />
+            )}
+          </>
+        )}
+      </PanelLayout>
       {editing && ov && (
         <CronDialog
           ov={ov}
@@ -388,7 +407,7 @@ function Notes({ ov }: { ov: SchedulerOverview }) {
   const errors = ov.tables.filter((tb) => tb.error);
   if (ov.cronAvailable && ov.timersAvailable && errors.length === 0 && !ov.truncated) return null;
   return (
-    <div className="flex flex-col gap-1 px-(--pad-x) pt-2">
+    <div className="flex shrink-0 flex-col gap-1">
       {!ov.cronAvailable && <Notice>{t('sched.noCron')}</Notice>}
       {!ov.timersAvailable && <Notice>{t('sched.noTimers')}</Notice>}
       {errors.map((tb) => (
@@ -599,16 +618,26 @@ function JobsTable({
       editable && { label: t('sched.delete'), action: () => onDelete(r) },
     ];
   };
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar label={t('sched.view.table')}>
-        <SearchInput
-          value={filter}
-          onValueChange={setFilter}
-          placeholder={t('sa.filter')}
-          className="w-64 shrink-0"
-        />
-      </Toolbar>
+  // The details follow the selection: one job selected — its pane; none or several — none.
+  const current = selected.length === 1 ? (rows.find((r) => r.id === selected[0]) ?? null) : null;
+  const clear = () => {
+    setSelected([]);
+    setFocused(null);
+  };
+  const table = (
+    <Panel
+      className="flex-1"
+      toolbar={
+        <Toolbar label={t('sched.view.table')} bordered={false}>
+          <SearchInput
+            value={filter}
+            onValueChange={setFilter}
+            placeholder={t('sa.filter')}
+            className="w-64 min-w-32 shrink"
+          />
+        </Toolbar>
+      }
+    >
       <DataTable
         className="min-h-0 flex-1"
         label={t('sched.view.table')}
@@ -629,7 +658,129 @@ function JobsTable({
         typeahead={(r) => r.name}
         empty={<EmptyState icon={<CalendarClock />} title={t('sched.noJobs')} />}
       />
-    </div>
+    </Panel>
+  );
+  if (!current) return table;
+  return (
+    <SplitPane
+      gap
+      direction="horizontal"
+      primary="second"
+      id="sysadmin-job-details"
+      defaultSize={340}
+      minSize={280}
+      maxSize={560}
+      minOtherSize={420}
+      className="min-h-0 flex-1"
+      firstClassName="flex flex-col"
+      secondClassName="flex flex-col"
+    >
+      {table}
+      <JobDetails
+        key={current.id}
+        row={current}
+        onRun={onRun}
+        onToggle={onToggle}
+        onEdit={onEdit}
+        onDelete={onDelete}
+        onClose={clear}
+      />
+    </SplitPane>
+  );
+}
+
+/** One job in full: when, what, as whom, the last and next runs, and its actions. */
+function JobDetails({
+  row,
+  onRun,
+  onToggle,
+  onEdit,
+  onDelete,
+  onClose,
+}: {
+  row: JobRow;
+  onRun: (r: JobRow) => void;
+  onToggle: (r: JobRow) => void;
+  onEdit: (r: JobRow) => void;
+  onDelete: (r: JobRow) => void;
+  onClose: () => void;
+}) {
+  const editable = !!row.table?.editable;
+  const toggleable = row.kind === 'timer' || editable;
+  return (
+    <Panel
+      className="flex-1"
+      aria-label={t('ui3.security.sched.details')}
+      title={row.name}
+      description={<Badge variant="secondary">{row.kind === 'timer' ? 'timer' : 'cron'}</Badge>}
+      actions={<IconButton label={t('sa.close')} icon={<X />} onClick={onClose} />}
+      padded
+      scroll
+      bodyClassName="gap-3"
+    >
+      <StatusIndicator status={row.status} label={row.state} />
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="primary" icon={<Play size={16} />} onClick={() => onRun(row)}>
+          {t('sched.runNow')}
+        </Button>
+        {editable && (
+          <Button size="sm" icon={<Pencil size={16} />} onClick={() => onEdit(row)}>
+            {t('sched.edit')}
+          </Button>
+        )}
+        {toggleable && (
+          <Button
+            size="sm"
+            variant={row.enabled ? 'danger' : 'secondary'}
+            icon={row.enabled ? <Pause size={16} /> : <Power size={16} />}
+            onClick={() => onToggle(row)}
+          >
+            {row.enabled ? t('sched.disable') : t('sched.enable')}
+          </Button>
+        )}
+        {editable && (
+          <Button
+            size="sm"
+            variant="danger"
+            icon={<Trash2 size={16} />}
+            onClick={() => onDelete(row)}
+          >
+            {t('sched.delete')}
+          </Button>
+        )}
+      </div>
+      <dl className="flex flex-col gap-1">
+        <Detail k={t('ui3.security.sched.col.when')}>{row.human || '—'}</Detail>
+        <Detail k={t('ui3.security.sched.col.raw')}>
+          <span className="font-mono text-mono">{row.schedule}</span>
+        </Detail>
+        <Detail k={t('sched.col.command')}>
+          <span className="font-mono text-mono">{row.command}</span>
+        </Detail>
+        <Detail k={t('sched.col.user')}>{row.user || '—'}</Detail>
+        <Detail k={t('sched.col.last')}>
+          {row.last === null && row.kind === 'cron'
+            ? t('ui3.security.sched.last.cron')
+            : formatTime(row.last)}
+        </Detail>
+        <Detail k={t('ui3.security.sched.col.result')}>
+          {row.result ? (
+            <StatusIndicator status={row.result.status} label={row.result.text} />
+          ) : row.kind === 'cron' ? (
+            '—'
+          ) : (
+            t('ui3.security.sched.result.never')
+          )}
+        </Detail>
+        <Detail k={t('sched.col.next')}>
+          {row.next !== null ? formatTime(row.next) : (row.nextNote ?? '—')}
+        </Detail>
+        <Detail k={t('sched.col.source')}>{row.source}</Detail>
+        {row.description && row.description !== row.name && (
+          <Detail k={t('ui3.security.sched.description')}>{row.description}</Detail>
+        )}
+      </dl>
+    </Panel>
   );
 }
 
@@ -689,81 +840,94 @@ function CalendarView({
   const dayStart = hour0 - localNow.getUTCHours();
   const days = Array.from({ length: 8 }, (_, d) => dayStart + d * 24);
   const max = Math.max(1, ...[...cells.values()].map((l) => l.length));
+  const inHour = picked !== null ? (cells.get(picked) ?? []) : [];
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
-      <p className="text-caption text-muted-foreground">
-        {t('sched.calendarNote', { offset: formatOffset(ov.utcOffsetMinutes) })}
-      </p>
-      {cal.status === 'error' && <Notice tone="warn">{t('sched.calendarTimersFailed')}</Notice>}
-      <table
-        className="border-separate border-spacing-0.5 text-caption"
-        aria-label={t('sched.view.calendar')}
-      >
-        <thead>
-          <tr>
-            <th />
-            {HOURS.map((h) => (
-              <th key={h} className="w-7 font-normal text-muted-foreground tabular-nums">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {days.map((start) => {
-            const date = new Date(start * 3_600_000);
-            return (
-              <tr key={start}>
-                <th className="pr-2 text-left font-normal whitespace-nowrap text-muted-foreground">
-                  {date.toLocaleDateString(undefined, {
-                    weekday: 'short',
-                    day: 'numeric',
-                    month: 'short',
-                    timeZone: 'UTC',
-                  })}
+    <>
+      <Panel className="flex-1" padded scroll bodyClassName="gap-3 overflow-auto">
+        <p className="text-caption text-muted-foreground">
+          {t('sched.calendarNote', { offset: formatOffset(ov.utcOffsetMinutes) })}
+        </p>
+        {cal.status === 'error' && <Notice tone="warn">{t('sched.calendarTimersFailed')}</Notice>}
+        <table
+          className="border-separate border-spacing-0.5 text-caption"
+          aria-label={t('sched.view.calendar')}
+        >
+          <thead>
+            <tr>
+              <th />
+              {HOURS.map((h) => (
+                <th key={h} className="w-7 font-normal text-muted-foreground tabular-nums">
+                  {h}
                 </th>
-                {HOURS.map((h) => {
-                  const idx = start + h - hour0;
-                  const list = cells.get(idx) ?? [];
-                  const past = idx < 0 || idx >= 168;
-                  return (
-                    <td key={h}>
-                      <button
-                        type="button"
-                        disabled={list.length === 0}
-                        aria-label={`${h}:00 — ${list.length}`}
-                        title={list.map((r) => r.name).join('\n')}
-                        onClick={() => setPicked(idx)}
-                        className={cn(
-                          'block h-6 w-7 rounded-sm',
-                          past
-                            ? 'bg-transparent'
-                            : list.length === 0
-                              ? 'bg-muted'
-                              : 'bg-primary text-primary-foreground',
-                          picked === idx && 'ring-2 ring-ring',
-                        )}
-                        style={
-                          list.length > 0
-                            ? { opacity: 0.35 + (0.65 * list.length) / max }
-                            : undefined
-                        }
-                      >
-                        {list.length > 1 ? list.length : ''}
-                      </button>
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {days.map((start) => {
+              const date = new Date(start * 3_600_000);
+              return (
+                <tr key={start}>
+                  <th className="pr-2 text-left font-normal whitespace-nowrap text-muted-foreground">
+                    {date.toLocaleDateString(undefined, {
+                      weekday: 'short',
+                      day: 'numeric',
+                      month: 'short',
+                      timeZone: 'UTC',
+                    })}
+                  </th>
+                  {HOURS.map((h) => {
+                    const idx = start + h - hour0;
+                    const list = cells.get(idx) ?? [];
+                    const past = idx < 0 || idx >= 168;
+                    return (
+                      <td key={h}>
+                        <button
+                          type="button"
+                          disabled={list.length === 0}
+                          aria-label={`${h}:00 — ${list.length}`}
+                          title={list.map((r) => r.name).join('\n')}
+                          onClick={() => setPicked(idx)}
+                          className={cn(
+                            'block h-6 w-7 rounded-sm',
+                            past
+                              ? 'bg-transparent'
+                              : list.length === 0
+                                ? 'bg-muted'
+                                : 'bg-primary text-primary-foreground',
+                            picked === idx && 'ring-2 ring-ring',
+                          )}
+                          style={
+                            list.length > 0
+                              ? { opacity: 0.35 + (0.65 * list.length) / max }
+                              : undefined
+                          }
+                        >
+                          {list.length > 1 ? list.length : ''}
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </Panel>
+      {/* The hour's jobs: only while an hour is picked. */}
       {picked !== null && (
-        <section aria-label={t('sched.inThisHour')} className="flex flex-col gap-1">
-          <h3 className="text-label text-muted-foreground">{t('sched.inThisHour')}</h3>
+        <Panel
+          aria-label={t('sched.inThisHour')}
+          className="max-h-60 shrink-0"
+          title={t('sched.inThisHour')}
+          description={String(inHour.length)}
+          actions={
+            <IconButton label={t('sa.close')} icon={<X />} onClick={() => setPicked(null)} />
+          }
+          padded
+          scroll
+        >
           <ul className="flex flex-col gap-1 text-body">
-            {(cells.get(picked) ?? []).map((r) => (
+            {inHour.map((r) => (
               <li key={r.id} className="flex gap-2">
                 <span className="font-medium">{r.name}</span>
                 <span className="truncate font-mono text-mono text-muted-foreground">
@@ -772,9 +936,9 @@ function CalendarView({
               </li>
             ))}
           </ul>
-        </section>
+        </Panel>
       )}
-    </div>
+    </>
   );
 }
 

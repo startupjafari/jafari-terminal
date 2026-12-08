@@ -12,8 +12,6 @@ export const ui3SecurityRu = {
   'ui3.security.users.kind.all': 'Все',
   'ui3.security.users.kindFilter': 'Какие учётные записи показать',
   'ui3.security.users.kindHint': 'Системные — UID ниже {min} (UID_MIN из /etc/login.defs)',
-  'ui3.security.users.pickTitle': 'Выберите пользователя',
-  'ui3.security.users.pickHint': 'Здесь появятся его данные, группы и ключи SSH.',
   'ui3.security.users.adminTitle': 'Административные группы',
   'ui3.security.users.inGroup': 'Входит в группу {group}',
   'ui3.security.users.uidZero': 'UID 0 — это учётная запись суперпользователя',
@@ -26,8 +24,6 @@ export const ui3SecurityRu = {
   'ui3.security.groups.admin': 'Административная группа',
   'ui3.security.groups.kind.regular': 'Обычные',
   'ui3.security.groups.kind.system': 'Системные',
-  'ui3.security.groups.pickTitle': 'Выберите группу',
-  'ui3.security.groups.pickHint': 'Здесь появятся её участники.',
   'ui3.security.groups.adminNote':
     'Участникам группы {group} sudo обычно разрешён, но фактические права задаёт /etc/sudoers.',
   'ui3.security.sessions.active': 'в системе',
@@ -74,8 +70,6 @@ export const ui3SecurityRu = {
   'ui3.security.fw.effect.block': 'Запрещающие',
   'ui3.security.fw.col.description': 'Что делает',
   'ui3.security.fw.details': 'Правило',
-  'ui3.security.fw.pickTitle': 'Выберите правило',
-  'ui3.security.fw.pickHint': 'Здесь появится его описание, поля и исходный текст.',
   'ui3.security.fw.family': 'Семейство',
   'ui3.security.fw.familyBoth': 'IPv4 и IPv6',
   'ui3.security.fw.actionDetail': 'Подробности действия',
@@ -171,4 +165,9 @@ export const ui3SecurityRu = {
   'ui3.security.tls.why.noTool': 'На сервере нет OpenSSL — проверку TLS отсюда выполнить нечем.',
   'ui3.security.tls.why.hostname':
     'Сертификат выдан на другие имена, не на {host}. Клиенты откажутся подключаться, если не отключить проверку — делать этого не нужно.',
+  // ── Волна C: плашки и панели подробностей ──
+  'ui3.security.tls.result': 'Результат проверки',
+  'ui3.security.fw.sshCard': 'Текущее SSH-подключение и политики по умолчанию',
+  'ui3.security.sched.details': 'Задача',
+  'ui3.security.sched.description': 'Описание',
 } as const;

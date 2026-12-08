@@ -15,8 +15,6 @@ export const ui3SecurityEn: Record<keyof typeof ui3SecurityRu, string> = {
   'ui3.security.users.kindFilter': 'Which accounts to show',
   'ui3.security.users.kindHint':
     'System accounts have a UID below {min} (UID_MIN in /etc/login.defs)',
-  'ui3.security.users.pickTitle': 'Select a user',
-  'ui3.security.users.pickHint': 'Their details, groups and SSH keys appear here.',
   'ui3.security.users.adminTitle': 'Administrative groups',
   'ui3.security.users.inGroup': 'Member of group {group}',
   'ui3.security.users.uidZero': 'UID 0 is the superuser account',
@@ -29,8 +27,6 @@ export const ui3SecurityEn: Record<keyof typeof ui3SecurityRu, string> = {
   'ui3.security.groups.admin': 'Administrative group',
   'ui3.security.groups.kind.regular': 'Regular',
   'ui3.security.groups.kind.system': 'System',
-  'ui3.security.groups.pickTitle': 'Select a group',
-  'ui3.security.groups.pickHint': 'Its members appear here.',
   'ui3.security.groups.adminNote':
     'Members of {group} are usually allowed sudo, but actual rights are set by /etc/sudoers.',
   'ui3.security.sessions.active': 'logged in',
@@ -77,8 +73,6 @@ export const ui3SecurityEn: Record<keyof typeof ui3SecurityRu, string> = {
   'ui3.security.fw.effect.block': 'Blocking',
   'ui3.security.fw.col.description': 'What it does',
   'ui3.security.fw.details': 'Rule',
-  'ui3.security.fw.pickTitle': 'Select a rule',
-  'ui3.security.fw.pickHint': 'Its description, fields and raw text appear here.',
   'ui3.security.fw.family': 'Family',
   'ui3.security.fw.familyBoth': 'IPv4 and IPv6',
   'ui3.security.fw.actionDetail': 'Action details',
@@ -176,4 +170,9 @@ export const ui3SecurityEn: Record<keyof typeof ui3SecurityRu, string> = {
     'The server has no OpenSSL — there is nothing to run the TLS check with.',
   'ui3.security.tls.why.hostname':
     'The certificate is issued for other names, not {host}. Clients will refuse to connect unless verification is turned off — which should not be done.',
+  // ── Wave C: panels and details panes ──
+  'ui3.security.tls.result': 'Check result',
+  'ui3.security.fw.sshCard': 'Current SSH connection and default policies',
+  'ui3.security.sched.details': 'Job',
+  'ui3.security.sched.description': 'Description',
 };

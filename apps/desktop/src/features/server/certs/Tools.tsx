@@ -94,6 +94,7 @@ function VerifyTool({
         />
         <Button
           size="sm"
+          variant="primary"
           busy={busy}
           disabled={!!ca.trim() && !isAbsPath(ca.trim())}
           onClick={() => void run()}

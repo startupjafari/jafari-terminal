@@ -8,6 +8,7 @@ import { describeError } from '../../../ipc/errors';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { StatusIndicator } from '../../../shared/ui/status-indicator';
 import { certsApi } from './api';
 import { CertDetails, type Verification } from './CertDetails';
@@ -216,84 +217,95 @@ export function TlsTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // ── end s7a ──
+  const linkable = !!(report && ctx.tabId && p && host.trim());
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void run();
-        }}
+    <PanelLayout>
+      <Panel title={t('certs.tab.tls')} padded className="shrink-0">
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run();
+          }}
+        >
+          <Field label={t('certs.tls.host')} className="w-64">
+            {(id) => (
+              <TextInput
+                id={id}
+                className="font-mono"
+                placeholder="example.com"
+                value={host}
+                onChange={(e) => setHost(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label={t('certs.tls.port')} className="w-24">
+            {(id) => (
+              <TextInput
+                id={id}
+                inputMode="numeric"
+                value={port}
+                aria-invalid={!p}
+                onChange={(e) => setPort(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label={t('certs.tls.sni')} className="w-56">
+            {(id) => (
+              <TextInput
+                id={id}
+                className="font-mono"
+                placeholder={t('certs.tls.sniPlaceholder')}
+                value={sni}
+                onChange={(e) => setSni(e.target.value)}
+              />
+            )}
+          </Field>
+          <Button type="submit" variant="primary" busy={busy} disabled={!p || !host.trim()}>
+            {t('certs.tls.run')}
+          </Button>
+        </form>
+      </Panel>
+      <Panel
+        className="flex-1"
+        title={t('ui3.security.tls.result')}
+        description={report ? report.target : undefined}
+        actions={
+          linkable ? (
+            // ── s7a: links ── the same check from «Сеть» (from this computer too)
+            <LinkButton
+              tabId={ctx.tabId!}
+              sessionId={ctx.sessionId}
+              label={t('links.tlsCheck')}
+              intent={{ section: 'network', diag: { tool: 'tls', host: host.trim(), port: p! } }}
+            />
+          ) : undefined
+        }
+        padded
+        scroll
+        bodyClassName="gap-3"
       >
-        <Field label={t('certs.tls.host')} className="w-64">
-          {(id) => (
-            <TextInput
-              id={id}
-              className="font-mono"
-              placeholder="example.com"
-              value={host}
-              onChange={(e) => setHost(e.target.value)}
-            />
-          )}
-        </Field>
-        <Field label={t('certs.tls.port')} className="w-24">
-          {(id) => (
-            <TextInput
-              id={id}
-              inputMode="numeric"
-              value={port}
-              aria-invalid={!p}
-              onChange={(e) => setPort(e.target.value)}
-            />
-          )}
-        </Field>
-        <Field label={t('certs.tls.sni')} className="w-56">
-          {(id) => (
-            <TextInput
-              id={id}
-              className="font-mono"
-              placeholder={t('certs.tls.sniPlaceholder')}
-              value={sni}
-              onChange={(e) => setSni(e.target.value)}
-            />
-          )}
-        </Field>
-        <Button type="submit" variant="primary" busy={busy} disabled={!p || !host.trim()}>
-          {t('certs.tls.run')}
-        </Button>
-      </form>
-      {error && (
-        <ErrorState
-          variant="inline"
-          title={t('ui3.security.tls.failed')}
-          message={t('ui3.security.tls.failedHint')}
-          details={error}
-          onRetry={() => void run()}
-        />
-      )}
-      {/* ── s7a: links ── the same check from «Сеть» (from this computer too) */}
-      {report && ctx.tabId && p && host.trim() && (
-        <div>
-          <LinkButton
-            tabId={ctx.tabId}
-            sessionId={ctx.sessionId}
-            label={t('links.tlsCheck')}
-            intent={{ section: 'network', diag: { tool: 'tls', host: host.trim(), port: p } }}
+        {error && (
+          <ErrorState
+            variant="inline"
+            title={t('ui3.security.tls.failed')}
+            message={t('ui3.security.tls.failedHint')}
+            details={error}
+            onRetry={() => void run()}
           />
-        </div>
-      )}
-      {/* ── end s7a ── */}
-      {report ? (
-        <Report key={report.checkedAt} ctx={ctx} r={report} />
-      ) : (
-        !error && (
-          <EmptyState
-            icon={<Globe size={24} />}
-            title={t('certs.tls.emptyTitle')}
-            description={t('certs.tls.emptyHint')}
-          />
-        )
-      )}
-    </div>
+        )}
+        {report ? (
+          <Report key={report.checkedAt} ctx={ctx} r={report} />
+        ) : (
+          !error && (
+            <EmptyState
+              icon={<Globe size={24} />}
+              title={t('certs.tls.emptyTitle')}
+              description={t('certs.tls.emptyHint')}
+            />
+          )
+        )}
+      </Panel>
+    </PanelLayout>
   );
 }

@@ -7,6 +7,7 @@ import { t } from '../../../shared/i18n';
 import { Badge } from '../../../shared/ui/badge';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { LoadingState } from '../../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 
 function Line({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -32,47 +33,56 @@ export function EnvTab({
   loading: boolean;
   onRefresh: () => void;
 }) {
-  if (error) {
-    return (
-      <ErrorState
-        title={t('ui3.security.certs.envFailed')}
-        details={error}
-        onRetry={onRefresh}
-        retrying={loading}
-        retryLabel={t('certs.env.retry')}
-      />
-    );
-  }
-  if (!env) {
-    return <LoadingState variant="block" label={t('certs.env.loading')} />;
-  }
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
-      <dl className="grid grid-cols-[minmax(8rem,max-content)_1fr] gap-x-3 gap-y-1.5">
-        <Line label="OpenSSL">{env.openssl ?? t('certs.env.none')}</Line>
-        <Line label={t('certs.env.providers')}>
-          {env.providers.length ? env.providers.join(', ') : '—'}
-        </Line>
-        <Line label={t('certs.env.engines')}>
-          {env.engines.length ? env.engines.join(', ') : '—'}
-        </Line>
-        <Line label={t('certs.env.gost')}>
-          <Badge variant={env.gost ? 'success' : 'secondary'}>
-            {env.gost ? t('certs.env.gostYes') : t('certs.env.gostNo')}
-          </Badge>
-        </Line>
-        <Line label="keytool">{env.keytool ?? t('certs.env.none')}</Line>
-        <Line label="Java">{env.java ?? t('certs.env.none')}</Line>
-      </dl>
-      <p className="text-caption text-muted-foreground">
-        {env.gost ? t('certs.env.gostYesHint') : t('certs.env.gostNoHint')}
-      </p>
-      {!env.openssl && <p className="text-caption text-warning">{t('certs.env.noOpensslHint')}</p>}
-      <div>
-        <Button size="sm" icon={<RefreshCw size={16} />} busy={loading} onClick={onRefresh}>
-          {t('certs.env.refresh')}
-        </Button>
-      </div>
-    </div>
+    <PanelLayout>
+      <Panel
+        className="flex-1"
+        title={t('certs.tab.env')}
+        actions={
+          <Button size="sm" icon={<RefreshCw size={16} />} busy={loading} onClick={onRefresh}>
+            {t('certs.env.refresh')}
+          </Button>
+        }
+        padded={!error && !!env}
+        scroll
+      >
+        {error ? (
+          <ErrorState
+            title={t('ui3.security.certs.envFailed')}
+            details={error}
+            onRetry={onRefresh}
+            retrying={loading}
+            retryLabel={t('certs.env.retry')}
+          />
+        ) : !env ? (
+          <LoadingState variant="block" label={t('certs.env.loading')} />
+        ) : (
+          <div className="flex flex-col gap-3">
+            <dl className="grid grid-cols-[minmax(8rem,max-content)_1fr] gap-x-3 gap-y-1.5">
+              <Line label="OpenSSL">{env.openssl ?? t('certs.env.none')}</Line>
+              <Line label={t('certs.env.providers')}>
+                {env.providers.length ? env.providers.join(', ') : '—'}
+              </Line>
+              <Line label={t('certs.env.engines')}>
+                {env.engines.length ? env.engines.join(', ') : '—'}
+              </Line>
+              <Line label={t('certs.env.gost')}>
+                <Badge variant={env.gost ? 'success' : 'secondary'}>
+                  {env.gost ? t('certs.env.gostYes') : t('certs.env.gostNo')}
+                </Badge>
+              </Line>
+              <Line label="keytool">{env.keytool ?? t('certs.env.none')}</Line>
+              <Line label="Java">{env.java ?? t('certs.env.none')}</Line>
+            </dl>
+            <p className="text-caption text-muted-foreground">
+              {env.gost ? t('certs.env.gostYesHint') : t('certs.env.gostNoHint')}
+            </p>
+            {!env.openssl && (
+              <p className="text-caption text-warning">{t('certs.env.noOpensslHint')}</p>
+            )}
+          </div>
+        )}
+      </Panel>
+    </PanelLayout>
   );
 }
