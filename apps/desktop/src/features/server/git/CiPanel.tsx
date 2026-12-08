@@ -17,30 +17,39 @@ import { Field, TextInput } from '../../../components/Field';
 import { describeError, toIpcError } from '../../../ipc/errors';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { Badge } from '../../../shared/ui/badge';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { ErrorState } from '../../../shared/ui/error-state';
+import { LoadingState } from '../../../shared/ui/loading-state';
+import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
+import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
 import { cn } from '../../../shared/lib/utils';
 import { toast } from '../../../stores/toasts';
 import { ciApi } from './api';
 
-const STATUS_VARIANT: Record<
-  CiStatus,
-  'success' | 'destructive' | 'info' | 'secondary' | 'warning'
-> = {
-  success: 'success',
-  failed: 'destructive',
-  running: 'info',
-  pending: 'secondary',
-  canceled: 'secondary',
-  skipped: 'secondary',
+/** A pipeline's or job's state as a status mark (shape + colour + words). */
+const CI_STATUS: Record<CiStatus, Status> = {
+  success: 'ok',
+  failed: 'error',
+  running: 'connecting',
+  pending: 'unknown',
+  canceled: 'stopped',
+  skipped: 'stopped',
   manual: 'warning',
-  unknown: 'secondary',
+  unknown: 'unknown',
 };
 
 function StatusBadge({ status }: { status: CiStatus }) {
-  return <Badge variant={STATUS_VARIANT[status]}>{t(`ci.status.${status}` as MessageKey)}</Badge>;
+  return (
+    <StatusIndicator
+      status={CI_STATUS[status]}
+      label={t(`ci.status.${status}` as MessageKey)}
+      className="shrink-0"
+    />
+  );
 }
 
 function duration(secs: number | null): string {
-  if (secs === null) return '';
+  if (secs === null) return '—';
   const m = Math.floor(secs / 60);
   return m > 0 ? `${m} мин ${secs % 60} с` : `${secs} с`;
 }
@@ -101,11 +110,15 @@ export function CiPanel({
 
   if (error)
     return (
-      <p role="alert" className="p-3 text-sm text-destructive whitespace-pre-wrap">
-        {error}
-      </p>
+      <ErrorState
+        variant="inline"
+        title={t('ui3.modules.git.ciFailed')}
+        message={<span className="whitespace-pre-wrap">{error}</span>}
+        onRetry={() => void load()}
+        className="m-3"
+      />
     );
-  if (!settings) return <p className="p-3 text-sm text-muted-foreground">{t('git.loading')}</p>;
+  if (!settings) return <LoadingState label={t('git.loading')} className="p-3" />;
 
   if (!settings.config || editing) {
     return (
@@ -188,7 +201,7 @@ function CiForm({
 
   return (
     <form onSubmit={(e) => void save(e)} className="flex max-w-xl flex-col gap-3 p-3">
-      <h3 className="text-sm font-medium">{t('ci.setup')}</h3>
+      <h3 className="text-heading">{t('ci.setup')}</h3>
       <p className="text-caption text-muted-foreground">{t('ci.setupHint')}</p>
       <Field label={t('ci.provider')}>
         {(id) => <Choice id={id} value={provider} onChange={changeProvider} options={PROVIDERS} />}
@@ -302,7 +315,7 @@ function Pipelines({
       {
         id: 'status',
         header: t('ci.col.status'),
-        width: 110,
+        width: 120,
         cell: (p) => <StatusBadge status={p.status} />,
       },
       { id: 'number', header: '#', width: 70, align: 'end', cell: (p) => p.number ?? p.id },
@@ -311,6 +324,7 @@ function Pipelines({
         header: t('ci.col.name'),
         width: 240,
         grow: true,
+        maxWidth: 520,
         cell: (p) => p.name,
         cellTitle: (p) => p.name,
       },
@@ -320,7 +334,7 @@ function Pipelines({
         header: t('git.col.commit'),
         width: 84,
         optional: true,
-        cell: (p) => <span className="font-mono">{p.sha.slice(0, 8)}</span>,
+        cell: (p) => <span className="font-mono text-mono">{p.sha.slice(0, 8)}</span>,
       },
       {
         id: 'started',
@@ -333,6 +347,7 @@ function Pipelines({
         id: 'duration',
         header: t('ci.col.duration'),
         width: 100,
+        align: 'end',
         cell: (p) => duration(p.durationSecs),
         optional: true,
       },
@@ -342,34 +357,36 @@ function Pipelines({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5 text-sm">
-        <span className="font-medium">
+      <Toolbar label={t('ui3.modules.git.ciToolbar')} className="text-body">
+        <span className="shrink-0 font-medium">
           {PROVIDERS.find((p) => p.value === config.provider)?.label}
         </span>
         <span className="min-w-0 truncate text-muted-foreground">
           {config.project} · {config.baseUrl}
         </span>
-        {!config.hasToken && <Badge variant="secondary">{t('ci.noToken')}</Badge>}
-        <div className="ml-auto flex items-center gap-1">
-          <IconButton
-            label={t('caps.refresh')}
-            icon={<RefreshCw className={cn("size-(--icon)", loading && 'animate-spin')} />}
-            onClick={() => void load()}
-          />
-          <IconButton label={t('ci.edit')} icon={<Settings2 className="size-(--icon)" />} onClick={onEdit} />
-          <IconButton
-            label={t('ci.remove')}
-            icon={<Trash2 className="size-(--icon)" />}
-            onClick={() => void remove()}
-          />
-        </div>
-      </div>
-      {error && (
-        <p role="alert" className="p-3 text-sm text-destructive whitespace-pre-wrap">
-          {error}
-        </p>
-      )}
-      <div className="h-64 shrink-0 border-b border-border">
+        {!config.hasToken && (
+          <Badge variant="secondary" className="shrink-0">
+            {t('ci.noToken')}
+          </Badge>
+        )}
+        <ToolbarSpacer />
+        <IconButton
+          label={t('caps.refresh')}
+          icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
+          onClick={() => void load()}
+        />
+        <IconButton
+          label={t('ci.edit')}
+          icon={<Settings2 className="size-(--icon)" />}
+          onClick={onEdit}
+        />
+        <IconButton
+          label={t('ci.remove')}
+          icon={<Trash2 className="size-(--icon)" />}
+          onClick={() => void remove()}
+        />
+      </Toolbar>
+      <div className="flex h-64 shrink-0 flex-col border-b border-border">
         <DataTable
           label={t('ci.pipelines')}
           tableId="ci.pipelines"
@@ -379,11 +396,11 @@ function Pipelines({
           selected={pipeline ? [pipeline] : []}
           focused={pipeline}
           onSelectionChange={(_s, f) => setPipeline(f)}
-          empty={
-            <p className="p-3 text-sm text-muted-foreground">
-              {pipelines === null ? t('git.loading') : t('ci.noPipelines')}
-            </p>
-          }
+          loading={loading}
+          error={error}
+          onRetry={() => void load()}
+          empty={<EmptyState title={t('ci.noPipelines')} />}
+          className="min-h-0 flex-1"
         />
       </div>
       {pipeline && (
@@ -448,19 +465,19 @@ function Jobs({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
       {error && (
-        <p role="alert" className="text-sm text-destructive whitespace-pre-wrap">
-          {error}
-        </p>
+        <ErrorState
+          variant="inline"
+          title={t('ui3.modules.git.ciFailed')}
+          message={<span className="whitespace-pre-wrap">{error}</span>}
+        />
       )}
-      {jobs && jobs.length === 0 && (
-        <p className="text-sm text-muted-foreground">{t('ci.noJobs')}</p>
-      )}
+      {jobs && jobs.length === 0 && <EmptyState fill={false} title={t('ci.noJobs')} />}
       {jobs && jobs.length > 0 && (
         <ul className="flex flex-col gap-1" aria-label={t('ci.jobs')}>
           {jobs.map((j) => (
             <li
               key={j.id}
-              className="flex flex-col gap-0.5 rounded-md border border-border px-2 py-1 text-sm"
+              className="flex flex-col gap-0.5 rounded-lg border border-border px-2 py-1 text-body"
             >
               <div className="flex items-center gap-2">
                 <StatusBadge status={j.status} />
@@ -498,7 +515,7 @@ function Jobs({
         </Button>
       )}
       {logError && (
-        <p role="alert" className="text-sm text-destructive whitespace-pre-wrap">
+        <p role="alert" className="text-body text-destructive whitespace-pre-wrap">
           {logError}
         </p>
       )}
@@ -509,7 +526,7 @@ function Jobs({
           )}
           <pre
             aria-label={t('ci.log')}
-            className="min-h-40 flex-1 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap"
+            className="min-h-40 flex-1 overflow-auto rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap"
           >
             {log.text}
           </pre>
