@@ -97,4 +97,7 @@ export const ui3TerminalRu = {
   'ui3.terminal.place.intoItself': 'Папку нельзя скопировать или переместить в саму себя.',
   'ui3.terminal.place.alreadyThere': 'Объект уже в этой папке — укажите другую папку или имя.',
   'ui3.terminal.place.invalid': 'Так нельзя: {why}',
+  // Панель сниппетов
+  'ui3.terminal.snippets.new': 'Новый',
+  'ui3.terminal.snippets.newHint': 'Новый сниппет',
 } as const;

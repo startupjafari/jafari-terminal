@@ -118,7 +118,7 @@ export default function EditorSection({ sessionId, tabId, compact }: SectionView
               className={cn(
                 'group flex h-(--h-sm) max-w-60 shrink-0 items-center gap-1 rounded-t-md border border-b-0 pr-0.5 pl-2 text-body',
                 selected
-                  ? 'border-border bg-background text-foreground'
+                  ? cn('border-border text-foreground', compact ? 'bg-card' : 'bg-background')
                   : 'border-transparent text-muted-foreground hover:bg-accent',
               )}
             >

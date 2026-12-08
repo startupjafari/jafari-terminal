@@ -27,6 +27,7 @@ import { formatChord, isMac } from '../../app/platform';
 import { chordLabel, useBindings } from '../../app/shortcuts';
 import { Button, IconButton } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
+import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { Panel } from '../../shared/ui/panel';
@@ -348,10 +349,10 @@ function PaneBody() {
                 size="sm"
                 variant="primary"
                 icon={<Plus size={16} />}
-                aria-label="Новый сниппет"
+                aria-label={t('ui3.terminal.snippets.newHint')}
                 onClick={newSnippet}
               >
-                Новый
+                {t('ui3.terminal.snippets.new')}
               </Button>
               <span className="flex items-center gap-1">
                 <IconButton

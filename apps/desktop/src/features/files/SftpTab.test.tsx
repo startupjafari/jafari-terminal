@@ -195,6 +195,8 @@ describe('SFTP tab', () => {
     render(<Shown />);
     await waitFor(() => expect(viewOf(useFiles.getState(), 'f').browser?.id).toBe('b1'));
     await waitFor(() => expect(core.calls.some((c) => c.cmd === 'transfers_list')).toBe(true));
+    // No transfers of this tab: no queue card at all.
+    expect(screen.queryByRole('region', { name: 'Очередь передач' })).toBeNull();
     act(() => {
       useFiles.getState().applyTransfer(transfer('t9', 'b1', 'conflict'));
       useFiles.getState().applyTransfer(transfer('t8', 'other-browser', 'running'));
