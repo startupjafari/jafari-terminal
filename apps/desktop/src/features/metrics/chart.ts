@@ -87,11 +87,11 @@ export function areaPath(runs: readonly (readonly [number, number])[][], base: n
  */
 export type AxisScale = 'fixed' | 'bytes' | 'number';
 
-/** The smallest of 1, 2, 2.5, 5 × 10ⁿ that is ≥ `v`. */
+/** The smallest of 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8 × 10ⁿ that is ≥ `v`: round, little headroom. */
 export function niceStep(v: number): number {
   if (!(v > 0) || !Number.isFinite(v)) return 1;
   const p = 10 ** Math.floor(Math.log10(v));
-  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v * (1 - 1e-9)) return m * p;
+  for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v * (1 - 1e-9)) return m * p;
   return 10 * p;
 }
 

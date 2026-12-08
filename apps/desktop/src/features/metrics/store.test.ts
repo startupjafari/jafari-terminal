@@ -292,3 +292,76 @@ describe('the Домой cache in localStorage', () => {
     stop();
   });
 });
+
+// ── ui3-monitoring ──
+describe('one collection per session (ТЗ §11, §37)', () => {
+  const sample = (at: number, cpu: number | null) => ({
+    at,
+    cpu,
+    mem: 40,
+    memUsed: 400,
+    memTotal: 1000,
+    disk: 40,
+    diskUsed: 40,
+    diskSize: 100,
+    load1: 0.1,
+    load5: 0.2,
+    load15: 0.3,
+    rx: 10,
+    tx: 1,
+    uptime: 1000,
+  });
+
+  it('takes an attached feed’s samples instead of probing, and probes again when it fails or goes', async () => {
+    const { store, probe, metricsCalls, useProfiles } = await setup();
+    useProfiles.setState({ profiles: [{ id: 'p1' }], loaded: true } as never);
+    const detach = store.attachFeed('s1');
+    const stop = store.startMetricsPolling();
+    await vi.advanceTimersByTimeAsync(0);
+    // `info` once (OS, CPU count), no `metrics` probe of its own.
+    expect(probe.mock.calls.map((c) => c[1])).toEqual(['info']);
+    store.ingestSample('s1', sample(Date.now(), 12));
+    await vi.advanceTimersByTimeAsync(store.POLL_MS * 3);
+    expect(metricsCalls()).toHaveLength(0);
+    let m = store.useMetrics.getState().bySession.s1!;
+    expect(m.samples.map((s) => s.cpu)).toEqual([12]);
+    expect(m.info?.cpus).toBe(2);
+    expect(store.useMetrics.getState().byProfile.p1?.sample?.cpu).toBe(12);
+
+    // A rate-less first sample does not blank a fresh value.
+    store.ingestSample('s1', sample(Date.now(), null));
+    expect(store.useMetrics.getState().bySession.s1!.samples).toHaveLength(1);
+
+    // The feed failed: the status bar probes on its own, at once.
+    store.setFeedFailed('s1', true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(metricsCalls()).toHaveLength(1);
+    // Back: no own probes any more.
+    store.setFeedFailed('s1', false);
+    const before = metricsCalls().length;
+    await vi.advanceTimersByTimeAsync(store.POLL_MS * 3);
+    expect(metricsCalls()).toHaveLength(before);
+
+    // Gone: probing resumes at once; a late feed answer is dropped.
+    detach();
+    detach();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(metricsCalls()).toHaveLength(before + 1);
+    const count = store.useMetrics.getState().bySession.s1!.samples.length;
+    store.ingestSample('s1', sample(Date.now() + 1, 99));
+    m = store.useMetrics.getState().bySession.s1!;
+    expect(m.samples).toHaveLength(count);
+    stop();
+  });
+
+  it('is ref-counted', async () => {
+    const { store } = await setup();
+    const a = store.attachFeed('s1');
+    const b = store.attachFeed('s1');
+    a();
+    expect(store.feeding('s1')).toBe(true);
+    b();
+    expect(store.feeding('s1')).toBe(false);
+  });
+});
+// ── end ui3-monitoring ──

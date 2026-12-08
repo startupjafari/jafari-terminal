@@ -3,13 +3,16 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import type { MetricsSample } from '@jafari-terminal/shared-types';
 
 import { fakeMetrics } from '../../test/fakeCore';
-import { useMetrics } from '../metrics/store';
+import { useSessions } from '../../stores/sessions';
+import { feeding, useMetrics } from '../metrics/store';
 import {
   BASELINE_MS,
   HISTORY_MS,
   MAX_RATE_GAP_MS,
   monitorOf,
+  sharedInterval,
   startPolling,
+  statusSample,
   toPoint,
   trim,
   useMonitor,
@@ -150,3 +153,95 @@ describe('chart window', () => {
     expect(chartWindow([0, 5 * HISTORY_MS])).toBe(HISTORY_MS);
   });
 });
+
+// ── ui3-monitoring ──
+describe('the status bar reads the Overview’s polls (one collection per session)', () => {
+  const inventory = (at: number) => ({
+    at,
+    mounts: [{ source: '/dev/sda1', mount: '/', size: 100, used: 40, avail: 60, pct: 40 }],
+    users: [],
+    services: null,
+    containers: null,
+  });
+
+  it('maps one poll to the status bar’s sample; an old inventory gives no disk value', () => {
+    const cur = fakeMetrics(2);
+    const p = toPoint(cur, fakeMetrics(1));
+    const s = statusSample(cur, p, inventory(cur.at - 1000), 60_000);
+    expect(s).toMatchObject({
+      at: cur.at,
+      cpu: p.cpu,
+      mem: p.mem,
+      memTotal: 8 * 1024 ** 3,
+      memUsed: 3 * 1024 ** 3,
+      disk: 40,
+      diskUsed: 40,
+      diskSize: 100,
+      load1: 0.84,
+      load5: 0.6,
+      load15: 0.5,
+      rx: p.rx,
+      tx: p.tx,
+      uptime: 86_400 * 3,
+    });
+    const old = statusSample(cur, p, inventory(cur.at - 120_000), 60_000);
+    expect(old.disk).toBeNull();
+    expect(statusSample(cur, p, null, 60_000).disk).toBeNull();
+  });
+
+  it('polls at the status bar’s pace when that is shorter and it shows this session', () => {
+    useMetrics.setState({ target: 's1' });
+    expect(sharedInterval('s1', 60_000)).toBe(4000);
+    expect(sharedInterval('s1', 2000)).toBe(2000);
+    useMetrics.setState({ target: 's2' });
+    expect(sharedInterval('s1', 60_000)).toBe(60_000);
+    useMetrics.setState({ target: null });
+  });
+
+  it('feeds the status bar while polling; nothing lands after stop', async () => {
+    vi.useFakeTimers();
+    useMonitor.setState({ bySession: {} });
+    useMetrics.setState({ bySession: {} });
+    useSessions.setState({
+      sessions: {
+        s1: {
+          id: 's1',
+          kind: { type: 'ssh', profileId: 'p9' },
+          state: 'connected',
+        },
+      },
+    } as never);
+    let tick = 0;
+    let release: (() => void) | null = null;
+    mockIPC((cmd) => {
+      if (cmd === 'server_metrics') {
+        tick += 1;
+        const answer = fakeMetrics(tick);
+        if (tick < 3) return answer;
+        // The third answer is late: it lands after the view closed.
+        return new Promise((r) => (release = () => r(answer)));
+      }
+      if (cmd === 'server_inventory') return inventory(fakeMetrics(1).at);
+      throw `unexpected ${cmd}`;
+    });
+    const stop = startPolling('s1', 5000);
+    expect(feeding('s1')).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(BASELINE_MS);
+    const samples = useMetrics.getState().bySession.s1?.samples ?? [];
+    // The first poll has no rates (skipped only when a fresh sample is shown); the second has.
+    expect(samples[samples.length - 1]?.cpu).toBeCloseTo(25);
+    expect(samples[samples.length - 1]?.disk).toBe(40);
+    await vi.advanceTimersByTimeAsync(5000);
+    const points = monitorOf(useMonitor.getState(), 's1').points.length;
+    stop();
+    expect(feeding('s1')).toBe(false);
+    (release as (() => void) | null)?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(monitorOf(useMonitor.getState(), 's1').points).toHaveLength(points);
+    useSessions.setState({ sessions: {} } as never);
+    vi.useRealTimers();
+    clearMocks();
+  });
+});
+// ── end ui3-monitoring ──
