@@ -19,7 +19,7 @@ export const ui3DockerRu = {
     'Сессия открыта под root: команды Docker выполняются с полными правами на сервере.',
   'ui3.docker.andMore': 'и ещё {n}',
   'ui3.docker.noMatch': 'Ничего не найдено',
-  'ui3.docker.detailsPanel': 'Панель сведений',
+  'ui3.docker.detailsWidth': 'Ширина панели сведений',
   'ui3.docker.details': 'Сведения',
   'ui3.docker.groupCompose': 'Группировать по Compose-проектам',
   'ui3.docker.yes': 'да',
@@ -34,8 +34,7 @@ export const ui3DockerRu = {
   'ui3.docker.c.mounts': 'Монтирования',
   'ui3.docker.c.liveStats': 'Живая нагрузка (docker stats)',
   'ui3.docker.c.load': 'Нагрузка',
-  'ui3.docker.c.pick': 'Выберите контейнер, чтобы увидеть сведения',
-  'ui3.docker.c.many': 'Выбрано контейнеров: {n}',
+  'ui3.docker.c.terminalShort': 'Терминал',
   'ui3.docker.c.noStats.notRunning': 'контейнер не запущен',
   'ui3.docker.c.noStats.off': 'сбор нагрузки выключен',
   'ui3.docker.c.noStats.waiting': 'ждём первого замера docker stats',
@@ -88,8 +87,6 @@ export const ui3DockerRu = {
   'ui3.docker.v.sizeUnknownShort': 'не считался',
   'ui3.docker.v.sizesNote':
     'Размеры томов не считаются сами: «Посчитать размеры» запускает docker system df -v, на больших томах это занимает время.',
-  'ui3.docker.v.pick': 'Выберите том, чтобы увидеть сведения',
-  'ui3.docker.v.many': 'Выбрано томов: {n}',
   'ui3.docker.v.kind': 'Вид',
   'ui3.docker.v.named': 'именованный',
   'ui3.docker.v.note.remove':
@@ -110,8 +107,6 @@ export const ui3DockerRu = {
   'ui3.docker.n.running': 'запущен',
   'ui3.docker.n.runningOnly': 'Docker сообщает только о запущенных контейнерах сети.',
   'ui3.docker.n.configured': 'Настроены, но остановлены',
-  'ui3.docker.n.pick': 'Выберите сеть, чтобы увидеть сведения',
-  'ui3.docker.n.many': 'Выбрано сетей: {n}',
   'ui3.docker.n.note.remove':
     'Сети {names} будут удалены; контейнеры, настроенные на них, не смогут запуститься, пока сеть не создана заново.',
   'ui3.docker.n.note.inUse':
@@ -125,6 +120,7 @@ export const ui3DockerRu = {
 
   // ── Compose ──
   'ui3.docker.p.search': 'Поиск проекта',
+  'ui3.docker.p.actions': 'Действия с проектом',
   'ui3.docker.p.running': '{running}/{total}',
   'ui3.docker.p.file': 'Файл',
   'ui3.docker.p.noDeps': 'Сервисы не зависят друг от друга (depends_on не задан).',

@@ -19,6 +19,7 @@ import { DataTable, type DataTableColumn, type RowGroup } from '../../../compone
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { StatusIndicator } from '../../../shared/ui/status-indicator';
 import {
@@ -41,10 +42,15 @@ import {
 import {
   copyText,
   describeServerError,
-  LoadError,
+  DetailsHeading,
+  DetailsPanel,
+  DetailsSplit,
+  Fact,
+  Facts,
   nameList,
   PromptDialog,
   runAction,
+  TabLoadError,
   useViewFlag,
   type Loaded,
 } from './shared';
@@ -266,7 +272,7 @@ export function ImagesTab({
   );
 
   if (list.error && !list.data) {
-    return <LoadError error={list.error} onRetry={list.reload} sessionId={sessionId} />;
+    return <TabLoadError error={list.error} onRetry={list.reload} sessionId={sessionId} />;
   }
   const one = chosen.length === 1 ? chosen[0]! : null;
   const actions: ToolbarAction[] = [
@@ -274,6 +280,8 @@ export function ImagesTab({
       id: 'pull',
       label: t('docker.i.pull'),
       icon: <Download />,
+      // The tab's one main action (ADR-0035 §8).
+      variant: 'primary',
       pinned: true,
       onSelect: () => setDialog({ kind: 'pull' }),
     },
@@ -320,12 +328,12 @@ export function ImagesTab({
       onSelect: () => void remove(chosen, false),
     },
   ];
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar label={t('ui3.docker.i.toolbar')}>
+  const toolbar = (
+    <>
+      <Toolbar label={t('ui3.docker.i.toolbar')} bordered={false}>
         <SearchInput
           size="sm"
-          className="w-56 shrink-0"
+          className="w-56 min-w-32 shrink"
           aria-label={t('docker.filter')}
           placeholder={t('ui3.docker.i.filter')}
           value={filter}
@@ -353,36 +361,56 @@ export function ImagesTab({
         </ToolbarGroup>
       </Toolbar>
       {onlyUnused && (
-        <p className="shrink-0 border-b border-border px-(--pad-x) py-1 text-caption text-muted-foreground">
+        <p className="border-t border-border px-(--pad-x) py-1 text-caption text-muted-foreground">
           {t('ui3.docker.i.unusedNote', { n: unused.length })}
         </p>
       )}
-      <DataTable<Row>
-        className="min-h-0 flex-1"
-        label={t('docker.tab.images')}
-        tableId="docker.images"
-        rows={rows}
-        columns={columns}
-        getRowId={key}
-        selected={selected}
-        onSelectionChange={(s) => setSelected(s)}
-        onActivate={(r) => r[0] && setDialog({ kind: 'inspect', image: r[0] })}
-        onDelete={(r) => void remove(r, false)}
-        contextMenu={menu}
-        typeahead={(i) => i.repository}
-        defaultSort={{ column: 'repo', direction: 'asc' }}
-        filterText={filter}
-        groupBy={grouped ? byRepository : undefined}
-        loading={list.loading}
-        error={list.error ? describeServerError(list.error) : null}
-        onRetry={list.reload}
-        empty={
-          <EmptyState
-            icon={<Layers />}
-            title={filter || onlyUnused ? t('ui3.docker.noMatch') : t('docker.i.none')}
-          />
+    </>
+  );
+  return (
+    <PanelLayout>
+      <DetailsSplit
+        id="docker.images.details"
+        details={
+          one && (
+            <ImageDetails
+              image={one}
+              onTag={() => setDialog({ kind: 'tag', image: one })}
+              onPush={() => setDialog({ kind: 'push', image: one })}
+              onInspect={() => setDialog({ kind: 'inspect', image: one })}
+            />
+          )
         }
-      />
+      >
+        <Panel toolbar={toolbar} className="flex-1">
+          <DataTable<Row>
+            className="min-h-0 flex-1"
+            label={t('docker.tab.images')}
+            tableId="docker.images"
+            rows={rows}
+            columns={columns}
+            getRowId={key}
+            selected={selected}
+            onSelectionChange={(s) => setSelected(s)}
+            onActivate={(r) => r[0] && setDialog({ kind: 'inspect', image: r[0] })}
+            onDelete={(r) => void remove(r, false)}
+            contextMenu={menu}
+            typeahead={(i) => i.repository}
+            defaultSort={{ column: 'repo', direction: 'asc' }}
+            filterText={filter}
+            groupBy={grouped ? byRepository : undefined}
+            loading={list.loading}
+            error={list.error ? describeServerError(list.error) : null}
+            onRetry={list.reload}
+            empty={
+              <EmptyState
+                icon={<Layers />}
+                title={filter || onlyUnused ? t('ui3.docker.noMatch') : t('docker.i.none')}
+              />
+            }
+          />
+        </Panel>
+      </DetailsSplit>
       {dialog?.kind === 'pull' && (
         <PromptDialog
           title={t('docker.i.pull')}
@@ -476,7 +504,7 @@ export function ImagesTab({
           onClose={() => setDialog(null)}
         />
       )}
-    </div>
+    </PanelLayout>
   );
 }
 
@@ -495,4 +523,74 @@ export function removeNotes(targets: readonly Row[], force: boolean): string[] {
     );
   }
   return notes;
+}
+
+/** The selected image: what it is, where it came from and who uses it. */
+function ImageDetails({
+  image: i,
+  onTag,
+  onPush,
+  onInspect,
+}: {
+  image: Row;
+  onTag: () => void;
+  onPush: () => void;
+  onInspect: () => void;
+}) {
+  const tagged = i.repository !== '<none>';
+  return (
+    <DetailsPanel
+      title={tagged ? imageRef(i) : shortId(i.id)}
+      actions={
+        <>
+          <IconButton label={t('docker.i.tag')} icon={<Tag />} onClick={onTag} />
+          <IconButton
+            label={t('docker.i.push')}
+            icon={<Upload />}
+            disabled={!tagged}
+            onClick={onPush}
+          />
+          <IconButton label={t('docker.inspect')} icon={<FileSearch />} onClick={onInspect} />
+        </>
+      }
+      status={
+        i.containers ? (
+          <StatusIndicator status="ok" label={t('ui3.docker.i.inUse')} />
+        ) : i.dangling ? (
+          <StatusIndicator status="unknown" label={t('ui3.docker.i.dangling')} />
+        ) : (
+          <StatusIndicator status="stopped" label={t('docker.i.unused')} />
+        )
+      }
+    >
+      <Facts>
+        <Fact label={t('docker.i.repository')}>{tagged ? i.repository : null}</Fact>
+        <Fact label={t('docker.i.tagCol')}>{i.tag === '<none>' ? null : i.tag}</Fact>
+        <Fact label={t('ui3.docker.i.id')} mono>
+          {shortId(i.id)}
+        </Fact>
+        <Fact label="Digest" mono>
+          {i.digest}
+        </Fact>
+        <Fact label={t('docker.i.size')}>{i.size}</Fact>
+        <Fact label={t('docker.i.created')}>{i.createdSince || i.createdAt}</Fact>
+      </Facts>
+      <section className="flex flex-col gap-1">
+        <DetailsHeading>
+          {t('docker.i.containers')} · {i.users.length || i.containers}
+        </DetailsHeading>
+        {i.users.length ? (
+          <ul className="flex flex-col gap-0.5 text-body">
+            {i.users.map((c) => (
+              <li key={c} className="truncate" title={c}>
+                {c}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-caption text-subtle-foreground">{DASH}</p>
+        )}
+      </section>
+    </DetailsPanel>
+  );
 }

@@ -14,7 +14,8 @@ import { Badge } from '../../../shared/ui/badge';
 import { Checkbox } from '../../../shared/ui/checkbox';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
-import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
+import { Toolbar } from '../../../shared/ui/toolbar';
 import { toast } from '../../../stores/toasts';
 import { DASH } from '../../metrics/format';
 import { dockerApi } from './api';
@@ -144,30 +145,36 @@ export function CleanupTab({
   };
 
   if (!plan) {
-    return error ? (
-      <ErrorState
-        title={t('docker.cl.title')}
-        message={describeServerError(error)}
-        onRetry={() => void analyze()}
-        retrying={loading}
-        retryLabel={t('docker.cl.analyze')}
-      />
-    ) : (
-      <EmptyState
-        icon={<Brush />}
-        title={t('docker.cl.title')}
-        description={t('docker.cl.hint')}
-        action={
-          <Button
-            variant="primary"
-            icon={<Search size={16} />}
-            busy={loading}
-            onClick={() => void analyze()}
-          >
-            {t('docker.cl.analyze')}
-          </Button>
-        }
-      />
+    return (
+      <PanelLayout>
+        <Panel className="flex-1">
+          {error ? (
+            <ErrorState
+              title={t('docker.cl.title')}
+              message={describeServerError(error)}
+              onRetry={() => void analyze()}
+              retrying={loading}
+              retryLabel={t('docker.cl.analyze')}
+            />
+          ) : (
+            <EmptyState
+              icon={<Brush />}
+              title={t('docker.cl.title')}
+              description={t('docker.cl.hint')}
+              action={
+                <Button
+                  variant="primary"
+                  icon={<Search size={16} />}
+                  busy={loading}
+                  onClick={() => void analyze()}
+                >
+                  {t('docker.cl.analyze')}
+                </Button>
+              }
+            />
+          )}
+        </Panel>
+      </PanelLayout>
     );
   }
 
@@ -260,16 +267,17 @@ export function CleanupTab({
     />
   );
 
+  // Each group is its own card (ADR-0035 §8); the safe ones apart from the
+  // dangerous ones. «Обновить анализ» is secondary: the prunes are the actions.
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar label={t('docker.cl.title')}>
+    <PanelLayout className="overflow-y-auto">
+      <Toolbar label={t('docker.cl.title')} bordered={false} className="h-(--h-md) px-0">
         <p
-          className="min-w-0 truncate text-caption text-muted-foreground"
+          className="min-w-0 flex-1 truncate text-caption text-muted-foreground"
           title={t('docker.cl.hint')}
         >
           {t('ui3.docker.cl.estimateNote')}
         </p>
-        <ToolbarSpacer />
         {error ? (
           <span
             role="status"
@@ -289,26 +297,24 @@ export function CleanupTab({
           {t('docker.cl.again')}
         </Button>
       </Toolbar>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-3">
-        <section aria-labelledby="docker-cl-safe" className="flex flex-col gap-2">
-          <h3 id="docker-cl-safe" className="text-label">
-            {t('ui3.docker.cl.safe')}
-          </h3>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(22rem,1fr))] gap-3">
-            {groups.filter((g) => g.risk === 'low').map(block)}
-          </div>
-        </section>
-        <section aria-labelledby="docker-cl-danger" className="flex flex-col gap-2">
-          <h3 id="docker-cl-danger" className="flex items-center gap-2 text-label">
-            <ShieldAlert aria-hidden className="size-(--icon) text-warning" />
-            {t('ui3.docker.cl.dangerous')}
-          </h3>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(22rem,1fr))] gap-3">
-            {groups.filter((g) => g.risk !== 'low').map(block)}
-          </div>
-        </section>
-      </div>
-    </div>
+      <section aria-labelledby="docker-cl-safe" className="flex shrink-0 flex-col gap-2">
+        <h3 id="docker-cl-safe" className="text-label">
+          {t('ui3.docker.cl.safe')}
+        </h3>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(22rem,1fr))] gap-(--panel-gap)">
+          {groups.filter((g) => g.risk === 'low').map(block)}
+        </div>
+      </section>
+      <section aria-labelledby="docker-cl-danger" className="flex shrink-0 flex-col gap-2">
+        <h3 id="docker-cl-danger" className="flex items-center gap-2 text-label">
+          <ShieldAlert aria-hidden className="size-(--icon) text-warning" />
+          {t('ui3.docker.cl.dangerous')}
+        </h3>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(22rem,1fr))] gap-(--panel-gap)">
+          {groups.filter((g) => g.risk !== 'low').map(block)}
+        </div>
+      </section>
+    </PanelLayout>
   );
 }
 
@@ -352,39 +358,44 @@ function Group({
   const empty = items !== null && items.length === 0;
   const shown = items ? (open ? items : items.slice(0, PREVIEW)) : [];
   return (
-    <section
+    <Panel
       aria-label={def.title}
       data-risk={def.risk}
-      className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card p-3"
+      title={
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate">{def.title}</span>
+          <span className="shrink-0 text-muted-foreground tabular-nums">
+            {items ? items.length : DASH}
+          </span>
+        </span>
+      }
+      actions={
+        <>
+          <Badge variant={RISK_BADGE[def.risk]} className="shrink-0">
+            {t(RISK_LABEL[def.risk])}
+          </Badge>
+          {/* Removing is always the dangerous kind of action: danger tone, and the
+              engine's confirmation names the server and the exact command. */}
+          <Button
+            size="sm"
+            className="shrink-0"
+            variant="danger"
+            busy={busy}
+            disabled={disabled || empty}
+            icon={<Brush size={16} />}
+            onClick={onPrune}
+          >
+            {t('docker.cl.prune')}
+          </Button>
+        </>
+      }
+      padded
+      bodyClassName="gap-2"
     >
-      <div className="flex items-start gap-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h4 className="flex min-w-0 items-center gap-2 text-label">
-            <span className="truncate">{def.title}</span>
-            <span className="shrink-0 text-muted-foreground tabular-nums">
-              {items ? items.length : DASH}
-            </span>
-          </h4>
-          <p className="text-caption text-muted-foreground tabular-nums">
-            {t('ui3.docker.cl.estimate', { size: reclaim.size ?? DASH })}
-            {reclaim.note && ` · ${reclaim.note}`}
-          </p>
-        </div>
-        <Badge variant={RISK_BADGE[def.risk]} className="shrink-0">
-          {t(RISK_LABEL[def.risk])}
-        </Badge>
-        <Button
-          size="sm"
-          className="shrink-0"
-          variant={def.risk === 'low' ? 'secondary' : 'danger'}
-          busy={busy}
-          disabled={disabled || empty}
-          icon={<Brush size={16} />}
-          onClick={onPrune}
-        >
-          {t('docker.cl.prune')}
-        </Button>
-      </div>
+      <p className="text-caption text-muted-foreground tabular-nums">
+        {t('ui3.docker.cl.estimate', { size: reclaim.size ?? DASH })}
+        {reclaim.note && ` · ${reclaim.note}`}
+      </p>
       <p className="text-caption text-muted-foreground">{def.condition}</p>
       {def.option}
       {def.warning && <p className="text-caption text-warning">{def.warning}</p>}
@@ -430,6 +441,6 @@ function Group({
           )}
         </ul>
       )}
-    </section>
+    </Panel>
   );
 }

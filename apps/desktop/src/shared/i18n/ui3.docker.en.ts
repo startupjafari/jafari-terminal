@@ -21,7 +21,7 @@ export const ui3DockerEn: Record<keyof typeof ui3DockerRu, string> = {
     'The session is logged in as root: Docker commands run with full privileges on the server.',
   'ui3.docker.andMore': 'and {n} more',
   'ui3.docker.noMatch': 'Nothing found',
-  'ui3.docker.detailsPanel': 'Details panel',
+  'ui3.docker.detailsWidth': 'Details panel width',
   'ui3.docker.details': 'Details',
   'ui3.docker.groupCompose': 'Group by Compose project',
   'ui3.docker.yes': 'yes',
@@ -36,8 +36,7 @@ export const ui3DockerEn: Record<keyof typeof ui3DockerRu, string> = {
   'ui3.docker.c.mounts': 'Mounts',
   'ui3.docker.c.liveStats': 'Live load (docker stats)',
   'ui3.docker.c.load': 'Load',
-  'ui3.docker.c.pick': 'Select a container to see its details',
-  'ui3.docker.c.many': '{n} containers selected',
+  'ui3.docker.c.terminalShort': 'Terminal',
   'ui3.docker.c.noStats.notRunning': 'the container is not running',
   'ui3.docker.c.noStats.off': 'load sampling is off',
   'ui3.docker.c.noStats.waiting': 'waiting for the first docker stats sample',
@@ -88,8 +87,6 @@ export const ui3DockerEn: Record<keyof typeof ui3DockerRu, string> = {
   'ui3.docker.v.sizeUnknownShort': 'not computed',
   'ui3.docker.v.sizesNote':
     'Volume sizes are not computed by themselves: «Compute sizes» runs docker system df -v, which takes time on large volumes.',
-  'ui3.docker.v.pick': 'Select a volume to see its details',
-  'ui3.docker.v.many': '{n} volumes selected',
   'ui3.docker.v.kind': 'Kind',
   'ui3.docker.v.named': 'named',
   'ui3.docker.v.note.remove':
@@ -110,8 +107,6 @@ export const ui3DockerEn: Record<keyof typeof ui3DockerRu, string> = {
   'ui3.docker.n.running': 'running',
   'ui3.docker.n.runningOnly': 'Docker reports only the running containers of a network.',
   'ui3.docker.n.configured': 'Configured but stopped',
-  'ui3.docker.n.pick': 'Select a network to see its details',
-  'ui3.docker.n.many': '{n} networks selected',
   'ui3.docker.n.note.remove':
     'Networks {names} are removed; containers configured for them cannot start until the network is created again.',
   'ui3.docker.n.note.inUse':
@@ -125,6 +120,7 @@ export const ui3DockerEn: Record<keyof typeof ui3DockerRu, string> = {
 
   // ── Compose ──
   'ui3.docker.p.search': 'Find a project',
+  'ui3.docker.p.actions': 'Project actions',
   'ui3.docker.p.running': '{running}/{total}',
   'ui3.docker.p.file': 'File',
   'ui3.docker.p.noDeps': 'The services do not depend on each other (no depends_on).',
