@@ -1,11 +1,14 @@
 import { useState, type ReactNode } from 'react';
-import { Boxes, Brush, Container, HardDrive, Layers, Network } from 'lucide-react';
+import { Boxes, Brush, Container, HardDrive, Layers, Network, ShieldAlert } from 'lucide-react';
+import type { DockerInfo } from '@jafari-terminal/shared-types';
 
 import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
+import { Badge } from '../../../shared/ui/badge';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../../../shared/ui/tooltip';
 import type { SectionViewProps } from '../sections';
-import { useSudoChoice } from '../sudo';
+import { useSudo } from '../sudo';
 import { dockerApi } from './api';
 import { CleanupTab } from './CleanupTab';
 import { ComposeTab } from './ComposeTab';
@@ -31,16 +34,18 @@ const TABS: { value: Tab; label: MessageKey; icon: typeof Boxes }[] = [
 ];
 
 /**
- * Docker Manager (ТЗ §7): containers with live load, images, volumes,
+ * Docker Manager (ТЗ §14–§20): containers with live load, images, volumes,
  * networks, Compose projects and a safe cleanup — over the tab's SSH
  * session, every command from the registry (remote/docker in the core).
- * A tab is loaded the first time it is opened and kept while the section
- * is shown.
+ * One compact bar on top: the sub-sections with their counts, the daemon's
+ * version (details in a tooltip) and the privilege mode. A tab is loaded the
+ * first time it is opened and kept while the section is shown.
  */
 export default function DockerSection({ sessionId, tabId }: SectionViewProps) {
   const [tab, setTab] = useState<Tab>('containers');
   const [visited, setVisited] = useState<ReadonlySet<Tab>>(new Set(['containers']));
-  const sudo = useSudoChoice(sessionId);
+  const sudoState = useSudo(sessionId);
+  const sudo = sudoState.choice;
   const sk = sudo.mode;
   const open = (v: Tab) => {
     setTab(v);
@@ -76,6 +81,15 @@ export default function DockerSection({ sessionId, tabId }: SectionViewProps) {
   );
 
   const d = info.data;
+  // A count only once its list is loaded (never a «0» for «not asked yet»);
+  // images and containers are known from `docker info` before their tabs.
+  const counts: Partial<Record<Tab, number | undefined>> = {
+    containers: containers.data?.length ?? d?.containers,
+    images: images.data?.length ?? d?.images,
+    volumes: volumes.data?.length,
+    networks: networks.data?.length,
+    compose: compose.data?.length,
+  };
   const pane = (v: Tab, node: ReactNode) =>
     visited.has(v) && (
       <div
@@ -90,53 +104,34 @@ export default function DockerSection({ sessionId, tabId }: SectionViewProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-3 py-2">
+      <header className="flex h-(--h-toolbar) shrink-0 items-center gap-3 border-b border-border px-(--pad-x)">
         <SegmentedTabs<Tab>
           compact
           aria-label={t('section.docker')}
           value={tab}
           onChange={open}
+          className="shrink"
           items={TABS.map((x) => ({
             value: x.value,
             label: t(x.label),
             icon: x.icon,
-            count:
-              x.value === 'containers'
-                ? (containers.data?.length ?? 0)
-                : x.value === 'images'
-                  ? (images.data?.length ?? 0)
-                  : undefined,
+            count: counts[x.value],
           }))}
         />
-        <div className="ml-auto flex items-center gap-3">
-          {d && (
-            <span
-              className="text-caption text-muted-foreground"
-              title={[
-                `Docker ${d.serverVersion} (${d.os}, ${d.kernel}, ${d.arch})`,
-                `Storage: ${d.storageDriver}, ${d.rootDir}`,
-                ...d.warnings,
-              ].join('\n')}
-            >
-              {t('docker.info', {
-                version: d.serverVersion,
-                running: d.running,
-                total: d.containers,
-                images: d.images,
-              })}
-              {d.composeVersion ? ` · Compose ${d.composeVersion}` : ''}
-            </span>
-          )}
+        <div className="ml-auto flex min-w-0 shrink-0 items-center gap-3">
+          {d && <VersionLine info={d} />}
+          <PrivilegeBadge access={sudoState.access} mode={sudoState.mode} />
           <SudoPicker sessionId={sessionId} />
         </div>
       </header>
       {d && d.warnings.length > 0 && (
         <p
           role="status"
-          className="shrink-0 truncate border-b border-warning/40 bg-warning/10 px-3 py-1 text-caption"
+          className="flex shrink-0 items-center gap-2 truncate border-b border-warning/40 bg-warning/10 px-(--pad-x) py-1 text-caption"
           title={d.warnings.join('\n')}
         >
-          {d.warnings[0]}
+          <ShieldAlert aria-hidden className="size-(--icon) shrink-0 text-warning" />
+          <span className="truncate">{d.warnings[0]}</span>
         </p>
       )}
       {pane(
@@ -150,7 +145,15 @@ export default function DockerSection({ sessionId, tabId }: SectionViewProps) {
           focus={focus}
         />,
       )}
-      {pane('images', <ImagesTab sessionId={sessionId} sudo={sudo} list={withData(images)} />)}
+      {pane(
+        'images',
+        <ImagesTab
+          sessionId={sessionId}
+          sudo={sudo}
+          list={withData(images)}
+          containers={containers.data ?? []}
+        />,
+      )}
       {pane('volumes', <VolumesTab sessionId={sessionId} sudo={sudo} list={withData(volumes)} />)}
       {pane(
         'networks',
@@ -167,6 +170,69 @@ export default function DockerSection({ sessionId, tabId }: SectionViewProps) {
       )}
       {pane('cleanup', <CleanupTab sessionId={sessionId} sudo={sudo} />)}
     </div>
+  );
+}
+
+/** «Docker 27.3.1 · Compose 2.29.7 · запущено 1 из 2», quiet; the rest in a tooltip. */
+function VersionLine({ info: d }: { info: DockerInfo }) {
+  const details = [
+    `Docker ${d.serverVersion} (${d.os}, ${d.kernel}, ${d.arch})`,
+    d.composeVersion ? `Compose ${d.composeVersion}` : t('ui3.docker.noCompose'),
+    t('ui3.docker.info.counts', {
+      running: d.running,
+      paused: d.paused,
+      stopped: d.stopped,
+      images: d.images,
+    }),
+    t('ui3.docker.info.storage', { driver: d.storageDriver, root: d.rootDir }),
+  ].join('\n');
+  return (
+    <span
+      className="hidden min-w-0 truncate text-caption text-muted-foreground tabular-nums lg:inline"
+      title={details}
+    >
+      {t('ui3.docker.info', { version: d.serverVersion, running: d.running, total: d.containers })}
+      {d.composeVersion ? ` · Compose ${d.composeVersion}` : ''}
+    </span>
+  );
+}
+
+/**
+ * As whom Docker runs, said plainly (ТЗ §14): «sudo» / «без sudo» / «root».
+ * Never «safe»: whoever may talk to the Docker daemon is effectively root on
+ * the server, with or without sudo — the tooltip says so.
+ */
+export function PrivilegeBadge({ access, mode }: { access: string | undefined; mode: string }) {
+  const root = access === 'root';
+  const viaSudo = !root && mode !== 'none';
+  const label = root
+    ? t('ui3.docker.priv.root')
+    : viaSudo
+      ? t('ui3.docker.priv.sudo')
+      : t('ui3.docker.priv.none');
+  const hint = root
+    ? t('ui3.docker.priv.rootHint')
+    : viaSudo
+      ? t('ui3.docker.priv.sudoHint')
+      : t('ui3.docker.priv.noneHint');
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Badge
+          variant="warning"
+          tabIndex={0}
+          aria-label={`${t('ui3.docker.priv.label')}: ${label}. ${hint}`}
+          data-privilege={root ? 'root' : viaSudo ? 'sudo' : 'none'}
+          className="shrink-0 cursor-default"
+        >
+          <ShieldAlert aria-hidden className="size-(--icon-sm)" />
+          {label}
+        </Badge>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="max-w-sm">
+        {hint}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

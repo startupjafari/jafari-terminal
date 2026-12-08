@@ -2,8 +2,11 @@ import type {
   DockerComposeNode,
   DockerContainer,
   DockerImage,
+  DockerNetwork,
   DockerStats,
 } from '@jafari-terminal/shared-types';
+
+import type { Status } from '../../../shared/ui/status-indicator';
 
 /** Stats by container id; `docker stats` may print short or full ids. */
 export function statsById(
@@ -36,12 +39,26 @@ export function stateTone(state: string, health: string | null): StateTone {
   return 'muted';
 }
 
-export const TONE_DOT: Record<StateTone, string> = {
-  ok: 'bg-success',
-  warn: 'bg-warning',
-  crit: 'bg-destructive',
-  muted: 'bg-muted-foreground/50',
+const TONE_STATUS: Record<StateTone, Status> = {
+  ok: 'ok',
+  warn: 'warning',
+  crit: 'error',
+  muted: 'stopped',
 };
+
+/** The `StatusIndicator` state of a container (or a Compose service). */
+export function containerStatus(state: string, health: string | null): Status {
+  return TONE_STATUS[stateTone(state, health)];
+}
+
+/** How a health check reads as a `StatusIndicator` state; null without a check. */
+export function healthStatus(health: string | null): Status | null {
+  if (!health) return null;
+  if (health === 'healthy') return 'ok';
+  if (health === 'unhealthy') return 'error';
+  if (health === 'starting') return 'connecting';
+  return 'unknown';
+}
 
 /** Seconds since `startedAt` (ms), or null for a stopped container. */
 export function uptimeSecs(startedAt: number | null, now = Date.now()): number | null {
@@ -67,6 +84,25 @@ export function imageRef(i: Pick<DockerImage, 'repository' | 'tag' | 'id'>): str
   if (!i.repository || i.repository === '<none>') return shortId(i.id);
   if (!i.tag || i.tag === '<none>') return i.repository;
   return `${i.repository}:${i.tag}`;
+}
+
+/** Containers (running or stopped) made from `image`, by its id. */
+export function imageUsers(
+  image: Pick<DockerImage, 'id'>,
+  containers: readonly Pick<DockerContainer, 'imageId' | 'name'>[],
+): string[] {
+  const id = image.id.replace(/^sha256:/, '');
+  return containers
+    .filter((c) => {
+      const cid = c.imageId.replace(/^sha256:/, '');
+      return !!cid && (cid === id || cid.startsWith(id) || id.startsWith(cid));
+    })
+    .map((c) => c.name);
+}
+
+/** Group key of an image: its repository; untagged images share one group. */
+export function imageRepoGroup(i: Pick<DockerImage, 'repository'>): string {
+  return !i.repository || i.repository === '<none>' ? '<none>' : i.repository;
 }
 
 /** Images no container (running or stopped) uses. */
@@ -100,6 +136,61 @@ export function validIp(v: string): boolean {
   if (v.includes(':')) return /^[0-9a-f:]+$/i.test(v);
   const parts = v.split('.');
   return parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
+}
+
+// ---- networks ----------------------------------------------------------------
+
+export type NetworkKind = 'system' | 'compose' | 'user';
+
+/** Docker's own (bridge, host, none), a Compose project's, or made by hand. */
+export function networkKind(n: Pick<DockerNetwork, 'builtin' | 'composeProject'>): NetworkKind {
+  if (n.builtin) return 'system';
+  return n.composeProject ? 'compose' : 'user';
+}
+
+// ---- Compose projects ------------------------------------------------------------
+
+export interface ComposeCounts {
+  /** Containers by state, as `docker compose ls` printed them. */
+  states: Record<string, number>;
+  running: number;
+  total: number;
+}
+
+/** «running(2), exited(1)» → counts; an unparsable status gives zero total. */
+export function composeCounts(status: string): ComposeCounts {
+  const states: Record<string, number> = {};
+  let total = 0;
+  for (const m of status.matchAll(/([a-z]+)\((\d+)\)/gi)) {
+    const n = Number(m[2]);
+    const k = m[1]!.toLowerCase();
+    states[k] = (states[k] ?? 0) + n;
+    total += n;
+  }
+  return { states, running: states.running ?? 0, total };
+}
+
+/** A project at a glance: all running, partly, none, or broken. */
+export function composeStatus(status: string): Status {
+  const c = composeCounts(status);
+  if (!c.total) return 'unknown';
+  if (c.states.dead || c.states.restarting) return 'error';
+  if (c.running === c.total) return 'ok';
+  if (c.running > 0 || c.states.paused) return 'warning';
+  return 'stopped';
+}
+
+// ---- cleanup ----------------------------------------------------------------------
+
+/** Ids of what a cleanup group lists, order-free: to see if a fresh plan differs. */
+export function sameItems(
+  a: readonly { id: string; name: string }[] | null,
+  b: readonly { id: string; name: string }[] | null,
+): boolean {
+  if (a === null || b === null) return a === b;
+  const key = (i: { id: string; name: string }) => i.id || i.name;
+  const sa = new Set(a.map(key));
+  return a.length === b.length && b.every((i) => sa.has(key(i)));
 }
 
 // ---- paths inside a container or volume ----------------------------------------
