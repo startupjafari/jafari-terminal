@@ -263,7 +263,7 @@ pub const AUX_PANE_EVENT: &str = "jafari-terminal://aux-pane";
 const AUX_PANE_GLOBAL: &str = "__JAFARI_TERMINAL_AUX_PANE__";
 
 /// Light and dark `--background` (styles/index.css): painted before the page.
-const BACKGROUND_DARK: Color = Color(0x0f, 0x11, 0x15, 0xff);
+const BACKGROUND_DARK: Color = Color(0x0f, 0x11, 0x17, 0xff);
 const BACKGROUND_LIGHT: Color = Color(0xff, 0xff, 0xff, 0xff);
 
 /// The background a new window paints before its page has the theme.
