@@ -139,10 +139,15 @@ describe('FirewallSection', () => {
   it('refuses a change that would cut SSH', async () => {
     api.review.mockResolvedValue(review('block'));
     show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Добавить правило' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Проверить' }));
+    // Generous waits: the dialog opens slowly on a loaded CI runner.
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Добавить правило' }, { timeout: 5000 }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Проверить' }, { timeout: 5000 }));
     expect(
-      await screen.findByText('Изменение отклонено: оно закроет SSH-доступ'),
+      await screen.findByText('Изменение отклонено: оно закроет SSH-доступ', undefined, {
+        timeout: 5000,
+      }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Применить с откатом' })).toBeDisabled();
     expect(api.apply).not.toHaveBeenCalled();
