@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { CronTable, SchedulerOverview, TimerUnit } from '@jafari-terminal/shared-types';
+import type {
+  CronTable,
+  SchedulerOverview,
+  TimerUnit,
+  UserAccount,
+} from '@jafari-terminal/shared-types';
 
-import { describeCron, presetExpression } from './cronText';
+import { adminGroupsOf } from './common';
+import { describeCron, describeTimerRule, presetExpression } from './cronText';
 import { octal, parseOctal } from './PermissionsView';
 import { jobRows, weekCells } from './SchedulerSection';
+import { userStatus } from './UsersSection';
 
 const HOUR = 3_600_000;
 const NOW = 1_765_180_800_000; // 2025-12-08 08:00 UTC, on an hour
@@ -134,5 +141,71 @@ describe('scheduler rows and calendar', () => {
     const ov = overview({ tables: [] });
     const cells = weekCells(ov, jobRows(ov), []);
     expect([...cells.keys()]).toEqual([10]);
+  });
+});
+
+describe('ui3: scheduler next run and result', () => {
+  it('shows the next run only when it is known for sure', () => {
+    const rows = jobRows(overview());
+    expect(rows[0]!.next).toBe(NOW + 18 * HOUR + 30 * 60_000);
+    expect(rows[0]!.status).toBe('ok');
+    // disabled @reboot: no next run, and it says why
+    expect(rows[1]!.next).toBeNull();
+    expect(rows[1]!.nextNote).toBe('Задача отключена — запусков не будет');
+    expect(rows[1]!.status).toBe('stopped');
+    // without a cron daemon the core's times are not trusted
+    expect(jobRows(overview({ cronAvailable: false }))[0]!.next).toBeNull();
+  });
+
+  it('reports a timer’s last result and hides the next run of an inactive timer', () => {
+    const ov = overview();
+    expect(jobRows(ov)[2]!.result).toEqual({ status: 'ok', text: 'успешно' });
+    const failed = overview({
+      timers: [{ ...ov.timers[0]!, activeState: 'inactive', lastResult: 'exit-code' }],
+    });
+    const row = jobRows(failed)[2]!;
+    expect(row.next).toBeNull();
+    expect(row.result).toEqual({ status: 'error', text: 'exit-code' });
+  });
+
+  it('puts systemd timer rules into words', () => {
+    expect(describeTimerRule('daily')).toBe('каждый день в 00:00');
+    expect(describeTimerRule('OnBootSec=15min')).toBe('через 15min после загрузки');
+    expect(describeTimerRule('OnUnitActiveSec=1h')).toBe('каждые 1h после последнего запуска');
+    expect(describeTimerRule('*-*-* 06,18:00:00')).toBe('');
+  });
+});
+
+describe('ui3: users', () => {
+  const user = (over: Partial<UserAccount> = {}): UserAccount => ({
+    name: 'deploy',
+    uid: 1001,
+    gid: 1001,
+    group: 'deploy',
+    gecos: '',
+    home: '/home/deploy',
+    shell: '/bin/bash',
+    system: false,
+    canLogin: true,
+    groups: ['docker', 'sudo'],
+    password: null,
+    ...over,
+  });
+
+  it('states admin-group membership as a fact', () => {
+    expect(adminGroupsOf(user())).toEqual(['sudo']);
+    expect(adminGroupsOf(user({ group: 'wheel', groups: [] }))).toEqual(['wheel']);
+    expect(adminGroupsOf(user({ groups: ['docker'] }))).toEqual([]);
+  });
+
+  it('turns the account state into a status with words', () => {
+    expect(userStatus(user()).status).toBe('ok');
+    expect(userStatus(user({ canLogin: false, shell: '/usr/sbin/nologin' })).status).toBe(
+      'stopped',
+    );
+    expect(userStatus(user({ password: 'locked' }))).toEqual({
+      status: 'warning',
+      text: 'вход разрешён · заблокирован',
+    });
   });
 });

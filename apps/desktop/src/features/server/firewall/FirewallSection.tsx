@@ -1,23 +1,46 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BrickWallShield, CircleSlash, Download, Plus, Power, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  BrickWallShield,
+  Download,
+  Pencil,
+  Plus,
+  Power,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type {
   FirewallBackend,
   FirewallChange,
   FirewallOverview,
   FirewallRule,
   FirewallRules,
+  SshContext,
 } from '@jafari-terminal/shared-types';
 
-import { Button, Spinner } from '../../../components/Button';
+import { Button, IconButton } from '../../../components/Button';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import type { CtxItem } from '../../../app/contextMenu';
 import { saveFile } from '../../../ipc/dialog';
 import { describeError, toIpcError } from '../../../ipc/errors';
 import { t } from '../../../shared/i18n';
+import { cn } from '../../../shared/lib/utils';
 import { Badge } from '../../../shared/ui/badge';
 import { EmptyState } from '../../../shared/ui/empty-state';
+import { ErrorState } from '../../../shared/ui/error-state';
+import { LoadingState } from '../../../shared/ui/loading-state';
+import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
-import { Skeleton } from '../../../shared/ui/skeleton';
+import { SplitPane } from '../../../shared/ui/split-pane';
+import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
+import {
+  Toolbar,
+  ToolbarActions,
+  ToolbarSpacer,
+  type ToolbarAction,
+} from '../../../shared/ui/toolbar';
 import { toast } from '../../../stores/toasts';
 import { runConfirmed } from '../ConfirmOperation';
 import type { SectionViewProps } from '../sections';
@@ -26,14 +49,18 @@ import { useSudo } from '../sudo/sudo';
 import { firewallApi } from './api';
 import {
   ACTION_KEY,
-  actionTone,
   BACKEND_LABEL,
   DIRECTION_KEY,
+  describeRule,
   editable,
+  effectOf,
   emptySpec,
   OUTCOME_KEY,
   placeOf,
   specOf,
+  sshTouch,
+  type Effect,
+  type SshTouch,
 } from './model';
 import { RuleEditor, type EditorTarget } from './RuleEditor';
 import { SafeChange, type Pending } from './SafeChange';
@@ -47,7 +74,44 @@ type RulesState =
   | { status: 'ready'; rules: FirewallRules }
   | { status: 'error'; code: string; message: string };
 
-function columns(): DataTableColumn<FirewallRule>[] {
+/** Which rules the table shows: all, the allowing ones, the blocking ones. */
+type EffectFilter = 'all' | 'allow' | 'block';
+
+const EFFECT_STATUS: Record<Effect, Status> = {
+  allow: 'ok',
+  block: 'error',
+  limit: 'warning',
+  other: 'unknown',
+};
+
+/** The «SSH» mark of a rule that bears on the current connection. */
+function SshMark({ touch }: { touch: SshTouch }) {
+  if (!touch) return null;
+  const block = touch.effect === 'block';
+  return (
+    <Badge variant={block ? 'destructive' : touch.effect === 'limit' ? 'warning' : 'success'}>
+      {block ? (
+        <ShieldAlert aria-hidden className="size-(--icon-sm)" />
+      ) : (
+        <ShieldCheck aria-hidden className="size-(--icon-sm)" />
+      )}
+      SSH
+    </Badge>
+  );
+}
+
+function sshTitle(touch: SshTouch): string | undefined {
+  if (!touch) return undefined;
+  const key =
+    touch.effect === 'block'
+      ? 'ui3.security.fw.ssh.blocks'
+      : touch.effect === 'limit'
+        ? 'ui3.security.fw.ssh.limits'
+        : 'ui3.security.fw.ssh.allows';
+  return t(key) + (touch.sure ? '' : ` ${t('ui3.security.fw.ssh.maybe')}`);
+}
+
+function columns(ssh: SshContext): DataTableColumn<FirewallRule>[] {
   const dash = (v: string | null) => v ?? '—';
   return [
     {
@@ -55,23 +119,55 @@ function columns(): DataTableColumn<FirewallRule>[] {
       header: t('fw.col.position'),
       width: 48,
       align: 'end',
+      pinned: true,
       sortValue: (r) => r.position,
+      filterValue: () => '',
       cell: (r) => r.position,
+    },
+    {
+      id: 'action',
+      header: t('fw.col.action'),
+      width: 120,
+      pinned: true,
+      sortValue: (r) => r.action,
+      filterValue: (r) => t(ACTION_KEY[r.action]),
+      cellTitle: (r) => r.actionDetail ?? undefined,
+      cell: (r) => (
+        <StatusIndicator
+          status={EFFECT_STATUS[effectOf(r.action)]}
+          label={t(ACTION_KEY[r.action])}
+          tone
+        />
+      ),
+    },
+    {
+      id: 'ssh',
+      header: 'SSH',
+      width: 72,
+      sortValue: (r) => {
+        const x = sshTouch(r, ssh);
+        return x ? (x.effect === 'block' ? 0 : 1) : 2;
+      },
+      filterValue: (r) => (sshTouch(r, ssh) ? 'ssh' : ''),
+      cellTitle: (r) => sshTitle(sshTouch(r, ssh)),
+      cell: (r) => <SshMark touch={sshTouch(r, ssh)} />,
+    },
+    {
+      id: 'description',
+      header: t('ui3.security.fw.col.description'),
+      width: 280,
+      grow: 1,
+      maxWidth: 560,
+      sortValue: (r) => describeRule(r, t),
+      cell: (r) => describeRule(r, t),
     },
     {
       id: 'direction',
       header: t('fw.col.direction'),
       width: 100,
+      optional: true,
       sortValue: (r) => r.direction,
       cell: (r) => t(DIRECTION_KEY[r.direction]),
-    },
-    {
-      id: 'action',
-      header: t('fw.col.action'),
-      width: 110,
-      sortValue: (r) => r.action,
-      cellTitle: (r) => r.actionDetail ?? undefined,
-      cell: (r) => <Badge variant={actionTone(r.action)}>{t(ACTION_KEY[r.action])}</Badge>,
     },
     {
       id: 'protocol',
@@ -84,7 +180,8 @@ function columns(): DataTableColumn<FirewallRule>[] {
       id: 'ports',
       header: t('fw.col.ports'),
       width: 110,
-      className: 'font-mono text-xs',
+      maxWidth: 240,
+      className: 'font-mono text-mono',
       selectable: true,
       sortValue: (r) => r.ports ?? '',
       cell: (r) => dash(r.ports),
@@ -93,7 +190,8 @@ function columns(): DataTableColumn<FirewallRule>[] {
       id: 'source',
       header: t('fw.col.source'),
       width: 150,
-      className: 'font-mono text-xs',
+      maxWidth: 280,
+      className: 'font-mono text-mono',
       selectable: true,
       sortValue: (r) => r.source ?? '',
       cell: (r) => r.source ?? t('fw.anywhere'),
@@ -102,8 +200,9 @@ function columns(): DataTableColumn<FirewallRule>[] {
       id: 'destination',
       header: t('fw.col.destination'),
       width: 140,
+      maxWidth: 280,
       optional: true,
-      className: 'font-mono text-xs',
+      className: 'font-mono text-mono',
       selectable: true,
       sortValue: (r) => r.destination ?? '',
       cell: (r) => dash(r.destination),
@@ -120,6 +219,7 @@ function columns(): DataTableColumn<FirewallRule>[] {
       id: 'chain',
       header: t('fw.col.chain'),
       width: 150,
+      maxWidth: 280,
       optional: true,
       sortValue: placeOf,
       cell: (r) => placeOf(r) || '—',
@@ -128,7 +228,8 @@ function columns(): DataTableColumn<FirewallRule>[] {
       id: 'comment',
       header: t('fw.col.comment'),
       width: 160,
-      grow: true,
+      grow: 0.5,
+      maxWidth: 320,
       optional: true,
       sortValue: (r) => r.comment ?? '',
       cell: (r) => dash(r.comment),
@@ -137,14 +238,149 @@ function columns(): DataTableColumn<FirewallRule>[] {
       id: 'raw',
       header: t('fw.col.raw'),
       width: 320,
+      maxWidth: 720,
       optional: true,
       defaultHidden: true,
-      className: 'font-mono text-xs',
+      className: 'font-mono text-mono',
       selectable: true,
+      sortValue: (r) => r.raw,
       cellTitle: (r) => r.raw,
       cell: (r) => r.raw,
     },
   ];
+}
+
+/** The current SSH connection and the default policies: what every change is weighed against. */
+function SshStrip({ ssh, rules }: { ssh: SshContext; rules: FirewallRules | null }) {
+  const known = !!(ssh.clientIp && ssh.serverPort);
+  return (
+    <div
+      className={cn(
+        'flex min-h-(--h-md) shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-(--pad-x) py-1 text-body',
+        !known && 'bg-warning/10',
+      )}
+    >
+      <span className="flex min-w-0 items-center gap-2">
+        {known ? (
+          <ShieldCheck aria-hidden className="size-(--icon) shrink-0 text-success" />
+        ) : (
+          <ShieldAlert aria-hidden className="size-(--icon) shrink-0 text-warning" />
+        )}
+        <span className="min-w-0">
+          {known
+            ? t('fw.sshFrom', { client: ssh.clientIp!, port: ssh.serverPort! })
+            : t('fw.sshUnknown')}
+        </span>
+      </span>
+      {rules && (
+        <span className="flex min-w-0 flex-wrap items-center gap-1">
+          <span className="text-caption text-muted-foreground">{t('fw.policies')}:</span>
+          {rules.policies.length === 0 && <span className="text-subtle-foreground">—</span>}
+          {rules.policies.map((p) => (
+            <Badge
+              key={p.name}
+              variant={/deny|drop|reject/i.test(p.policy) ? 'destructive' : 'secondary'}
+            >
+              {p.name}: {p.policy}
+            </Badge>
+          ))}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** One rule in full: what it does, how it bears on SSH, its fields and raw text. */
+function RuleDetails({
+  rule,
+  ssh,
+  canEdit,
+  onEdit,
+  onDelete,
+  onClose,
+}: {
+  rule: FirewallRule;
+  ssh: SshContext;
+  canEdit: boolean;
+  onEdit: (() => void) | null;
+  onDelete: () => void;
+  onClose: () => void;
+}) {
+  const touch = sshTouch(rule, ssh);
+  const effect = effectOf(rule.action);
+  const field = (k: string, v: string | number | null) => (
+    <div className="flex gap-2 text-body">
+      <dt className="w-28 shrink-0 text-muted-foreground">{k}</dt>
+      <dd className="min-w-0 flex-1 break-words select-text">{v ?? '—'}</dd>
+    </div>
+  );
+  return (
+    <aside
+      aria-label={t('ui3.security.fw.details')}
+      className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3"
+    >
+      <div className="flex items-center gap-2">
+        <StatusIndicator
+          status={EFFECT_STATUS[effect]}
+          label={`#${rule.position} · ${t(ACTION_KEY[rule.action])}`}
+          tone
+          className="min-w-0 flex-1 text-heading"
+        />
+        <IconButton label={t('sa.close')} icon={<X />} onClick={onClose} />
+      </div>
+      <p className="text-body">{describeRule(rule, t)}</p>
+      {touch && (
+        <p
+          className={cn(
+            'flex items-start gap-2 rounded-lg border px-3 py-2 text-body',
+            touch.effect === 'block'
+              ? 'border-destructive/40 bg-destructive/10'
+              : 'border-border bg-card',
+          )}
+        >
+          <SshMark touch={touch} />
+          <span className="min-w-0 flex-1">{sshTitle(touch)}</span>
+        </p>
+      )}
+      <dl className="flex flex-col gap-1">
+        {field(t('fw.col.direction'), t(DIRECTION_KEY[rule.direction]))}
+        {field(t('fw.col.protocol'), rule.protocol ?? t('fw.any'))}
+        {field(t('fw.col.ports'), rule.ports)}
+        {field(t('fw.col.source'), rule.source ?? t('fw.anywhere'))}
+        {field(t('fw.col.destination'), rule.destination)}
+        {field(t('fw.col.interface'), rule.interface)}
+        {field(t('fw.col.chain'), placeOf(rule) || null)}
+        {field(t('ui3.security.fw.family'), rule.family ?? t('ui3.security.fw.familyBoth'))}
+        {field(t('fw.col.comment'), rule.comment)}
+        {rule.actionDetail && field(t('ui3.security.fw.actionDetail'), rule.actionDetail)}
+      </dl>
+      <div className="flex flex-col gap-1">
+        <h4 className="text-label text-muted-foreground">{t('fw.col.raw')}</h4>
+        <pre className="overflow-auto rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap select-text">
+          {rule.raw}
+        </pre>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {onEdit && (
+          <Button size="sm" icon={<Pencil size={16} />} disabled={!canEdit} onClick={onEdit}>
+            {t('fw.edit')}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="danger"
+          icon={<Trash2 size={16} />}
+          disabled={!canEdit}
+          onClick={onDelete}
+        >
+          {t('fw.delete')}
+        </Button>
+      </div>
+      {!rule.editable && (
+        <p className="text-caption text-muted-foreground">{t('ui3.security.fw.notEditable')}</p>
+      )}
+    </aside>
+  );
 }
 
 /**
@@ -162,6 +398,9 @@ export default function FirewallSection({ sessionId, tabId }: SectionViewProps) 
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [focused, setFocused] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [effect, setEffect] = useState<EffectFilter>('all');
   const seq = useRef(0);
 
   const backend: FirewallBackend | null =
@@ -251,6 +490,7 @@ export default function FirewallSection({ sessionId, tabId }: SectionViewProps) 
     (rs, port) => {
       const ids = rs.rules.filter((r) => portCovered(r.ports, port)).map((r) => r.id);
       setSelected(ids);
+      setFocused(ids[0] ?? null);
       toast.info(
         ids.length
           ? t('links.fw.matched', { port, n: ids.length })
@@ -262,24 +502,55 @@ export default function FirewallSection({ sessionId, tabId }: SectionViewProps) 
     if (i.port !== undefined) pickPort(i.port);
   });
   // ── end s7a ──
-  const cols = useMemo(() => columns(), []);
+  const ssh = overview?.ssh ?? NO_SSH;
+  const sshKey = `${ssh.clientIp}|${ssh.serverPort}`;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuilt only when the SSH endpoint changes
+  const cols = useMemo(() => columns(ssh), [sshKey]);
   const canEdit = !!rules && editable(rules) && !pending;
+  const editTarget = (r: FirewallRule): EditorTarget | null =>
+    backend && r.editable ? { kind: 'replace', ruleId: r.id, spec: specOf(r, backend) } : null;
+  const deleteTarget = (r: FirewallRule): EditorTarget => ({
+    kind: 'delete',
+    ruleId: r.id,
+    raw: r.raw,
+    rule: r,
+  });
   const menu = (rows: FirewallRule[]): readonly CtxItem[] => {
     const r = rows[0];
     if (!r || !rules || !backend) return [];
     const one = canEdit && rows.length === 1;
+    const edit = editTarget(r);
     return [
       one &&
-        r.editable && {
+        edit && {
           label: t('fw.edit'),
-          action: () => setEditor({ kind: 'replace', ruleId: r.id, spec: specOf(r, backend) }),
+          action: () => setEditor(edit),
         },
+      one && 'separator',
       one && {
         label: t('fw.delete'),
-        action: () => setEditor({ kind: 'delete', ruleId: r.id, raw: r.raw }),
+        action: () => setEditor(deleteTarget(r)),
       },
     ];
   };
+  const shownRules = useMemo(() => {
+    const all = rules?.rules ?? [];
+    if (effect === 'all') return all;
+    return all.filter((r) => {
+      const e = effectOf(r.action);
+      return effect === 'allow' ? e === 'allow' || e === 'limit' : e === 'block';
+    });
+  }, [rules, effect]);
+  const counts = useMemo(() => {
+    const all = rules?.rules ?? [];
+    const block = all.filter((r) => effectOf(r.action) === 'block').length;
+    const allow = all.filter((r) => {
+      const e = effectOf(r.action);
+      return e === 'allow' || e === 'limit';
+    }).length;
+    return { all: all.length, allow, block };
+  }, [rules]);
+  const current = rules?.rules.find((r) => r.id === (focused ?? selected[0])) ?? null;
 
   const exportRules = async () => {
     if (!rules) return;
@@ -298,37 +569,29 @@ export default function FirewallSection({ sessionId, tabId }: SectionViewProps) 
 
   if (overviewError && !overview) {
     return (
-      <div className="flex h-full p-4">
-        <EmptyState
-          icon={<CircleSlash size={24} />}
+      <div className="flex min-h-0 flex-1 flex-col">
+        <ErrorState
           title={t('fw.detectFailed')}
-          description={overviewError}
-          action={
-            <Button icon={<RefreshCw size={16} />} onClick={() => void loadOverview()}>
-              {t('fw.refresh')}
-            </Button>
-          }
+          message={overviewError}
+          onRetry={() => void loadOverview()}
+          retryLabel={t('fw.refresh')}
         />
       </div>
     );
   }
   if (!overview) {
     return (
-      <div className="flex flex-col gap-3 p-4" aria-busy="true">
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner />
-          {t('fw.detecting')}
-        </p>
-        <Skeleton className="h-8" />
-        <Skeleton className="h-64" />
+      <div className="flex min-h-0 flex-1 flex-col">
+        <LoadingState variant="inline" label={t('fw.detecting')} className="px-(--pad-x) py-2" />
+        <LoadingState variant="rows" rows={8} />
       </div>
     );
   }
   if (overview.backends.length === 0 || !backend) {
     return (
-      <div className="flex h-full p-4">
+      <div className="flex min-h-0 flex-1 flex-col">
         <EmptyState
-          icon={<BrickWallShield size={24} />}
+          icon={<BrickWallShield />}
           title={t('fw.noTools')}
           description={t('fw.noToolsHint')}
         />
@@ -338,21 +601,42 @@ export default function FirewallSection({ sessionId, tabId }: SectionViewProps) 
 
   const managedByOther =
     overview.managing && overview.managing !== backend ? overview.managing : null;
-  const ufwToggle =
-    backend === 'ufw' && rules ? (
-      <Button
-        size="sm"
-        icon={<Power size={16} />}
-        disabled={!canEdit}
-        onClick={() => setEditor({ kind: 'toggle', enabled: !rules.enabled })}
-      >
-        {rules.enabled ? t('fw.disable') : t('fw.enable')}
-      </Button>
-    ) : null;
+  const info = overview.backends.find((b) => b.backend === backend);
+  const enabledNow = rules ? rules.enabled : (info?.active ?? null);
+  const actions: ToolbarAction[] = [
+    {
+      id: 'add',
+      label: t('fw.add'),
+      icon: <Plus />,
+      variant: 'primary',
+      pinned: true,
+      disabled: !canEdit,
+      onSelect: () => rules && setEditor({ kind: 'add', spec: emptySpec(backend, rules) }),
+    },
+    ...(backend === 'ufw' && rules
+      ? [
+          {
+            id: 'toggle',
+            label: rules.enabled ? t('fw.disable') : t('fw.enable'),
+            icon: <Power />,
+            variant: rules.enabled ? ('danger' as const) : ('secondary' as const),
+            disabled: !canEdit,
+            onSelect: () => setEditor({ kind: 'toggle', enabled: !rules.enabled }),
+          },
+        ]
+      : []),
+    {
+      id: 'export',
+      label: t('fw.export'),
+      icon: <Download />,
+      disabled: !rules,
+      onSelect: () => void exportRules(),
+    },
+  ];
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Toolbar label={t('fw.title')}>
         <SegmentedTabs
           compact
           aria-label={t('fw.title')}
@@ -361,6 +645,7 @@ export default function FirewallSection({ sessionId, tabId }: SectionViewProps) 
             setState({ status: 'loading' });
             setPicked(b);
             setSelected([]);
+            setFocused(null);
           }}
           items={overview.backends.map((b) => ({
             value: b.backend,
@@ -369,126 +654,147 @@ export default function FirewallSection({ sessionId, tabId }: SectionViewProps) 
               (b.backend === overview.managing ? ` · ${t('fw.managing')}` : ''),
           }))}
         />
-        <div className="flex-1" />
+        {enabledNow !== null && (
+          <StatusIndicator
+            status={enabledNow ? 'ok' : 'stopped'}
+            label={
+              (enabledNow ? t('ui3.security.fw.on') : t('fw.inactive')) +
+              (info?.version ? ` · ${info.version}` : '')
+            }
+            className="shrink-0 text-caption text-muted-foreground"
+          />
+        )}
+        <ToolbarSpacer />
         <SudoControl sudo={sudo} />
-        <Button size="sm" icon={<RefreshCw size={16} />} onClick={refresh}>
-          {t('fw.refresh')}
-        </Button>
-      </div>
-
-      <p className="text-caption text-muted-foreground">
-        {overview.ssh.clientIp && overview.ssh.serverPort
-          ? t('fw.sshFrom', { client: overview.ssh.clientIp, port: overview.ssh.serverPort })
-          : t('fw.sshUnknown')}
-      </p>
+        <IconButton label={t('fw.refresh')} icon={<RefreshCw />} onClick={refresh} />
+      </Toolbar>
+      <SshStrip ssh={overview.ssh} rules={rules} />
 
       {pending && (
-        <SafeChange
-          key={pending.token}
-          sessionId={sessionId}
-          pending={pending}
-          sudo={sudo.choice}
-          onDone={(s) => {
-            setPending(null);
-            if (s === 'expired') toast.info(t('fw.outcome.rolledBack'));
-            refresh();
-          }}
-        />
+        <div className="shrink-0 px-(--pad-x) pt-2">
+          <SafeChange
+            key={pending.token}
+            sessionId={sessionId}
+            pending={pending}
+            sudo={sudo.choice}
+            onDone={(s) => {
+              setPending(null);
+              if (s === 'expired') toast.info(t('fw.outcome.rolledBack'));
+              refresh();
+            }}
+          />
+        </div>
       )}
       {managedByOther && (
-        <p className="rounded-md bg-warning/15 p-2 text-caption">
+        <Notice tone="warn">
           {t('fw.managedByOther', { tool: BACKEND_LABEL[managedByOther] })}
-        </p>
+        </Notice>
       )}
       {(backend === 'nftables' || backend === 'iptables') && rules && (
-        <p className="text-caption text-muted-foreground">{t('fw.notPersistent')}</p>
+        <Notice>{t('fw.notPersistent')}</Notice>
       )}
       {backend === 'firewalld' && rules && !rules.enabled && (
-        <p className="rounded-md bg-muted p-2 text-caption">{t('fw.firewalldRuntime')}</p>
+        <Notice>{t('fw.firewalldRuntime')}</Notice>
       )}
+      {rules?.truncated && <Notice tone="warn">{t('fw.truncated')}</Notice>}
 
-      {state.status === 'loading' || state.status === 'idle' ? (
-        <div className="flex flex-col gap-2" aria-busy="true" aria-label={t('fw.loading')}>
-          <Skeleton className="h-6" />
-          <Skeleton className="h-48" />
-        </div>
-      ) : state.status === 'error' ? (
-        <EmptyState
-          icon={<CircleSlash size={24} />}
+      {state.status === 'error' ? (
+        <ErrorState
           title={state.code === 'firewall.denied' ? t('fw.denied') : t('fw.rulesFailed')}
-          description={state.code === 'firewall.denied' ? t('fw.deniedHint') : state.message}
-          action={
-            <Button icon={<RefreshCw size={16} />} onClick={refresh}>
-              {t('fw.refresh')}
-            </Button>
-          }
+          message={state.code === 'firewall.denied' ? t('fw.deniedHint') : undefined}
+          details={state.code === 'firewall.denied' ? undefined : state.message}
+          onRetry={refresh}
+          retryLabel={t('fw.refresh')}
         />
       ) : (
-        rules && (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-caption text-muted-foreground">{t('fw.policies')}:</span>
-              {rules.policies.length === 0 && <span className="text-caption">—</span>}
-              {rules.policies.map((p) => (
-                <Badge
-                  key={p.name}
-                  variant={/deny|drop|reject/i.test(p.policy) ? 'destructive' : 'secondary'}
-                >
-                  {p.name}: {p.policy}
-                </Badge>
-              ))}
-              {backend === 'ufw' && !rules.enabled && (
-                <Badge variant="warning">{t('fw.inactive')}</Badge>
-              )}
-              <div className="flex-1" />
-              {ufwToggle}
-              <Button size="sm" icon={<Download size={16} />} onClick={() => void exportRules()}>
-                {t('fw.export')}
-              </Button>
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<Plus size={16} />}
-                disabled={!canEdit}
-                onClick={() => setEditor({ kind: 'add', spec: emptySpec(backend, rules) })}
-              >
-                {t('fw.add')}
-              </Button>
-            </div>
-            {rules.truncated && (
-              <p className="rounded-md bg-warning/15 p-2 text-caption">{t('fw.truncated')}</p>
-            )}
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-card ring-1 ring-border">
-              <DataTable
-                label={t('fw.title')}
-                tableId={`firewall-${backend}`}
-                rows={rules.rules}
-                columns={cols}
-                getRowId={(r) => r.id}
-                selected={selected}
-                onSelectionChange={(next) => setSelected(next)}
-                onActivate={(rows) => {
-                  const r = rows[0];
-                  if (r && canEdit && r.editable)
-                    setEditor({ kind: 'replace', ruleId: r.id, spec: specOf(r, backend) });
+        <>
+          <Toolbar label={t('ui3.security.fw.rulesBar')}>
+            <SearchInput
+              value={query}
+              onValueChange={setQuery}
+              placeholder={t('ui3.security.fw.filter')}
+              className="w-56 shrink-0"
+            />
+            <SegmentedTabs<EffectFilter>
+              compact
+              aria-label={t('ui3.security.fw.effectFilter')}
+              value={effect}
+              onChange={setEffect}
+              items={[
+                { value: 'all', label: t('ui3.security.fw.effect.all'), count: counts.all },
+                { value: 'allow', label: t('ui3.security.fw.effect.allow'), count: counts.allow },
+                { value: 'block', label: t('ui3.security.fw.effect.block'), count: counts.block },
+              ]}
+            />
+            <ToolbarActions align="end" actions={actions} />
+          </Toolbar>
+          <SplitPane
+            direction="horizontal"
+            primary="second"
+            id="firewall-rule-details"
+            defaultSize={320}
+            minSize={260}
+            maxSize={560}
+            minOtherSize={420}
+            className="min-h-0 flex-1"
+            firstClassName="flex flex-col"
+            secondClassName="flex flex-col"
+          >
+            <DataTable
+              className="min-h-0 flex-1"
+              label={t('fw.title')}
+              tableId={`firewall-${backend}`}
+              rows={shownRules}
+              columns={cols}
+              getRowId={(r) => r.id}
+              filterText={query}
+              loading={state.status !== 'ready'}
+              selected={selected}
+              focused={focused}
+              onSelectionChange={(next, f) => {
+                setSelected(next);
+                setFocused(f);
+              }}
+              onActivate={(rows) => {
+                const r = rows[0];
+                const edit = r && editTarget(r);
+                if (canEdit && edit) setEditor(edit);
+              }}
+              onDelete={(rows) => {
+                const r = rows[0];
+                if (r && canEdit && rows.length === 1) setEditor(deleteTarget(r));
+              }}
+              contextMenu={menu}
+              empty={
+                <EmptyState
+                  icon={<BrickWallShield />}
+                  title={t('fw.noRules')}
+                  description={t('fw.noRulesHint')}
+                />
+              }
+            />
+            {current ? (
+              <RuleDetails
+                key={current.id}
+                rule={current}
+                ssh={overview.ssh}
+                canEdit={canEdit}
+                onEdit={editTarget(current) ? () => setEditor(editTarget(current)) : null}
+                onDelete={() => setEditor(deleteTarget(current))}
+                onClose={() => {
+                  setSelected([]);
+                  setFocused(null);
                 }}
-                onDelete={(rows) => {
-                  const r = rows[0];
-                  if (r && canEdit && rows.length === 1)
-                    setEditor({ kind: 'delete', ruleId: r.id, raw: r.raw });
-                }}
-                contextMenu={menu}
-                empty={
-                  <EmptyState
-                    icon={<BrickWallShield size={24} />}
-                    title={t('fw.noRules')}
-                    description={t('fw.noRulesHint')}
-                  />
-                }
               />
-            </div>
-          </>
-        )
+            ) : (
+              <EmptyState
+                icon={<BrickWallShield />}
+                title={t('ui3.security.fw.pickTitle')}
+                description={t('ui3.security.fw.pickHint')}
+              />
+            )}
+          </SplitPane>
+        </>
       )}
 
       {editor && rules && (
@@ -498,10 +804,30 @@ export default function FirewallSection({ sessionId, tabId }: SectionViewProps) 
           rules={rules}
           target={editor}
           sudo={sudo.choice}
+          ssh={overview.ssh}
           onClose={() => setEditor(null)}
           onApply={apply}
         />
       )}
     </div>
+  );
+}
+
+const NO_SSH: SshContext = { clientIp: null, serverIp: null, serverPort: null };
+
+/** A one-line note under the bars (why something differs, a warning). */
+function Notice({ children, tone }: { children: ReactNode; tone?: 'warn' }) {
+  return (
+    <p
+      role={tone === 'warn' ? 'note' : undefined}
+      className={cn(
+        'mx-(--pad-x) mt-2 shrink-0 rounded-lg border px-3 py-2 text-body',
+        tone === 'warn'
+          ? 'border-warning/30 bg-warning/10'
+          : 'border-border bg-card text-muted-foreground',
+      )}
+    >
+      {children}
+    </p>
   );
 }

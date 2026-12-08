@@ -7,14 +7,15 @@ import { Dialog, DialogActions } from '../../../components/Dialog';
 import { Field, TextInput } from '../../../components/Field';
 import { describeError } from '../../../ipc/errors';
 import { t, type MessageKey } from '../../../shared/i18n';
+import { ErrorState } from '../../../shared/ui/error-state';
 import { Input } from '../../../shared/ui/input';
 import { toast } from '../../../stores/toasts';
 import { runConfirmed } from '../ConfirmOperation';
 import { certsApi } from './api';
 import { CertDetails } from './CertDetails';
-import { CertTable, type CertRow } from './CertTable';
+import { CertTable, fitTableHeight, type CertRow } from './CertTable';
 import type { CertsCtx } from './context';
-import { isAbsPath } from './model';
+import { isAbsPath, isSystemTrustStore } from './model';
 import { useLatest } from './useLatest';
 
 const ENTRY_TYPE: Record<KeystoreEntryType, MessageKey> = {
@@ -117,11 +118,17 @@ function ImportDialog({
             />
           )}
         </Field>
+        {isSystemTrustStore(path) && (
+          <p
+            role="note"
+            className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-caption"
+          >
+            {t('ui3.security.certs.systemStore')}
+          </p>
+        )}
         {!password && <p className="text-caption text-warning">{t('certs.store.needPassword')}</p>}
         {error && (
-          <p role="alert" className="text-caption text-destructive">
-            {error}
-          </p>
+          <ErrorState variant="inline" title={t('ui3.security.certs.opFailed')} message={error} />
         )}
       </div>
     </Dialog>
@@ -227,11 +234,21 @@ export function KeystoreView({
         )}
       </form>
       <p className="text-caption text-muted-foreground">{t('certs.store.passwordHint')}</p>
-      {store && store.state !== 'ok' && (
-        <p role="alert" className="rounded-md bg-destructive/10 p-2 text-caption text-destructive">
-          {t(STATE[store.state])}
-          {store.message && ` — ${store.message}`}
+      {editable && isSystemTrustStore(path) && (
+        <p
+          role="note"
+          className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-caption"
+        >
+          {t('ui3.security.certs.systemStore')}
         </p>
+      )}
+      {store && store.state !== 'ok' && (
+        <ErrorState
+          variant="inline"
+          title={t('ui3.security.certs.storeFailed')}
+          message={t(STATE[store.state])}
+          details={store.message ?? undefined}
+        />
       )}
       {store?.state === 'ok' && (
         <>
@@ -244,7 +261,10 @@ export function KeystoreView({
             {store.legacy && ` · ${t('certs.store.legacy')}`}
           </p>
           {store.integrityUnverified && (
-            <p className="rounded-md bg-warning/10 p-2 text-caption text-warning">
+            <p
+              role="note"
+              className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-caption"
+            >
               {t('certs.store.unverified')}
             </p>
           )}
@@ -252,8 +272,8 @@ export function KeystoreView({
             <p className="text-caption text-muted-foreground">{t('certs.store.empty')}</p>
           ) : (
             <div
-              className="flex min-h-0 flex-col overflow-hidden rounded-md ring-1 ring-border"
-              style={{ height: Math.min(40 + rows.length * 24, 260) }}
+              className="flex min-h-0 shrink-0 flex-col overflow-hidden rounded-lg border border-border [--dt-bg:var(--card)]"
+              style={fitTableHeight(rows.length, 8)}
             >
               <CertTable
                 label={t('certs.store.entries')}
@@ -265,7 +285,7 @@ export function KeystoreView({
             </div>
           )}
           {entry && (
-            <div className="flex flex-col gap-2 rounded-md p-2 ring-1 ring-border">
+            <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
               <div className="flex flex-wrap items-center gap-2 text-caption">
                 <span className="font-medium">{entry.alias ?? '—'}</span>
                 <span className="text-muted-foreground">{t(ENTRY_TYPE[entry.entryType])}</span>

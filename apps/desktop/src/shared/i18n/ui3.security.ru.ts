@@ -64,4 +64,111 @@ export const ui3SecurityRu = {
   'ui3.security.timer.onActive': 'через {d} после включения таймера',
   'ui3.security.timer.onUnitActive': 'каждые {d} после последнего запуска',
   'ui3.security.timer.onUnitInactive': 'через {d} после завершения прошлого запуска',
+  // ── Межсетевой экран (§30) ──
+  'ui3.security.fw.on': 'включён',
+  'ui3.security.fw.rulesBar': 'Правила',
+  'ui3.security.fw.filter': 'Фильтр правил',
+  'ui3.security.fw.effectFilter': 'Какие правила показать',
+  'ui3.security.fw.effect.all': 'Все',
+  'ui3.security.fw.effect.allow': 'Разрешающие',
+  'ui3.security.fw.effect.block': 'Запрещающие',
+  'ui3.security.fw.col.description': 'Что делает',
+  'ui3.security.fw.details': 'Правило',
+  'ui3.security.fw.pickTitle': 'Выберите правило',
+  'ui3.security.fw.pickHint': 'Здесь появится его описание, поля и исходный текст.',
+  'ui3.security.fw.family': 'Семейство',
+  'ui3.security.fw.familyBoth': 'IPv4 и IPv6',
+  'ui3.security.fw.actionDetail': 'Подробности действия',
+  'ui3.security.fw.notEditable':
+    'Редактор не умеет выразить это правило — его можно только удалить или изменить в терминале.',
+  'ui3.security.fw.verb.allow': 'Разрешить',
+  'ui3.security.fw.verb.deny': 'Отбросить',
+  'ui3.security.fw.verb.reject': 'Отклонить с ответом',
+  'ui3.security.fw.verb.limit': 'Ограничить частоту:',
+  'ui3.security.fw.verb.log': 'Записать в журнал:',
+  'ui3.security.fw.verb.jump': 'Передать в {detail}:',
+  'ui3.security.fw.verb.nat': 'Преобразовать адрес (NAT):',
+  'ui3.security.fw.verb.other': 'Действие {detail}:',
+  'ui3.security.fw.noun.in': 'входящие',
+  'ui3.security.fw.noun.out': 'исходящие',
+  'ui3.security.fw.noun.forward': 'транзитные',
+  'ui3.security.fw.noun.other': 'пакеты',
+  'ui3.security.fw.toPort': 'на порт {ports}',
+  'ui3.security.fw.toPorts': 'на порты {ports}',
+  'ui3.security.fw.from': 'с {source}',
+  'ui3.security.fw.fromAnywhere': 'с любого адреса',
+  'ui3.security.fw.toAddr': 'к {destination}',
+  'ui3.security.fw.via': 'через {iface}',
+  'ui3.security.fw.establishedOnly': '(только уже установленные соединения)',
+  'ui3.security.fw.ssh.allows': 'Правило пропускает ваше текущее SSH-подключение.',
+  'ui3.security.fw.ssh.limits': 'Правило ограничивает частоту подключений к вашему SSH-порту.',
+  'ui3.security.fw.ssh.blocks': 'Правило закрывает ваш SSH-порт для вашего адреса.',
+  'ui3.security.fw.ssh.maybe': 'Совпадение по адресу не проверить здесь точно.',
+  'ui3.security.fw.sshRisk': 'Риск для SSH-доступа',
+  'ui3.security.fw.preview': 'Правило',
+  'ui3.security.fw.checkFailed': 'Не удалось проверить изменение',
+  'ui3.security.fw.rollbackNote':
+    'После применения у вас будет {n} с, чтобы подтвердить изменение; без подтверждения сервер сам вернёт прежние правила.',
+  'ui3.security.fw.warn.title': 'Вы можете потерять SSH-доступ к серверу',
+  'ui3.security.fw.warn.blocks':
+    'Это правило закрывает порт {port} для адреса {client} — с него вы сейчас подключены. Сервер проверит изменение и откажет, если новое подключение станет невозможным.',
+  'ui3.security.fw.warn.deletesAllow':
+    'Удаляется правило, которое пропускает ваше SSH-подключение (с {client} на порт {port}). Без него доступ может закрыться.',
+  'ui3.security.fw.warn.enableNoSsh':
+    'Входящие по умолчанию запрещены, а правила для SSH-порта {port} нет: после включения ufw подключение с {client} может закрыться.',
+  // ── Сертификаты (§29) ──
+  'ui3.security.certs.period': 'Срок действия',
+  'ui3.security.certs.elapsed': 'прошло {pct} % срока · {left}',
+  'ui3.security.certs.daysAgo': '{n} дн. назад',
+  'ui3.security.certs.copySha256': 'Копировать отпечаток SHA-256',
+  'ui3.security.certs.copied': 'Скопировано',
+  'ui3.security.certs.copyFailed': 'Не удалось скопировать',
+  'ui3.security.certs.verification': 'Проверка',
+  'ui3.security.certs.notVerified': 'не проверялся — запустите «Проверку цепочки»',
+  'ui3.security.certs.chainOk': 'цепочка доверия проверена',
+  'ui3.security.certs.chainFailed': 'цепочка не прошла проверку — причина у другого сертификата',
+  'ui3.security.certs.decodeErrors': 'Не разобрано блоков: {n}',
+  'ui3.security.certs.decodeErrorsHint':
+    'Часть файла не похожа на сертификат или повреждена. Остальные сертификаты показаны.',
+  'ui3.security.certs.opFailed': 'Операция не выполнена',
+  'ui3.security.certs.storeFailed': 'Хранилище не открылось',
+  'ui3.security.certs.envFailed': 'Не удалось определить окружение',
+  'ui3.security.certs.systemStore':
+    'Это системное хранилище доверенных сертификатов: изменение повлияет на все программы сервера.',
+  'ui3.security.certs.v.noIssuer':
+    'Не найден сертификат издателя: сервер не знает, кем выпущен этот сертификат.',
+  'ui3.security.certs.v.notYetValid':
+    'Сертификат ещё не начал действовать (или часы сервера спешат).',
+  'ui3.security.certs.v.expired': 'Срок действия сертификата истёк.',
+  'ui3.security.certs.v.selfSigned':
+    'Сертификат самоподписанный: его никто не заверял, поэтому доверять ему автоматически нельзя.',
+  'ui3.security.certs.v.selfSignedChain':
+    'Цепочка заканчивается корневым сертификатом, которого нет среди доверенных на сервере.',
+  'ui3.security.certs.v.noLocalIssuer':
+    'Нет промежуточного или корневого сертификата: цепочку не удаётся довести до доверенного центра. Часто сервер не отдаёт промежуточный сертификат.',
+  'ui3.security.certs.v.leafOnly':
+    'Передан только конечный сертификат без цепочки — проверить его подпись нечем.',
+  'ui3.security.certs.v.revoked': 'Сертификат отозван выпустившим его центром.',
+  'ui3.security.certs.v.invalidCa':
+    'Сертификат в цепочке не имеет права выпускать другие сертификаты.',
+  'ui3.security.certs.v.purpose': 'Сертификат не предназначен для такого использования.',
+  'ui3.security.certs.v.hostname':
+    'Имя в сертификате не совпадает с адресом, к которому подключались.',
+  'ui3.security.certs.v.other': 'Проверка доверия не пройдена. Подробности — ниже.',
+  'ui3.security.tls.failed': 'Проверка TLS не выполнена',
+  'ui3.security.tls.failedHint':
+    'Сервер не смог выполнить проверку. Текст ошибки — в подробностях.',
+  'ui3.security.tls.untrustedTitle': 'Сертификат не прошёл проверку доверия на сервере',
+  'ui3.security.tls.trustedByServer': 'доверие подтверждено хранилищем сервера',
+  'ui3.security.tls.why.dns':
+    'Сервер не смог узнать IP-адрес по имени {target}: проверьте имя и настройки DNS на сервере.',
+  'ui3.security.tls.why.refused':
+    'Хост ответил, но на этом порту никто не принимает подключения: служба не запущена или порт другой.',
+  'ui3.security.tls.why.unreachable':
+    'До хоста не удалось достучаться: нет маршрута, его закрывает межсетевой экран или истекло время ожидания.',
+  'ui3.security.tls.why.handshake':
+    'Соединение открылось, но TLS не договорился: на порту не TLS, нет общих протоколов и шифров или нужен другой SNI.',
+  'ui3.security.tls.why.noTool': 'На сервере нет OpenSSL — проверку TLS отсюда выполнить нечем.',
+  'ui3.security.tls.why.hostname':
+    'Сертификат выдан на другие имена, не на {host}. Клиенты откажутся подключаться, если не отключить проверку — делать этого не нужно.',
 } as const;
