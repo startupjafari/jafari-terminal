@@ -295,12 +295,12 @@ pub fn detect_level(text: &str) -> Option<LogLevel> {
             if !word.is_empty() {
                 let closed = matches!(c, ']' | '>' | ')' | ':');
                 let upper = word.len() >= 3 && word.chars().all(|c| c.is_ascii_uppercase());
-                if upper || (bracketed && closed) {
-                    if let Some(l) = level_word(&word.to_ascii_lowercase()) {
-                        // The first stated level wins.
-                        best = Some(l);
-                        break;
-                    }
+                if (upper || (bracketed && closed))
+                    && let Some(l) = level_word(&word.to_ascii_lowercase())
+                {
+                    // The first stated level wins.
+                    best = Some(l);
+                    break;
                 }
                 word.clear();
             }

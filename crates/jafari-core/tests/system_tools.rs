@@ -151,7 +151,25 @@ async fn processes_of_a_busybox_server() {
         d.files
     );
     // Another user's process: denied, not an error.
-    let root_sshd = a.processes.iter().find(|p| p.user == "root" && p.pid != 1);
+    // Our own connection's privileged sshd monitor (root): the parent of the
+    // `sshd: tester@notty` that runs our commands. It lives as long as this
+    // session, unlike other tests' per-connection children; PID 1 (the
+    // listener) is refused by the core on purpose.
+    let monitor: u32 = sh(
+        &core,
+        &sid,
+        Script::new().raw("awk '{print $4}' /proc/$PPID/stat"),
+    )
+    .await
+    .trim()
+    .parse()
+    .unwrap();
+    let root_sshd = Some(
+        a.processes
+            .iter()
+            .find(|p| p.pid == monitor && p.user == "root")
+            .expect("our sshd monitor is listed as root"),
+    );
     if let Some(p) = root_sshd {
         let d = core
             .process_detail(&sid, p.pid, SudoParam::None)
