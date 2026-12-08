@@ -15,11 +15,6 @@ import { sysadminEn } from './sysadmin';
 import { k8sEn } from './k8s';
 // ── end st6a ──
 
-/** English strings: the same keys as `ru.ts` (the compiler checks it). */
-export const en: Record<MessageKey, string> = {
-  // ── st4a: net/http ──
-  ...netEn,
-  // ── end st4a ──
 // ── st4b: certificates, firewall, tunnels ──
 import { certsEn } from './en.certs';
 import { firewallEn } from './en.firewall';
@@ -29,6 +24,9 @@ import { tunnelsEn } from './en.tunnels';
 
 /** English strings: the same keys as `ru.ts` (the compiler checks it). */
 export const en: Record<MessageKey, string> = {
+  // ── st4a: net/http ──
+  ...netEn,
+  // ── end st4a ──
   // ── st4b ──
   ...sudoEn,
   ...certsEn,

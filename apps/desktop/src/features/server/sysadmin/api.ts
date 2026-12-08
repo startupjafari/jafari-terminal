@@ -16,7 +16,7 @@ import type {
   Repository,
   SchedulerOverview,
   SearchHit,
-  SudoInput,
+  SysadminSudoInput as SudoInput,
   TimerAction,
   UserAction,
   UsersOverview,

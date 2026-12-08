@@ -20,10 +20,6 @@ import { netRu } from './net';
 import { k8sRu } from './k8s';
 // ── end st6a ──
 
-export const ru = {
-  // ── st4a: net/http ──
-  ...netRu,
-  // ── end st4a ──
 // ── st4b: certificates, firewall, tunnels ──
 import { certsRu } from './ru.certs';
 import { firewallRu } from './ru.firewall';
@@ -32,6 +28,9 @@ import { tunnelsRu } from './ru.tunnels';
 // ── end st4b ──
 
 export const ru = {
+  // ── st4a: net/http ──
+  ...netRu,
+  // ── end st4a ──
   // ── st4b ──
   ...sudoRu,
   ...certsRu,
