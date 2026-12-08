@@ -271,7 +271,7 @@ export function CleanupTab({
   // dangerous ones. «Обновить анализ» is secondary: the prunes are the actions.
   return (
     <PanelLayout className="overflow-y-auto">
-      <Toolbar label={t('docker.cl.title')} bordered={false} className="h-(--h-md) px-0">
+      <Toolbar label={t('docker.cl.title')} bordered={false} className="px-0">
         <p
           className="min-w-0 flex-1 truncate text-caption text-muted-foreground"
           title={t('docker.cl.hint')}
