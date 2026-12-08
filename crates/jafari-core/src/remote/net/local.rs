@@ -572,7 +572,9 @@ mod tests {
         let req = DiagRequest::Ports {
             host: "127.0.0.1".into(),
             ports: format!("{open},{closed}"),
-            timeout_ms: 1000,
+            // Windows retries a refused loopback SYN for about 2 s before it
+            // reports the refusal; Linux and macOS answer at once.
+            timeout_ms: 5000,
         }
         .validated()
         .unwrap();
