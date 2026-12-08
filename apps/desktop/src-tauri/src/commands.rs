@@ -20,6 +20,9 @@ type CoreState<'a> = State<'a, Arc<Core>>;
 // ── st3b: services, processes, storage, archives ──
 pub use crate::commands_system::*;
 // ── end st3b ──
+// ── st4a: net/http ──
+pub use crate::commands_net::*;
+// ── end st4a ──
 
 #[tauri::command]
 pub async fn app_info(core: CoreState<'_>) -> CmdResult<AppInfo> {

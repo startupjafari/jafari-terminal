@@ -200,6 +200,18 @@ static ALL: &[&CommandDef] = &[
     &super::system::archive::ARCHIVE_EXTRACT,
     &super::system::archive::ARCHIVE_EXTRACT_OVERWRITE,
     // ── end st3b ──
+    // ── st4a: net/http ──
+    &super::net::NET_OVERVIEW,
+    &super::net::NET_TRAFFIC,
+    &super::net::NET_PORTS,
+    &super::net::NET_PING,
+    &super::net::NET_TRACE,
+    &super::net::NET_DNS,
+    &super::net::NET_PORT_CHECK,
+    &super::net::NET_ROUTE,
+    &super::net::NET_TLS,
+    &super::net::NET_HTTP,
+    // ── end st4a ──
 ];
 
 pub fn all() -> &'static [&'static CommandDef] {

@@ -15,4 +15,7 @@ cargo test -p jafari-core --test log_stream -- --test-threads=2 "$@"
 # ── st3b: services, processes, storage, archives ──
 cargo test -p jafari-core --test system_tools -- --test-threads=2 "$@"
 # ── end st3b ──
+# ── st4a: net/http ──
+cargo test -p jafari-core --test net_engine -- --test-threads=2 "$@"
+# ── end st4a ──
 cargo test -p jafari-tunnels --test openssh "$@"

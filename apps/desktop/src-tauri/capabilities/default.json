@@ -183,6 +183,20 @@
     "allow-storage-remove-files",
     "allow-archive-list",
     "allow-archive-create",
-    "allow-archive-extract"
+    "allow-archive-extract",
+    "allow-net-overview",
+    "allow-net-traffic",
+    "allow-net-ports",
+    "allow-net-diagnose",
+    "allow-net-diag-history",
+    "allow-net-diag-history-clear",
+    "allow-http-send",
+    "allow-http-history",
+    "allow-http-history-delete",
+    "allow-http-saved",
+    "allow-http-save",
+    "allow-http-saved-delete",
+    "allow-http-import-curl",
+    "allow-http-export-curl"
   ]
 }

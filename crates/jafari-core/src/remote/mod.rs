@@ -23,6 +23,9 @@
 pub mod audit;
 pub mod capabilities;
 pub mod metrics;
+// ── st4a: net/http ──
+pub mod net;
+// ── end st4a ──
 pub mod ops;
 pub mod registry;
 pub mod shell;
@@ -70,6 +73,12 @@ pub struct RunOptions {
     pub sudo: Sudo,
     /// The user saw the preview and confirmed (actions only).
     pub confirmed: bool,
+    // ── st4a: net/http ──
+    /// Bytes for the command's stdin (after the sudo password, if any):
+    /// secrets a tool reads from stdin (`curl --config -`) instead of its
+    /// command line, so they never show in `ps`, the preview or the audit.
+    pub input: Option<SecretString>,
+    // ── end st4a ──
 }
 
 /// What a command produced.
@@ -251,6 +260,13 @@ impl RemoteEngine {
                 }
                 _ => None,
             };
+            // ── st4a: net/http ──
+            if let Some(input) = &opts.input {
+                stdin
+                    .get_or_insert_with(Vec::new)
+                    .extend_from_slice(input.expose().as_bytes());
+            }
+            // ── end st4a ──
             let deadline = def.timeout;
             let exec = tokio::time::timeout(deadline, sessions.exec(session_id, &line))
                 .await

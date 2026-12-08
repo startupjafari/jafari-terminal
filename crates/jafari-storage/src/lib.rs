@@ -20,6 +20,9 @@ use rusqlite::Connection;
 mod error;
 pub mod groups;
 pub mod history;
+// ── st4a: net/http ──
+pub mod http_client;
+// ── end st4a ──
 pub mod known_hosts;
 mod migrations;
 pub mod profiles;

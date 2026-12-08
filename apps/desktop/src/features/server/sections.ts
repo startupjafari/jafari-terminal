@@ -3,7 +3,9 @@ import { create } from 'zustand';
 import {
   FileCode2,
   FolderTree,
+  Globe,
   LayoutDashboard,
+  Network,
   SquareTerminal,
   type LucideIcon,
 } from 'lucide-react';
@@ -125,6 +127,25 @@ export const SECTIONS: readonly SectionDef[] = [
     needsCapabilities: true,
   },
   // ── end st3b ──
+  // ── st4a: net/http ──
+  {
+    id: 'network',
+    label: 'section.network',
+    icon: Network,
+    View: lazy(() => import('./net/NetworkSection')),
+    // Reads /sys, /proc, ip, ss: a POSIX server; a missing tool is said in place.
+    needsCapabilities: true,
+  },
+  {
+    id: 'http',
+    label: 'section.http',
+    icon: Globe,
+    View: lazy(() => import('./net/HttpSection')),
+    // Sends from this computer whatever the server is; «from the server»
+    // explains itself when curl is missing.
+    needsCapabilities: false,
+  },
+  // ── end st4a ──
 ];
 
 export const DEFAULT_SECTION = 'terminal';

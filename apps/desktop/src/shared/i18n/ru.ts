@@ -10,7 +10,14 @@ import { systemRu } from './system.ru';
  * locale must have exactly these keys — `en.ts` is type-checked against it).
  * The rest of the app still has Russian text inline; new modules use `t()`.
  */
+// ── st4a: net/http ──
+import { netRu } from './net';
+// ── end st4a ──
+
 export const ru = {
+  // ── st4a: net/http ──
+  ...netRu,
+  // ── end st4a ──
   'section.terminal': 'Терминал',
   'section.overview': 'Обзор',
   'section.more': 'Ещё',

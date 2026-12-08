@@ -17,6 +17,9 @@ pub mod commands_logs;
 // ── st3b: services, processes, storage, archives ──
 pub mod commands_system;
 // ── end st3b ──
+// ── st4a: net/http ──
+pub mod commands_net;
+// ── end st4a ──
 pub mod main_windows;
 pub mod tray;
 pub mod window;
@@ -204,6 +207,22 @@ jafari_terminal_commands![
     archive_create,
     archive_extract,
     // ── end st3b ──
+    // ── st4a: net/http ──
+    net_overview,
+    net_traffic,
+    net_ports,
+    net_diagnose,
+    net_diag_history,
+    net_diag_history_clear,
+    http_send,
+    http_history,
+    http_history_delete,
+    http_saved,
+    http_save,
+    http_saved_delete,
+    http_import_curl,
+    http_export_curl,
+    // ── end st4a ──
 ];
 
 /// A workspace for the UI to open as soon as it listens: `--workspace <id>`

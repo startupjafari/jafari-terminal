@@ -244,6 +244,14 @@ impl Core {
         &self.storage
     }
 
+    // ── st4a: net/http ──
+    /// The secret store, for modules that keep their own secrets (HTTP
+    /// client auth) under their own key prefix.
+    pub(crate) fn secret_store(&self) -> &Arc<SecretStore> {
+        &self.secrets
+    }
+    // ── end st4a ──
+
     /// Runs blocking storage work off the async workers (ADR-0005).
     async fn db<T, F>(&self, f: F) -> CoreResult<T>
     where

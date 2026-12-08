@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-net-overview"
+description = "Enables the net_overview command without any pre-configured scope."
+commands.allow = ["net_overview"]
+
+[[permission]]
+identifier = "deny-net-overview"
+description = "Denies the net_overview command without any pre-configured scope."
+commands.deny = ["net_overview"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-http-history"
+description = "Enables the http_history command without any pre-configured scope."
+commands.allow = ["http_history"]
+
+[[permission]]
+identifier = "deny-http-history"
+description = "Denies the http_history command without any pre-configured scope."
+commands.deny = ["http_history"]

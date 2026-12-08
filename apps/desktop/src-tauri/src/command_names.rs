@@ -164,4 +164,20 @@ pub const COMMANDS: &[&str] = &[
     "archive_create",
     "archive_extract",
     // ── end st3b ──
+    // ── st4a: net/http ──
+    "net_overview",
+    "net_traffic",
+    "net_ports",
+    "net_diagnose",
+    "net_diag_history",
+    "net_diag_history_clear",
+    "http_send",
+    "http_history",
+    "http_history_delete",
+    "http_saved",
+    "http_save",
+    "http_saved_delete",
+    "http_import_curl",
+    "http_export_curl",
+    // ── end st4a ──
 ];

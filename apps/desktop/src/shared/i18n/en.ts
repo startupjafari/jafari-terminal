@@ -1,3 +1,6 @@
+// ── st4a: net/http ──
+import { netEn } from './net';
+// ── end st4a ──
 import type { MessageKey } from './ru';
 // ── st3a: Docker + Log Viewer ──
 import { st3aEn } from './st3a';
@@ -8,6 +11,9 @@ import { systemEn } from './system.en';
 
 /** English strings: the same keys as `ru.ts` (the compiler checks it). */
 export const en: Record<MessageKey, string> = {
+  // ── st4a: net/http ──
+  ...netEn,
+  // ── end st4a ──
   'section.terminal': 'Terminal',
   'section.overview': 'Overview',
   'section.more': 'More',
