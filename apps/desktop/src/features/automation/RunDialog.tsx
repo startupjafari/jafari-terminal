@@ -188,7 +188,7 @@ export function RunDialog({
         )
       }
     >
-      <div className="flex max-h-[60vh] flex-col gap-4 overflow-auto text-sm">
+      <div className="flex max-h-[60vh] flex-col gap-4 overflow-auto text-body">
         {error && (
           <p role="alert" className="rounded-md bg-destructive/10 p-2 text-destructive">
             {error}
@@ -274,7 +274,7 @@ export function RunDialog({
                       </label>
                       {on && wantsSudo && (
                         <span className="flex items-center gap-2">
-                          <KeyRound size={16} className="text-muted-foreground" aria-hidden />
+                          <KeyRound className="size-(--icon) text-muted-foreground" aria-hidden />
                           <Choice
                             size="sm"
                             label={t('auto.sudoFor', { name: s.name })}
@@ -354,7 +354,7 @@ function Review({
       </section>
       {production.length > 0 && (
         <p className="flex items-start gap-2 rounded-md bg-destructive/10 p-2 text-destructive">
-          <ShieldAlert size={16} className="mt-0.5 shrink-0" aria-hidden />
+          <ShieldAlert className="size-(--icon) mt-0.5 shrink-0" aria-hidden />
           {t('auto.productionWarning', {
             names: production.map((x) => x.target.profileName).join(', '),
           })}
@@ -362,7 +362,7 @@ function Review({
       )}
       {!plan.runnable && (
         <p role="alert" className="flex items-start gap-2 rounded-md bg-warning/15 p-2">
-          <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden />
+          <TriangleAlert className="size-(--icon) mt-0.5 shrink-0" aria-hidden />
           {t('auto.notRunnable')}
         </p>
       )}

@@ -10,4 +10,21 @@ export const ui3ModulesRu = {
   'ui3.modules.servers.groupEmptyHint':
     'Перетащите сюда сервер в боковой панели или добавьте новый.',
   'ui3.modules.servers.addServer': 'Добавить сервер',
+  'ui3.modules.auto.col.runbook': 'Сценарий',
+  'ui3.modules.auto.col.status': 'Состояние',
+  'ui3.modules.auto.col.servers': 'Серверы',
+  'ui3.modules.auto.col.started': 'Запущен',
+  'ui3.modules.auto.col.duration': 'Длительность',
+  'ui3.modules.auto.col.result': 'Успех / ошибки',
+  'ui3.modules.auto.col.steps': 'Шагов',
+  'ui3.modules.auto.neverRun': 'Ещё не запускался',
+  'ui3.modules.auto.resizeList': 'Ширина списка сценариев',
+  'ui3.modules.auto.resizeRuns': 'Высота таблицы запусков',
+  'ui3.modules.auto.runbooksToolbar': 'Сценарии: поиск',
+  'ui3.modules.auto.runsToolbar': 'История запусков: поиск',
+  'ui3.modules.auto.filterRunbooks': 'Фильтр сценариев',
+  'ui3.modules.auto.filterRuns': 'Фильтр запусков',
+  'ui3.modules.auto.runbookToolbar': 'Действия сценария «{name}»',
+  'ui3.modules.auto.noRunbooksHereHint':
+    'Создайте сценарий на странице «Автоматизация» или сохраните действие модуля как шаг.',
 } as const;

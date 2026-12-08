@@ -158,7 +158,7 @@ export function RunbookEditor({
             />
             <Button
               variant="secondary"
-              icon={<Plus size={16} />}
+              icon={<Plus className="size-(--icon)" />}
               disabled={!adding}
               onClick={() => {
                 setDraft((d) => ({ ...d, steps: [...d.steps, newStep(adding)] }));
@@ -251,7 +251,7 @@ function ParamsEditor({
             size="sm"
             aria-label={t('auto.remove')}
             title={t('auto.remove')}
-            icon={<Trash2 size={16} />}
+            icon={<Trash2 className="size-(--icon)" />}
             onClick={() => onChange(params.filter((_, j) => j !== i))}
           />
         </div>
@@ -260,7 +260,7 @@ function ParamsEditor({
         <Button
           variant="ghost"
           size="sm"
-          icon={<Plus size={16} />}
+          icon={<Plus className="size-(--icon)" />}
           onClick={() =>
             onChange([
               ...params,
@@ -326,7 +326,7 @@ function StepEditor({
           size="sm"
           aria-label={t('auto.moveUp')}
           title={t('auto.moveUp')}
-          icon={<ArrowUp size={16} />}
+          icon={<ArrowUp className="size-(--icon)" />}
           disabled={index === 0}
           onClick={() => onMove(-1)}
         />
@@ -335,7 +335,7 @@ function StepEditor({
           size="sm"
           aria-label={t('auto.moveDown')}
           title={t('auto.moveDown')}
-          icon={<ArrowDown size={16} />}
+          icon={<ArrowDown className="size-(--icon)" />}
           disabled={last}
           onClick={() => onMove(1)}
         />
@@ -344,7 +344,7 @@ function StepEditor({
           size="sm"
           aria-label={t('auto.remove')}
           title={t('auto.remove')}
-          icon={<Trash2 size={16} />}
+          icon={<Trash2 className="size-(--icon)" />}
           onClick={onRemove}
         />
       </div>

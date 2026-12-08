@@ -4,18 +4,23 @@ import type { AutoRun, AutoRunbook, AutoRunbookInput } from '@jafari-terminal/sh
 
 import { confirmDestructive } from '../../app/confirm';
 import { Button } from '../../components/Button';
-import { ListSkeleton } from '../../components/ListSkeleton';
+import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { describeError } from '../../ipc/errors';
 import { t } from '../../shared/i18n';
-import { cn } from '../../shared/lib/utils';
 import { Badge } from '../../shared/ui/badge';
 import { EmptyState } from '../../shared/ui/empty-state';
+import { ErrorState } from '../../shared/ui/error-state';
+import { LoadingState } from '../../shared/ui/loading-state';
+import { SearchInput } from '../../shared/ui/search-input';
 import { SegmentedTabs } from '../../shared/ui/segmented-tabs';
+import { SplitPane } from '../../shared/ui/split-pane';
+import { StatusIndicator } from '../../shared/ui/status-indicator';
+import { Toolbar, ToolbarActions, type ToolbarAction } from '../../shared/ui/toolbar';
 import { useProfiles } from '../../stores/profiles';
 import { useSessions } from '../../stores/sessions';
 import { toast } from '../../stores/toasts';
-import { commandLabel, fieldLabel } from './labels';
+import { commandLabel, fieldLabel, runStatusLabel } from './labels';
 import {
   connectedServers,
   emptyInput,
@@ -27,10 +32,10 @@ import {
 import { RunDialog } from './RunDialog';
 import { RunbookEditor } from './RunbookEditor';
 import { RunProgress } from './RunProgress';
-import { RunsList } from './RunsList';
+import { RUN_STATUS, RunsList } from './RunsList';
 import { sortedRuns, useAutomationRuns } from './runs';
 import { useAutomation } from './store';
-import { RunStatusBadge, formatTime } from './parts';
+import { formatTime } from './parts';
 
 type Tab = 'runbooks' | 'runs';
 
@@ -57,6 +62,8 @@ export default function AutomationView() {
   );
   const [running, setRunning] = useState<RunRequest | null>(null);
   const [selectedRun, setSelectedRun] = useState<string | null>(null);
+  const [runbookFilter, setRunbookFilter] = useState('');
+  const [runFilter, setRunFilter] = useState('');
   const sessions = useSessions((s) => s.sessions);
   const profiles = useProfiles((s) => s.profiles);
 
@@ -136,7 +143,7 @@ export default function AutomationView() {
           tab === 'runbooks' ? (
             <Button
               size="sm"
-              icon={<Plus size={16} />}
+              icon={<Plus className="size-(--icon)" />}
               disabled={!loaded || !!editing}
               onClick={() => setEditing({ id: null, input: emptyInput() })}
             >
@@ -146,7 +153,7 @@ export default function AutomationView() {
             <Button
               size="sm"
               variant="ghost"
-              icon={<Trash2 size={16} />}
+              icon={<Trash2 className="size-(--icon)" />}
               disabled={runs.length === 0}
               onClick={() => void clearHistory()}
             >
@@ -156,48 +163,49 @@ export default function AutomationView() {
         }
       />
       {!loaded ? (
-        <ListSkeleton className="p-4" />
+        <LoadingState variant="rows" className="p-(--content-pad)" />
       ) : error ? (
-        <EmptyState
-          icon={<Workflow />}
+        <ErrorState
           title={t('auto.loadFailed')}
-          description={describeError(error)}
-          action={<Button onClick={() => void load()}>{t('auto.retry')}</Button>}
+          message={describeError(error)}
+          onRetry={() => void load()}
+          retryLabel={t('auto.retry')}
         />
       ) : tab === 'runbooks' ? (
-        <div className="flex min-h-0 flex-1">
-          <aside
-            aria-label={t('auto.tab.runbooks')}
-            className="flex w-72 shrink-0 flex-col overflow-auto border-r border-border"
-          >
-            {runbooks.length === 0 && (
-              <p className="p-4 text-caption text-muted-foreground">{t('auto.noRunbooks')}</p>
-            )}
-            <ul>
-              {runbooks.map((rb) => (
-                <li key={rb.id}>
-                  <button
-                    type="button"
-                    aria-current={selected === rb.id ? 'true' : undefined}
-                    onClick={() => {
-                      setSelected(rb.id);
-                      setEditing(null);
-                    }}
-                    className={cn(
-                      'flex w-full flex-col gap-0.5 border-b border-border px-3 py-2 text-left hover:bg-muted',
-                      selected === rb.id && 'bg-primary/10',
-                    )}
-                  >
-                    <span className="truncate font-medium">{rb.name}</span>
-                    <span className="text-caption text-muted-foreground">
-                      {t('auto.stepsN', { n: rb.steps.length })}
-                      {rb.params.length > 0 && ` · ${t('auto.paramsN', { n: rb.params.length })}`}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </aside>
+        <SplitPane
+          direction="horizontal"
+          id="automation.runbooks"
+          defaultSize={360}
+          minSize={240}
+          maxSize={640}
+          minOtherSize={360}
+          label={t('ui3.modules.auto.resizeList')}
+          className="min-h-0 flex-1"
+          firstClassName="flex flex-col border-r border-border"
+          secondClassName="flex flex-col"
+        >
+          <section aria-label={t('auto.tab.runbooks')} className="flex min-h-0 flex-1 flex-col">
+            <Toolbar label={t('ui3.modules.auto.runbooksToolbar')}>
+              <SearchInput
+                value={runbookFilter}
+                onValueChange={setRunbookFilter}
+                aria-label={t('ui3.modules.auto.filterRunbooks')}
+                className="min-w-0 flex-1"
+              />
+            </Toolbar>
+            <RunbooksTable
+              runbooks={runbooks}
+              runs={runs}
+              selected={selected}
+              filterText={runbookFilter}
+              onSelect={(id) => {
+                setSelected(id);
+                setEditing(null);
+              }}
+              onRun={(rb) => setRunning({ runbook: rb })}
+              onNew={() => setEditing({ id: null, input: emptyInput() })}
+            />
+          </section>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {editing ? (
               <RunbookEditor
@@ -241,20 +249,43 @@ export default function AutomationView() {
               />
             )}
           </div>
-        </div>
+        </SplitPane>
       ) : (
-        <div className="flex min-h-0 flex-1">
-          <aside className="w-80 shrink-0 overflow-auto border-r border-border">
-            <RunsList runs={runs} selected={selectedRun} onSelect={setSelectedRun} />
-          </aside>
-          <div className="min-h-0 min-w-0 flex-1 overflow-auto p-4">
+        <SplitPane
+          direction="vertical"
+          id="automation.runs"
+          defaultSize={240}
+          minSize={136}
+          minOtherSize={160}
+          label={t('ui3.modules.auto.resizeRuns')}
+          className="min-h-0 flex-1"
+          firstClassName="flex flex-col border-b border-border"
+          secondClassName="flex flex-col"
+        >
+          <section aria-label={t('auto.history')} className="flex min-h-0 flex-1 flex-col">
+            <Toolbar label={t('ui3.modules.auto.runsToolbar')}>
+              <SearchInput
+                value={runFilter}
+                onValueChange={setRunFilter}
+                aria-label={t('ui3.modules.auto.filterRuns')}
+                className="w-64 min-w-32 shrink"
+              />
+            </Toolbar>
+            <RunsList
+              runs={runs}
+              selected={selectedRun}
+              onSelect={setSelectedRun}
+              filterText={runFilter}
+            />
+          </section>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto p-(--content-pad)">
             {shownRun ? (
               <RunProgress run={shownRun} onRerun={rerun} />
             ) : (
               <EmptyState icon={<History />} title={t('auto.pickRun')} />
             )}
           </div>
-        </div>
+        </SplitPane>
       )}
       {running && (
         <RunDialog
@@ -291,87 +322,232 @@ function RunbookDetail({
   onOpenRun: (id: string) => void;
 }) {
   const catalog = useAutomation((s) => s.catalog);
+  const actions: ToolbarAction[] = [
+    {
+      id: 'run',
+      label: t('auto.run'),
+      icon: <Play className="size-(--icon)" />,
+      variant: 'primary',
+      pinned: true,
+      onSelect: onRun,
+    },
+    {
+      id: 'edit',
+      label: t('auto.edit'),
+      icon: <Pencil className="size-(--icon)" />,
+      onSelect: onEdit,
+    },
+    {
+      id: 'copy',
+      label: t('auto.duplicate'),
+      icon: <Copy className="size-(--icon)" />,
+      onSelect: onCopy,
+    },
+    {
+      id: 'delete',
+      label: t('auto.delete'),
+      icon: <Trash2 className="size-(--icon)" />,
+      iconOnly: true,
+      variant: 'danger',
+      separatorBefore: true,
+      onSelect: onDelete,
+    },
+  ];
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-title">{rb.name}</h2>
-        <span className="ml-auto flex gap-2">
-          <Button icon={<Play size={16} />} onClick={onRun}>
-            {t('auto.run')}
-          </Button>
-          <Button variant="secondary" icon={<Pencil size={16} />} onClick={onEdit}>
-            {t('auto.edit')}
-          </Button>
-          <Button variant="secondary" icon={<Copy size={16} />} onClick={onCopy}>
-            {t('auto.duplicate')}
-          </Button>
-          <Button
-            variant="ghost"
-            aria-label={t('auto.delete')}
-            title={t('auto.delete')}
-            icon={<Trash2 size={16} />}
-            onClick={onDelete}
-          />
-        </span>
-      </div>
-      {rb.description && <p className="whitespace-pre-wrap">{rb.description}</p>}
-      {lastRun && (
-        <button
-          type="button"
-          className="flex items-center gap-2 self-start text-caption text-muted-foreground hover:underline"
-          onClick={() => onOpenRun(lastRun.id)}
-        >
-          {t('auto.lastRun')}: {formatTime(lastRun.startedAt)}{' '}
-          <RunStatusBadge status={lastRun.status} />
-        </button>
-      )}
-      {rb.params.length > 0 && (
-        <section aria-label={t('auto.params')}>
-          <h3 className="mb-1 text-label">{t('auto.params')}</h3>
-          <ul className="flex flex-wrap gap-2">
-            {rb.params.map((p) => (
-              <li key={p.name}>
-                <Badge variant="outline">
-                  {p.label || p.name} ({t(`auto.kind.${p.kind}`)})
-                  {p.default !== null && p.default !== undefined && ` = ${formatValue(p.default)}`}
-                </Badge>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Toolbar label={t('ui3.modules.auto.runbookToolbar', { name: rb.name })}>
+        <h2 className="min-w-0 shrink truncate text-heading" title={rb.name}>
+          {rb.name}
+        </h2>
+        <ToolbarActions align="end" actions={actions} className="min-w-(--h-md)" />
+      </Toolbar>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-(--content-pad)">
+        {rb.description && <p className="whitespace-pre-wrap">{rb.description}</p>}
+        {lastRun && (
+          <button
+            type="button"
+            className="flex items-center gap-2 self-start text-caption text-muted-foreground hover:underline"
+            onClick={() => onOpenRun(lastRun.id)}
+          >
+            {t('auto.lastRun')}: {formatTime(lastRun.startedAt)}{' '}
+            <StatusIndicator
+              status={RUN_STATUS[lastRun.status]}
+              label={runStatusLabel(lastRun.status)}
+            />
+          </button>
+        )}
+        {rb.params.length > 0 && (
+          <section aria-label={t('auto.params')}>
+            <h3 className="mb-1 text-label">{t('auto.params')}</h3>
+            <ul className="flex flex-wrap gap-2">
+              {rb.params.map((p) => (
+                <li key={p.name}>
+                  <Badge variant="outline">
+                    {p.label || p.name} ({t(`auto.kind.${p.kind}`)})
+                    {p.default !== null &&
+                      p.default !== undefined &&
+                      ` = ${formatValue(p.default)}`}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <section aria-label={t('auto.steps')}>
+          <h3 className="mb-1 text-label">
+            {t('auto.steps')} ·{' '}
+            {rb.parallel === 1 ? t('auto.sequential') : t('auto.parallelN', { n: rb.parallel })}
+          </h3>
+          <ol className="flex flex-col gap-1">
+            {rb.steps.map((s, i) => (
+              <li key={s.id} className="flex flex-wrap items-center gap-2">
+                <span className="w-5 text-caption text-muted-foreground tabular-nums">{i + 1}</span>
+                <span className="font-medium">{s.note || commandLabel(s.command, catalog)}</span>
+                <span className="text-caption text-muted-foreground">
+                  {Object.entries(s.fields)
+                    .map(([k, b]) =>
+                      b
+                        ? `${fieldLabel(k)}: ${b.type === 'param' ? `{${b.name}}` : formatValue(b.value)}`
+                        : '',
+                    )
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+                {s.sudo && <Badge variant="secondary">sudo</Badge>}
+                {s.when.type !== 'always' && (
+                  <Badge variant="info">{t(`auto.when.${s.when.type}`)}</Badge>
+                )}
+                {s.expect && <Badge variant="info">{t('auto.expect')}</Badge>}
+                {s.continueOnFailure && (
+                  <Badge variant="outline">{t('auto.continueOnFailure')}</Badge>
+                )}
               </li>
             ))}
-          </ul>
+          </ol>
         </section>
-      )}
-      <section aria-label={t('auto.steps')}>
-        <h3 className="mb-1 text-label">
-          {t('auto.steps')} ·{' '}
-          {rb.parallel === 1 ? t('auto.sequential') : t('auto.parallelN', { n: rb.parallel })}
-        </h3>
-        <ol className="flex flex-col gap-1">
-          {rb.steps.map((s, i) => (
-            <li key={s.id} className="flex flex-wrap items-center gap-2">
-              <span className="w-5 text-caption text-muted-foreground">{i + 1}</span>
-              <span className="font-medium">{s.note || commandLabel(s.command, catalog)}</span>
-              <span className="text-caption text-muted-foreground">
-                {Object.entries(s.fields)
-                  .map(([k, b]) =>
-                    b
-                      ? `${fieldLabel(k)}: ${b.type === 'param' ? `{${b.name}}` : formatValue(b.value)}`
-                      : '',
-                  )
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
-              {s.sudo && <Badge variant="secondary">sudo</Badge>}
-              {s.when.type !== 'always' && (
-                <Badge variant="info">{t(`auto.when.${s.when.type}`)}</Badge>
-              )}
-              {s.expect && <Badge variant="info">{t('auto.expect')}</Badge>}
-              {s.continueOnFailure && (
-                <Badge variant="outline">{t('auto.continueOnFailure')}</Badge>
-              )}
-            </li>
-          ))}
-        </ol>
-      </section>
+      </div>
     </div>
+  );
+}
+
+const runbookId = (rb: AutoRunbook) => rb.id;
+const BY_NAME = { column: 'name', direction: 'asc' } as const;
+
+/**
+ * The runbooks (ТЗ §32: task, size, last run and its result) as a table: sort, quick
+ * filter, keyboard; Enter or a double click runs the runbook (the run dialog still
+ * previews and confirms every server).
+ */
+function RunbooksTable({
+  runbooks,
+  runs,
+  selected,
+  filterText,
+  onSelect,
+  onRun,
+  onNew,
+}: {
+  runbooks: readonly AutoRunbook[];
+  runs: readonly AutoRun[];
+  selected: string | null;
+  filterText: string;
+  onSelect: (id: string) => void;
+  onRun: (rb: AutoRunbook) => void;
+  onNew: () => void;
+}) {
+  // Runs are newest first: the first one met is the last run.
+  const lastRun = useMemo(() => {
+    const m = new Map<string, AutoRun>();
+    for (const r of runs) if (!m.has(r.runbookId)) m.set(r.runbookId, r);
+    return m;
+  }, [runs]);
+  const columns = useMemo<DataTableColumn<AutoRunbook>[]>(
+    () => [
+      {
+        id: 'name',
+        header: t('ui3.modules.auto.col.runbook'),
+        width: 160,
+        grow: true,
+        maxWidth: 360,
+        pinned: true,
+        sortValue: (rb) => rb.name,
+        filterValue: (rb) => `${rb.name} ${rb.description}`,
+        cellTitle: (rb) => rb.description || rb.name,
+        cell: (rb) => <span className="truncate font-medium">{rb.name}</span>,
+      },
+      {
+        id: 'steps',
+        header: t('ui3.modules.auto.col.steps'),
+        width: 64,
+        align: 'end',
+        sortValue: (rb) => rb.steps.length,
+        filterValue: () => null,
+        cellTitle: (rb) =>
+          rb.params.length > 0
+            ? `${t('auto.stepsN', { n: rb.steps.length })} · ${t('auto.paramsN', { n: rb.params.length })}`
+            : t('auto.stepsN', { n: rb.steps.length }),
+        cell: (rb) => rb.steps.length,
+      },
+      {
+        id: 'last',
+        header: t('auto.lastRun'),
+        width: 132,
+        optional: true,
+        descFirst: true,
+        sortValue: (rb) => lastRun.get(rb.id)?.startedAt ?? null,
+        filterValue: (rb) => {
+          const r = lastRun.get(rb.id);
+          return r ? runStatusLabel(r.status) : null;
+        },
+        cellTitle: (rb) => {
+          const r = lastRun.get(rb.id);
+          return r
+            ? `${runStatusLabel(r.status)} · ${formatTime(r.startedAt)}`
+            : t('ui3.modules.auto.neverRun');
+        },
+        cell: (rb) => {
+          const r = lastRun.get(rb.id);
+          if (!r) return <span className="text-subtle-foreground">—</span>;
+          return <StatusIndicator status={RUN_STATUS[r.status]} label={runStatusLabel(r.status)} />;
+        },
+      },
+    ],
+    [lastRun],
+  );
+  const ids = useMemo(() => (selected ? [selected] : []), [selected]);
+  return (
+    <DataTable
+      label={t('auto.tab.runbooks')}
+      tableId="automation.runbooks"
+      rows={runbooks}
+      columns={columns}
+      getRowId={runbookId}
+      defaultSort={BY_NAME}
+      selected={ids}
+      focused={selected}
+      onSelectionChange={(next, focus) => {
+        const id = focus ?? next[0];
+        if (id) onSelect(id);
+      }}
+      onActivate={(picked) => {
+        if (picked[0]) onRun(picked[0]);
+      }}
+      typeahead={(rb) => rb.name}
+      filterText={filterText}
+      empty={
+        runbooks.length === 0 ? (
+          <EmptyState
+            icon={<Workflow />}
+            title={t('auto.noRunbooks')}
+            action={
+              <Button size="sm" icon={<Plus className="size-(--icon)" />} onClick={onNew}>
+                {t('auto.new')}
+              </Button>
+            }
+          />
+        ) : undefined
+      }
+      className="min-h-0 flex-1"
+    />
   );
 }

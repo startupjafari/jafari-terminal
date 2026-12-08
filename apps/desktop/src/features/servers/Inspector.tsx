@@ -101,9 +101,7 @@ export function Inspector({
 function Many({ list }: { list: readonly SshProfile[] }) {
   return (
     <div className="flex flex-col gap-4">
-      <h2 className="flex h-(--h-md) items-center text-heading">
-        Выбрано серверов: {list.length}
-      </h2>
+      <h2 className="flex h-(--h-md) items-center text-heading">Выбрано серверов: {list.length}</h2>
       <div className="flex flex-wrap gap-2">
         <Button
           variant="primary"
@@ -237,10 +235,18 @@ function Properties({ p }: { p: SshProfile }) {
         >
           Подключить
         </Button>
-        <Button size="sm" icon={<FolderTree className="size-(--icon)" />} onClick={() => void openServerSftp(p.id)}>
+        <Button
+          size="sm"
+          icon={<FolderTree className="size-(--icon)" />}
+          onClick={() => void openServerSftp(p.id)}
+        >
           Открыть SFTP
         </Button>
-        <Button size="sm" icon={<Pencil className="size-(--icon)" />} onClick={() => editProfile(p)}>
+        <Button
+          size="sm"
+          icon={<Pencil className="size-(--icon)" />}
+          onClick={() => editProfile(p)}
+        >
           Изменить…
         </Button>
         <MoreButton
