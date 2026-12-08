@@ -34,7 +34,8 @@ export const ui3NetEn: Record<keyof typeof ui3NetRu, string> = {
   'ui3.net.ports.noAccess': 'no access',
   'ui3.net.ports.noAccessHint': "Another user's process: turn on sudo to see it",
   'ui3.net.ports.sudoTip': 'turn on sudo to see them',
-  'ui3.net.ports.allIfaceNote': '“All interfaces” is not the same as “reachable from the Internet”',
+  'ui3.net.ports.allIfaceNote':
+    '“All interfaces” is how the address is bound, not whether it is reachable from outside',
   'ui3.net.ports.noMatch': 'Nothing found',
   'ui3.net.col.queues': 'Queues',
   'ui3.net.col.queuesHint': 'Recv-Q / Send-Q',

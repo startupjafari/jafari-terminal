@@ -36,7 +36,7 @@ export const ui3NetRu = {
   'ui3.net.ports.noAccessHint':
     'Процесс принадлежит другому пользователю: включите sudo, чтобы увидеть его',
   'ui3.net.ports.sudoTip': 'включите sudo, чтобы увидеть их',
-  'ui3.net.ports.allIfaceNote': '«Все интерфейсы» — не то же, что «доступен из интернета»',
+  'ui3.net.ports.allIfaceNote': '«Все интерфейсы» — это привязка адреса, а не доступность извне',
   'ui3.net.ports.noMatch': 'Ничего не найдено',
   'ui3.net.col.queues': 'Очереди',
   'ui3.net.col.queuesHint': 'Recv-Q / Send-Q',
