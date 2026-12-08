@@ -801,6 +801,83 @@ pub async fn files_write_text(
         .await
         .map_err(err)
 }
+#[tauri::command]
+pub async fn files_create_file(
+    core: CoreState<'_>,
+    side: FileSide,
+    browser_id: Option<String>,
+    dir: String,
+    name: String,
+) -> CmdResult<String> {
+    core.files()
+        .create_file(side, browser_id.as_deref(), &dir, &name)
+        .await
+        .map_err(err)
+}
+
+use jafari_core::sftp::ops::{CopyProgress, CopyReport};
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn files_copy(
+    core: CoreState<'_>,
+    request_id: String,
+    side: FileSide,
+    browser_id: Option<String>,
+    sources: Vec<String>,
+    dest_dir: String,
+    new_name: Option<String>,
+    policy: ConflictPolicy,
+    on_progress: Channel<CopyProgress>,
+) -> CmdResult<CopyReport> {
+    // A closed window only stops the reports, not the copy.
+    let report = move |p: &CopyProgress| {
+        let _ = on_progress.send(p.clone());
+    };
+    core.files()
+        .copy_entries(
+            &request_id,
+            side,
+            browser_id.as_deref(),
+            &sources,
+            &dest_dir,
+            new_name.as_deref(),
+            policy,
+            &report,
+        )
+        .await
+        .map_err(err)
+}
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn files_move(
+    core: CoreState<'_>,
+    request_id: String,
+    side: FileSide,
+    browser_id: Option<String>,
+    sources: Vec<String>,
+    dest_dir: String,
+    new_name: Option<String>,
+    policy: ConflictPolicy,
+    on_progress: Channel<CopyProgress>,
+) -> CmdResult<CopyReport> {
+    let report = move |p: &CopyProgress| {
+        let _ = on_progress.send(p.clone());
+    };
+    core.files()
+        .move_entries(
+            &request_id,
+            side,
+            browser_id.as_deref(),
+            &sources,
+            &dest_dir,
+            new_name.as_deref(),
+            policy,
+            &report,
+        )
+        .await
+        .map_err(err)
+}
 
 // ---- tunnels -----------------------------------------------------------------
 
