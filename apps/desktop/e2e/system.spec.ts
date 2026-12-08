@@ -46,7 +46,10 @@ test('services, processes and storage of a connected server', async ({ page }) =
   await expect(services.getByText(/Службы с ошибками и проблемами запуска: 1/)).toBeVisible();
   await services.getByRole('gridcell', { name: 'nginx.service' }).click();
   await expect(services.getByRole('button', { name: 'Перезапустить' })).toBeVisible();
-  await expect(services.getByRole('button', { name: 'Изменить конфигурацию' })).toBeVisible();
+  // Secondary actions live in the «Ещё действия» menu (ADR-0035 §8).
+  await services.getByRole('button', { name: 'Ещё действия' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Изменить конфигурацию' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.screenshot({
     path: process.env.E2E_SHOT_DIR ? `${process.env.E2E_SHOT_DIR}/services.png` : undefined,
   });
@@ -57,14 +60,16 @@ test('services, processes and storage of a connected server', async ({ page }) =
   const grid = processes.getByRole('grid', { name: 'Процессы' });
   await expect(grid.getByText('nginx: worker process')).toBeVisible();
   await expect(grid.getByText('kthreadd')).toBeHidden();
-  await processes.getByRole('switch', { name: 'Дерево' }).click();
+  await processes.getByRole('button', { name: 'Дерево' }).click();
   await expect(grid.getByText('nginx: master process /usr/sbin/nginx')).toBeVisible();
   await page.screenshot({
     path: process.env.E2E_SHOT_DIR ? `${process.env.E2E_SHOT_DIR}/processes.png` : undefined,
   });
 
   // Storage: file systems with usage bars, disks with partitions.
-  await bar.getByRole('tab', { name: 'Диски' }).click();
+  // Sections that do not fit the bar are in its «Ещё» menu.
+  await page.getByRole('button', { name: 'Ещё', exact: true }).click();
+  await page.getByRole('menuitem', { name: /Диски/ }).click();
   const storage = page.getByRole('tabpanel', { name: 'Диски' });
   await expect(storage.getByRole('meter', { name: '/: 61%' })).toBeVisible();
   await expect(storage.getByText('QEMU HARDDISK')).toBeVisible();

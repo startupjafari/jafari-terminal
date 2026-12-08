@@ -457,6 +457,8 @@ mod live {
         let t = tempfile::tempdir().unwrap();
         let dir = t.path().join("my repo");
         std::fs::create_dir(&dir).unwrap();
+        // git reports the resolved path (macOS: /var -> /private/var).
+        let dir = dir.canonicalize().unwrap();
         git(&dir, &["init", "-q", "-b", "main"]);
         git(&dir, &["config", "user.email", "t@example.com"]);
         git(&dir, &["config", "user.name", "Тест"]);

@@ -76,7 +76,6 @@ interface UiState {
 
 export type CreateKind = 'server' | 'tunnel' | 'snippet' | 'group';
 
-
 export const useUi = create<UiState>((set) => ({
   view: 'home',
   setView: (view) => set({ view: view === 'connections' ? 'servers' : view }),

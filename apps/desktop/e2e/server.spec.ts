@@ -54,7 +54,7 @@ test('an SSH tab becomes a server workspace', async ({ page }) => {
   await expect(overview.getByText('демон 27.3.1')).toBeVisible();
   // Live load (stage 2): rates from two polls, disks, services, processes.
   const live = overview.getByRole('region', { name: 'Нагрузка' });
-  await expect(live.getByRole('button', { name: /CPU\s*25%/ })).toBeVisible();
+  await expect(live.getByRole('button', { name: /CPU\s*25\s*%/ })).toBeVisible();
   await expect(live.getByRole('meter', { name: '/var/lib/docker' })).toHaveAttribute(
     'aria-valuenow',
     '93',
@@ -111,12 +111,7 @@ test('an SSH tab becomes a server workspace', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Визуальный режим' }).click();
   await expect(bar).toBeVisible();
 
-  // The sidebar collapses to a rail and comes back.
-  await page.getByRole('button', { name: 'Свернуть боковую панель' }).click();
-  await expect(page.getByRole('tree', { name: 'Серверы и туннели' })).toBeHidden();
-  await page.screenshot({
-    path: process.env.E2E_SHOT_DIR ? `${process.env.E2E_SHOT_DIR}/collapsed.png` : undefined,
-  });
-  await page.getByRole('button', { name: 'Показать боковую панель' }).click();
+  // The sidebar never hides (ADR-0035 §8): no collapse control.
   await expect(page.getByRole('tree', { name: 'Серверы и туннели' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Свернуть боковую панель' })).toHaveCount(0);
 });

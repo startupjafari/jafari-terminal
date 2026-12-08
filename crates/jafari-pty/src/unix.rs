@@ -168,12 +168,48 @@ impl PtyImpl {
         }
     }
 
+    /// What bash does on SIGHUP, for when it did not: SIGHUP (and SIGCONT,
+    /// for a stopped job) to every process still in the exited shell's
+    /// session. The kernel wakes the shell's read *before* it sends the
+    /// hangup signal, so now and then bash reads end-of-file first and exits
+    /// 0, or dies of the signal, without hanging up its jobs (~1 of 100
+    /// closes, CI and locally). Processes the user detached with `setsid`
+    /// are in another session; `nohup` ignores the signal; a `disown`ed job
+    /// is hung up too. Linux only (`/proc`).
+    pub(crate) fn hangup_session_leftovers(&self) {
+        #[cfg(target_os = "linux")]
+        if let Some(sid) = self.pid {
+            for pid in session_members(sid) {
+                let _ = rustix::process::kill_process(pid, Signal::HUP);
+                let _ = rustix::process::kill_process(pid, Signal::CONT);
+            }
+        }
+    }
+
     /// Closes our side of the PTY: the kernel then hangs up the terminal
     /// (SIGHUP to the shell and its foreground job, EIO/POLLHUP on the slave).
     pub(crate) fn release(&mut self) {
         self.fd.clear();
         self.master = None;
     }
+}
+
+/// Processes of session `sid` other than its (exited) leader.
+#[cfg(target_os = "linux")]
+fn session_members(sid: Pid) -> Vec<Pid> {
+    let Ok(dir) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    dir.filter_map(|e| {
+        let raw: i32 = e.ok()?.file_name().to_str()?.parse().ok()?;
+        let pid = Pid::from_raw(raw)?;
+        let stat = std::fs::read_to_string(format!("/proc/{raw}/stat")).ok()?;
+        // `pid (comm) state ppid pgrp session …`; comm may hold spaces and ')'.
+        let after = &stat[stat.rfind(')')? + 1..];
+        let session: i32 = after.split_whitespace().nth(3)?.parse().ok()?;
+        (session == sid.as_raw_nonzero().get() && pid != sid).then_some(pid)
+    })
+    .collect()
 }
 
 fn is_hangup(e: &io::Error) -> bool {

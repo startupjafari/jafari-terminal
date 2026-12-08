@@ -111,24 +111,24 @@ export function AppShell({ children }: { children: ReactNode }) {
     <TooltipProvider delayDuration={300}>
       <div data-slot="window" className="flex h-full min-h-0 overflow-hidden bg-background">
         <aside
-            aria-label="Боковая панель"
-            data-slot="sidebar"
-            className="relative flex min-h-0 shrink-0 flex-col border-r border-border bg-sidebar"
-            style={{ width }}
-          >
-            <Sidebar chrome={chrome} />
-            <Splitter
-              label="Ширина боковой панели"
-              value={width}
-              min={min}
-              max={max}
-              fallback={fallback}
-              grow={1}
-              onChange={setWidth}
-              onCommit={(w) => writeWidth(WIDTH_KEY, w)}
-              className="-right-1"
-            />
-          </aside>
+          aria-label="Боковая панель"
+          data-slot="sidebar"
+          className="relative flex min-h-0 shrink-0 flex-col border-r border-border bg-sidebar"
+          style={{ width }}
+        >
+          <Sidebar chrome={chrome} />
+          <Splitter
+            label="Ширина боковой панели"
+            value={width}
+            min={min}
+            max={max}
+            fallback={fallback}
+            grow={1}
+            onChange={setWidth}
+            onCommit={(w) => writeWidth(WIDTH_KEY, w)}
+            className="-right-1"
+          />
+        </aside>
         <div data-slot="main-column" className="flex min-h-0 min-w-0 flex-1 flex-col">
           {plan.shown ? (
             <TitleBar os={OS} plan={plan} frame={frame}>
@@ -159,4 +159,3 @@ export function AppShell({ children }: { children: ReactNode }) {
     </TooltipProvider>
   );
 }
-

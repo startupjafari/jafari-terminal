@@ -291,14 +291,19 @@ pub fn usage_script(path: &str) -> CoreResult<Script> {
         .raw("2>/dev/null; echo @end"))
 }
 
+/// GNU and busybox `stat -c '%s %Y %n'`; BSD (macOS, FreeBSD) has `-f`
+/// with its own letters for the same size, mtime and name.
+const STAT_FORMAT: &str = "echo @found; if stat -c %s / >/dev/null 2>&1; \
+    then sf=-c; sfmt='%s %Y %n'; else sf=-f; sfmt='%z %m %N'; fi;";
+
 /// Size, mtime and path of each match; the biggest [`MAX_FOUND`] listed,
 /// all of them counted. `sort`/`awk` are POSIX and in busybox.
-const FOUND_TAIL: &str = "-exec stat -c '%s %Y %n' '{}' + | sort -rn \
+const FOUND_TAIL: &str = "-exec stat \"$sf\" \"$sfmt\" '{}' + | sort -rn \
     | awk 'NR <= 500 { print } { n++; s += $1 } END { print \"@total\"; printf \"%d %.0f\\n\", n, s }'; \
     echo @end";
 
 pub fn scan_script(kind: ScanKind, path: Option<&str>, min_mb: Option<u32>) -> CoreResult<Script> {
-    let script = Script::new().raw("echo @found;");
+    let script = Script::new().raw(STAT_FORMAT);
     Ok(match kind {
         ScanKind::LargeFiles => {
             let path = path.ok_or_else(|| CoreError::invalid("path", "is required"))?;

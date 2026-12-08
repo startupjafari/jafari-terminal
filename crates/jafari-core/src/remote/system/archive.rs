@@ -305,15 +305,42 @@ fn words_rest(line: &str, n: usize) -> Option<(Vec<&str>, &str)> {
     (!rest.is_empty()).then_some((f, rest))
 }
 
-/// `-rw-r--r-- root/root 1234 2026-12-08 09:28 path` (GNU and busybox; a
+/// One `tar -tv` row split into its fields: (mode, owner, size, modified, name).
+///
+/// GNU and busybox: `-rw-r--r-- root/root 1234 2026-12-08 09:28 path` (a
 /// device has `1,3` for its size).
+/// bsdtar (libarchive: macOS, FreeBSD), shaped like `ls -l`:
+/// `-rw-r--r--  1 root  wheel  1234 Dec  8 09:28 path`, an older date as
+/// `Dec  8  2024`.
+fn tar_fields(line: &str) -> Option<(&str, String, &str, String, &str)> {
+    if let Some((f, rest)) = words_rest(line, 8) {
+        let is_month = f[5].len() == 3 && f[5].bytes().all(|b| b.is_ascii_alphabetic());
+        if f[1].bytes().all(|b| b.is_ascii_digit()) && !f[2].contains('/') && is_month {
+            return Some((
+                f[0],
+                format!("{}/{}", f[2], f[3]),
+                f[4],
+                format!("{} {} {}", f[5], f[6], f[7]),
+                rest,
+            ));
+        }
+    }
+    let (f, rest) = words_rest(line, 5)?;
+    Some((
+        f[0],
+        f[1].to_owned(),
+        f[2],
+        format!("{} {}", f[3], f[4]),
+        rest,
+    ))
+}
+
 fn parse_tar(lines: &[&str]) -> Vec<ArchiveEntry> {
     let mut out = Vec::new();
     for line in lines {
-        let Some((f, rest)) = words_rest(line, 5) else {
+        let Some((mode, owner, size, modified, rest)) = tar_fields(line) else {
             continue;
         };
-        let mode = f[0];
         if mode.len() != 10 {
             continue;
         }
@@ -332,10 +359,10 @@ fn parse_tar(lines: &[&str]) -> Vec<ArchiveEntry> {
         out.push(ArchiveEntry {
             path: unescape_tar(name),
             kind,
-            size: f[2].parse().unwrap_or(0),
-            modified: format!("{} {}", f[3], f[4]),
+            size: size.parse().unwrap_or(0),
+            modified,
             mode: Some(mode.to_owned()),
-            owner: Some(f[1].to_owned()),
+            owner: Some(owner),
             link_target: link,
         });
     }
@@ -520,6 +547,9 @@ mod tests {
     /// listed under `LC_ALL=C` by each tool; owner renamed.
     const GNU: &str = include_str!("fixtures/archive_tar_gnu135.txt");
     const BUSYBOX: &str = include_str!("fixtures/archive_tar_busybox136.txt");
+    // bsdtar: written after the CI log of macOS's tar (libarchive 3.7),
+    // the same archive as GNU above.
+    const BSDTAR: &str = include_str!("fixtures/archive_tar_bsdtar37.txt");
     const INFOZIP: &str = include_str!("fixtures/archive_unzip_infozip60.txt");
     const BB_UNZIP: &str = include_str!("fixtures/archive_unzip_busybox136.txt");
 
@@ -548,6 +578,24 @@ mod tests {
         assert_eq!(l.entries[1].modified, "2026-11-30 05:15:00");
         assert_eq!(l.entries[4].link_target.as_deref(), Some("index.html"));
         assert_eq!(l.entries[6].path, "site/my docs/отчёт 2026.txt");
+    }
+
+    #[test]
+    fn bsdtar_listing() {
+        let l = parse_listing("/srv/site.tar.gz", ArchiveType::TarGz, BSDTAR, "", true);
+        assert_eq!(l.entries.len(), 7);
+        assert!(l.error.is_none() && l.unsafe_paths.is_empty());
+        assert_eq!(l.entries[0].kind, ArchiveEntryKind::Dir);
+        assert_eq!(l.entries[1].modified, "Nov 30 2025");
+        assert_eq!(l.entries[2].modified, "Dec 8 09:28");
+        assert_eq!(l.entries[3].size, 20_000);
+        assert_eq!(l.entries[4].kind, ArchiveEntryKind::Symlink);
+        assert_eq!(l.entries[4].path, "site/home.html");
+        assert_eq!(l.entries[4].link_target.as_deref(), Some("index.html"));
+        assert_eq!(l.entries[5].path, "site/my docs/");
+        assert_eq!(l.entries[6].path, "site/my docs/отчёт 2026.txt");
+        assert_eq!(l.entries[6].owner.as_deref(), Some("deploy/staff"));
+        assert_eq!(l.total_bytes, 6 + 20_000 + 13);
     }
 
     #[test]

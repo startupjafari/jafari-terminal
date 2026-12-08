@@ -122,7 +122,10 @@ test('a changed setting persists: the window reopens with it, the main window fo
 
   // Reopened: the last pane, the saved values.
   await page.reload();
-  await expect(page.getByRole('tab', { name: 'Внешний вид' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Внешний вид' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await expect(
     page.getByRole('radiogroup', { name: 'Плотность интерфейса' }).getByRole('radio', {
       name: 'Обычная',

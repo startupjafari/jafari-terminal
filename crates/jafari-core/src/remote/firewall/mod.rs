@@ -1416,6 +1416,8 @@ mod tests {
             confirm_script(&token).unwrap(),
             rollback_script(&token).unwrap(),
         ] {
+            #[cfg(not(unix))]
+            let _ = s;
             #[cfg(unix)]
             {
                 let out = std::process::Command::new("sh")
