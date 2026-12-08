@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use jafari_sftp::ops::{
-    self, CancelFlag, ChmodReport, ChmodScope, CompareResult, Fs, SearchResult, SyncDirection,
-    SyncItem, SyncOp, TextFile,
+    self, CancelFlag, ChmodReport, ChmodScope, CompareResult, CopyLimits, CopyProgress,
+    CopyReport, Fs, SearchResult, SyncDirection, SyncItem, SyncOp, TextFile,
 };
 use jafari_sftp::{
     ConflictPolicy, FileEntry, LocalFs, RemoteFs, SftpError, TransferInfo, TransferQueue,
@@ -292,6 +292,85 @@ impl Files {
             .map_err(sftp_err)
     }
 
+    /// Creates an empty file in `dir`, only if the name is free (never over
+    /// an existing file, folder or link). Returns its path.
+    pub async fn create_file(
+        &self,
+        side: FileSide,
+        browser: Option<&str>,
+        dir: &str,
+        name: &str,
+    ) -> CoreResult<String> {
+        ops::create_file(&self.fs(side, browser)?, dir, name)
+            .await
+            .map_err(sftp_err)
+    }
+
+    /// Copies `sources` into `dest_dir` on the same side (as `new_name` when
+    /// one item). Never replaces anything: `policy` says what a taken name
+    /// does (`ask` — nothing is copied and `sftp.exists` names it, `skip`,
+    /// `rename` — keep both); `overwrite` is refused. Cancelled by
+    /// [`Files::cancel_operation`] with `request_id`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn copy_entries(
+        &self,
+        request_id: &str,
+        side: FileSide,
+        browser: Option<&str>,
+        sources: &[String],
+        dest_dir: &str,
+        new_name: Option<&str>,
+        policy: ConflictPolicy,
+        on_progress: &(dyn Fn(&CopyProgress) + Send + Sync),
+    ) -> CoreResult<CopyReport> {
+        check_batch(sources)?;
+        let fs = self.fs(side, browser)?;
+        let run = self.start(request_id)?;
+        ops::copy_entries(
+            &fs,
+            sources,
+            dest_dir,
+            new_name,
+            policy,
+            &run.flag,
+            CopyLimits::default(),
+            on_progress,
+        )
+        .await
+        .map_err(sftp_err)
+    }
+
+    /// Moves `sources` into `dest_dir` on the same side (a rename; as
+    /// `new_name` when one item), with the same conflict rules as a copy.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn move_entries(
+        &self,
+        request_id: &str,
+        side: FileSide,
+        browser: Option<&str>,
+        sources: &[String],
+        dest_dir: &str,
+        new_name: Option<&str>,
+        policy: ConflictPolicy,
+        on_progress: &(dyn Fn(&CopyProgress) + Send + Sync),
+    ) -> CoreResult<CopyReport> {
+        check_batch(sources)?;
+        let fs = self.fs(side, browser)?;
+        let run = self.start(request_id)?;
+        ops::move_entries(
+            &fs,
+            sources,
+            dest_dir,
+            new_name,
+            policy,
+            &run.flag,
+            CopyLimits::default(),
+            on_progress,
+        )
+        .await
+        .map_err(sftp_err)
+    }
+
     pub async fn read_text(
         &self,
         side: FileSide,
@@ -571,6 +650,93 @@ fn prune_backups(dir: &std::path::Path, keep: usize) {
 #[cfg(test)]
 mod backup_tests {
     use super::*;
+
+    fn files() -> Files {
+        Files::new(EventBus::new(), None)
+    }
+
+    #[tokio::test]
+    async fn files_create_copy_and_move_on_the_local_side() {
+        let f = files();
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().display().to_string();
+        let made = f
+            .create_file(FileSide::Local, None, &root, "a.txt")
+            .await
+            .unwrap();
+        let again = f.create_file(FileSide::Local, None, &root, "a.txt").await;
+        assert_eq!(again.unwrap_err().code(), "sftp.exists");
+        // The remote side needs a browser.
+        assert!(
+            f.create_file(FileSide::Remote, None, &root, "b.txt")
+                .await
+                .is_err()
+        );
+        let dst = tmp.path().join("dst");
+        std::fs::create_dir(&dst).unwrap();
+        let dst_s = dst.display().to_string();
+        let quiet = |_: &CopyProgress| {};
+        let r = f
+            .copy_entries(
+                "c1",
+                FileSide::Local,
+                None,
+                std::slice::from_ref(&made),
+                &dst_s,
+                None,
+                ConflictPolicy::Ask,
+                &quiet,
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.files, 1);
+        // The same again: the taken name is the user's to decide.
+        let e = f
+            .copy_entries(
+                "c2",
+                FileSide::Local,
+                None,
+                std::slice::from_ref(&made),
+                &dst_s,
+                None,
+                ConflictPolicy::Ask,
+                &quiet,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(e.code(), "sftp.exists");
+        let r = f
+            .move_entries(
+                "m1",
+                FileSide::Local,
+                None,
+                std::slice::from_ref(&made),
+                &dst_s,
+                None,
+                ConflictPolicy::Rename,
+                &quiet,
+            )
+            .await
+            .unwrap();
+        assert!(r.placed[0].ends_with("a (1).txt"), "{:?}", r.placed);
+        assert!(!tmp.path().join("a.txt").exists());
+        // An empty batch is refused; the request id is released afterwards.
+        assert!(
+            f.copy_entries(
+                "c3",
+                FileSide::Local,
+                None,
+                &[],
+                &dst_s,
+                None,
+                ConflictPolicy::Ask,
+                &quiet
+            )
+            .await
+            .is_err()
+        );
+        assert!(!f.cancel_operation("c1"));
+    }
 
     #[test]
     fn backup_names_are_flat_and_sorted_by_time() {

@@ -22,6 +22,13 @@ use crate::paths::{
 };
 use crate::{EntryKind, FileEntry, LocalFs, RemoteFs, SftpError, SftpResult};
 
+// Create, copy and move inside one side live in `same_side`; they are part
+// of the same operation set.
+pub use crate::same_side::{
+    COPY_MAX_ENTRIES, COPY_MAX_REMOTE_BYTES, CopyLimits, CopyProgress, CopyReport, OnProgress,
+    copy_entries, create_file, move_entries,
+};
+
 /// Which file system an operation runs on.
 #[derive(Clone, Debug)]
 pub enum Fs {
@@ -32,7 +39,7 @@ pub enum Fs {
 /// Set by the caller to stop a walk; checked once per directory.
 pub type CancelFlag = Arc<AtomicBool>;
 
-fn check(cancel: &CancelFlag) -> SftpResult<()> {
+pub(crate) fn check(cancel: &CancelFlag) -> SftpResult<()> {
     if cancel.load(Ordering::Relaxed) {
         Err(SftpError::Cancelled)
     } else {
