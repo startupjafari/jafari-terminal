@@ -685,7 +685,7 @@ export function ContainersTab({
               onInspect={() => setDialog({ kind: 'inspect', c: one })}
             />
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col border-l border-border bg-card">
+            <div className="flex min-h-0 flex-1 flex-col bg-card">
               <EmptyState
                 icon={<PanelRight />}
                 title={

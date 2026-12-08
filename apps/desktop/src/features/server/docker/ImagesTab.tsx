@@ -92,8 +92,7 @@ export function ImagesTab({
   const images = useMemo(() => list.data ?? [], [list.data]);
   const unused = useMemo(() => unusedImages(images), [images]);
   const rows = useMemo<Row[]>(
-    () =>
-      (onlyUnused ? unused : images).map((i) => ({ ...i, users: imageUsers(i, containers) })),
+    () => (onlyUnused ? unused : images).map((i) => ({ ...i, users: imageUsers(i, containers) })),
     [images, unused, onlyUnused, containers],
   );
   const chosen = rows.filter((r) => selected.includes(key(r)));
@@ -380,9 +379,7 @@ export function ImagesTab({
         empty={
           <EmptyState
             icon={<Layers />}
-            title={
-              filter || onlyUnused ? t('ui3.docker.noMatch') : t('docker.i.none')
-            }
+            title={filter || onlyUnused ? t('ui3.docker.noMatch') : t('docker.i.none')}
           />
         }
       />
@@ -485,7 +482,9 @@ export function ImagesTab({
 
 /** Before removing images: which containers use them and what happens (ТЗ §16). */
 export function removeNotes(targets: readonly Row[], force: boolean): string[] {
-  const notes = [t('ui3.docker.i.note.remove', { refs: nameList(targets.map((i) => imageRef(i))) })];
+  const notes = [
+    t('ui3.docker.i.note.remove', { refs: nameList(targets.map((i) => imageRef(i))) }),
+  ];
   for (const i of targets) {
     if (!i.users.length && !i.containers) continue;
     const users = i.users.length ? nameList(i.users) : String(i.containers);

@@ -104,7 +104,7 @@ export default function DockerSection({ sessionId, tabId }: SectionViewProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <header className="flex h-(--h-toolbar) shrink-0 items-center gap-3 border-b border-border px-(--pad-x)">
+      <header className="@container/docker flex h-(--h-toolbar) shrink-0 items-center gap-3 border-b border-border px-(--pad-x)">
         <SegmentedTabs<Tab>
           compact
           aria-label={t('section.docker')}
@@ -118,10 +118,12 @@ export default function DockerSection({ sessionId, tabId }: SectionViewProps) {
             count: counts[x.value],
           }))}
         />
-        <div className="ml-auto flex min-w-0 shrink-0 items-center gap-3">
+        <div className="ml-auto flex min-w-0 shrink items-center gap-3">
           {d && <VersionLine info={d} />}
           <PrivilegeBadge access={sudoState.access} mode={sudoState.mode} />
-          <SudoPicker sessionId={sessionId} />
+          <div className="shrink-0">
+            <SudoPicker sessionId={sessionId} />
+          </div>
         </div>
       </header>
       {d && d.warnings.length > 0 && (
@@ -168,7 +170,10 @@ export default function DockerSection({ sessionId, tabId }: SectionViewProps) {
         'compose',
         <ComposeTab sessionId={sessionId} tabId={tabId} sudo={sudo} list={withData(compose)} />,
       )}
-      {pane('cleanup', <CleanupTab sessionId={sessionId} sudo={sudo} />)}
+      {pane(
+        'cleanup',
+        <CleanupTab sessionId={sessionId} sudo={sudo} dockerVersion={d?.serverVersion} />,
+      )}
     </div>
   );
 }
@@ -188,7 +193,7 @@ function VersionLine({ info: d }: { info: DockerInfo }) {
   ].join('\n');
   return (
     <span
-      className="hidden min-w-0 truncate text-caption text-muted-foreground tabular-nums lg:inline"
+      className="hidden min-w-0 truncate text-caption text-muted-foreground tabular-nums @5xl/docker:inline"
       title={details}
     >
       {t('ui3.docker.info', { version: d.serverVersion, running: d.running, total: d.containers })}

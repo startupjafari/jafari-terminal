@@ -2,8 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { DockerContainer, DockerImage, DockerStats } from '@jafari-terminal/shared-types';
 
 import {
+  composeCounts,
   composeLayers,
+  composeStatus,
   containerCan,
+  containerStatus,
+  healthStatus,
+  imageRepoGroup,
+  imageUsers,
+  networkKind,
+  sameItems,
   imageRef,
   joinPath,
   parentPath,
@@ -166,5 +174,60 @@ describe('docker model', () => {
     ]);
     expect(loop.cycle.length).toBeGreaterThan(0);
     expect(loop.layers.flat().sort()).toEqual(['a', 'b']);
+  });
+});
+
+describe('ui3 helpers', () => {
+  it('maps container states to StatusIndicator states', () => {
+    expect(containerStatus('running', null)).toBe('ok');
+    expect(containerStatus('running', 'unhealthy')).toBe('error');
+    expect(containerStatus('paused', null)).toBe('warning');
+    expect(containerStatus('exited', null)).toBe('stopped');
+    expect(healthStatus(null)).toBeNull();
+    expect(healthStatus('healthy')).toBe('ok');
+    expect(healthStatus('starting')).toBe('connecting');
+  });
+
+  it('finds the containers made from an image by id', () => {
+    const cs = [
+      { name: 'web', imageId: 'sha256:abc123' },
+      { name: 'db', imageId: 'sha256:def456' },
+      { name: 'old', imageId: '' },
+    ];
+    expect(imageUsers({ id: 'sha256:abc123' }, cs)).toEqual(['web']);
+    expect(imageUsers({ id: 'sha256:fff' }, cs)).toEqual([]);
+    expect(imageRepoGroup({ repository: '<none>' })).toBe('<none>');
+    expect(imageRepoGroup({ repository: 'nginx' })).toBe('nginx');
+  });
+
+  it('reads `docker compose ls` status', () => {
+    expect(composeCounts('running(2), exited(1)')).toEqual({
+      states: { running: 2, exited: 1 },
+      running: 2,
+      total: 3,
+    });
+    expect(composeStatus('running(3)')).toBe('ok');
+    expect(composeStatus('running(1), exited(2)')).toBe('warning');
+    expect(composeStatus('exited(2)')).toBe('stopped');
+    expect(composeStatus('restarting(1)')).toBe('error');
+    expect(composeStatus('')).toBe('unknown');
+  });
+
+  it('tells system, Compose and user networks apart', () => {
+    expect(networkKind({ builtin: true, composeProject: null })).toBe('system');
+    expect(networkKind({ builtin: false, composeProject: 'shop' })).toBe('compose');
+    expect(networkKind({ builtin: false, composeProject: null })).toBe('user');
+  });
+
+  it('compares cleanup lists regardless of order', () => {
+    const a = [
+      { id: '1', name: 'a' },
+      { id: '2', name: 'b' },
+    ];
+    expect(sameItems(a, [...a].reverse())).toBe(true);
+    expect(sameItems(a, [a[0]!])).toBe(false);
+    expect(sameItems(a, [a[0]!, { id: '3', name: 'c' }])).toBe(false);
+    expect(sameItems(null, null)).toBe(true);
+    expect(sameItems(null, a)).toBe(false);
   });
 });

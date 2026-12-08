@@ -182,7 +182,7 @@ export function DetailsPanel({
   return (
     <aside
       aria-label={typeof title === 'string' ? title : undefined}
-      className="flex min-h-0 min-w-0 flex-1 flex-col border-l border-border bg-card"
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-card"
     >
       <div className="flex h-(--h-toolbar) shrink-0 items-center gap-2 border-b border-border px-(--pad-x)">
         <h3 className="min-w-0 flex-1 truncate text-label">{title}</h3>

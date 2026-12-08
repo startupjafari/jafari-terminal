@@ -10,6 +10,8 @@ import type {
 import { IconButton } from '../../../components/Button';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { Dialog } from '../../../components/Dialog';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { ErrorState } from '../../../shared/ui/error-state';
 import { t } from '../../../shared/i18n';
 import { DASH, bytes } from '../../metrics/format';
 import { dockerApi } from './api';
@@ -54,7 +56,7 @@ export function EnvDialog({
         width: 240,
         sortValue: (v) => v.key,
         selectable: true,
-        className: 'font-mono text-xs',
+        className: 'font-mono text-mono',
         cell: (v) => v.key,
       },
       {
@@ -62,7 +64,7 @@ export function EnvDialog({
         header: t('docker.env.value'),
         width: 400,
         grow: true,
-        className: 'font-mono text-xs',
+        className: 'font-mono text-mono',
         selectable: true,
         cell: (v) => (
           <span className="flex min-w-0 items-center gap-1">
@@ -91,9 +93,7 @@ export function EnvDialog({
       onClose={onClose}
     >
       {r.error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {describeServerError(r.error)}
-        </p>
+        <ErrorState variant="inline" message={describeServerError(r.error)} onRetry={r.reload} />
       ) : (
         <div className="flex flex-col gap-2">
           <div className="flex justify-end gap-1">
@@ -128,11 +128,8 @@ export function EnvDialog({
                     ]
                   : []
               }
-              empty={
-                <p className="p-4 text-sm text-muted-foreground">
-                  {r.loading ? t('live.loading') : t('docker.env.none')}
-                </p>
-              }
+              loading={r.loading}
+              empty={<EmptyState fill title={t('docker.env.none')} />}
             />
           </div>
         </div>
@@ -205,7 +202,7 @@ export function FilesDialog({
         id: 'mode',
         header: t('docker.fs.mode'),
         width: 110,
-        className: 'font-mono text-xs',
+        className: 'font-mono text-mono',
         cell: (e) => e.mode,
       },
       {
@@ -251,7 +248,10 @@ export function FilesDialog({
             icon={<RefreshCw size={16} className={r.loading ? 'animate-spin' : undefined} />}
             onClick={r.reload}
           />
-          <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 text-xs" title={path}>
+          <code
+            className="min-w-0 flex-1 truncate rounded-sm bg-muted px-2 py-1 font-mono text-mono"
+            title={path}
+          >
             {path}
           </code>
           <IconButton
@@ -261,9 +261,7 @@ export function FilesDialog({
           />
         </div>
         {r.error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {describeServerError(r.error)}
-          </p>
+          <ErrorState variant="inline" message={describeServerError(r.error)} onRetry={r.reload} />
         ) : (
           <div className="flex h-[55vh] min-h-0 flex-col">
             <DataTable<DockerFsEntry>
@@ -277,11 +275,8 @@ export function FilesDialog({
               defaultSort={{ column: 'name', direction: 'asc' }}
               onActivate={(rows) => rows[0] && open(rows[0])}
               typeahead={(e) => e.name}
-              empty={
-                <p className="p-4 text-sm text-muted-foreground">
-                  {r.loading ? t('live.loading') : t('docker.fs.empty')}
-                </p>
-              }
+              loading={r.loading}
+              empty={<EmptyState fill title={t('docker.fs.empty')} />}
             />
           </div>
         )}
