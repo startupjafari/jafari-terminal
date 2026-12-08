@@ -48,6 +48,8 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-selection: var(--selection);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
@@ -96,6 +98,8 @@
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.967 0.003 264.5);
   --muted-foreground: oklch(0.545 0.023 264.4);
+  --subtle-foreground: oklch(0.65 0.015 264.4);
+  --selection: oklch(0.546 0.215 262.9 / 0.12);
   --accent: oklch(0.967 0.003 264.5);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.561 0.208 25.3);
@@ -127,38 +131,50 @@
 }
 
 .dark {
-  --background: oklch(0.177 0.009 264.3);
-  --foreground: oklch(0.967 0.003 264.5);
-  --card: oklch(0.214 0.019 266.1);
-  --card-foreground: oklch(0.967 0.003 264.5);
-  --popover: oklch(0.214 0.019 266.1);
-  --popover-foreground: oklch(0.967 0.003 264.5);
+  /* Тёмная палитра Jafari Terminal (UI-рефакторинг v3, ADR-0035):
+     фон #0F1117, боковая #151A23, поверхность #191E28, приподнятая #202735,
+     рамка #2B3442, акцент #3B82F6, текст #E2E8F0 / #94A3B8,
+     успех #10B981, предупреждение #F59E0B, ошибка #EF4444. */
+  --background: #0f1117;
+  --foreground: #e2e8f0;
+  --card: #191e28;
+  --card-foreground: #e2e8f0;
+  --popover: #202735;
+  --popover-foreground: #e2e8f0;
   --overlay: oklch(0.09 0.008 264.3);
-  --primary: oklch(0.573 0.188 259.8);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.261 0.024 267.1);
-  --secondary-foreground: oklch(0.967 0.003 264.5);
-  --muted: oklch(0.261 0.024 267.1);
-  --muted-foreground: oklch(0.714 0.019 261.3);
-  --accent: oklch(0.261 0.024 267.1);
-  --accent-foreground: oklch(0.967 0.003 264.5);
-  --destructive: oklch(0.711 0.166 22.2);
-  --border: oklch(0.311 0.022 259.4);
-  --input: oklch(0.49 0.025 260.1);
-  --ring: oklch(0.623 0.188 259.8);
-  --chart-1: oklch(0.623 0.188 259.8);
-  --chart-2: oklch(0.546 0.215 262.9);
-  --chart-3: oklch(0.696 0.149 162.5);
-  --chart-4: oklch(0.769 0.165 70.1);
-  --chart-5: oklch(0.711 0.166 22.2);
-  --sidebar: oklch(0.214 0.019 266.1);
-  --sidebar-foreground: oklch(0.967 0.003 264.5);
-  --sidebar-primary: oklch(0.623 0.188 259.8);
-  --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.261 0.024 267.1);
-  --sidebar-accent-foreground: oklch(0.967 0.003 264.5);
-  --sidebar-border: oklch(0.311 0.022 259.4);
-  --sidebar-ring: oklch(0.623 0.188 259.8);
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --secondary: #202735;
+  --secondary-foreground: #e2e8f0;
+  --muted: #202735;
+  --muted-foreground: #94a3b8;
+  --subtle-foreground: #64748b; /* приглушённый текст: подписи третьего уровня */
+  --accent: #232b3a; /* наведение */
+  --accent-foreground: #e2e8f0;
+  --selection: rgb(59 130 246 / 0.18); /* выделение строк и текста */
+  --destructive: #ef4444;
+  --success: #10b981;
+  --success-foreground: #04120d;
+  --warning: #f59e0b;
+  --warning-foreground: #1a1204;
+  --info: #3b82f6;
+  --info-foreground: #ffffff;
+  --border: #2b3442;
+  --input: #3a4556;
+  --ring: #3b82f6;
+  --chart-1: #3b82f6;
+  --chart-2: #8b5cf6;
+  --chart-3: #10b981;
+  --chart-4: #f59e0b;
+  --chart-5: #ef4444;
+  --sidebar: #151a23;
+  --sidebar-foreground: #e2e8f0;
+  --sidebar-primary: #3b82f6;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #1e2532;
+  --sidebar-accent-foreground: #e2e8f0;
+  --sidebar-border: #2b3442;
+  --sidebar-ring: #3b82f6;
 }
 
 @layer base {
@@ -513,7 +529,7 @@ summary {
   --shadow-dialog: 0 0 2px oklch(0.2 0.02 264 / 0.08), 0 12px 28px -6px oklch(0.2 0.02 264 / 0.18);
 }
 .dark {
-  --terminal-bg: #0f1115;
+  --terminal-bg: #0f1117;
   --terminal-fg: #e4e8ef;
   --shadow-float: 0 0 2px oklch(0 0 0 / 0.3), 0 4px 12px -2px oklch(0 0 0 / 0.45);
   --shadow-dialog: 0 0 2px oklch(0 0 0 / 0.3), 0 12px 32px -6px oklch(0 0 0 / 0.55);
