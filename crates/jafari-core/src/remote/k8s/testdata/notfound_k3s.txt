@@ -1,0 +1,2 @@
+Error from server (NotFound): pods "nope" not found
+rc=1

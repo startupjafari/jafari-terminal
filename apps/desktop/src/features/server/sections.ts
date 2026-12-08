@@ -5,6 +5,7 @@ import {
   BrickWallShield,
   FileBadge,
   // ── end st4b ──
+  Boxes,
   FileCode2,
   FolderTree,
   Globe,
@@ -200,6 +201,17 @@ export const SECTIONS: readonly SectionDef[] = [
     needsCapabilities: true,
   },
   // ── end st5 ──
+  // ── st6a: kubernetes ──
+  {
+    id: 'k8s',
+    label: 'section.k8s',
+    icon: Boxes,
+    View: lazy(() => import('./k8s/K8sSection')),
+    // The server's own kubectl (ТЗ §19): greyed without it.
+    unavailable: (caps) => (caps.tools.includes('kubectl') ? null : 'reason.noKubectl'),
+    needsCapabilities: true,
+  },
+  // ── end st6a ──
 ];
 
 export const DEFAULT_SECTION = 'terminal';

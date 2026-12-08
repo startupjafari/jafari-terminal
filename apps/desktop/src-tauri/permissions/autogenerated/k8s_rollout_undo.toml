@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-k8s-rollout-undo"
+description = "Enables the k8s_rollout_undo command without any pre-configured scope."
+commands.allow = ["k8s_rollout_undo"]
+
+[[permission]]
+identifier = "deny-k8s-rollout-undo"
+description = "Denies the k8s_rollout_undo command without any pre-configured scope."
+commands.deny = ["k8s_rollout_undo"]

@@ -1,0 +1,4 @@
+demo          agent-phbhl                               1m    0Mi    
+kube-system   coredns-ccb96694c-p74vb                   3m    43Mi   
+kube-system   local-path-provisioner-5cf85fd84d-dxtb9   2m    28Mi   
+kube-system   metrics-server-5985cbc9d7-hwsxs           5m    36Mi   

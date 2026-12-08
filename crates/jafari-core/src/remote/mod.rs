@@ -22,6 +22,9 @@
 
 pub mod audit;
 pub mod capabilities;
+// ── st6a: kubernetes ──
+pub mod k8s;
+// ── end st6a ──
 pub mod metrics;
 // ── st4a: net/http ──
 pub mod net;

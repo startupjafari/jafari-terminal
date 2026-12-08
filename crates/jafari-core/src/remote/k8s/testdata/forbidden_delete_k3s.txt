@@ -1,0 +1,2 @@
+Error from server (Forbidden): pods "crasher" is forbidden: User "system:serviceaccount:demo:viewer" cannot delete resource "pods" in API group "" in the namespace "demo"
+rc=1

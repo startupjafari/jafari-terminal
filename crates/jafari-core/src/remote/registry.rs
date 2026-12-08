@@ -268,6 +268,25 @@ static ALL: &[&CommandDef] = &[
     &super::sysadmin::pkg::PKG_UPGRADE,
     &super::sysadmin::pkg::PKG_REMOVE,
     // ── end st5 ──
+    // ── st6a: kubernetes ──
+    &super::k8s::K8S_OVERVIEW,
+    &super::k8s::K8S_LIST,
+    &super::k8s::K8S_TOP,
+    &super::k8s::K8S_HELM,
+    &super::k8s::K8S_DESCRIBE,
+    &super::k8s::K8S_MANIFEST,
+    &super::k8s::K8S_LOGS,
+    &super::k8s::K8S_HISTORY,
+    &super::k8s::K8S_SCALE,
+    &super::k8s::K8S_RESTART,
+    &super::k8s::K8S_UNDO,
+    &super::k8s::K8S_DELETE,
+    &super::k8s::K8S_SECRET_REVEAL,
+    &super::k8s::K8S_EXEC,
+    &super::k8s::K8S_PORT_FORWARD,
+    &super::k8s::K8S_DIFF,
+    &super::k8s::K8S_REPLACE,
+    // ── end st6a ──
 ];
 
 pub fn all() -> &'static [&'static CommandDef] {

@@ -16,6 +16,9 @@ import { sysadminRu } from './sysadmin';
 // ── st4a: net/http ──
 import { netRu } from './net';
 // ── end st4a ──
+// ── st6a: kubernetes ──
+import { k8sRu } from './k8s';
+// ── end st6a ──
 
 export const ru = {
   // ── st4a: net/http ──
@@ -230,6 +233,9 @@ export const ru = {
   // ── st5: sysadmin strings ──
   ...sysadminRu,
   // ── end st5 ──
+  // ── st6a: kubernetes ──
+  ...k8sRu,
+  // ── end st6a ──
 } as const;
 
 export type MessageKey = keyof typeof ru;

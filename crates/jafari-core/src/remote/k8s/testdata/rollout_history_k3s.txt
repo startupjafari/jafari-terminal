@@ -1,0 +1,6 @@
+deployment.apps/web 
+REVISION  CHANGE-CAUSE
+1         initial nginx
+2         bump nginx
+3         bump nginx
+

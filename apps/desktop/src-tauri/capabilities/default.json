@@ -237,6 +237,22 @@
     "allow-pkg-history",
     "allow-pkg-plan",
     "allow-pkg-change",
-    "allow-pkg-refresh"
+    "allow-pkg-refresh",
+    "allow-k8s-overview",
+    "allow-k8s-list",
+    "allow-k8s-top",
+    "allow-k8s-describe",
+    "allow-k8s-manifest",
+    "allow-k8s-logs",
+    "allow-k8s-rollout-history",
+    "allow-k8s-scale",
+    "allow-k8s-rollout-restart",
+    "allow-k8s-rollout-undo",
+    "allow-k8s-delete",
+    "allow-k8s-secret-reveal",
+    "allow-k8s-exec",
+    "allow-k8s-port-forward",
+    "allow-k8s-diff",
+    "allow-k8s-replace"
   ]
 }

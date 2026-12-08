@@ -224,4 +224,22 @@ pub const COMMANDS: &[&str] = &[
     "pkg_change",
     "pkg_refresh",
     // ── end st5 ──
+    // ── st6a: kubernetes ──
+    "k8s_overview",
+    "k8s_list",
+    "k8s_top",
+    "k8s_describe",
+    "k8s_manifest",
+    "k8s_logs",
+    "k8s_rollout_history",
+    "k8s_scale",
+    "k8s_rollout_restart",
+    "k8s_rollout_undo",
+    "k8s_delete",
+    "k8s_secret_reveal",
+    "k8s_exec",
+    "k8s_port_forward",
+    "k8s_diff",
+    "k8s_replace",
+    // ── end st6a ──
 ];

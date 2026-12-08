@@ -1,0 +1,47 @@
+{
+    "apiVersion": "v1",
+    "items": [
+        {
+            "apiVersion": "v1",
+            "data": {
+                "ca.crt": "-----BEGIN CERTIFICATE-----\nMIIBdzCCAR2gAwIBAgIBADAKBggqhkjOPQQDAjAjMSEwHwYDVQQDDBhrM3Mtc2Vy\ndmVyLWNhQDE3OTY2NDgwMTkwHhcNMjYxMjA3MTI1MzM5WhcNMzYxMjA0MTI1MzM5\nWjAjMSEwHwYDVQQDDBhrM3Mtc2VydmVyLWNhQDE3OTY2NDgwMTkwWTATBgcqhkjO\nPQIBBggqhkjOPQMBBwNCAAQOWhqSWbKuZdm3lAw4PRkDyxmH+eF0fYST3a30PDxP\ndxSHZbphqJkvA7VWOE1Nqx7el65z/ewptYcws0V/FAmVo0IwQDAOBgNVHQ8BAf8E\nBAMCAqQwDwYDVR0TAQH/BAUwAwEB/zAdBgNVHQ4EFgQU83TAIMS2iNhtymgv7wfy\na8/ZakwwCgYIKoZIzj0EAwIDSAAwRQIgEKV/WWSSyf2X2JQeB5cQS47ZBbUM9gug\nQaQGxQD7C7ICIQCYeFSJzA2RwqgeCYbcR7T2ecnCsNPa0y4VoXyrCiN2rA==\n-----END CERTIFICATE-----\n"
+            },
+            "kind": "ConfigMap",
+            "metadata": {
+                "annotations": {
+                    "kubernetes.io/description": "Contains a CA bundle that can be used to verify the kube-apiserver when using internal endpoints such as the internal service IP or kubernetes.default.svc. No other usage is guaranteed across distributions of Kubernetes clusters."
+                },
+                "creationTimestamp": "2026-12-07T12:55:34Z",
+                "name": "kube-root-ca.crt",
+                "namespace": "demo",
+                "resourceVersion": "501",
+                "uid": "1e86fb3d-cbcd-4ac2-9691-2bc31d645844"
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "binaryData": {
+                "logo.png": "iVBORw0KGgo="
+            },
+            "data": {
+                "LOG_LEVEL": "debug",
+                "nginx.conf": "server { listen 80; }\n"
+            },
+            "kind": "ConfigMap",
+            "metadata": {
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"v1\",\"binaryData\":{\"logo.png\":\"iVBORw0KGgo=\"},\"data\":{\"LOG_LEVEL\":\"debug\",\"nginx.conf\":\"server { listen 80; }\\n\"},\"kind\":\"ConfigMap\",\"metadata\":{\"annotations\":{},\"name\":\"web-config\",\"namespace\":\"demo\"}}\n"
+                },
+                "creationTimestamp": "2026-12-07T12:55:34Z",
+                "name": "web-config",
+                "namespace": "demo",
+                "resourceVersion": "575",
+                "uid": "cac2b821-be1b-44eb-9489-677bfa7c5f11"
+            }
+        }
+    ],
+    "kind": "List",
+    "metadata": {
+        "resourceVersion": ""
+    }
+}

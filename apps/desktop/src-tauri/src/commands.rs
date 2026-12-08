@@ -28,6 +28,10 @@ pub use crate::commands_system::*;
 pub use crate::commands_net::*;
 // ── end st4a ──
 
+// ── st6a: kubernetes ──
+pub use crate::commands_k8s::*;
+// ── end st6a ──
+
 #[tauri::command]
 pub async fn app_info(core: CoreState<'_>) -> CmdResult<AppInfo> {
     core.app_info().await.map_err(err)

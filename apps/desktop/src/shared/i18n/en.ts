@@ -11,6 +11,9 @@ import { systemEn } from './system.en';
 // ── st5: sysadmin strings (ADR-0027) ──
 import { sysadminEn } from './sysadmin';
 // ── end st5 ──
+// ── st6a: kubernetes ──
+import { k8sEn } from './k8s';
+// ── end st6a ──
 
 /** English strings: the same keys as `ru.ts` (the compiler checks it). */
 export const en: Record<MessageKey, string> = {
@@ -227,4 +230,7 @@ export const en: Record<MessageKey, string> = {
   // ── st5: sysadmin strings ──
   ...sysadminEn,
   // ── end st5 ──
+  // ── st6a: kubernetes ──
+  ...k8sEn,
+  // ── end st6a ──
 };

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-k8s-scale"
+description = "Enables the k8s_scale command without any pre-configured scope."
+commands.allow = ["k8s_scale"]
+
+[[permission]]
+identifier = "deny-k8s-scale"
+description = "Denies the k8s_scale command without any pre-configured scope."
+commands.deny = ["k8s_scale"]

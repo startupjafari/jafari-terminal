@@ -18,4 +18,7 @@ cargo test -p jafari-core --test system_tools -- --test-threads=2 "$@"
 # ── st4a: net/http ──
 cargo test -p jafari-core --test net_engine -- --test-threads=2 "$@"
 # ── end st4a ──
+# ── st6a: kubernetes ──
+cargo test -p jafari-core --test remote_k8s -- --test-threads=2 "$@"
+# ── end st6a ──
 cargo test -p jafari-tunnels --test openssh "$@"

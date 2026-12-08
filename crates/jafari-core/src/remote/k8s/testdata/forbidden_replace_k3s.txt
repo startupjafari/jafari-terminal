@@ -1,0 +1,2 @@
+Error from server (Forbidden): error when replacing "c.yaml": configmaps "web-config" is forbidden: User "system:serviceaccount:demo:viewer" cannot update resource "configmaps" in API group "" in the namespace "demo"
+rc=1

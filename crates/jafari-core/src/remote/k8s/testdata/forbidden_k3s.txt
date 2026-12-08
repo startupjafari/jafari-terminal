@@ -1,0 +1,10 @@
+Error from server (Forbidden): pods is forbidden: User "system:serviceaccount:demo:viewer" cannot list resource "pods" in API group "" at the cluster scope
+{
+    "apiVersion": "v1",
+    "items": [],
+    "kind": "List",
+    "metadata": {
+        "resourceVersion": ""
+    }
+}
+rc=1
