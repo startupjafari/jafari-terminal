@@ -759,6 +759,7 @@ async fn copy_planned(
 /// are copied with all they hold; nothing existing is replaced (see
 /// [`ConflictPolicy`] handling in the module docs). A cancelled copy keeps
 /// what was finished and removes the file it was writing.
+#[allow(clippy::too_many_arguments)]
 pub async fn copy_entries(
     fs: &Fs,
     sources: &[String],
