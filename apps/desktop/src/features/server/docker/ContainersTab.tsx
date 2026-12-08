@@ -7,7 +7,6 @@ import {
   FolderTree,
   KeyRound,
   ListTree,
-  PanelRight,
   Pause,
   Play,
   RefreshCw,
@@ -29,8 +28,8 @@ import { IconButton } from '../../../components/Button';
 import { DataTable, type DataTableColumn, type RowGroup } from '../../../components/DataTable';
 import { t } from '../../../shared/i18n';
 import { EmptyState } from '../../../shared/ui/empty-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
-import { SplitPane } from '../../../shared/ui/split-pane';
 import { StatusIndicator } from '../../../shared/ui/status-indicator';
 import {
   Toolbar,
@@ -62,11 +61,12 @@ import {
   describeServerError,
   DetailsHeading,
   DetailsPanel,
+  DetailsSplit,
   Fact,
   Facts,
-  LoadError,
   nameList,
   runAction,
+  TabLoadError,
   TextDialog,
   useLoad,
   useViewFlag,
@@ -142,7 +142,6 @@ export function ContainersTab({
   const [filter, setFilter] = useState('');
   const [liveStats, setLiveStats] = useState(true);
   const [grouped, setGrouped] = useViewFlag('containers.group', false);
-  const [details, setDetails] = useViewFlag('containers.details', true);
   const [selected, setSelected] = useState<string[]>([]);
   // ── s7a: links ──
   const [focused, setFocused] = useState<string | null>(null);
@@ -478,27 +477,36 @@ export function ContainersTab({
   );
 
   if (list.error && !list.data) {
-    return <LoadError error={list.error} onRetry={list.reload} sessionId={sessionId} />;
+    return <TabLoadError error={list.error} onRetry={list.reload} sessionId={sessionId} />;
   }
 
   const can = (k: keyof ReturnType<typeof containerCan>) => chosen.some((c) => containerCan(c)[k]);
   const resume = can('unpause');
+  // No single main action here (nothing to create): the frequent ones with text,
+  // the rest as icons, the destructive ones last after a rule (ADR-0035 §8).
   const actions: ToolbarAction[] = [
+    {
+      id: 'logs',
+      label: t('docker.c.logs'),
+      icon: <ScrollText />,
+      disabled: !one,
+      onSelect: () => one && showLogs(one),
+    },
+    {
+      id: 'exec',
+      label: t('ui3.docker.c.terminalShort'),
+      icon: <SquareTerminal />,
+      disabled: !one || !containerCan(one).exec,
+      onSelect: () => one && void openTerminal(one),
+    },
     {
       id: 'start',
       label: t('docker.c.start'),
       icon: <Play />,
       iconOnly: true,
+      separatorBefore: true,
       disabled: busy || !can('start'),
       onSelect: () => void act({ type: 'start' }, chosen, t('docker.c.started')),
-    },
-    {
-      id: 'stop',
-      label: t('docker.c.stop'),
-      icon: <Square />,
-      iconOnly: true,
-      disabled: busy || !can('stop'),
-      onSelect: () => void act({ type: 'stop' }, chosen, t('docker.c.stopped')),
     },
     {
       id: 'restart',
@@ -518,32 +526,6 @@ export function ContainersTab({
         resume
           ? void act({ type: 'unpause' }, chosen, t('docker.c.unpaused'))
           : void act({ type: 'pause' }, chosen, t('docker.c.paused')),
-    },
-    {
-      id: 'remove',
-      label: t('docker.c.remove'),
-      icon: <Trash2 />,
-      iconOnly: true,
-      variant: 'danger',
-      disabled: busy || !chosen.length,
-      onSelect: () => void remove(chosen, false),
-    },
-    {
-      id: 'logs',
-      label: t('docker.c.logs'),
-      icon: <ScrollText />,
-      iconOnly: true,
-      separatorBefore: true,
-      disabled: !one,
-      onSelect: () => one && showLogs(one),
-    },
-    {
-      id: 'exec',
-      label: t('docker.c.terminal'),
-      icon: <SquareTerminal />,
-      iconOnly: true,
-      disabled: !one || !containerCan(one).exec,
-      onSelect: () => one && void openTerminal(one),
     },
     {
       id: 'files',
@@ -576,6 +558,25 @@ export function ContainersTab({
       iconOnly: true,
       disabled: !one,
       onSelect: () => one && void copyText(one.id),
+    },
+    {
+      id: 'stop',
+      label: t('docker.c.stop'),
+      icon: <Square />,
+      iconOnly: true,
+      variant: 'danger',
+      separatorBefore: true,
+      disabled: busy || !can('stop'),
+      onSelect: () => void act({ type: 'stop' }, chosen, t('docker.c.stopped')),
+    },
+    {
+      id: 'remove',
+      label: t('docker.c.remove'),
+      icon: <Trash2 />,
+      iconOnly: true,
+      variant: 'danger',
+      disabled: busy || !chosen.length,
+      onSelect: () => void remove(chosen, false),
     },
   ];
 
@@ -614,68 +615,54 @@ export function ContainersTab({
     />
   );
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar label={t('docker.c.actions')}>
-        <SearchInput
-          size="sm"
-          className="w-56 shrink-0"
-          aria-label={t('docker.filter')}
-          placeholder={t('ui3.docker.c.filter')}
-          value={filter}
-          onValueChange={setFilter}
+  const toolbar = (
+    <Toolbar label={t('docker.c.actions')} bordered={false}>
+      <SearchInput
+        size="sm"
+        className="w-56 min-w-32 shrink"
+        aria-label={t('docker.filter')}
+        placeholder={t('ui3.docker.c.filter')}
+        value={filter}
+        onValueChange={setFilter}
+      />
+      <ToolbarActions actions={actions} />
+      <ToolbarGroup className="flex shrink-0 items-center gap-1">
+        {statsError && (
+          <span
+            role="status"
+            className="max-w-48 truncate text-caption text-destructive"
+            title={statsError}
+          >
+            {t('docker.c.statsFailed')}
+          </span>
+        )}
+        <IconButton
+          label={t('ui3.docker.c.liveStats')}
+          icon={<Activity />}
+          pressed={liveStats}
+          onClick={() => setLiveStats(!liveStats)}
         />
-        <ToolbarActions actions={actions} />
-        <ToolbarGroup className="flex shrink-0 items-center gap-1">
-          {statsError && (
-            <span
-              role="status"
-              className="max-w-48 truncate text-caption text-destructive"
-              title={statsError}
-            >
-              {t('docker.c.statsFailed')}
-            </span>
-          )}
-          <IconButton
-            label={t('ui3.docker.c.liveStats')}
-            icon={<Activity />}
-            pressed={liveStats}
-            onClick={() => setLiveStats(!liveStats)}
-          />
-          <IconButton
-            label={t('ui3.docker.groupCompose')}
-            icon={<ListTree />}
-            pressed={grouped}
-            onClick={() => setGrouped(!grouped)}
-          />
-          <IconButton
-            label={t('ui3.docker.detailsPanel')}
-            icon={<PanelRight />}
-            pressed={details}
-            onClick={() => setDetails(!details)}
-          />
-          <IconButton
-            label={t('caps.refresh')}
-            icon={<RefreshCw className={list.loading ? 'animate-spin' : undefined} />}
-            onClick={list.reload}
-          />
-        </ToolbarGroup>
-      </Toolbar>
-      {details ? (
-        <SplitPane
-          direction="horizontal"
-          id="docker.containers.details"
-          primary="second"
-          defaultSize={320}
-          minSize={240}
-          minOtherSize={360}
-          label={t('ui3.docker.detailsPanel')}
-          className="min-h-0 flex-1"
-          firstClassName="flex flex-col"
-          secondClassName="flex flex-col"
-        >
-          {table}
-          {one ? (
+        <IconButton
+          label={t('ui3.docker.groupCompose')}
+          icon={<ListTree />}
+          pressed={grouped}
+          onClick={() => setGrouped(!grouped)}
+        />
+        <IconButton
+          label={t('caps.refresh')}
+          icon={<RefreshCw className={list.loading ? 'animate-spin' : undefined} />}
+          onClick={list.reload}
+        />
+      </ToolbarGroup>
+    </Toolbar>
+  );
+
+  return (
+    <PanelLayout>
+      <DetailsSplit
+        id="docker.containers.details"
+        details={
+          one && (
             <ContainerDetails
               c={one}
               liveStats={liveStats}
@@ -684,22 +671,13 @@ export function ContainersTab({
               onTerminal={() => void openTerminal(one)}
               onInspect={() => setDialog({ kind: 'inspect', c: one })}
             />
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col bg-card">
-              <EmptyState
-                icon={<PanelRight />}
-                title={
-                  chosen.length > 1
-                    ? t('ui3.docker.c.many', { n: chosen.length })
-                    : t('ui3.docker.c.pick')
-                }
-              />
-            </div>
-          )}
-        </SplitPane>
-      ) : (
-        table
-      )}
+          )
+        }
+      >
+        <Panel toolbar={toolbar} className="flex-1">
+          {table}
+        </Panel>
+      </DetailsSplit>
       {dialog?.kind === 'inspect' && (
         <InspectDialog
           sessionId={sessionId}
@@ -721,7 +699,7 @@ export function ContainersTab({
           onClose={() => setDialog(null)}
         />
       )}
-    </div>
+    </PanelLayout>
   );
 }
 

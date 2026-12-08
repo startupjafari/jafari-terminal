@@ -7,6 +7,8 @@ import { describeError, toIpcError } from '../../../ipc/errors';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { ErrorState } from '../../../shared/ui/error-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
+import { SplitPane } from '../../../shared/ui/split-pane';
 import { useSessions } from '../../../stores/sessions';
 import { toast } from '../../../stores/toasts';
 import { runConfirmed } from '../ConfirmOperation';
@@ -165,8 +167,9 @@ export function Facts({ children }: { children: ReactNode }) {
 }
 
 /**
- * The details side panel of a tab (a container, a volume, a network): a title
- * row with actions, then scrolling facts. Lives in a `SplitPane`.
+ * The details panel of a tab (a container, an image, a volume, a network): a
+ * card (ADR-0035 §8) with the name and its actions in the header, then
+ * scrolling facts. Shown only while one object is selected (`DetailsSplit`).
  */
 export function DetailsPanel({
   title,
@@ -180,19 +183,67 @@ export function DetailsPanel({
   children: ReactNode;
 }) {
   return (
-    <aside
+    <Panel
       aria-label={typeof title === 'string' ? title : undefined}
-      className="flex min-h-0 min-w-0 flex-1 flex-col bg-card"
+      title={title}
+      actions={actions}
+      padded
+      scroll
+      className="flex-1"
+      bodyClassName="gap-3"
     >
-      <div className="flex h-(--h-toolbar) shrink-0 items-center gap-2 border-b border-border px-(--pad-x)">
-        <h3 className="min-w-0 flex-1 truncate text-label">{title}</h3>
-        {actions}
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
-        {status}
-        {children}
-      </div>
-    </aside>
+      {status}
+      {children}
+    </Panel>
+  );
+}
+
+/**
+ * A tab's table card with the details card beside it (`SplitPane gap`, the
+ * width remembered under `id`) — the details only while `details` is given:
+ * no toggle, no «select something» placeholder (ADR-0035 §8). The table stays
+ * in the same place either way, so picking a row never remounts it (scroll,
+ * focus and the virtualised window survive); without details the second pane
+ * and the divider are simply not displayed.
+ */
+export function DetailsSplit({
+  id,
+  details,
+  children,
+}: {
+  id: string;
+  details: ReactNode;
+  children: ReactNode;
+}) {
+  const open = details !== null && details !== undefined && details !== false;
+  return (
+    <SplitPane
+      direction="horizontal"
+      gap
+      id={id}
+      primary="second"
+      defaultSize={320}
+      minSize={240}
+      minOtherSize={360}
+      label={t('ui3.docker.detailsWidth')}
+      className={cn('min-h-0 flex-1', !open && '[&>[data-slot=split-pane-divider]]:hidden')}
+      firstClassName="flex flex-col"
+      secondClassName={cn('flex flex-col', !open && 'hidden')}
+    >
+      {children}
+      {open ? details : null}
+    </SplitPane>
+  );
+}
+
+/** A tab whose list could not be read: the reason on a card, with a retry. */
+export function TabLoadError(props: { error: unknown; onRetry: () => void; sessionId: string }) {
+  return (
+    <PanelLayout>
+      <Panel className="flex-1">
+        <LoadError {...props} />
+      </Panel>
+    </PanelLayout>
   );
 }
 
@@ -336,7 +387,7 @@ export async function copyText(text: string) {
   }
 }
 
-/** A view toggle of a Docker tab (group, details panel) remembered across restarts. */
+/** A view toggle of a Docker tab (grouping, a filter) remembered across restarts. */
 export function useViewFlag(id: string, initial: boolean): [boolean, (v: boolean) => void] {
   const key = `jafari-terminal.docker.${id}`;
   const [value, setValue] = useState(() => {

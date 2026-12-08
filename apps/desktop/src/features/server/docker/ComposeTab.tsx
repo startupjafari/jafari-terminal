@@ -30,10 +30,11 @@ import { describeError } from '../../../ipc/errors';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { SplitPane } from '../../../shared/ui/split-pane';
 import { StatusIndicator } from '../../../shared/ui/status-indicator';
-import { ToolbarActions, type ToolbarAction } from '../../../shared/ui/toolbar';
+import { Toolbar, ToolbarActions, type ToolbarAction } from '../../../shared/ui/toolbar';
 import { toast } from '../../../stores/toasts';
 import { DASH } from '../../metrics/format';
 import { editInServer, useServerFiles } from '../files';
@@ -50,6 +51,7 @@ import {
   describeServerError,
   LoadError,
   runAction,
+  TabLoadError,
   TextDialog,
   useLoad,
   type Loaded,
@@ -87,98 +89,116 @@ export function ComposeTab({
   }, [projects, filter]);
 
   if (list.error && !list.data) {
-    return <LoadError error={list.error} onRetry={list.reload} sessionId={sessionId} />;
+    return <TabLoadError error={list.error} onRetry={list.reload} sessionId={sessionId} />;
   }
   if (!projects.length) {
     return (
-      <EmptyState
-        icon={<Boxes />}
-        title={list.loading ? t('live.loading') : t('docker.p.none')}
-        description={list.loading ? undefined : t('docker.p.noneHint')}
-        action={
-          <Button size="sm" icon={<RefreshCw size={16} />} onClick={list.reload}>
-            {t('caps.refresh')}
-          </Button>
-        }
-      />
+      <PanelLayout>
+        <Panel className="flex-1">
+          <EmptyState
+            icon={<Boxes />}
+            title={list.loading ? t('live.loading') : t('docker.p.none')}
+            description={list.loading ? undefined : t('docker.p.noneHint')}
+            action={
+              <Button size="sm" icon={<RefreshCw size={16} />} onClick={list.reload}>
+                {t('caps.refresh')}
+              </Button>
+            }
+          />
+        </Panel>
+      </PanelLayout>
     );
   }
   return (
-    <SplitPane
-      direction="horizontal"
-      id="docker.compose.projects"
-      defaultSize={240}
-      minSize={180}
-      maxSize={420}
-      minOtherSize={420}
-      label={t('docker.p.projects')}
-      className="min-h-0 flex-1"
-      firstClassName="flex flex-col bg-sidebar"
-      secondClassName="flex flex-col"
-    >
-      <nav aria-label={t('docker.p.projects')} className="flex min-h-0 flex-1 flex-col">
-        <div className="flex h-(--h-toolbar) shrink-0 items-center gap-1 border-b border-border px-2">
-          <SearchInput
-            size="sm"
-            className="min-w-0 flex-1"
-            aria-label={t('ui3.docker.p.search')}
-            placeholder={t('ui3.docker.p.search')}
-            value={filter}
-            onValueChange={setFilter}
+    <PanelLayout>
+      <SplitPane
+        direction="horizontal"
+        gap
+        id="docker.compose.projects"
+        defaultSize={240}
+        minSize={180}
+        maxSize={420}
+        minOtherSize={420}
+        label={t('docker.p.projects')}
+        className="min-h-0 flex-1"
+        firstClassName="flex flex-col"
+        secondClassName="flex flex-col"
+      >
+        <Panel
+          className="flex-1"
+          toolbar={
+            <Toolbar label={t('docker.p.projects')} bordered={false} className="px-2">
+              <SearchInput
+                size="sm"
+                className="min-w-0 flex-1"
+                aria-label={t('ui3.docker.p.search')}
+                placeholder={t('ui3.docker.p.search')}
+                value={filter}
+                onValueChange={setFilter}
+              />
+              <IconButton
+                label={t('caps.refresh')}
+                icon={<RefreshCw className={list.loading ? 'animate-spin' : undefined} />}
+                onClick={list.reload}
+              />
+            </Toolbar>
+          }
+        >
+          <nav aria-label={t('docker.p.projects')} className="flex min-h-0 flex-1 flex-col">
+            <ul className="min-h-0 flex-1 overflow-auto p-1">
+              {shown.map((p) => {
+                const counts = composeCounts(p.status);
+                const current = p.name === project?.name;
+                return (
+                  <li key={p.name}>
+                    <button
+                      type="button"
+                      aria-current={current}
+                      onClick={() => setPicked(p.name)}
+                      title={p.status}
+                      className={cn(
+                        'flex h-(--h-sidebar-row) w-full items-center gap-2 rounded-md px-2 text-left hover:bg-accent',
+                        current && 'bg-selection hover:bg-selection',
+                      )}
+                    >
+                      <StatusIndicator status={composeStatus(p.status)} />
+                      <span className="min-w-0 flex-1 truncate text-body font-medium">
+                        {p.name}
+                      </span>
+                      <span className="shrink-0 text-caption text-muted-foreground tabular-nums">
+                        {counts.total
+                          ? t('ui3.docker.p.running', {
+                              running: counts.running,
+                              total: counts.total,
+                            })
+                          : DASH}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+              {!shown.length && (
+                <li className="px-2 py-3 text-caption text-muted-foreground">
+                  {t('ui3.docker.noMatch')}
+                </li>
+              )}
+            </ul>
+          </nav>
+        </Panel>
+        {project ? (
+          <ProjectView
+            key={project.name}
+            sessionId={sessionId}
+            tabId={tabId}
+            sudo={sudo}
+            project={project}
+            onChanged={list.reload}
           />
-          <IconButton
-            label={t('caps.refresh')}
-            icon={<RefreshCw className={list.loading ? 'animate-spin' : undefined} />}
-            onClick={list.reload}
-          />
-        </div>
-        <ul className="min-h-0 flex-1 overflow-auto p-1">
-          {shown.map((p) => {
-            const counts = composeCounts(p.status);
-            const current = p.name === project?.name;
-            return (
-              <li key={p.name}>
-                <button
-                  type="button"
-                  aria-current={current}
-                  onClick={() => setPicked(p.name)}
-                  title={p.status}
-                  className={cn(
-                    'flex h-(--h-sidebar-row) w-full items-center gap-2 rounded-md px-2 text-left hover:bg-accent',
-                    current && 'bg-selection hover:bg-selection',
-                  )}
-                >
-                  <StatusIndicator status={composeStatus(p.status)} />
-                  <span className="min-w-0 flex-1 truncate text-body font-medium">{p.name}</span>
-                  <span className="shrink-0 text-caption text-muted-foreground tabular-nums">
-                    {counts.total
-                      ? t('ui3.docker.p.running', { running: counts.running, total: counts.total })
-                      : DASH}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-          {!shown.length && (
-            <li className="px-2 py-3 text-caption text-muted-foreground">
-              {t('ui3.docker.noMatch')}
-            </li>
-          )}
-        </ul>
-      </nav>
-      {project ? (
-        <ProjectView
-          key={project.name}
-          sessionId={sessionId}
-          tabId={tabId}
-          sudo={sudo}
-          project={project}
-          onChanged={list.reload}
-        />
-      ) : (
-        <span />
-      )}
-    </SplitPane>
+        ) : (
+          <span />
+        )}
+      </SplitPane>
+    </PanelLayout>
   );
 }
 
@@ -372,15 +392,14 @@ function ProjectView({
     disabled: !!busy || (needsFiles && !hasFiles),
     onSelect: () => void run(command, done),
   });
+  // «Up» is the one main action; the destructive ones (stop, down) last, after a
+  // rule, and they are the first to fold into «…» (ADR-0035 §8).
   const actions: ToolbarAction[] = [
-    { ...action({ type: 'up' }, t('docker.p.up'), t('docker.p.upDone'), <Play />), pinned: true },
-    action(
-      { type: 'down', volumes: false },
-      t('docker.p.down'),
-      t('docker.p.downDone'),
-      <SquareX />,
-      false,
-    ),
+    {
+      ...action({ type: 'up' }, t('docker.p.up'), t('docker.p.upDone'), <Play />),
+      variant: 'primary',
+      pinned: true,
+    },
     action(
       { type: 'restart' },
       t('docker.p.restart'),
@@ -388,7 +407,6 @@ function ProjectView({
       <RotateCw />,
       false,
     ),
-    action({ type: 'stop' }, t('docker.p.stop'), t('docker.p.stopDone'), <Square />, false),
     action({ type: 'pull' }, t('docker.p.pull'), t('docker.p.pullDone'), <Download />),
     action({ type: 'build' }, t('docker.p.build'), t('docker.p.buildDone'), <Hammer />),
     {
@@ -406,6 +424,21 @@ function ProjectView({
       busy: checking,
       disabled: !hasFiles,
       onSelect: () => void validate(),
+    },
+    {
+      ...action({ type: 'stop' }, t('docker.p.stop'), t('docker.p.stopDone'), <Square />, false),
+      variant: 'danger',
+      separatorBefore: true,
+    },
+    {
+      ...action(
+        { type: 'down', volumes: false },
+        t('docker.p.down'),
+        t('docker.p.downDone'),
+        <SquareX />,
+        false,
+      ),
+      variant: 'danger',
     },
   ];
 
@@ -434,16 +467,23 @@ function ProjectView({
     </section>
   );
 
-  return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex h-(--h-toolbar) shrink-0 items-center gap-2 border-b border-border px-(--pad-x)">
-        <StatusIndicator status={composeStatus(project.status)} title={project.status} />
-        <h3 className="max-w-64 shrink-0 truncate text-label" title={project.name}>
-          {project.name}
-        </h3>
-        <ToolbarActions actions={actions} align="end" />
-      </div>
-
+  const projectPanel = (
+    <Panel
+      aria-label={project.name}
+      className="flex-1"
+      title={
+        <span className="flex min-w-0 items-center gap-2" title={project.name}>
+          <StatusIndicator status={composeStatus(project.status)} title={project.status} />
+          <span className="truncate">{project.name}</span>
+        </span>
+      }
+      description={project.status || undefined}
+      toolbar={
+        <Toolbar label={t('ui3.docker.p.actions')} bordered={false}>
+          <ToolbarActions actions={actions} />
+        </Toolbar>
+      }
+    >
       <section
         aria-label={t('docker.p.files')}
         className="flex shrink-0 flex-col gap-1 border-b border-border px-(--pad-x) py-2"
@@ -474,7 +514,11 @@ function ProjectView({
                 config.valid ? 'text-success' : 'text-destructive',
               )}
             >
-              {config.valid ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
+              {config.valid ? (
+                <CheckCircle2 className="size-(--icon-sm)" />
+              ) : (
+                <XCircle className="size-(--icon-sm)" />
+              )}
               {config.valid ? t('docker.p.valid') : t('docker.p.invalid')}
             </span>
             {config.valid && (
@@ -493,53 +537,57 @@ function ProjectView({
           </pre>
         )}
       </section>
+      {servicesTable}
+    </Panel>
+  );
 
+  return (
+    <>
       {graphNodes && hasEdges ? (
         <SplitPane
           direction="vertical"
+          gap
           id="docker.compose.graph"
           primary="second"
           defaultSize={220}
           minSize={120}
-          minOtherSize={160}
+          minOtherSize={200}
           label={t('docker.p.graph')}
           className="min-h-0 flex-1"
           firstClassName="flex flex-col"
           secondClassName="flex flex-col"
         >
-          {servicesTable}
-          <section aria-label={t('docker.p.graph')} className="flex min-h-0 flex-1 flex-col">
-            <h4 className="flex h-(--h-xs) shrink-0 items-center px-(--pad-x) pt-2 text-caption font-medium text-muted-foreground">
-              {t('docker.p.graph')}
-            </h4>
+          {projectPanel}
+          <Panel aria-label={t('docker.p.graph')} title={t('docker.p.graph')} className="flex-1">
             <DependencyGraph nodes={graphNodes} />
-          </section>
+          </Panel>
         </SplitPane>
       ) : (
-        <>
-          {servicesTable}
-          {/* No graph yet: one compact line, not half a page of void (ТЗ §19). */}
-          <p
-            role="note"
-            className="flex shrink-0 items-center gap-2 border-t border-border px-(--pad-x) py-2 text-caption text-muted-foreground"
-          >
-            <GitFork aria-hidden className="size-(--icon) shrink-0" />
-            <span className="min-w-0 flex-1">
-              {graphNodes ? t('ui3.docker.p.noDeps') : t('docker.p.graphHint')}
-            </span>
-            {!graphNodes && (
-              <Button
-                size="sm"
-                variant="ghost"
-                busy={checking}
-                disabled={!hasFiles}
-                onClick={() => void validate()}
-              >
-                {t('docker.p.validate')}
-              </Button>
-            )}
-          </p>
-        </>
+        <div className="flex min-h-0 flex-1 flex-col gap-(--panel-gap)">
+          {projectPanel}
+          {/* No graph yet: one compact card, not half a page of void (ТЗ §19). */}
+          <Panel aria-label={t('docker.p.graph')} className="shrink-0">
+            <p
+              role="note"
+              className="flex min-h-(--h-toolbar) items-center gap-2 px-(--pad-x) py-1 text-caption text-muted-foreground"
+            >
+              <GitFork aria-hidden className="size-(--icon) shrink-0" />
+              <span className="min-w-0 flex-1">
+                {graphNodes ? t('ui3.docker.p.noDeps') : t('docker.p.graphHint')}
+              </span>
+              {!graphNodes && (
+                <Button
+                  size="sm"
+                  busy={checking}
+                  disabled={!hasFiles}
+                  onClick={() => void validate()}
+                >
+                  {t('docker.p.validate')}
+                </Button>
+              )}
+            </p>
+          </Panel>
+        </div>
       )}
 
       {showYaml && config && (
@@ -549,7 +597,7 @@ function ProjectView({
           onClose={() => setShowYaml(false)}
         />
       )}
-    </div>
+    </>
   );
 }
 

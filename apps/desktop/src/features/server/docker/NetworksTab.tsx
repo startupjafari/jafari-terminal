@@ -3,7 +3,6 @@ import {
   FileSearch,
   Link2,
   Network as NetworkIcon,
-  PanelRight,
   Plus,
   RefreshCw,
   Trash2,
@@ -22,8 +21,8 @@ import { cn } from '../../../shared/lib/utils';
 import { Badge } from '../../../shared/ui/badge';
 import { Checkbox } from '../../../shared/ui/checkbox';
 import { EmptyState } from '../../../shared/ui/empty-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
-import { SplitPane } from '../../../shared/ui/split-pane';
 import { StatusIndicator } from '../../../shared/ui/status-indicator';
 import {
   Toolbar,
@@ -47,13 +46,13 @@ import {
   describeServerError,
   DetailsHeading,
   DetailsPanel,
+  DetailsSplit,
   Fact,
   Facts,
-  LoadError,
   nameList,
   PromptDialog,
   runAction,
-  useViewFlag,
+  TabLoadError,
   type Loaded,
 } from './shared';
 
@@ -94,7 +93,6 @@ export function NetworksTab({
   const [selected, setSelected] = useState<string[]>([]);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
-  const [details, setDetails] = useViewFlag('networks.details', true);
   const rows = useMemo(() => list.data ?? [], [list.data]);
   const chosen = rows.filter((r) => selected.includes(r.id));
   const removable = chosen.filter((n) => !n.builtin);
@@ -265,7 +263,7 @@ export function NetworksTab({
   );
 
   if (list.error && !list.data) {
-    return <LoadError error={list.error} onRetry={list.reload} sessionId={sessionId} />;
+    return <TabLoadError error={list.error} onRetry={list.reload} sessionId={sessionId} />;
   }
   const one = chosen.length === 1 ? chosen[0]! : null;
   const actions: ToolbarAction[] = [
@@ -273,6 +271,8 @@ export function NetworksTab({
       id: 'create',
       label: t('docker.n.create'),
       icon: <Plus />,
+      // The tab's one main action (ADR-0035 §8).
+      variant: 'primary',
       pinned: true,
       onSelect: () => setDialog({ kind: 'create' }),
     },
@@ -340,64 +340,37 @@ export function NetworksTab({
     />
   );
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar label={t('ui3.docker.n.toolbar')}>
-        <SearchInput
-          size="sm"
-          className="w-56 shrink-0"
-          aria-label={t('docker.filter')}
-          placeholder={t('ui3.docker.n.filter')}
-          value={filter}
-          onValueChange={setFilter}
+  const toolbar = (
+    <Toolbar label={t('ui3.docker.n.toolbar')} bordered={false}>
+      <SearchInput
+        size="sm"
+        className="w-56 min-w-32 shrink"
+        aria-label={t('docker.filter')}
+        placeholder={t('ui3.docker.n.filter')}
+        value={filter}
+        onValueChange={setFilter}
+      />
+      <ToolbarActions actions={actions} />
+      <ToolbarGroup className="flex shrink-0 items-center gap-1">
+        <IconButton
+          label={t('caps.refresh')}
+          icon={<RefreshCw className={list.loading ? 'animate-spin' : undefined} />}
+          onClick={list.reload}
         />
-        <ToolbarActions actions={actions} />
-        <ToolbarGroup className="flex shrink-0 items-center gap-1">
-          <IconButton
-            label={t('ui3.docker.detailsPanel')}
-            icon={<PanelRight />}
-            pressed={details}
-            onClick={() => setDetails(!details)}
-          />
-          <IconButton
-            label={t('caps.refresh')}
-            icon={<RefreshCw className={list.loading ? 'animate-spin' : undefined} />}
-            onClick={list.reload}
-          />
-        </ToolbarGroup>
-      </Toolbar>
-      {details ? (
-        <SplitPane
-          direction="horizontal"
-          id="docker.networks.details"
-          primary="second"
-          defaultSize={320}
-          minSize={240}
-          minOtherSize={360}
-          label={t('ui3.docker.detailsPanel')}
-          className="min-h-0 flex-1"
-          firstClassName="flex flex-col"
-          secondClassName="flex flex-col"
-        >
+      </ToolbarGroup>
+    </Toolbar>
+  );
+
+  return (
+    <PanelLayout>
+      <DetailsSplit
+        id="docker.networks.details"
+        details={one && <NetworkDetails n={one} containers={containers} />}
+      >
+        <Panel toolbar={toolbar} className="flex-1">
           {table}
-          {one ? (
-            <NetworkDetails n={one} containers={containers} />
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col bg-card">
-              <EmptyState
-                icon={<PanelRight />}
-                title={
-                  chosen.length > 1
-                    ? t('ui3.docker.n.many', { n: chosen.length })
-                    : t('ui3.docker.n.pick')
-                }
-              />
-            </div>
-          )}
-        </SplitPane>
-      ) : (
-        table
-      )}
+        </Panel>
+      </DetailsSplit>
       {dialog?.kind === 'create' && (
         <CreateNetworkDialog
           onClose={() => setDialog(null)}
@@ -472,7 +445,7 @@ export function NetworksTab({
           onClose={() => setDialog(null)}
         />
       )}
-    </div>
+    </PanelLayout>
   );
 }
 

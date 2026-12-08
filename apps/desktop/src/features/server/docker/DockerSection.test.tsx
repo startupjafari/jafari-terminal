@@ -192,6 +192,29 @@ describe('DockerSection', () => {
     expect(calls.some((c) => c.cmd === 'docker_stats')).toBe(true);
   });
 
+  it('shows the details card only while one container is selected, with no toggle', async () => {
+    mock();
+    setup();
+    const grid = await screen.findByRole('grid', { name: 'Контейнеры' });
+    const web = await within(grid).findByText('web');
+    // Nothing selected: no details card, no «select something» placeholder, no toggle.
+    expect(screen.queryByRole('region', { name: 'web' })).toBeNull();
+    expect(screen.queryByText(/Выберите контейнер/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Панель сведений/ })).toBeNull();
+    fireEvent.mouseDown(web, { button: 0 });
+    fireEvent.click(web, { button: 0 });
+    const details = await screen.findByRole('region', { name: 'web' });
+    expect(within(details).getByText('nginx')).toBeInTheDocument();
+    // The selection is cleared (Ctrl+click toggles the row off): the card goes.
+    fireEvent.mouseDown(web, { button: 0, ctrlKey: true });
+    fireEvent.click(web, { button: 0, ctrlKey: true });
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'web' })).toBeNull());
+    // Stop is a destructive action: danger tone, after the others.
+    const stop = screen.getByRole('button', { name: 'Остановить' });
+    const start = screen.getByRole('button', { name: 'Запустить' });
+    expect(start.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('runs an action through the confirmation with the exact command', async () => {
     let stopCalls = 0;
     mock((cmd, a) => {
@@ -243,6 +266,41 @@ describe('DockerSection', () => {
     expect(within(dialog).getByText('/usr/bin')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Показать значение' }));
     expect(within(dialog).getByText('hunter2')).toBeInTheDocument();
+  });
+
+  it('compose: the project list, the project and its graph each on a card', async () => {
+    mock((cmd) => {
+      if (cmd === 'docker_compose_projects')
+        return [{ name: 'shop', status: 'running(1)', configFiles: ['/srv/shop/compose.yml'] }];
+      if (cmd === 'docker_compose_services')
+        return [
+          {
+            service: 'web',
+            container: 'shop-web-1',
+            id: 'a'.repeat(12),
+            image: 'nginx:1.27',
+            state: 'running',
+            status: 'Up 2 hours',
+            health: null,
+            ports: '',
+          },
+        ];
+      return undefined;
+    });
+    setup();
+    const tabs = screen.getAllByRole('group').find((g) => within(g).queryByText('Очистка'))!;
+    fireEvent.click(within(tabs).getByRole('button', { name: /^Compose/ }));
+    const projects = await screen.findByRole('navigation', { name: 'Проекты' });
+    expect(within(projects).getByText('shop')).toBeInTheDocument();
+    const project = await screen.findByRole('region', { name: 'shop' });
+    expect(await within(project).findByText('shop-web-1')).toBeInTheDocument();
+    // «Up» is the one main action; stop and down come after it, as dangerous ones.
+    const up = within(project).getByRole('button', { name: 'Up' });
+    const down = within(project).getByRole('button', { name: 'Down' });
+    expect(up.compareDocumentPosition(down) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // No graph yet: a compact card with the hint, not half a page of void.
+    const graph = screen.getByRole('region', { name: 'Зависимости сервисов' });
+    expect(within(graph).getByText(/Проверьте конфигурацию/)).toBeInTheDocument();
   });
 
   it('cleanup lists what would go before pruning', async () => {

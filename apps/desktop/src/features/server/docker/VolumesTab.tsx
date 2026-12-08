@@ -5,7 +5,6 @@ import {
   FileSearch,
   FolderOpen,
   HardDrive,
-  PanelRight,
   Plus,
   RefreshCw,
   Ruler,
@@ -19,8 +18,8 @@ import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { t } from '../../../shared/i18n';
 import { Badge } from '../../../shared/ui/badge';
 import { EmptyState } from '../../../shared/ui/empty-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
-import { SplitPane } from '../../../shared/ui/split-pane';
 import { StatusIndicator } from '../../../shared/ui/status-indicator';
 import {
   Toolbar,
@@ -38,14 +37,14 @@ import {
   describeServerError,
   DetailsHeading,
   DetailsPanel,
+  DetailsSplit,
   Fact,
   Facts,
-  LoadError,
   nameList,
   PromptDialog,
   runAction,
+  TabLoadError,
   useLoad,
-  useViewFlag,
   type Loaded,
 } from './shared';
 
@@ -77,7 +76,6 @@ export function VolumesTab({
   const [selected, setSelected] = useState<string[]>([]);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
-  const [details, setDetails] = useViewFlag('volumes.details', true);
   const [sizesWanted, setSizesWanted] = useState(0);
   const sizes = useLoad(sessionId, `df:${sizesWanted}:${sudo.mode}`, () =>
     sizesWanted ? dockerApi.diskUsage(sessionId, sudo) : Promise.resolve(null),
@@ -220,16 +218,25 @@ export function VolumesTab({
   );
 
   if (list.error && !list.data) {
-    return <LoadError error={list.error} onRetry={list.reload} sessionId={sessionId} />;
+    return <TabLoadError error={list.error} onRetry={list.reload} sessionId={sessionId} />;
   }
   const one = chosen.length === 1 ? chosen[0]! : null;
+  // Main → secondary → icons → the destructive one after a rule (ADR-0035 §8).
   const actions: ToolbarAction[] = [
     {
       id: 'create',
       label: t('docker.v.create'),
       icon: <Plus />,
+      variant: 'primary',
       pinned: true,
       onSelect: () => setDialog({ kind: 'create' }),
+    },
+    {
+      id: 'sizes',
+      label: sizes.data ? t('docker.v.sizesAgain') : t('docker.v.sizes'),
+      icon: <Ruler />,
+      busy: !!sizesWanted && sizes.loading,
+      onSelect: () => setSizesWanted((n) => n + 1),
     },
     {
       id: 'browse',
@@ -273,14 +280,6 @@ export function VolumesTab({
       disabled: busy || !chosen.length,
       onSelect: () => void remove(chosen, false),
     },
-    {
-      id: 'sizes',
-      label: sizes.data ? t('docker.v.sizesAgain') : t('docker.v.sizes'),
-      icon: <Ruler />,
-      separatorBefore: true,
-      busy: !!sizesWanted && sizes.loading,
-      onSelect: () => setSizesWanted((n) => n + 1),
-    },
   ];
 
   const table = (
@@ -311,12 +310,12 @@ export function VolumesTab({
     />
   );
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar label={t('ui3.docker.v.toolbar')}>
+  const toolbar = (
+    <>
+      <Toolbar label={t('ui3.docker.v.toolbar')} bordered={false}>
         <SearchInput
           size="sm"
-          className="w-56 shrink-0"
+          className="w-56 min-w-32 shrink"
           aria-label={t('docker.filter')}
           placeholder={t('ui3.docker.v.filter')}
           value={filter}
@@ -334,12 +333,6 @@ export function VolumesTab({
             </span>
           ) : null}
           <IconButton
-            label={t('ui3.docker.detailsPanel')}
-            icon={<PanelRight />}
-            pressed={details}
-            onClick={() => setDetails(!details)}
-          />
-          <IconButton
             label={t('caps.refresh')}
             icon={<RefreshCw className={list.loading ? 'animate-spin' : undefined} />}
             onClick={list.reload}
@@ -347,25 +340,19 @@ export function VolumesTab({
         </ToolbarGroup>
       </Toolbar>
       {!sizes.data && (
-        <p className="shrink-0 truncate border-b border-border px-(--pad-x) py-1 text-caption text-muted-foreground">
+        <p className="truncate border-t border-border px-(--pad-x) py-1 text-caption text-muted-foreground">
           {t('ui3.docker.v.sizesNote')}
         </p>
       )}
-      {details ? (
-        <SplitPane
-          direction="horizontal"
-          id="docker.volumes.details"
-          primary="second"
-          defaultSize={320}
-          minSize={240}
-          minOtherSize={360}
-          label={t('ui3.docker.detailsPanel')}
-          className="min-h-0 flex-1"
-          firstClassName="flex flex-col"
-          secondClassName="flex flex-col"
-        >
-          {table}
-          {one ? (
+    </>
+  );
+
+  return (
+    <PanelLayout>
+      <DetailsSplit
+        id="docker.volumes.details"
+        details={
+          one && (
             <VolumeDetails
               v={one}
               size={volSizes?.[one.name] ?? null}
@@ -373,22 +360,13 @@ export function VolumesTab({
               onBackup={() => setDialog({ kind: 'backup', v: one })}
               onInspect={() => setDialog({ kind: 'inspect', v: one })}
             />
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col bg-card">
-              <EmptyState
-                icon={<PanelRight />}
-                title={
-                  chosen.length > 1
-                    ? t('ui3.docker.v.many', { n: chosen.length })
-                    : t('ui3.docker.v.pick')
-                }
-              />
-            </div>
-          )}
-        </SplitPane>
-      ) : (
-        table
-      )}
+          )
+        }
+      >
+        <Panel toolbar={toolbar} className="flex-1">
+          {table}
+        </Panel>
+      </DetailsSplit>
       {dialog?.kind === 'create' && (
         <PromptDialog
           title={t('docker.v.create')}
@@ -467,7 +445,7 @@ export function VolumesTab({
           onClose={() => setDialog(null)}
         />
       )}
-    </div>
+    </PanelLayout>
   );
 }
 
