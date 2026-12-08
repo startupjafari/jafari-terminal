@@ -170,7 +170,7 @@ export function RuleEditor({
               onClick: () => void apply(),
               disabled: blocked || applying,
               busy: applying,
-              destructive: review.risk.level !== 'none',
+              destructive: review.risk.level !== 'none' || localWarning !== null,
             }}
             cancel={
               hasForm ? { label: t('fw.editor.back'), onClick: () => setReview(null) } : onClose

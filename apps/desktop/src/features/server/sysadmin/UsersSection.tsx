@@ -170,10 +170,17 @@ export function userStatus(u: UserAccount): { status: Status; text: string } {
 }
 
 /** Supplementary groups as chips; admin groups first, marked (the full list in the tooltip). */
-function GroupChips({ groups }: { groups: readonly string[] }) {
+function GroupChips({
+  groups,
+  markAdmin = true,
+}: {
+  groups: readonly string[];
+  /** Groups: admin ones first and marked. Off for lists of user names. */
+  markAdmin?: boolean;
+}) {
   if (groups.length === 0) return <span className="text-subtle-foreground">—</span>;
-  const admin = groups.filter((g) => ADMIN_GROUPS.includes(g));
-  const rest = groups.filter((g) => !ADMIN_GROUPS.includes(g));
+  const admin = markAdmin ? groups.filter((g) => ADMIN_GROUPS.includes(g)) : [];
+  const rest = markAdmin ? groups.filter((g) => !ADMIN_GROUPS.includes(g)) : groups;
   return (
     <span className="flex min-w-0 items-center gap-1 overflow-hidden">
       {admin.map((g) => (
@@ -1001,7 +1008,7 @@ function GroupsTab({ ov, act, canAdmin }: { ov: UsersOverview; act: Act; canAdmi
         width: 240,
         grow: 1,
         maxWidth: 480,
-        cell: (g) => <GroupChips groups={g.members} />,
+        cell: (g) => <GroupChips groups={g.members} markAdmin={false} />,
         cellTitle: (g) => g.members.join(', ') || undefined,
         sortValue: (g) => g.members.length,
         filterValue: (g) => g.members.join(' '),
