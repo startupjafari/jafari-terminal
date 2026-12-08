@@ -41,6 +41,8 @@ import type {
   SyncItem,
   SyncReport,
   ChmodScope,
+  CopyProgress,
+  CopyReport,
   ChmodReport,
   TextFile,
 } from '@jafari-terminal/shared-types';
@@ -290,6 +292,38 @@ export const api = {
     content: string,
     expectedVersion: string | null,
   ) => call<TextFile>('files_write_text', { side, browserId, path, content, expectedVersion }),
+  /** An empty file, only if the name is free (`sftp.exists` otherwise). */
+  filesCreateFile: (side: FileSide, browserId: string | null, dir: string, name: string) =>
+    call<string>('files_create_file', { side, browserId, dir, name }),
+  /**
+   * Copies (or moves) items into a folder of the same side. Never replaces
+   * anything: `policy` `ask` stops with `sftp.exists` before any change,
+   * `skip` leaves taken names, `rename` keeps both. Cancel with `filesCancel`.
+   */
+  filesPlace: (
+    op: 'copy' | 'move',
+    requestId: string,
+    side: FileSide,
+    browserId: string | null,
+    sources: string[],
+    destDir: string,
+    newName: string | null,
+    policy: Exclude<ConflictPolicy, 'overwrite'>,
+    onProgress: (p: CopyProgress) => void,
+  ) => {
+    const channel = new Channel<CopyProgress>();
+    channel.onmessage = onProgress;
+    return call<CopyReport>(op === 'copy' ? 'files_copy' : 'files_move', {
+      requestId,
+      side,
+      browserId,
+      sources,
+      destDir,
+      newName,
+      policy,
+      onProgress: channel,
+    });
+  },
 
   tunnelsList: () => call<TunnelProfile[]>('tunnels_list'),
   tunnelStatuses: () => call<TunnelStatus[]>('tunnel_statuses'),

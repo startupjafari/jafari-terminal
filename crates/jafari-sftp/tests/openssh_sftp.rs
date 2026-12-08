@@ -790,3 +790,128 @@ async fn download_resumes_after_connection_drop() {
     assert_eq!(names.len(), 1, "no part file left: {names:?}");
     fresh.fs.remove(&dir).await.unwrap();
 }
+
+/// Exclusive create, copy and move on the server (CREATE|EXCLUDE, plain
+/// SFTPv3 rename): nothing existing is ever replaced.
+#[tokio::test]
+async fn create_copy_and_move_on_the_server_never_replace() {
+    let _g = GATE.read().await;
+    let fx = fx!(());
+    let dir = scratch(&fx, "same-side-тест").await;
+    let remote = Fs::Remote(fx.fs.clone());
+    let quiet = |_: &ops::CopyProgress| {};
+
+    let made = ops::create_file(&remote, &dir, "new.txt").await.unwrap();
+    assert_eq!(made, format!("{dir}/new.txt"));
+    ops::write_text(&remote, &made, "keep\n", None, None)
+        .await
+        .unwrap();
+    assert!(matches!(
+        ops::create_file(&remote, &dir, "new.txt").await,
+        Err(SftpError::Exists(_))
+    ));
+    assert_eq!(
+        ops::read_text(&remote, &made).await.unwrap().content,
+        "keep\n"
+    );
+
+    let src = fx.fs.mkdir(&dir, "src").await.unwrap();
+    let deep = fx.fs.mkdir(&src, "deep").await.unwrap();
+    for (d, n, body) in [(&src, "a.txt", "alpha"), (&deep, "b.bin", "beta")] {
+        let p = ops::create_file(&remote, d, n).await.unwrap();
+        ops::write_text(&remote, &p, body, None, None)
+            .await
+            .unwrap();
+    }
+    let dst = fx.fs.mkdir(&dir, "dst").await.unwrap();
+    let r = ops::copy_entries(
+        &remote,
+        std::slice::from_ref(&src),
+        &dst,
+        None,
+        ConflictPolicy::Ask,
+        &no_cancel(),
+        ops::CopyLimits::default(),
+        &quiet,
+    )
+    .await
+    .unwrap();
+    assert_eq!((r.files, r.dirs, r.bytes), (2, 2, 9), "{r:?}");
+    assert_eq!(
+        ops::read_text(&remote, &format!("{dst}/src/deep/b.bin"))
+            .await
+            .unwrap()
+            .content,
+        "beta"
+    );
+    // Again: the name is taken; Ask changes nothing, Rename keeps both.
+    assert!(matches!(
+        ops::copy_entries(
+            &remote,
+            std::slice::from_ref(&src),
+            &dst,
+            None,
+            ConflictPolicy::Ask,
+            &no_cancel(),
+            ops::CopyLimits::default(),
+            &quiet,
+        )
+        .await,
+        Err(SftpError::Exists(_))
+    ));
+    // Into itself.
+    assert!(matches!(
+        ops::copy_entries(
+            &remote,
+            std::slice::from_ref(&src),
+            &deep,
+            None,
+            ConflictPolicy::Rename,
+            &no_cancel(),
+            ops::CopyLimits::default(),
+            &quiet,
+        )
+        .await,
+        Err(SftpError::InvalidPath(_))
+    ));
+
+    // Move: refused over an existing name, then a rename to a free one.
+    let a = format!("{src}/a.txt");
+    assert!(matches!(
+        ops::move_entries(
+            &remote,
+            std::slice::from_ref(&a),
+            &format!("{dst}/src"),
+            None,
+            ConflictPolicy::Ask,
+            &no_cancel(),
+            ops::CopyLimits::default(),
+            &quiet,
+        )
+        .await,
+        Err(SftpError::Exists(_))
+    ));
+    let r = ops::move_entries(
+        &remote,
+        std::slice::from_ref(&a),
+        &format!("{dst}/src"),
+        None,
+        ConflictPolicy::Rename,
+        &no_cancel(),
+        ops::CopyLimits::default(),
+        &quiet,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.placed, [format!("{dst}/src/a (1).txt")]);
+    assert!(!fx.fs.exists(&a).await.unwrap());
+    assert_eq!(
+        ops::read_text(&remote, &format!("{dst}/src/a.txt"))
+            .await
+            .unwrap()
+            .content,
+        "alpha",
+        "the existing copy was not replaced"
+    );
+    fx.fs.remove(&dir).await.unwrap();
+}

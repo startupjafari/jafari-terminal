@@ -83,6 +83,8 @@ export type { ConnectionGroup } from './generated/ConnectionGroup';
 export type { ContainerCounts } from './generated/ContainerCounts';
 export type { ConvertKind } from './generated/ConvertKind';
 export type { ConvertRequest } from './generated/ConvertRequest';
+export type { CopyProgress } from './generated/CopyProgress';
+export type { CopyReport } from './generated/CopyReport';
 export type { CoreEvent } from './generated/CoreEvent';
 export type { CpuTimes } from './generated/CpuTimes';
 export type { CronCheck } from './generated/CronCheck';

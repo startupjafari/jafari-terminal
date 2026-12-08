@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import type { FileEntry } from '@jafari-terminal/shared-types';
+import type { CopyReport, FileEntry } from '@jafari-terminal/shared-types';
 import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Copy,
   CornerLeftUp,
   Download,
   Eye,
@@ -12,6 +13,7 @@ import {
   FilePlus,
   FileText,
   Folder,
+  FolderInput,
   FolderOpen,
   FolderPlus,
   Link2,
@@ -41,7 +43,7 @@ import { ErrorState } from '../../shared/ui/error-state';
 import { Input } from '../../shared/ui/input';
 import { LoadingState } from '../../shared/ui/loading-state';
 import { Toolbar, ToolbarActions, type ToolbarAction } from '../../shared/ui/toolbar';
-import { describeError } from '../../ipc/errors';
+import { describeError, toIpcError } from '../../ipc/errors';
 import {
   isHiddenName,
   parentPath,
@@ -52,8 +54,9 @@ import {
 } from '../../stores/files';
 import { toast } from '../../stores/toasts';
 import { useEditor, type EditTarget } from './editor/store';
+import { CopyMoveDialog, summarize, type PlaceMode } from './CopyMoveDialog';
 import { ChmodDialog, NameDialog } from './FileDialogs';
-import { childPath, emptyHistory, stepBack, stepForward, visit, type PathHistory } from './history';
+import { emptyHistory, stepBack, stepForward, visit, type PathHistory } from './history';
 import { SearchDialog } from './SearchDialog';
 import { formatMode, formatSize, formatTime } from './format';
 
@@ -204,6 +207,8 @@ export function FilePanel({
   const showHidden = useFiles((s) => s.showHidden);
   const browserId = useFiles((s) => viewOf(s, tabId).browser?.id ?? null);
   const [dropping, setDropping] = useState(false);
+  // «Копировать в…» / «Переместить в…»: what was selected when it opened.
+  const [place, setPlace] = useState<{ mode: PlaceMode; items: FileEntry[] } | null>(null);
 
   const target = targetOf(panel);
   const current = panel.entries.find((e) => e.path === (panel.cursor ?? target[0]));
@@ -316,33 +321,55 @@ export function FilePanel({
   };
 
   /**
-   * Creates an empty file in the panel's folder. Never over an existing one: the
-   * folder is listed afresh first and a taken name is refused (the core has no
-   * «create only if absent» write, so this check is the guard).
+   * Creates an empty file in the panel's folder. The core creates it only if
+   * the name is free (exclusively, no check-then-write race): a file that
+   * appeared meanwhile is never overwritten.
    */
   const createFile = async (name: string) => {
     const dir = now().path;
     const browser = viewOf(useFiles.getState(), tabId).browser?.id ?? null;
     if (!dir || (side === 'remote' && !browser)) return;
     try {
-      const fresh = side === 'local' ? await api.localList(dir) : await api.sftpList(browser!, dir);
-      if (fresh.some((x) => x.name === name)) {
-        toast.error(t('ui3.terminal.files.exists', { name }));
-        return;
-      }
-      await api.filesWriteText(
-        side,
-        side === 'remote' ? browser : null,
-        childPath(side, dir, name),
-        '',
-        null,
-      );
+      const made = await api.filesCreateFile(side, side === 'remote' ? browser : null, dir, name);
       await files.refresh(tabId, side);
-      const made = now().entries.find((x) => x.name === name);
-      if (made) setPanel({ cursor: made.path, selected: [made.path] });
+      if (now().entries.some((x) => x.path === made)) setPanel({ cursor: made, selected: [made] });
     } catch (e) {
-      toast.error(describeError(e));
+      if (toIpcError(e).code === 'sftp.exists') {
+        toast.error(t('ui3.terminal.files.exists', { name }));
+        await files.refresh(tabId, side);
+      } else toast.error(describeError(e));
     }
+  };
+
+  /** Opens «Копировать в…» / «Переместить в…» for the given paths. */
+  const openPlace = (mode: PlaceMode, paths: string[]) => {
+    const items = paths
+      .map((x) => now().entries.find((e) => e.path === x))
+      .filter((e): e is FileEntry => !!e);
+    if (items.length > 0) setPlace({ mode, items });
+  };
+
+  /** After a copy or move: the panel shows the result, a toast sums it up. */
+  const placed = async (mode: PlaceMode, report: CopyReport | null, destDir: string) => {
+    setPlace(null);
+    await files.refresh(tabId, side);
+    if (!report) {
+      toast.info(t('ui3.terminal.place.stopped'));
+      return;
+    }
+    if (now().path === destDir) {
+      const shown = report.placed.filter((x) => now().entries.some((e) => e.path === x));
+      if (shown.length > 0) setPanel({ selected: shown, cursor: shown[0]! });
+    }
+    if (report.failedCount > 0)
+      toast.error(
+        [
+          summarize(mode, report),
+          t('ui3.terminal.place.failed', { n: report.failedCount }),
+          ...report.failed.slice(0, 3),
+        ].join('\n'),
+      );
+    else toast.success(summarize(mode, report));
   };
 
   /** The menu for the selection (or the row under the cursor), built when it opens. */
@@ -372,6 +399,14 @@ export function FilePanel({
           action: () => edit(one),
         },
       'separator',
+      paths.length > 0 && {
+        label: t('ui3.terminal.place.copyTo'),
+        action: () => openPlace('copy', paths),
+      },
+      paths.length > 0 && {
+        label: t('ui3.terminal.place.moveTo'),
+        action: () => openPlace('move', paths),
+      },
       one && { label: 'Переименовать…', action: onOne('rename') },
       { label: 'Новая папка…', action: () => setDialog('mkdir') },
       { label: t('ui3.terminal.files.newFileMenu'), action: () => setDialog('mkfile') },
@@ -407,6 +442,7 @@ export function FilePanel({
    * Enter, Delete, Shift+F10): F5 copy to the other side, F7 new folder,
    * F2 rename, F8 delete, Backspace up a level; F4 edits the file, Alt+F7
    * searches, Ctrl+H shows or hides dot files, Alt+←/→ go back and forward.
+   * Shift+F5 / Shift+F6 copy or move within this side (as in Far Manager).
    */
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (disabled) return;
@@ -427,6 +463,11 @@ export function FilePanel({
     }
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     const paths = targetOf(now());
+    if (e.shiftKey && (e.key === 'F5' || e.key === 'F6')) {
+      e.preventDefault();
+      if (paths.length > 0) openPlace(e.key === 'F5' ? 'copy' : 'move', paths);
+      return;
+    }
     const keys: Record<string, () => void> = {
       Backspace: () => void goUp(),
       F4: () => current && edit(current),
@@ -524,6 +565,24 @@ export function FilePanel({
       iconOnly: true,
       disabled: disabled || !current || isUp(current),
       onSelect: () => setDialog('rename'),
+    },
+    {
+      id: 'copyTo',
+      label: t('ui3.terminal.place.copyTo'),
+      icon: <Copy size={16} />,
+      shortcut: 'Shift+F5',
+      iconOnly: true,
+      disabled: disabled || target.length === 0,
+      onSelect: () => openPlace('copy', target),
+    },
+    {
+      id: 'moveTo',
+      label: t('ui3.terminal.place.moveTo'),
+      icon: <FolderInput size={16} />,
+      shortcut: 'Shift+F6',
+      iconOnly: true,
+      disabled: disabled || target.length === 0,
+      onSelect: () => openPlace('move', target),
     },
     {
       id: 'chmod',
@@ -740,6 +799,18 @@ export function FilePanel({
           setDialog(null);
           if (current) void files.chmod(tabId, side, current.path, m, scope);
         }}
+      />
+      <CopyMoveDialog
+        open={!!place}
+        mode={place?.mode ?? 'copy'}
+        side={side}
+        browserId={browserId}
+        where={title}
+        dir={panel.path}
+        sources={place?.items ?? []}
+        siblings={panel.entries.map(nameOf)}
+        onClose={() => setPlace(null)}
+        onDone={({ mode, report, destDir }) => void placed(mode, report, destDir)}
       />
       <SearchDialog
         open={dialog === 'search'}
