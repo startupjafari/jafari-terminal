@@ -1,11 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import {
-  ChevronDown,
-  ChevronUp,
-  FolderTree,
-  PanelRightClose,
-  PanelRightOpen,
-} from 'lucide-react';
+import { ChevronDown, ChevronUp, FolderTree, PanelRightClose, PanelRightOpen } from 'lucide-react';
 
 import { IconButton } from '../../components/Button';
 import { t } from '../../shared/i18n';

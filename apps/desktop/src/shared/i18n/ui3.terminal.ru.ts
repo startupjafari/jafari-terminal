@@ -44,4 +44,18 @@ export const ui3TerminalRu = {
   'ui3.terminal.transfers.keepBoth': 'Сохранить обе',
   'ui3.terminal.transfers.skip': 'Пропустить',
   'ui3.terminal.transfers.conflicts': 'имя занято: {n}',
+  // Редактор
+  'ui3.terminal.editor.toolbar': 'Файл {name}',
+  'ui3.terminal.editor.path': 'Путь к файлу',
+  'ui3.terminal.editor.save': 'Сохранить',
+  'ui3.terminal.editor.reload': 'Загрузить заново с диска',
+  'ui3.terminal.editor.wrap': 'Переносить строки',
+  'ui3.terminal.editor.status': 'Состояние файла',
+  'ui3.terminal.editor.cursor': 'Стр {line}, стб {col}',
+  'ui3.terminal.editor.saving': 'Сохранение…',
+  'ui3.terminal.editor.unsaved': 'Не сохранено',
+  'ui3.terminal.editor.saved': 'Сохранено',
+  'ui3.terminal.editor.openFailed': 'Не удалось открыть файл',
+  'ui3.terminal.editor.terminalCd': 'В терминал: выполнить cd {dir}',
+  'ui3.terminal.editor.absolute': 'Нужен абсолютный путь к файлу: /каталог/имя',
 } as const;

@@ -46,4 +46,18 @@ export const ui3TerminalEn: Record<keyof typeof ui3TerminalRu, string> = {
   'ui3.terminal.transfers.keepBoth': 'Keep both',
   'ui3.terminal.transfers.skip': 'Skip',
   'ui3.terminal.transfers.conflicts': 'name taken: {n}',
+  // Editor
+  'ui3.terminal.editor.toolbar': 'File {name}',
+  'ui3.terminal.editor.path': 'File path',
+  'ui3.terminal.editor.save': 'Save',
+  'ui3.terminal.editor.reload': 'Reload from disk',
+  'ui3.terminal.editor.wrap': 'Wrap lines',
+  'ui3.terminal.editor.status': 'File status',
+  'ui3.terminal.editor.cursor': 'Ln {line}, Col {col}',
+  'ui3.terminal.editor.saving': 'Saving…',
+  'ui3.terminal.editor.unsaved': 'Unsaved',
+  'ui3.terminal.editor.saved': 'Saved',
+  'ui3.terminal.editor.openFailed': 'Could not open the file',
+  'ui3.terminal.editor.terminalCd': 'To the terminal: run cd {dir}',
+  'ui3.terminal.editor.absolute': 'An absolute file path is needed: /folder/name',
 };

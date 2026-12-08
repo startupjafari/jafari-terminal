@@ -89,9 +89,7 @@ function Actions({ x }: { x: TransferInfo }) {
       {(x.state === 'failed' || x.state === 'cancelled') && (
         <IconButton
           label={
-            resumable(x)
-              ? `Продолжить ${name} с ${formatSize(x.resumedFrom)}`
-              : `Повторить ${name}`
+            resumable(x) ? `Продолжить ${name} с ${formatSize(x.resumedFrom)}` : `Повторить ${name}`
           }
           icon={resumable(x) ? <Play size={16} /> : <RotateCw size={16} />}
           onClick={() => run(() => api.transferRetry(x.id))}
@@ -254,9 +252,7 @@ export function TransferList({ browserId }: { browserId: string | undefined }) {
         </button>
         {active.length > 0 && <Badge variant="default">активно {active.length}</Badge>}
         {conflicts > 0 && (
-          <Badge variant="warning">
-            {t('ui3.terminal.transfers.conflicts', { n: conflicts })}
-          </Badge>
+          <Badge variant="warning">{t('ui3.terminal.transfers.conflicts', { n: conflicts })}</Badge>
         )}
         {open && (
           <>

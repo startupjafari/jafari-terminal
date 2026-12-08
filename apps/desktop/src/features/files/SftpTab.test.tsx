@@ -92,7 +92,9 @@ describe('SFTP tab', () => {
     await waitFor(() =>
       expect(screen.getByRole('textbox', { name: 'Путь: Сервер «web»' })).toHaveValue('/srv'),
     );
-    expect(screen.getByRole('textbox', { name: 'Путь: Локальный компьютер' })).toHaveValue('/home/me');
+    expect(screen.getByRole('textbox', { name: 'Путь: Локальный компьютер' })).toHaveValue(
+      '/home/me',
+    );
     expect(screen.getByRole('grid', { name: 'Файлы: Локальный компьютер' })).toBeInTheDocument();
     expect(core.calls.filter((c) => c.cmd === 'sftp_open')).toHaveLength(1);
   });

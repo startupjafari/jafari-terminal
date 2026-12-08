@@ -30,40 +30,75 @@ import { tags as t } from '@lezer/highlight';
 
 import type { EditorLanguage } from './languages';
 
+/**
+ * A token colour lifted towards the text colour: in the dark theme it gets
+ * lighter, in the light one darker — either way further from the background,
+ * so the hues of the palette read at 4.5:1 and more on both canvases.
+ */
+const ink = (token: string, share = 70) =>
+  `color-mix(in oklab, var(${token}) ${share}%, var(--foreground))`;
+
 /** Colours from the app's tokens: the editor follows the theme by itself. */
 const highlight = HighlightStyle.define([
-  { tag: [t.keyword, t.operatorKeyword, t.modifier], color: 'var(--primary)' },
-  { tag: [t.string, t.special(t.string), t.regexp], color: 'var(--success)' },
-  { tag: [t.number, t.bool, t.null, t.atom], color: 'var(--warning)' },
-  { tag: [t.comment, t.meta], color: 'var(--muted-foreground)', fontStyle: 'italic' },
-  { tag: [t.propertyName, t.attributeName, t.definition(t.propertyName)], color: 'var(--chart-4)' },
-  { tag: [t.tagName, t.typeName, t.className], color: 'var(--chart-2)' },
+  { tag: [t.keyword, t.operatorKeyword, t.modifier, t.controlKeyword], color: ink('--primary') },
+  { tag: [t.string, t.special(t.string), t.regexp, t.character], color: ink('--success') },
+  { tag: [t.number, t.bool, t.null, t.atom, t.unit], color: ink('--warning') },
+  {
+    tag: [t.comment, t.meta, t.lineComment, t.blockComment],
+    color: 'var(--subtle-foreground)',
+    fontStyle: 'italic',
+  },
+  { tag: [t.propertyName, t.attributeName, t.definition(t.propertyName)], color: ink('--chart-4') },
+  { tag: [t.tagName, t.typeName, t.className, t.namespace], color: ink('--chart-2') },
+  {
+    tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName],
+    color: ink('--chart-1', 60),
+  },
   { tag: [t.variableName, t.labelName], color: 'var(--foreground)' },
-  { tag: t.heading, fontWeight: '600' },
+  {
+    tag: [t.constant(t.variableName), t.standard(t.variableName), t.escape],
+    color: ink('--warning', 60),
+  },
+  { tag: [t.operator, t.punctuation, t.bracket], color: 'var(--muted-foreground)' },
+  { tag: [t.link, t.url], color: ink('--primary'), textDecoration: 'underline' },
+  { tag: t.heading, fontWeight: '600', color: ink('--primary') },
+  { tag: [t.emphasis], fontStyle: 'italic' },
+  { tag: [t.strong], fontWeight: '600' },
   { tag: t.invalid, color: 'var(--destructive)' },
 ]);
 
 const theme = EditorView.theme({
   '&': {
     height: '100%',
-    fontSize: '13px',
+    // The app's body size (13 px on macOS, 14 px elsewhere): follows density and zoom.
+    fontSize: 'var(--text-sm)',
     backgroundColor: 'var(--background)',
     color: 'var(--foreground)',
   },
-  '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.5' },
+  '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.55' },
+  '.cm-content': { padding: 'var(--s-1) 0' },
   '.cm-gutters': {
     backgroundColor: 'var(--card)',
-    color: 'var(--muted-foreground)',
+    color: 'var(--subtle-foreground)',
     borderRight: '1px solid var(--border)',
   },
-  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'var(--accent)' },
+  '.cm-activeLineGutter': { backgroundColor: 'var(--accent)', color: 'var(--foreground)' },
+  '.cm-activeLine': { backgroundColor: 'color-mix(in oklab, var(--accent) 60%, transparent)' },
   '&.cm-focused': { outline: 'none' },
-  '.cm-cursor': { borderLeftColor: 'var(--foreground)' },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--primary)', borderLeftWidth: '2px' },
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': {
     backgroundColor: 'color-mix(in oklab, var(--primary) 30%, transparent) !important',
   },
   '.cm-panels': { backgroundColor: 'var(--card)', color: 'var(--foreground)' },
+  '.cm-panels-top': { borderBottom: '1px solid var(--border)' },
   '.cm-searchMatch': { backgroundColor: 'color-mix(in oklab, var(--warning) 35%, transparent)' },
+  '.cm-searchMatch-selected': {
+    backgroundColor: 'color-mix(in oklab, var(--warning) 60%, transparent)',
+  },
+  '.cm-matchingBracket': {
+    backgroundColor: 'color-mix(in oklab, var(--primary) 22%, transparent)',
+    outline: '1px solid color-mix(in oklab, var(--primary) 50%, transparent)',
+  },
 });
 
 async function loadLanguage(lang: EditorLanguage): Promise<Extension> {
@@ -127,6 +162,7 @@ export default function CodeEditor({
   label,
   onChange,
   onSave,
+  onCursor,
   handleRef,
   // ── s7a: links ──
   jumpTo,
@@ -143,6 +179,8 @@ export default function CodeEditor({
   onChange: () => void;
   /** Ctrl+S / ⌘S inside the editor. */
   onSave: () => void;
+  /** The cursor moved: its line and column, 1-based (the status bar). */
+  onCursor?: (line: number, col: number) => void;
   handleRef: React.RefObject<CodeEditorHandle | null>;
   // ── s7a: links ──
   /** Put the cursor on this line (1-based) and scroll to it; `n` repeats it. */
@@ -152,9 +190,9 @@ export default function CodeEditor({
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const wrapSlot = useRef(new Compartment());
-  const latest = useRef({ onChange, onSave });
+  const latest = useRef({ onChange, onSave, onCursor });
   useLayoutEffect(() => {
-    latest.current = { onChange, onSave };
+    latest.current = { onChange, onSave, onCursor };
   });
 
   useEffect(() => {
@@ -200,6 +238,11 @@ export default function CodeEditor({
           ]),
           EditorView.updateListener.of((u) => {
             if (u.docChanged) latest.current.onChange();
+            if (u.docChanged || u.selectionSet) {
+              const head = u.state.selection.main.head;
+              const line = u.state.doc.lineAt(head);
+              latest.current.onCursor?.(line.number, head - line.from + 1);
+            }
           }),
         ],
       }),

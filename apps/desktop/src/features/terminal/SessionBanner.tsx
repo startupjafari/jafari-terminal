@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { KeyRound, Loader2, RotateCw, ShieldAlert, ShieldQuestion, Unplug } from 'lucide-react';
+import { KeyRound, RotateCw, ShieldAlert, ShieldQuestion, Unplug } from 'lucide-react';
 import type { ErrorPayload, SessionInfo } from '@jafari-terminal/shared-types';
 
-import { Button } from '../../components/Button';
+import { Button, Spinner } from '../../components/Button';
 import { Dialog, DialogActions } from '../../components/Dialog';
 import { Field, TextInput } from '../../components/Field';
 import { api, type Credentials } from '../../ipc/api';
@@ -68,7 +68,11 @@ export function SessionBanner({ session: info }: { session: SessionInfo }) {
     ? `jump host ${String(error?.details?.username)}@${String(error?.details?.host)}`
     : `${kind.username}@${kind.host}`;
 
-  let icon = <Loader2 size={16} className="animate-spin text-primary" />;
+  let icon = (
+    <span className="flex text-primary">
+      <Spinner />
+    </span>
+  );
   let text = '';
   let tone = 'border-border bg-card';
   let actions: React.ReactNode = null;
@@ -129,7 +133,7 @@ export function SessionBanner({ session: info }: { session: SessionInfo }) {
     <>
       <div
         role="status"
-        className={`flex min-h-(--bar-height) items-center gap-2 border-b px-3 py-1 text-sm ${tone}`}
+        className={`flex min-h-(--h-toolbar) items-center gap-2 border-b px-(--pad-x) py-1 text-body ${tone}`}
       >
         {icon}
         <span className="flex-1">{text}</span>

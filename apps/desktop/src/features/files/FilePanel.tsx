@@ -53,14 +53,7 @@ import {
 import { toast } from '../../stores/toasts';
 import { useEditor, type EditTarget } from './editor/store';
 import { ChmodDialog, NameDialog } from './FileDialogs';
-import {
-  childPath,
-  emptyHistory,
-  stepBack,
-  stepForward,
-  visit,
-  type PathHistory,
-} from './history';
+import { childPath, emptyHistory, stepBack, stepForward, visit, type PathHistory } from './history';
 import { SearchDialog } from './SearchDialog';
 import { formatMode, formatSize, formatTime } from './format';
 
@@ -205,9 +198,9 @@ export function FilePanel({
   const now = () => viewOf(useFiles.getState(), tabId)[side];
   const other: Side = side === 'local' ? 'remote' : 'local';
   const [pathDraft, setPathDraft] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<
-    'mkdir' | 'mkfile' | 'rename' | 'chmod' | 'search' | null
-  >(null);
+  const [dialog, setDialog] = useState<'mkdir' | 'mkfile' | 'rename' | 'chmod' | 'search' | null>(
+    null,
+  );
   const showHidden = useFiles((s) => s.showHidden);
   const browserId = useFiles((s) => viewOf(s, tabId).browser?.id ?? null);
   const [dropping, setDropping] = useState(false);
@@ -337,7 +330,13 @@ export function FilePanel({
         toast.error(t('ui3.terminal.files.exists', { name }));
         return;
       }
-      await api.filesWriteText(side, side === 'remote' ? browser : null, childPath(side, dir, name), '', null);
+      await api.filesWriteText(
+        side,
+        side === 'remote' ? browser : null,
+        childPath(side, dir, name),
+        '',
+        null,
+      );
       await files.refresh(tabId, side);
       const made = now().entries.find((x) => x.name === name);
       if (made) setPanel({ cursor: made.path, selected: [made.path] });
