@@ -277,6 +277,9 @@ export const COMMANDS = [
   'automation_cancel',
   'automation_runs',
   'automation_runs_clear',
+  'update_check',
+  'update_install',
+  'update_open_releases',
 ] as const;
 
 export type CommandName = (typeof COMMANDS)[number];

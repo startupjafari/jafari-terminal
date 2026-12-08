@@ -49,6 +49,8 @@ import { useSettings } from '../stores/settings';
 import { toast } from '../stores/toasts';
 import { useUi } from '../stores/ui';
 import { AboutDialog } from './About';
+import { UpdateDialog } from '../features/updates/UpdateDialog';
+import { startAutoUpdateCheck } from '../features/updates/store';
 import { runActionFrom } from './actions';
 import { CloseConfirm } from './CloseConfirm';
 import { cachedTheme } from './appearance';
@@ -84,6 +86,9 @@ export function App() {
 
   // Host metrics of the active tab for the status bar (features/metrics).
   useEffect(() => startMetricsPolling(), []);
+
+  // Application updates (ADR-0036): after start and once a day, if allowed.
+  useEffect(() => startAutoUpdateCheck(isPrimaryWindow), []);
 
   // The last tab closed: back to Домой (the terminals view would be empty).
   useEffect(
@@ -268,6 +273,7 @@ export function App() {
       <ConfirmOperationHost />
       <CloseConfirm />
       <AboutDialog />
+      <UpdateDialog />
       <ShortcutsDialog />
       <Toasts />
       <DebugGrid />

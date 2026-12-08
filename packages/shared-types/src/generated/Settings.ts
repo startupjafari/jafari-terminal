@@ -5,6 +5,7 @@ import type { SmartVizSettings } from "./SmartVizSettings";
 import type { TerminalSettings } from "./TerminalSettings";
 import type { Theme } from "./Theme";
 import type { UiDensity } from "./UiDensity";
+import type { UpdateSettings } from "./UpdateSettings";
 import type { WindowChrome } from "./WindowChrome";
 
 export type Settings = { theme: Theme, 
@@ -62,4 +63,8 @@ monitoring: MonitoringSettings,
  * command's result in its section. Settings saved before it existed get
  * the defaults (on, nothing muted).
  */
-smartViz: SmartVizSettings, };
+smartViz: SmartVizSettings, 
+/**
+ * Application updates (ADR-0036).
+ */
+updates: UpdateSettings, };

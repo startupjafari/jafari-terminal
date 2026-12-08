@@ -296,4 +296,7 @@ pub const COMMANDS: &[&str] = &[
     "automation_runs",
     "automation_runs_clear",
     // ── end s7c ──
+    "update_check",
+    "update_install",
+    "update_open_releases",
 ];

@@ -24,6 +24,7 @@ pub mod remote;
 pub mod session;
 pub mod sshconfig;
 pub mod tunnels;
+pub mod update;
 
 pub use crate::core::{AppInfo, Core, CoreOptions, ImportReport};
 pub use error::{CoreError, CoreResult, ErrorPayload};

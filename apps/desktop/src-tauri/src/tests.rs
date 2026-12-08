@@ -326,8 +326,13 @@ fn session_lifecycle_over_ipc() {
 
     let report = invoke(&w, "session_close", json!({"id": id})).unwrap();
     assert_eq!(report["confirmed"], true);
+    // Closed: `conflict` while the registry still holds the closed session
+    // (it is dropped a moment later), then `not_found`. Never a write.
     let err = invoke(&w, "session_write", json!({"id": id, "data": "x"})).unwrap_err();
-    assert_eq!(err["code"], "not_found");
+    assert!(
+        err["code"] == "not_found" || err["code"] == "conflict",
+        "{err}"
+    );
 
     use tauri::Manager;
     let core = app.state::<Arc<Core>>();
@@ -925,6 +930,10 @@ fn auxiliary_windows_have_their_own_minimal_capabilities() {
             // Every window follows the OS accent when the setting is on.
             "allow-system-accent",
             "allow-ui-log",
+            // «Обновления» (ADR-0036).
+            "allow-update-check",
+            "allow-update-install",
+            "allow-update-open-releases",
             "allow-vault-create",
             "allow-vault-lock",
             "allow-vault-unlock",
@@ -1396,4 +1405,44 @@ fn credentials_input_debug_hides_secrets() {
         "{text}"
     );
     assert!(text.contains("save_password: true"), "{text}");
+}
+
+/// The updater's section of tauri.conf.json (ADR-0036) loads as the plugin
+/// reads it — a mistake there stops the app at start — and keeps its guards:
+/// HTTPS only, the release feed, the signed version required (no downgrade
+/// to an older signed build through a crafted feed).
+#[test]
+fn updater_config_is_valid_and_strict() {
+    let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    let raw = conf["plugins"]["updater"].clone();
+    let c: tauri_plugin_updater::Config = serde_json::from_value(raw).unwrap();
+    assert_eq!(
+        c.endpoints.iter().map(|u| u.as_str()).collect::<Vec<_>>(),
+        ["https://github.com/startupjafari/jafari-terminal/releases/latest/download/latest.json"]
+    );
+    assert!(c.require_signed_version);
+    assert!(!c.allow_downgrades);
+    assert!(!c.dangerous_insecure_transport_protocol);
+    assert!(!c.dangerous_accept_invalid_certs && !c.dangerous_accept_invalid_hostnames);
+    // A minisign public key: «untrusted comment» line, then the key.
+    let pubkey = String::from_utf8(base64_decode(&c.pubkey).expect("pubkey is base64")).unwrap();
+    assert!(
+        pubkey.starts_with("untrusted comment: minisign public key"),
+        "{pubkey}"
+    );
+}
+
+fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::new();
+    let (mut buf, mut bits) = (0u32, 0);
+    for b in s.bytes().filter(|b| *b != b'=') {
+        buf = (buf << 6) | u32::try_from(A.iter().position(|c| *c == b)?).ok()?;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(u8::try_from((buf >> bits) & 0xff).ok()?);
+        }
+    }
+    Some(out)
 }

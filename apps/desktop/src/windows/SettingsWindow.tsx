@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { onPaneRequest, requestedPane } from '../app/auxWindows';
 import { isMac } from '../app/platform';
 import { Toasts } from '../components/Toasts';
+import { UpdateDialog } from '../features/updates/UpdateDialog';
 import {
   isSettingsPane,
   paneLabel,
@@ -157,6 +158,7 @@ export function SettingsWindow() {
         />
         <SettingsContent ref={content} pane={pane} settings={settings} target={target} />
       </div>
+      <UpdateDialog />
       <Toasts />
     </div>
   );

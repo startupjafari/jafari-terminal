@@ -3,6 +3,10 @@ name: Release build
 # Builds installers on all three OSes and keeps them as workflow artifacts.
 # It never publishes a GitHub release or uploads anywhere else: publishing is
 # a separate, manual decision (docs/release/RELEASE_CHECKLIST.md, ADR-0016).
+# With the repository secrets TAURI_SIGNING_PRIVATE_KEY and
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD the installers carry updater signatures,
+# and a full build ends with «Release files»: every asset of the GitHub
+# release, latest.json (the updater feed) included, in one artifact (ADR-0036).
 
 on:
   workflow_dispatch:
@@ -78,6 +82,9 @@ jobs:
         id: build
         if: (inputs.platforms == 'all' || inputs.platforms == matrix.key)
         shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: scripts/build-release.sh
 
       - name: SHA-256 checksums
@@ -86,7 +93,7 @@ jobs:
         run: |
           cd target/release/bundle
           find . -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \
-            -o -name '*.exe' -o -name '*.msi' -o -name '*.dmg' \) -print0 |
+            -o -name '*.exe' -o -name '*.msi' -o -name '*.dmg' \) ! -name 'linuxdeploy*' -print0 |
             xargs -0 sha256sum > SHA256SUMS-${{ runner.os }}.txt
           cat SHA256SUMS-${{ runner.os }}.txt
 
@@ -102,6 +109,36 @@ jobs:
             target/release/bundle/**/*.exe
             target/release/bundle/**/*.msi
             target/release/bundle/**/*.dmg
+            target/release/bundle/**/*.app.tar.gz
+            target/release/bundle/**/*.sig
             target/release/bundle/SHA256SUMS-*.txt
+            !target/release/bundle/**/linuxdeploy*
           if-no-files-found: error
           retention-days: 14
+
+  release-files:
+    name: Release files (latest.json)
+    needs: bundle
+    if: inputs.platforms == 'all'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+          pattern: jafari-terminal-*
+      - name: Assets and updater feed
+        id: assets
+        run: |
+          node scripts/updater-manifest.mjs artifacts release
+          echo "version=$(node scripts/version.mjs show)" >> "$GITHUB_OUTPUT"
+          ls -l release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jafari-terminal-release-v${{ steps.assets.outputs.version }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 30

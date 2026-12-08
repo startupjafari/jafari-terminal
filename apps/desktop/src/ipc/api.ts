@@ -45,6 +45,7 @@ import type {
   CopyReport,
   ChmodReport,
   TextFile,
+  UpdateCheck,
 } from '@jafari-terminal/shared-types';
 
 /** Secrets typed for one connection attempt: sent to the core, never returned. */
@@ -92,6 +93,11 @@ function channel(onFrame: (frame: ArrayBuffer) => void): Channel<ArrayBuffer> {
 
 export const api = {
   appInfo: () => call<AppInfo>('app_info'),
+
+  // Application updates (ADR-0036).
+  updateCheck: () => call<UpdateCheck>('update_check'),
+  updateInstall: () => call<null>('update_install'),
+  updateOpenReleases: () => call<null>('update_open_releases'),
 
   settingsGet: () => call<Settings>('settings_get'),
   settingsSave: (settings: Settings) => call<Settings>('settings_save', { settings }),

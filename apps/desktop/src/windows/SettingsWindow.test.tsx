@@ -41,6 +41,7 @@ const SETTINGS: Settings = {
   monitoring: { intervals: {}, thresholds: {} },
   // ── s7b ──
   smartViz: { enabled: true, muted: [] },
+  updates: { checkAutomatically: true, skippedVersion: '' },
   // ── end s7b ──
 };
 
@@ -143,6 +144,7 @@ describe('settings window', () => {
       'Общие',
       'Внешний вид',
       'Горячие клавиши',
+      'Обновления',
       'Терминал',
       'Мониторинг',
       'Безопасность',

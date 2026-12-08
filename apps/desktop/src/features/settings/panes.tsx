@@ -4,6 +4,7 @@ import { RUN_IN_BACKGROUND_LABEL, runInBackgroundHint } from '../../app/backgrou
 import { OS } from '../../app/platform';
 import type { SettingsPatch } from '../../stores/settings';
 import { MonitoringSettings } from '../server/perf/MonitoringSettings';
+import { UpdatesPane } from '../updates/UpdatesPane';
 import { AppearancePane } from './AppearancePane';
 import { HotkeysSection } from './HotkeysSection';
 import { KnownHostsSection } from './KnownHostsSection';
@@ -51,6 +52,8 @@ export function SettingsPane({ id, settings }: { id: SettingsPaneId; settings: S
           onChange={(keybindings) => apply({ keybindings })}
         />
       );
+    case 'updates':
+      return <UpdatesPane settings={settings} onChange={apply} />;
     case 'security':
       return <SecurityPane />;
     case 'monitoring':

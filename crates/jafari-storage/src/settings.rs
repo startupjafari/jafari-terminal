@@ -99,6 +99,31 @@ pub struct Settings {
     /// the defaults (on, nothing muted).
     pub smart_viz: SmartVizSettings,
     // ── end s7b ──
+    /// Application updates (ADR-0036).
+    pub updates: UpdateSettings,
+}
+
+/// Application updates (ADR-0036): the app asks the release feed whether a
+/// newer version exists; it downloads and installs only when the user says so.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct UpdateSettings {
+    /// Check at start and once a day while running. On by default, also for
+    /// settings saved before it existed; «Проверить сейчас» works either way.
+    pub check_automatically: bool,
+    /// A version the user chose to skip: not offered again by the automatic
+    /// check (a manual check still shows it). Empty = none.
+    pub skipped_version: String,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            check_automatically: true,
+            skipped_version: String::new(),
+        }
+    }
 }
 
 // ── s7d: monitoring intervals ──
@@ -229,6 +254,7 @@ impl Default for Settings {
             // ── s7b ──
             smart_viz: SmartVizSettings::default(),
             // ── end s7b ──
+            updates: UpdateSettings::default(),
         }
     }
 }
@@ -286,6 +312,17 @@ impl Default for TerminalSettings {
 
 impl Settings {
     pub fn validate(&self) -> StorageResult<()> {
+        let v = &self.updates.skipped_version;
+        if v.len() > 32
+            || !v
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || ".-+".contains(c))
+        {
+            return Err(StorageError::invalid(
+                "updates.skippedVersion",
+                "a version: at most 32 characters of [A-Za-z0-9.+-]",
+            ));
+        }
         if !UI_SCALE_PERCENT.contains(&self.ui_scale) {
             return Err(StorageError::invalid(
                 "uiScale",
@@ -882,6 +919,30 @@ mod tests {
         let loaded = s.load_settings().unwrap();
         assert_eq!(loaded.theme, Theme::Light);
         assert_eq!(loaded.ui_scale, 100);
+    }
+
+    #[test]
+    fn updates_default_on_round_trip_and_are_bounded() {
+        let s = Storage::open_in_memory().unwrap();
+        let u = s.load_settings().unwrap().updates;
+        assert!(u.check_automatically && u.skipped_version.is_empty());
+        let mut v = Settings::default();
+        v.updates.check_automatically = false;
+        v.updates.skipped_version = "1.0.1".into();
+        assert_eq!(s.save_settings(&v).unwrap().updates, v.updates);
+        for bad in ["1.0.1; rm", &"9".repeat(33), "1 2"] {
+            let mut v = Settings::default();
+            v.updates.skipped_version = bad.into();
+            assert!(s.save_settings(&v).is_err(), "{bad}");
+        }
+        // Settings saved before the field existed get the default (on).
+        s.conn()
+            .execute(
+                "UPDATE settings SET value = ?1 WHERE key = ?2",
+                params![r#"{"theme":"light"}"#, KEY],
+            )
+            .unwrap();
+        assert!(s.load_settings().unwrap().updates.check_automatically);
     }
 
     /// The defaults, for the Settings window's «Сбросить раздел»: written as a

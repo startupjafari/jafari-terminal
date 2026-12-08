@@ -41,6 +41,7 @@ pub use crate::commands_links::*;
 // ── s7c: automation (runbooks) ──
 pub use crate::commands_automation::*;
 // ── end s7c ──
+pub use crate::commands_update::*;
 
 #[tauri::command]
 pub async fn app_info(core: CoreState<'_>) -> CmdResult<AppInfo> {

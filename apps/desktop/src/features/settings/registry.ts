@@ -1,4 +1,5 @@
 import {
+  ArrowUpCircle,
   Gauge,
   Keyboard,
   Palette,
@@ -27,7 +28,14 @@ import { MONITORS } from '../server/perf/intervals';
  * every id here is on its pane.
  */
 export type SettingsPaneId =
-  'general' | 'appearance' | 'hotkeys' | 'terminal' | 'monitoring' | 'security' | 'logs';
+  | 'general'
+  | 'appearance'
+  | 'hotkeys'
+  | 'updates'
+  | 'terminal'
+  | 'monitoring'
+  | 'security'
+  | 'logs';
 
 /** Top-level settings a pane owns: what «Сбросить раздел» restores. */
 export type SettingsKey = keyof Settings;
@@ -77,6 +85,13 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         icon: Keyboard,
         description: 'Сочетания клавиш всех команд: поиск, переназначение, конфликты',
         keys: ['keybindings'],
+      },
+      {
+        id: 'updates',
+        label: 'Обновления',
+        icon: ArrowUpCircle,
+        description: 'Версия программы, проверка и установка новых версий',
+        keys: ['updates'],
       },
     ],
   },
@@ -193,6 +208,20 @@ const staticEntries = (): SettingEntry[] => [
     label: 'Системные уведомления',
     hint: 'Только пока окно не в фокусе: потеряно SSH-соединение, остановился туннель, закончилась долгая передача файлов или передача не удалась',
     keywords: 'notifications оповещения',
+  },
+  // Обновления
+  {
+    id: 'updatesCheck',
+    pane: 'updates',
+    label: 'Проверить обновления',
+    keywords: 'update версия новая upgrade релиз установить',
+  },
+  {
+    id: 'updatesAuto',
+    pane: 'updates',
+    label: 'Проверять обновления автоматически',
+    hint: 'При запуске и раз в сутки. Скачивается и ставится только по кнопке «Установить»',
+    keywords: 'update автообновление auto',
   },
   // Внешний вид
   {

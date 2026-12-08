@@ -51,6 +51,7 @@ export function defaultSettings(): Settings {
     monitoring: { intervals: {}, thresholds: {} },
     // ── s7b ──
     smartViz: { enabled: true, muted: [] },
+    updates: { checkAutomatically: true, skippedVersion: '' },
     // ── end s7b ──
   };
 }
@@ -417,6 +418,8 @@ export function createFakeCore(
         return fakeStorage();
       // ── end st3b ──
       // The title bar (chrome.rs): Windows/Linux switch live, as the core does there.
+      case 'update_check':
+        return { currentVersion: '1.0.0', available: null };
       case 'app_window_chrome':
         return { chrome: settings.windowChrome, live: true };
       case 'window_controls':

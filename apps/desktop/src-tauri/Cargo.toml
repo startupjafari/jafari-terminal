@@ -31,6 +31,9 @@ tauri-plugin-window-state = "2.4"
 tauri-plugin-single-instance = "2.4"
 tauri-plugin-dialog = "2.9"
 tauri-plugin-notification = "~2.4"
+tauri-plugin-updater = "2.14.1"
+tauri-plugin-opener = "2.7.3"
+time = { version = "0.3.55", features = ["formatting"] }
 
 [dev-dependencies]
 tauri = { version = "2.13", features = ["test"] }

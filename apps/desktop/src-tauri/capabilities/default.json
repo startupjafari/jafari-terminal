@@ -302,6 +302,9 @@
     "allow-automation-start",
     "allow-automation-cancel",
     "allow-automation-runs",
-    "allow-automation-runs-clear"
+    "allow-automation-runs-clear",
+    "allow-update-check",
+    "allow-update-install",
+    "allow-update-open-releases"
   ]
 }

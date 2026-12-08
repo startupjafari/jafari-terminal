@@ -35,5 +35,9 @@ export const SETTINGS_DEFAULTS: Settings = {
   "smartViz": {
     "enabled": true,
     "muted": []
+  },
+  "updates": {
+    "checkAutomatically": true,
+    "skippedVersion": ""
   }
 };

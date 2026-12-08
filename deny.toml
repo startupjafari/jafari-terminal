@@ -37,6 +37,9 @@ exceptions = [
     { allow = ["MPL-2.0"], crate = "dtoa-short" },
     { allow = ["MPL-2.0"], crate = "selectors" },
     { allow = ["MPL-2.0"], crate = "option-ext" },
+    # Mozilla's root certificates as data (permissive data licence), pulled in
+    # by the updater's HTTPS client (reqwest → rustls-platform-verifier, ADR-0036).
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
 ]
 
 [licenses.private]

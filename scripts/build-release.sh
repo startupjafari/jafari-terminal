@@ -6,7 +6,10 @@
 # 1. checks that every version number agrees (scripts/version.mjs check)
 # 2. builds the CLI and places it where Tauri expects a sidecar
 #    (binaries/jafari-<target-triple>[.exe]) — installers ship both binaries
-# 3. `tauri build` with tauri.release.conf.json merged over tauri.conf.json
+# 3. `tauri build` with tauri.release.conf.json merged over tauri.conf.json;
+#    with TAURI_SIGNING_PRIVATE_KEY (and _PASSWORD) set, also
+#    tauri.updater.conf.json: every installer gets its updater signature
+#    (`*.sig`, macOS also `.app.tar.gz`) for latest.json (ADR-0036)
 # Output: target/release/bundle/<format>/
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -17,6 +20,11 @@ cargo build --release --locked -p jafari-terminal-cli
 mkdir -p apps/desktop/src-tauri/binaries
 cp "target/release/jafari$EXT" "apps/desktop/src-tauri/binaries/jafari-$TRIPLE$EXT"
 ARGS=(--config src-tauri/tauri.release.conf.json)
+if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+  ARGS+=(--config src-tauri/tauri.updater.conf.json)
+else
+  echo "TAURI_SIGNING_PRIVATE_KEY not set: installers without updater signatures"
+fi
 if [ -n "${1:-}" ]; then ARGS+=(--bundles "$1"); else
   case "$TRIPLE" in
     *linux*) ARGS+=(--bundles deb,rpm,appimage) ;;
@@ -25,4 +33,4 @@ if [ -n "${1:-}" ]; then ARGS+=(--bundles "$1"); else
   esac
 fi
 pnpm --filter @jafari-terminal/desktop tauri build "${ARGS[@]}"
-echo "Installers:"; find target/release/bundle -maxdepth 2 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.exe' -o -name '*.msi' -o -name '*.dmg' \) -print
+echo "Installers:"; find target/release/bundle -maxdepth 2 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.sig' \) -print
