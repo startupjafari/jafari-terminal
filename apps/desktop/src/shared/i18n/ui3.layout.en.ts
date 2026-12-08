@@ -18,4 +18,8 @@ export const ui3LayoutEn: Record<keyof typeof ui3LayoutRu, string> = {
   'ui3.layout.nav.hide': 'Hide from the bar',
   'ui3.layout.nav.pinned': 'Pinned to the bar',
   'ui3.layout.nav.pinLabel': 'Pin',
+  'ui3.layout.section.crashed': 'The «{name}» section ran into an error',
+  'ui3.layout.section.crashedHint':
+    'The terminal, the connection and the other sections keep working. Details are in the app log.',
+  'ui3.layout.section.reopen': 'Reopen the section',
 };

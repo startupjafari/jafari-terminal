@@ -44,6 +44,7 @@ import {
   useSectionPrefs,
   type SectionDef,
 } from './sections';
+import { SectionBoundary } from './SectionBoundary';
 
 /**
  * The SSH session a terminal tab works with: its focused pane's, when that
@@ -170,9 +171,11 @@ function SectionHost({
   }
   const View = def.View!;
   return (
-    <Suspense fallback={<Skeleton fill className="m-4" />}>
-      <View sessionId={server.id} tabId={tabId} compact={compact} />
-    </Suspense>
+    <SectionBoundary name={t(def.label)}>
+      <Suspense fallback={<Skeleton fill className="m-4" />}>
+        <View sessionId={server.id} tabId={tabId} compact={compact} />
+      </Suspense>
+    </SectionBoundary>
   );
 }
 

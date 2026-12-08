@@ -17,4 +17,8 @@ export const ui3LayoutRu = {
   'ui3.layout.nav.hide': 'Скрыть с панели',
   'ui3.layout.nav.pinned': 'Закреплён на панели',
   'ui3.layout.nav.pinLabel': 'Закрепить',
+  'ui3.layout.section.crashed': 'Раздел «{name}» столкнулся с ошибкой',
+  'ui3.layout.section.crashedHint':
+    'Терминал, подключение и другие разделы продолжают работать. Подробности записаны в журнал приложения.',
+  'ui3.layout.section.reopen': 'Открыть раздел заново',
 } as const;
