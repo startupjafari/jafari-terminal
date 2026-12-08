@@ -3,7 +3,8 @@ import type { MetricsSample, ServerInventory } from '@jafari-terminal/shared-typ
 
 import { describeError } from '../../ipc/errors';
 import { serverApi } from '../../ipc/server';
-import { useMetrics } from '../metrics/store';
+import type { Sample } from '../metrics/parse';
+import { attachFeed, ingestSample, setFeedFailed, useMetrics } from '../metrics/store';
 // ── s7d ──
 import { monitorIntervalMs } from './perf/intervals';
 import { startPoller } from './perf/poller';
@@ -35,6 +36,8 @@ export interface Point {
   mem: number | null;
   swap: number | null;
   load1: number | null;
+  load5: number | null;
+  load15: number | null;
   /** Bytes per second over all whole disks. */
   read: number | null;
   write: number | null;
@@ -90,6 +93,8 @@ export function toPoint(cur: MetricsSample, prev: MetricsSample | null): Point {
     mem: mem ? pct(mem.total - mem.available, mem.total) : null,
     swap: mem && mem.swapTotal > 0 ? pct(mem.swapTotal - mem.swapFree, mem.swapTotal) : null,
     load1: cur.load?.[0] ?? null,
+    load5: cur.load?.[1] ?? null,
+    load15: cur.load?.[2] ?? null,
     read: rate((s) => sum(disks(s, diskNames), (d) => d.readBytes)),
     write: rate((s) => sum(disks(s, diskNames), (d) => d.writtenBytes)),
     rx: rate((s) => sum(nets(s, netNames), (n) => n.rx)),
@@ -127,9 +132,12 @@ export function monitorOf(s: { bySession: Record<string, ServerMonitor> }, id: s
 
 interface MonitorState {
   bySession: Record<string, ServerMonitor>;
-  /** One poll of the counters. */
-  poll: (sessionId: string) => Promise<void>;
-  pollInventory: (sessionId: string) => Promise<void>;
+  /**
+   * One poll of the counters; returns the new point (null: failed, or the
+   * answer came after `current()` turned false — a stopped poll keeps nothing).
+   */
+  poll: (sessionId: string, current?: () => boolean) => Promise<Point | null>;
+  pollInventory: (sessionId: string, current?: () => boolean) => Promise<void>;
   forget: (sessionId: string) => void;
 }
 
@@ -147,6 +155,8 @@ export function seedFrom(sessionId: string): Point[] {
     mem: s.mem,
     swap: null,
     load1: s.load1,
+    load5: s.load5,
+    load15: s.load15,
     read: null,
     write: null,
     rx: s.rx,
@@ -159,24 +169,28 @@ export const useMonitor = create<MonitorState>((set, get) => {
     set((s) => ({ bySession: { ...s.bySession, [id]: f(monitorOf(s, id)) } }));
   return {
     bySession: {},
-    poll: async (sessionId) => {
+    poll: async (sessionId, current = () => true) => {
       try {
         const sample = await serverApi.metrics(sessionId);
+        if (!current()) return null;
+        let point: Point | null = null;
         patch(sessionId, (m) => {
           const base = m.points.length ? m.points : seedFrom(sessionId);
-          const point = toPoint(sample, m.last);
+          point = toPoint(sample, m.last);
           return { ...m, last: sample, points: trim([...base, point]), error: null };
         });
+        return point;
       } catch (e) {
-        patch(sessionId, (m) => ({ ...m, error: describeError(e) }));
+        if (current()) patch(sessionId, (m) => ({ ...m, error: describeError(e) }));
+        return null;
       }
     },
-    pollInventory: async (sessionId) => {
+    pollInventory: async (sessionId, current = () => true) => {
       try {
         const inventory = await serverApi.inventory(sessionId);
-        patch(sessionId, (m) => ({ ...m, inventory, inventoryError: null }));
+        if (current()) patch(sessionId, (m) => ({ ...m, inventory, inventoryError: null }));
       } catch (e) {
-        patch(sessionId, (m) => ({ ...m, inventoryError: describeError(e) }));
+        if (current()) patch(sessionId, (m) => ({ ...m, inventoryError: describeError(e) }));
       }
     },
     forget: (sessionId) => {
@@ -190,32 +204,99 @@ export const useMonitor = create<MonitorState>((set, get) => {
   };
 });
 
+// ── ui3-monitoring: the status bar's sample from the Overview's poll ──
+/**
+ * The status bar's sample (features/metrics) from one Overview poll: the
+ * same host, the same moment. The root file system comes from the
+ * inventory (polled more rarely) and only while that is recent; otherwise
+ * it is unknown («—»), never an old number shown as now.
+ */
+export function statusSample(
+  sample: MetricsSample,
+  point: Point,
+  inventory: ServerInventory | null,
+  maxInventoryAgeMs: number,
+): Sample {
+  const root =
+    inventory && sample.at - inventory.at <= maxInventoryAgeMs
+      ? (inventory.mounts.find((m) => m.mount === '/') ?? null)
+      : null;
+  const mem = sample.mem;
+  return {
+    at: sample.at,
+    cpu: point.cpu,
+    mem: point.mem,
+    memUsed: mem ? mem.total - mem.available : null,
+    memTotal: mem ? mem.total : null,
+    disk: root ? root.pct : null,
+    diskUsed: root ? root.used : null,
+    diskSize: root ? root.size : null,
+    load1: sample.load?.[0] ?? null,
+    load5: sample.load?.[1] ?? null,
+    load15: sample.load?.[2] ?? null,
+    rx: point.rx,
+    tx: point.tx,
+    uptime: sample.uptimeSecs,
+  };
+}
+
+/**
+ * How often the Overview polls: its own interval, or the status bar's when
+ * that is shorter and the status bar shows this session — the status bar
+ * then reads these polls instead of probing on its own (one collection).
+ */
+export function sharedInterval(sessionId: string, overviewMs: number): number {
+  return useMetrics.getState().target === sessionId
+    ? Math.min(overviewMs, monitorIntervalMs('statusBar'))
+    : overviewMs;
+}
+// ── end ui3-monitoring ──
+
 // ── s7d: on the shared scheduler ──
 /**
  * Polls while mounted (the Overview is shown) and someone can see it: the
- * counters every `interval` ms, the inventory at its own (slower) interval
- * from Settings. One request of each at a time; nothing — not even a
- * timer — while the window is hidden or another view is in front.
+ * counters every `interval` ms (or the status bar's, if shorter — see
+ * `sharedInterval`), the inventory at its own (slower) interval from
+ * Settings. One request of each at a time; nothing — not even a timer —
+ * while the window is hidden or another view is in front. An answer that
+ * lands after `stop()` is dropped. While polling, the status bar takes its
+ * numbers from here (`attachFeed`) instead of probing the host again.
  */
 export function startPolling(sessionId: string, interval: number): () => void {
   /** Answers since start: the first gives no rates, so the second comes soon. */
   let samples = 0;
+  let stopped = false;
+  const current = () => !stopped;
+  const detach = attachFeed(sessionId);
   const counters = startPoller({
     key: 'overview',
-    interval: () => (samples === 1 ? BASELINE_MS : interval),
+    interval: () => (samples === 1 ? BASELINE_MS : sharedInterval(sessionId, interval)),
     run: async () => {
-      await useMonitor.getState().poll(sessionId);
-      if (monitorOf(useMonitor.getState(), sessionId).last) samples += 1;
+      const point = await useMonitor.getState().poll(sessionId, current);
+      if (stopped) return;
+      const m = monitorOf(useMonitor.getState(), sessionId);
+      if (!point || !m.last) {
+        setFeedFailed(sessionId, true);
+        return;
+      }
+      samples += 1;
+      setFeedFailed(sessionId, false);
+      ingestSample(
+        sessionId,
+        statusSample(m.last, point, m.inventory, 2 * monitorIntervalMs('inventory')),
+      );
     },
   });
   const inventory = startPoller({
     key: 'inventory',
     interval: () => monitorIntervalMs('inventory'),
-    run: () => useMonitor.getState().pollInventory(sessionId),
+    run: () => useMonitor.getState().pollInventory(sessionId, current),
   });
   return () => {
+    stopped = true;
     counters.stop();
     inventory.stop();
+    detach();
   };
 }
 // ── end s7d ──
