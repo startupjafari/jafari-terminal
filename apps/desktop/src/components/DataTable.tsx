@@ -770,8 +770,9 @@ export function DataTable<T>({
       onScroll={(e) => setFirstRow(Math.floor(e.currentTarget.scrollTop / rh))}
       className={cn(
         'group/grid relative min-h-0 overflow-auto text-body outline-none',
-        // Surface under pinned cells (override on a card: `[--dt-bg:var(--card)]`).
-        '[--dt-bg:var(--background)] [--dt-tint:transparent]',
+        // Surface under pinned cells: `--dt-bg`, inherited (a `Panel` sets the card's) or
+        // the window's background when nothing above sets it.
+        '[--dt-tint:transparent]',
         // An empty grid has no cursor row to show focus on: the ring goes round the grid.
         'data-[empty]:focus-visible:ring-2 data-[empty]:focus-visible:ring-ring data-[empty]:focus-visible:ring-inset',
         resizing && 'cursor-col-resize',
@@ -855,7 +856,7 @@ export function DataTable<T>({
       </div>
       {error && order.length > 0 && (
         <div
-          className="sticky left-0 z-[5] border-b border-border bg-(--dt-bg) px-2 py-1"
+          className="sticky left-0 z-[5] border-b border-border bg-[var(--dt-bg,var(--background))] px-2 py-1"
           style={{ top: headerHeight }}
         >
           <ErrorState
@@ -985,7 +986,7 @@ export function DataTable<T>({
                       className={cn(
                         'flex min-w-0 items-center overflow-hidden px-2',
                         c.pinned &&
-                          'bg-[linear-gradient(var(--dt-tint),var(--dt-tint)),linear-gradient(var(--dt-bg),var(--dt-bg))]',
+                          'bg-[linear-gradient(var(--dt-tint),var(--dt-tint)),linear-gradient(var(--dt-bg,var(--background)),var(--dt-bg,var(--background)))]',
                         edge(ci, shown.length),
                         c.className,
                       )}
