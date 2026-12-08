@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { CircleSlash, RefreshCw } from 'lucide-react';
 import type { DockerActionResult } from '@jafari-terminal/shared-types';
 
-import { Button } from '../../../components/Button';
 import { Dialog, DialogActions } from '../../../components/Dialog';
 import { Field, TextInput } from '../../../components/Field';
 import { describeError, toIpcError } from '../../../ipc/errors';
 import { t, type MessageKey } from '../../../shared/i18n';
-import { EmptyState } from '../../../shared/ui/empty-state';
+import { cn } from '../../../shared/lib/utils';
+import { ErrorState } from '../../../shared/ui/error-state';
 import { useSessions } from '../../../stores/sessions';
 import { toast } from '../../../stores/toasts';
 import { runConfirmed } from '../ConfirmOperation';
@@ -80,14 +79,17 @@ export function useLoad<T>(sessionId: string, key: string, fn: () => Promise<T>)
 
 /**
  * Runs a Docker action through the engine's confirmation (ТЗ §26) and says
- * how it went. Resolves true when it ran and succeeded.
+ * how it went. `notes` — the consequences in words, shown in the confirmation
+ * next to the server and the exact command. Resolves true when it ran and
+ * succeeded.
  */
 export async function runAction(
   run: (confirmed: boolean) => Promise<DockerActionResult>,
   done: string,
+  notes?: readonly string[],
 ): Promise<boolean> {
   try {
-    const r = await runConfirmed(run);
+    const r = await runConfirmed(run, notes);
     if (!r) return false;
     if (!r.ok) {
       const last = r.output.trim().split('\n').slice(-3).join('\n');
@@ -115,21 +117,88 @@ export function LoadError({
   const code = toIpcError(error).code;
   const permission = code === 'docker.permission_denied' || code === 'remote.permission_denied';
   return (
-    <EmptyState
-      className="m-4"
-      icon={<CircleSlash size={24} />}
+    <ErrorState
       title={t('docker.loadFailed')}
-      description={describeServerError(error)}
-      action={
-        <div className="flex flex-wrap justify-center gap-2">
-          {permission && <SudoPicker sessionId={sessionId} />}
-          <Button icon={<RefreshCw size={16} />} onClick={onRetry}>
-            {t('caps.retry')}
-          </Button>
-        </div>
-      }
+      message={describeServerError(error)}
+      onRetry={onRetry}
+      retryLabel={t('caps.retry')}
+      actions={permission ? <SudoPicker sessionId={sessionId} /> : undefined}
     />
   );
+}
+
+/** One «label: value» line of a details panel; a missing value reads «—». */
+export function Fact({
+  label,
+  children,
+  mono,
+}: {
+  label: string;
+  children: ReactNode;
+  mono?: boolean;
+}) {
+  const empty = children === null || children === undefined || children === '';
+  return (
+    <>
+      <dt className="text-caption text-muted-foreground">{label}</dt>
+      <dd
+        data-selectable=""
+        className={cn(
+          'min-w-0 text-body break-words',
+          mono && 'font-mono text-mono',
+          empty && 'text-subtle-foreground',
+        )}
+      >
+        {empty ? '—' : children}
+      </dd>
+    </>
+  );
+}
+
+/** The facts grid of a details panel: labels left, values right. */
+export function Facts({ children }: { children: ReactNode }) {
+  return (
+    <dl className="grid grid-cols-[minmax(6rem,auto)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5">
+      {children}
+    </dl>
+  );
+}
+
+/**
+ * The details side panel of a tab (a container, a volume, a network): a title
+ * row with actions, then scrolling facts. Lives in a `SplitPane`.
+ */
+export function DetailsPanel({
+  title,
+  status,
+  actions,
+  children,
+}: {
+  title: ReactNode;
+  status?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <aside
+      aria-label={typeof title === 'string' ? title : undefined}
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-card"
+    >
+      <div className="flex h-(--h-toolbar) shrink-0 items-center gap-2 border-b border-border px-(--pad-x)">
+        <h3 className="min-w-0 flex-1 truncate text-label">{title}</h3>
+        {actions}
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
+        {status}
+        {children}
+      </div>
+    </aside>
+  );
+}
+
+/** A small heading inside a details panel. */
+export function DetailsHeading({ children }: { children: ReactNode }) {
+  return <h4 className="text-caption font-medium text-muted-foreground">{children}</h4>;
 }
 
 /** As whom the module runs its commands: the connection's one sudo choice (ADR-0034). */
@@ -156,13 +225,13 @@ export function TextDialog({
   return (
     <Dialog open width={900} title={title} description={description} onClose={onClose}>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-body text-destructive">
           {describeServerError(error)}
         </p>
       ) : (
         <pre
           aria-busy={loading}
-          className="max-h-[65vh] min-h-32 overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre"
+          className="max-h-[65vh] min-h-32 overflow-auto rounded-md bg-muted p-3 font-mono text-mono whitespace-pre"
         >
           {loading && text === undefined ? t('live.loading') : text}
         </pre>
@@ -265,4 +334,37 @@ export async function copyText(text: string) {
   } catch (e) {
     toast.error(describeError(e));
   }
+}
+
+/** A view toggle of a Docker tab (group, details panel) remembered across restarts. */
+export function useViewFlag(id: string, initial: boolean): [boolean, (v: boolean) => void] {
+  const key = `jafari-terminal.docker.${id}`;
+  const [value, setValue] = useState(() => {
+    try {
+      const v = localStorage.getItem(key);
+      return v === null ? initial : v === '1';
+    } catch {
+      return initial;
+    }
+  });
+  const set = useCallback(
+    (v: boolean) => {
+      setValue(v);
+      try {
+        localStorage.setItem(key, v ? '1' : '0');
+      } catch {
+        // Storage full or off: the toggle still works for this session.
+      }
+    },
+    [key],
+  );
+  return [value, set];
+}
+
+/** «a, b, c и ещё 4» for a confirmation (names, not ids). */
+export function nameList(names: readonly string[], max = 5): string {
+  const shown = names.slice(0, max).join(', ');
+  return names.length > max
+    ? `${shown} ${t('ui3.docker.andMore', { n: names.length - max })}`
+    : shown;
 }

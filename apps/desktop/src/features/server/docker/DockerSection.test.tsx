@@ -182,7 +182,12 @@ describe('DockerSection', () => {
     expect(await within(grid).findByText('13%')).toBeInTheDocument();
     expect(within(grid).getByText('healthy')).toBeInTheDocument();
     expect(within(grid).getByText('shop / web')).toBeInTheDocument();
-    expect(screen.getByText(/Docker 27\.3\.1 · контейнеры: 1 из 2/)).toBeInTheDocument();
+    // A container without a load sample reads «—», never «0%».
+    expect(within(grid).queryByText('0%')).toBeNull();
+    expect(screen.getByText(/Docker 27\.3\.1 · запущено 1 из 2/)).toBeInTheDocument();
+    // The privilege mode is said plainly, never as «safe».
+    const badge = screen.getByLabelText(/Режим прав Docker: без sudo/);
+    expect(badge.getAttribute('aria-label')).toMatch(/равносилен правам root/);
     // Stats are sampled for the running container only while the list is shown.
     expect(calls.some((c) => c.cmd === 'docker_stats')).toBe(true);
   });
@@ -193,15 +198,18 @@ describe('DockerSection', () => {
       if (cmd !== 'docker_container_action') return undefined;
       stopCalls += 1;
       expect(a.action).toEqual({ type: 'stop' });
-      expect(a.ids).toEqual(['a'.repeat(64)]);
-      if (!a.confirmed) throw refusal(`docker stop ${'a'.repeat(64)}`);
+      // By name: the confirmation names the container.
+      expect(a.ids).toEqual(['web']);
+      if (!a.confirmed) throw refusal('docker stop web');
       return { ok: true, exitCode: 0, output: 'aaaa', truncated: false };
     });
     setup();
     const grid = await screen.findByRole('grid', { name: 'Контейнеры' });
     fireEvent.click(await within(grid).findByText('web'));
     fireEvent.click(screen.getByRole('button', { name: 'Остановить' }));
-    expect(await screen.findByText(`docker stop ${'a'.repeat(64)}`)).toBeInTheDocument();
+    expect(await screen.findByText('docker stop web')).toBeInTheDocument();
+    // The consequence is spelled out next to the server and the command.
+    expect(screen.getByText(/Контейнеры web получат SIGTERM/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Выполнить' }));
     await waitFor(() => expect(stopCalls).toBe(2));
     // The list is read again after the action.
@@ -268,10 +276,59 @@ describe('DockerSection', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Проанализировать' }));
     const images = await screen.findByRole('region', { name: 'Образы без тегов (dangling)' });
     expect(within(images).getByText('<none>:<none>')).toBeInTheDocument();
-    expect(within(images).getByText(/640MB \(53%\)/)).toBeInTheDocument();
+    expect(images.dataset.risk).toBe('low');
+    // Docker's estimate is shown as an estimate, on the group it belongs to.
+    const all = screen.getByRole('region', { name: 'Все неиспользуемые образы' });
+    expect(within(all).getByText(/≈ 640MB \(53%\) \(оценка Docker\)/)).toBeInTheDocument();
+    expect(all.dataset.risk).toBe('medium');
+    expect(screen.getByRole('region', { name: 'Неиспользуемые тома' }).dataset.risk).toBe('high');
     const networks = screen.getByRole('region', { name: 'Неиспользуемые сети' });
     expect(within(networks).getByRole('button', { name: 'Очистить' })).toBeDisabled();
+    const before = calls.filter((c) => c.cmd === 'docker_cleanup_plan').length;
     fireEvent.click(within(images).getByRole('button', { name: 'Очистить' }));
     await waitFor(() => expect(calls.some((c) => c.cmd === 'docker_prune')).toBe(true));
+    // The plan was read again right before the prune.
+    const prune = calls.findIndex((c) => c.cmd === 'docker_prune');
+    expect(calls.slice(0, prune).filter((c) => c.cmd === 'docker_cleanup_plan').length).toBe(
+      before + 1,
+    );
+  });
+
+  it('cleanup refuses to prune when the list changed since the analysis', async () => {
+    const base: DockerCleanupPlan = {
+      stoppedContainers: [{ id: 'b', name: 'migrate', size: '0B', note: 'Exited (0)' }],
+      danglingImages: [],
+      unusedImages: [],
+      unusedNetworks: [],
+      unusedVolumes: [],
+      disk: [],
+    };
+    let reads = 0;
+    mock((cmd) => {
+      if (cmd === 'docker_cleanup_plan') {
+        reads += 1;
+        // Another container stopped after the analysis.
+        return reads === 1
+          ? base
+          : {
+              ...base,
+              stoppedContainers: [
+                ...base.stoppedContainers,
+                { id: 'c', name: 'worker', size: '0B', note: 'Exited (1)' },
+              ],
+            };
+      }
+      if (cmd === 'docker_prune') throw new Error('must not prune');
+      return undefined;
+    });
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: /Очистка/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Проанализировать' }));
+    const group = await screen.findByRole('region', { name: 'Остановленные контейнеры' });
+    expect(within(group).queryByText('worker')).toBeNull();
+    fireEvent.click(within(group).getByRole('button', { name: 'Очистить' }));
+    // The new list is shown and nothing was pruned.
+    expect(await within(group).findByText('worker')).toBeInTheDocument();
+    expect(calls.some((c) => c.cmd === 'docker_prune')).toBe(false);
   });
 });
