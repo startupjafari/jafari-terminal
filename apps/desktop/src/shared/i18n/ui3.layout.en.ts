@@ -1,0 +1,9 @@
+// UI refactor v3, Layout agent (spec §5–§9): window shell, sidebar, tabs,
+// connection navigation, status bar. Spread into en.ts as one block.
+
+import type { ui3LayoutRu } from './ui3.layout.ru';
+
+export const ui3LayoutEn: Record<keyof typeof ui3LayoutRu, string> = {
+  'ui3.layout.sidebar.search': 'Search',
+  'ui3.layout.sidebar.searchLabel': 'Search servers, groups and tunnels',
+};

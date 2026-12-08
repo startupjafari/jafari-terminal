@@ -64,15 +64,15 @@ describe('AppShell', () => {
 
     const edge = within(sidebar).getByRole('separator', { name: 'Ширина боковой панели' });
     expect(edge).toHaveAttribute('aria-valuenow', '240');
-    expect(edge).toHaveAttribute('aria-valuemin', '220');
-    expect(edge).toHaveAttribute('aria-valuemax', '320');
+    expect(edge).toHaveAttribute('aria-valuemin', '200');
+    expect(edge).toHaveAttribute('aria-valuemax', '360');
     fireEvent.keyDown(edge, { key: 'ArrowRight' });
     expect(sidebar).toHaveStyle({ width: '256px' });
     expect(localStorage.getItem('jafari-terminal.sidebar.width')).toBe('256');
     fireEvent.keyDown(edge, { key: 'Home' });
-    expect(edge).toHaveAttribute('aria-valuenow', '220');
+    expect(edge).toHaveAttribute('aria-valuenow', '200');
     fireEvent.keyDown(edge, { key: 'End' });
-    expect(edge).toHaveAttribute('aria-valuenow', '320');
+    expect(edge).toHaveAttribute('aria-valuenow', '360');
     fireEvent.doubleClick(edge);
     expect(sidebar).toHaveStyle({ width: '240px' });
     expect(localStorage.getItem('jafari-terminal.sidebar.width')).toBe('240');
@@ -98,7 +98,7 @@ describe('AppShell', () => {
     localStorage.setItem('jafari-terminal.sidebar.width', '400');
     shell();
     expect(screen.getByRole('complementary', { name: 'Боковая панель' })).toHaveStyle({
-      width: '320px',
+      width: '360px',
     });
   });
 
@@ -113,8 +113,8 @@ describe('AppShell', () => {
     const tablist = within(column).getByRole('tablist');
     expect(main.contains(tablist)).toBe(false);
     expect(tablist.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Lines across the window: header ↔ tab row (--h-lg), footer ↔ status bar (--h-status).
-    expect(slot(container, 'sidebar-header')!.className).toContain('h-(--h-lg)');
+    // Lines across the window: header ↔ tab row (--h-header), footer ↔ status bar (--h-status).
+    expect(slot(container, 'sidebar-header')!.className).toContain('h-(--h-header)');
     const footer = slot(container, 'sidebar-footer')!;
     expect(footer.className).toContain('h-(--h-status)');
     // Its own: Настройки and the version at the bottom of the sidebar, no
@@ -153,7 +153,7 @@ describe('AppShell with the integrated title bar (ADR-0019)', () => {
     ).toEqual(['Свернуть боковую панель']);
     const bar = slot(container, 'title-bar')!;
     expect(bar.parentElement).toBe(slot(container, 'main-column'));
-    expect(bar.style.height).toBe('var(--h-lg)');
+    expect(bar.style.height).toBe('var(--h-header)');
     expect(bar.nextElementSibling).toBe(screen.getByRole('main'));
     expect(within(bar).getByRole('tablist')).toBeInTheDocument();
     // One tab row.
@@ -193,8 +193,8 @@ describe('AppShell with the integrated title bar (ADR-0019)', () => {
     ).toHaveLength(1);
     const sidebar = screen.getByRole('complementary', { name: 'Боковая панель' });
     const edge = within(sidebar).getByRole('separator', { name: 'Ширина боковой панели' });
-    expect(edge).toHaveAttribute('aria-valuemin', '256');
-    expect(sidebar).toHaveStyle({ width: '256px' });
+    expect(edge).toHaveAttribute('aria-valuemin', '236');
+    expect(sidebar).toHaveStyle({ width: '240px' });
     expect(
       within(slot(container, 'title-bar')!)
         .getByRole('group', { name: 'Кнопки окна' })

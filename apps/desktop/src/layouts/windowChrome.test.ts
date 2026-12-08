@@ -113,9 +113,9 @@ describe('title bar plan', () => {
     expect(cornerButtonsWidth(plan('linux', { controls: LEFT }).corner)).toBe(3 * 32 + 4);
   });
 
-  it('the row is 40 px on every OS (macOS: the lights are centred on it)', () => {
-    expect(titleBarHeight()).toBe('var(--h-lg)');
-    expect(MAC_TITLE_BAR_HEIGHT).toBe(40);
+  it('the row is 44 px on every OS (macOS: the lights are centred on it)', () => {
+    expect(titleBarHeight()).toBe('var(--h-header)');
+    expect(MAC_TITLE_BAR_HEIGHT).toBe(44);
   });
 });
 

@@ -159,22 +159,25 @@ export interface SidebarChrome {
 
 /**
  * The window's sidebar: a source list of objects (Apple HIG «Sidebars»),
- * always shown. Header (`--h-lg`, in line with the tab row): the logo, the
- * name and the «≡» menu on Windows/Linux (macOS keeps the menus in its menu
- * bar); with the integrated title bar it starts with the window's corner and
- * drags the window. Then a filter for servers and tunnels (Ctrl+K / ⌘K focuses
- * it), the tree (the only part that scrolls) and the footer pinned at the
+ * always shown. Header (`--h-header`, in line with the tab row): the logo,
+ * the name, the collapse button and the «≡» menu on Windows/Linux (macOS keeps
+ * the menus in its menu bar); with the integrated title bar it starts with
+ * the window's corner and drags the window. Then a search over servers,
+ * groups and tunnels (Ctrl+K / ⌘K focuses it), the tree (Терминалы, Все
+ * серверы, Автоматизация, then Избранное, Группы, Туннели, Недавние — the only
+ * part that scrolls) and the footer pinned at the
  * bottom (`SidebarFooter`: Настройки and the version, `--h-status`, in line
  * with the connection's status bar). A click opens what a row stands for (a group
  * lists its servers, Туннели the tunnels…); a server is only selected — the
  * inspector shows it when the servers view is open — and connects on Enter
  * or a double click. Folders and sections stay open or closed between runs.
  *
- * The header fits at the narrowest width (220 px) without truncating the
- * name — macOS, with the traffic lights and no «≡»: 68 (lights) + 12 + 16
- * (logo) + 8 + ~96 (name, 14 px semibold) + 12 = ~212 px; Windows/Linux:
- * 12 + 16 + 8 + ~96 + 8 + 32 («≡») + 12 = ~184 px. Window buttons a Linux
- * desktop puts on the left widen the sidebar's minimum (`cornerButtonsWidth`).
+ * The header fits at the narrowest width (200 px) on Windows/Linux: 12 + 16
+ * (logo) + 8 + ~96 (name, 14 px semibold) + 4 + 28 (collapse) + 4 + 28 («≡»)
+ * + 12 = ~208 px, the name giving way by a few px at worst; on macOS the
+ * traffic lights take 68 px and the name truncates (its tooltip keeps it).
+ * Window buttons a Linux desktop puts on the left widen the sidebar's minimum
+ * (`cornerButtonsWidth`).
  */
 export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
   const profiles = useProfiles((s) => s.profiles);
@@ -452,15 +455,25 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
     <div className="flex h-full min-h-0 flex-col">
       <div
         data-slot="sidebar-header"
-        className="flex h-(--h-lg) shrink-0 items-stretch border-b border-border select-none"
+        className="flex h-(--h-header) shrink-0 items-stretch border-b border-border select-none"
         onContextMenu={chrome?.onContextMenu}
         {...drag}
       >
         {chrome?.corner}
-        <div className="flex min-w-0 flex-1 items-center gap-2 px-(--pad-x)" {...drag}>
-          <img src="/icon.png" alt="" className="size-4 shrink-0" draggable={false} {...drag} />
-          {/* Never truncated: the header is laid out to fit it (see above). */}
-          <span className="flex-1 text-sm font-semibold tracking-tight whitespace-nowrap" {...drag}>
+        <div className="flex min-w-0 flex-1 items-center gap-1 px-(--pad-x)" {...drag}>
+          <img
+            src="/icon.png"
+            alt=""
+            className="mr-1 size-(--icon) shrink-0"
+            draggable={false}
+            {...drag}
+          />
+          {/* Fits at 200 px on Windows/Linux (see above); truncates beside the traffic lights. */}
+          <span
+            className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight"
+            title="Jafari Terminal"
+            {...drag}
+          >
             Jafari Terminal
           </span>
           <button
@@ -468,12 +481,12 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
             aria-label={t('sidebar.collapse')}
             title={t('sidebar.collapse')}
             onClick={() => useSidebar.getState().toggle()}
-            className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
-            <PanelLeftClose size={16} />
+            <PanelLeftClose className="size-(--icon)" />
           </button>
           {/* Windows/Linux have no menu bar: «≡» opens the same menus. */}
-          {!isMac && <MainMenu className="size-8 rounded-md" />}
+          {!isMac && <MainMenu className="size-7 rounded-md" />}
         </div>
       </div>
       <div className="shrink-0 px-(--pad-x) py-2">
@@ -488,9 +501,9 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
             ref={filterField}
             type="search"
             size="md"
-            aria-label="Фильтр серверов и туннелей"
+            aria-label={t('ui3.layout.sidebar.searchLabel')}
             aria-keyshortcuts={filterChord ? ariaChord(filterChord) : undefined}
-            placeholder="Фильтр"
+            placeholder={t('ui3.layout.sidebar.search')}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={onFilterKey}

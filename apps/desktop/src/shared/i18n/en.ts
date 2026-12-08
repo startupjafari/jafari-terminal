@@ -33,6 +33,9 @@ import { firewallEn } from './en.firewall';
 import { sudoEn } from './en.sudo';
 import { tunnelsEn } from './en.tunnels';
 // ── end st4b ──
+// ── ui3-layout ──
+import { ui3LayoutEn } from './ui3.layout.en';
+// ── end ui3-layout ──
 
 /** English strings: the same keys as `ru.ts` (the compiler checks it). */
 export const en: Record<MessageKey, string> = {
@@ -586,4 +589,7 @@ export const en: Record<MessageKey, string> = {
   // ── s7a: links ──
   ...linksEn,
   // ── end s7a ──
+  // ── ui3-layout ──
+  ...ui3LayoutEn,
+  // ── end ui3-layout ──
 };

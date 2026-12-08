@@ -32,7 +32,7 @@ export function titleMenuHandler(os: Os, drag: boolean, frame: WindowFrame) {
  * space after the last tab, a guaranteed 40 px before the buttons — drags
  * the window, and a double click there maximizes it (macOS: zooms); tabs and
  * buttons are never drag regions, so a tab still drags out to a window of
- * its own and reorders. It is `--h-lg` tall, as the sidebar header next to
+ * its own and reorders. It is `--h-header` (44 px) tall, as the sidebar header next to
  * it, so the two bottom edges are one line.
  */
 export function TitleBar({

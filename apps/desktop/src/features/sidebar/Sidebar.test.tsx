@@ -124,7 +124,7 @@ describe('Sidebar', () => {
         .getAllByRole('treeitem')
         .filter(
           (el) =>
-            el.getAttribute('aria-selected') === 'true' || el.className.includes('bg-primary/10'),
+            el.getAttribute('aria-selected') === 'true' || el.className.includes('bg-selection'),
         )
         .map((el) => el.getAttribute('aria-label'));
     expect(lit()).toEqual(['Терминалы']);
@@ -199,7 +199,7 @@ describe('Sidebar', () => {
 
   it('filters servers and tunnels; Esc clears, ↓ goes into the list', async () => {
     const { tree } = await renderSidebar();
-    const filter = screen.getByRole('searchbox', { name: 'Фильтр серверов и туннелей' });
+    const filter = screen.getByRole('searchbox', { name: 'Поиск серверов, групп и туннелей' });
     fireEvent.change(filter, { target: { value: 'stag' } });
     const names = () =>
       within(tree)

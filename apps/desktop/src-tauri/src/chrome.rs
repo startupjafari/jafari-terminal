@@ -43,11 +43,11 @@ pub const WINDOW_CHROME_EVENT: &str = "jafari-terminal://window-chrome";
 /// for its title bar without a jump. Must match `layouts/windowChrome.ts`.
 const CHROME_GLOBAL: &str = "__JAFARI_TERMINAL_WINDOW_CHROME__";
 
-/// The page's title row on macOS, logical px: the `--h-lg` tab row (one
+/// The page's title row on macOS, logical px: the `--h-header` tab row (one
 /// height for both densities, so the traffic lights fixed at build time stay
 /// centred on it). Must match `MAC_TITLE_BAR_HEIGHT` in
 /// `layouts/windowChrome.ts`.
-pub const MAC_TITLE_BAR_HEIGHT: f64 = 40.0;
+pub const MAC_TITLE_BAR_HEIGHT: f64 = 44.0;
 
 /// The close light's left edge, logical px. The lights then span about
 /// 14–68 px; the page keeps 80 px free for them.
@@ -269,10 +269,10 @@ mod tests {
 
     #[test]
     fn integrated_per_os() {
-        // macOS: native lights over a transparent title bar, centred on 40 px.
+        // macOS: native lights over a transparent title bar, centred on 44 px.
         let mac = frame(Platform::MacOs, Integrated);
         assert!(mac.decorations && mac.overlay_title_bar && mac.shadow);
-        assert_eq!(mac.traffic_lights, Some((14.0, 18.0)));
+        assert_eq!(mac.traffic_lights, Some((14.0, 20.0)));
         // Windows: our own buttons, the shadow (and its resize area) kept.
         let win = frame(Platform::Windows, Integrated);
         assert!(!win.decorations && !win.overlay_title_bar && win.shadow);
@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(config.title_bar_style, TitleBarStyle::Overlay);
         assert!(config.hidden_title);
         let lights = config.traffic_light_position.as_ref().unwrap();
-        assert_eq!((lights.x, lights.y), (14.0, 18.0));
+        assert_eq!((lights.x, lights.y), (14.0, 20.0));
 
         let mut config = WindowConfig::default();
         configure(&mut config, frame(Platform::Windows, Integrated));
