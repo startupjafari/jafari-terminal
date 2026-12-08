@@ -281,4 +281,16 @@ pub const COMMANDS: &[&str] = &[
     // ── s7a: links between modules ──
     "server_terminal_cd",
     // ── end s7a ──
+    // ── s7c: automation (runbooks) ──
+    "automation_catalog",
+    "automation_runbooks",
+    "automation_runbook_save",
+    "automation_runbook_delete",
+    "automation_plan",
+    "automation_plan_discard",
+    "automation_start",
+    "automation_cancel",
+    "automation_runs",
+    "automation_runs_clear",
+    // ── end s7c ──
 ];

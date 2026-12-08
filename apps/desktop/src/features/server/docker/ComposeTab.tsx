@@ -41,6 +41,9 @@ import {
   useLoad,
   type Loaded,
 } from './shared';
+// ── s7c: «save as runbook» ──
+import { offerRunbookStep } from '../../automation/offer';
+// ── end s7c ──
 
 /**
  * Docker Compose (ТЗ §7): projects the daemon knows (`docker compose ls`),
@@ -169,10 +172,22 @@ function ProjectView({
   const run = async (command: DockerComposeCommand, label: string, done: string) => {
     setBusy(label);
     try {
-      await runAction(
+      const ok = await runAction(
         (confirmed) => dockerApi.composeAction(sessionId, target, command, sudo, confirmed),
         done,
       );
+      // ── s7c: «save as runbook» ──
+      if (ok) {
+        offerRunbookStep({
+          command: `docker.compose_${command.type}`,
+          fields:
+            command.type === 'down'
+              ? { project: project.name, volumes: command.volumes }
+              : { project: project.name },
+          sudo: sudo.mode !== 'none',
+        });
+      }
+      // ── end s7c ──
       services.reload();
       onChanged();
     } finally {

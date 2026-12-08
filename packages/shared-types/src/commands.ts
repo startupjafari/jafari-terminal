@@ -264,6 +264,16 @@ export const COMMANDS = [
   'db_history',
   'db_history_clear',
   'server_terminal_cd',
+  'automation_catalog',
+  'automation_runbooks',
+  'automation_runbook_save',
+  'automation_runbook_delete',
+  'automation_plan',
+  'automation_plan_discard',
+  'automation_start',
+  'automation_cancel',
+  'automation_runs',
+  'automation_runs_clear',
 ] as const;
 
 export type CommandName = (typeof COMMANDS)[number];

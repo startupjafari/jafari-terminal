@@ -7,6 +7,10 @@ import type {
   TunnelState,
 } from '@jafari-terminal/shared-types';
 
+// ── s7c: automation nav row ──
+import { t } from '../../shared/i18n';
+// ── end s7c ──
+
 /**
  * The sidebar as a flat list of visible rows (a WAI-ARIA tree with
  * `aria-level`): «Терминалы», «Все серверы», then sections — Избранное,
@@ -17,8 +21,13 @@ import type {
 
 export type SectionId = 'favorites' | 'groups' | 'tunnels' | 'recent';
 
+// ── s7c: automation nav row ──
+/** The app-level places at the top; `automation` is ADR-0032's page. */
+export type NavTarget = 'terminals' | 'servers' | 'automation';
+// ── end s7c ──
+
 export type SidebarNode =
-  | { kind: 'nav'; target: 'terminals' | 'servers' }
+  | { kind: 'nav'; target: NavTarget }
   | { kind: 'section'; section: SectionId }
   | { kind: 'group'; group: ConnectionGroup }
   | { kind: 'server'; profile: SshProfile }
@@ -166,6 +175,17 @@ export function buildTree(input: TreeInput): SidebarRow[] {
         expanded: false,
         count: profiles.length,
       },
+      // ── s7c: automation nav row ──
+      {
+        key: 'nav:automation',
+        node: { kind: 'nav', target: 'automation' },
+        label: t('nav.automation'),
+        level: 1,
+        parent: null,
+        expandable: false,
+        expanded: false,
+      },
+      // ── end s7c ──
     );
   }
 

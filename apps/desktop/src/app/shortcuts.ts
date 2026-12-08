@@ -92,6 +92,9 @@ export const VIEW_LABELS: Record<View, string> = {
   servers: 'Серверы',
   tunnels: 'Туннели',
   history: 'История подключений',
+  // ── s7c: automation page ──
+  automation: 'Автоматизация',
+  // ── end s7c ──
   connections: 'Серверы',
   diagnostics: 'Диагностика',
   settings: 'Настройки',

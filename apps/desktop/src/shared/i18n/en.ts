@@ -24,6 +24,9 @@ import { smartvizEn } from './smartviz';
 import { linksEn } from './links';
 // ── end s7a ──
 
+// ── s7c: automation ──
+import { automationEn } from './automation.en';
+// ── end s7c ──
 // ── st4b: certificates, firewall, tunnels ──
 import { certsEn } from './en.certs';
 import { firewallEn } from './en.firewall';
@@ -246,6 +249,9 @@ export const en: Record<MessageKey, string> = {
   // ── s7b: smart visualization ──
   ...smartvizEn,
   // ── end s7b ──
+  // ── s7c: automation ──
+  ...automationEn,
+  // ── end s7c ──
   // ── st6b: git/db ──
   'section.git': 'Git',
   'section.db': 'Databases',

@@ -37,6 +37,9 @@ import {
 // ── s7a: links ──
 import { useIntent } from '../links/links';
 // ── end s7a ──
+// ── s7c: «save as runbook» ──
+import { offerRunbookStep } from '../../automation/offer';
+// ── end s7c ──
 
 type Tab = 'installed' | 'updates' | 'search' | 'repos' | 'history';
 
@@ -656,7 +659,16 @@ function PlanDialog({
       t('pkg.done'),
     );
     setBusy(false);
-    if (r) onDone();
+    if (r) {
+      // ── s7c: «save as runbook» ──
+      offerRunbookStep({
+        command: `pkg.${change.kind}`,
+        fields: change.packages.length ? { packages: change.packages } : {},
+        sudo: sudo.mode !== 'none',
+      });
+      // ── end s7c ──
+      onDone();
+    }
   };
   const groups = ACTION_ORDER.map((a) => ({
     a,

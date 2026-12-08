@@ -37,6 +37,9 @@ pub mod commands_git;
 // ── s7a: links between modules ──
 pub mod commands_links;
 // ── end s7a ──
+// ── s7c: automation (runbooks) ──
+pub mod commands_automation;
+// ── end s7c ──
 pub mod main_windows;
 pub mod tray;
 pub mod window;
@@ -341,6 +344,18 @@ jafari_terminal_commands![
     // ── s7a: links between modules ──
     server_terminal_cd,
     // ── end s7a ──
+    // ── s7c: automation (runbooks) ──
+    automation_catalog,
+    automation_runbooks,
+    automation_runbook_save,
+    automation_runbook_delete,
+    automation_plan,
+    automation_plan_discard,
+    automation_start,
+    automation_cancel,
+    automation_runs,
+    automation_runs_clear,
+    // ── end s7c ──
 ];
 
 /// A workspace for the UI to open as soon as it listens: `--workspace <id>`

@@ -85,6 +85,9 @@ pub struct Core {
     files: SharedFiles,
     tunnels: crate::tunnels::TunnelManager,
     remote: crate::remote::RemoteEngine,
+    // ── s7c: automation (runbooks) ──
+    automation: crate::remote::automation::AutomationState,
+    // ── end s7c ──
 }
 
 impl Core {
@@ -140,6 +143,9 @@ impl Core {
         ));
         Self {
             remote,
+            // ── s7c: automation ──
+            automation: Default::default(),
+            // ── end s7c ──
             paths,
             storage,
             sessions,
@@ -190,6 +196,13 @@ impl Core {
     pub fn remote(&self) -> &crate::remote::RemoteEngine {
         &self.remote
     }
+
+    // ── s7c: automation (runbooks) ──
+    /// Runbook plans and runs in progress (ADR-0032).
+    pub(crate) fn automation(&self) -> &crate::remote::automation::AutomationState {
+        &self.automation
+    }
+    // ── end s7c ──
 
     /// What the server behind SSH session `session_id` can do (cached per
     /// connection; `refresh` probes again).

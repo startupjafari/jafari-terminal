@@ -36,6 +36,7 @@ describe('sidebar tree', () => {
     expect(outline(rows)).toEqual([
       'Терминалы',
       'Все серверы (4)',
+      'Автоматизация',
       '▾ Избранное',
       '  web',
       '▾ Группы',

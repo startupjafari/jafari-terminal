@@ -21,6 +21,9 @@
 //! here; Docker, services … in later stages) and return typed structs.
 
 pub mod audit;
+// ── s7c: automation (runbooks) ──
+pub mod automation;
+// ── end s7c ──
 pub mod capabilities;
 // ── st6a: kubernetes ──
 pub mod k8s;

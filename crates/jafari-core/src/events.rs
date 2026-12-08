@@ -48,6 +48,12 @@ pub enum CoreEvent {
     OperationChanged {
         operation: Box<crate::remote::ops::OperationInfo>,
     },
+    // ── s7c: automation (runbooks) ──
+    /// A runbook run started, progressed (a step on a server) or ended.
+    AutomationRunChanged {
+        run: Box<crate::remote::automation::RunInfo>,
+    },
+    // ── end s7c ──
 }
 
 /// Broadcast bus. A slow subscriber loses old events (and is told how many)

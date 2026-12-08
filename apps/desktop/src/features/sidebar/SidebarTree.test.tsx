@@ -120,6 +120,8 @@ describe('SidebarTree', () => {
       'move',
     );
     press('ArrowDown');
+    expect(selectedName()).toBe('Автоматизация');
+    press('ArrowDown');
     press('ArrowDown');
     expect(selectedName()).toBe('Production');
     // ← closes an open folder, → opens it, → again steps into it.

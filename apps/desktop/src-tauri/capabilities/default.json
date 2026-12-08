@@ -288,6 +288,16 @@
     "allow-db-redis-key",
     "allow-db-history",
     "allow-db-history-clear",
-    "allow-server-terminal-cd"
+    "allow-server-terminal-cd",
+    "allow-automation-catalog",
+    "allow-automation-runbooks",
+    "allow-automation-runbook-save",
+    "allow-automation-runbook-delete",
+    "allow-automation-plan",
+    "allow-automation-plan-discard",
+    "allow-automation-start",
+    "allow-automation-cancel",
+    "allow-automation-runs",
+    "allow-automation-runs-clear"
   ]
 }

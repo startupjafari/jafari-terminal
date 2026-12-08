@@ -122,6 +122,10 @@ function currentKey(view: View, scope: ServersScope): string | null {
       return sectionKey('tunnels');
     case 'history':
       return sectionKey('recent');
+    // ── s7c: automation nav row ──
+    case 'automation':
+      return 'nav:automation';
+    // ── end s7c ──
     default:
       return null;
   }
@@ -363,6 +367,9 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
     };
     switch (n.kind) {
       case 'nav':
+        // ── s7c: automation nav row ──
+        if (n.target === 'automation') return [{ label: 'Открыть', action: open }];
+        // ── end s7c ──
         return n.target === 'terminals'
           ? [{ label: 'Новый терминал', action: () => runAction({ type: 'newTerminal' }) }]
           : [{ label: 'Открыть', action: open }, 'separator', ...create];

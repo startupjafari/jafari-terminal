@@ -62,6 +62,10 @@ import { LinkButton } from '../links/LinkButton';
 import { useIntent, usePending } from '../links/links';
 import { unitMatches } from '../links/model';
 // ── end s7a ──
+// ── s7c: «save as runbook» ──
+import { offerRunbookStep } from '../../automation/offer';
+import { useSudoStore } from '../sudo';
+// ── end s7c ──
 
 /**
  * System Service Manager (ТЗ §8): every service with its state, resources
@@ -417,6 +421,13 @@ function ServiceDetails({
     if (ok) {
       onChanged();
       load();
+      // ── s7c: «save as runbook» ──
+      offerRunbookStep({
+        command: `services.${action === 'resetFailed' ? 'reset_failed' : action}`,
+        fields: { unit: unit.name },
+        sudo: (useSudoStore.getState().bySession[sessionId]?.mode ?? 'none') !== 'none',
+      });
+      // ── end s7c ──
     }
   };
 

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-automation-runs-clear"
+description = "Enables the automation_runs_clear command without any pre-configured scope."
+commands.allow = ["automation_runs_clear"]
+
+[[permission]]
+identifier = "deny-automation-runs-clear"
+description = "Denies the automation_runs_clear command without any pre-configured scope."
+commands.deny = ["automation_runs_clear"]

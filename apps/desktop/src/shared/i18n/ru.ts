@@ -29,6 +29,9 @@ import { smartvizRu } from './smartviz';
 import { linksRu } from './links';
 // ── end s7a ──
 
+// ── s7c: automation ──
+import { automationRu } from './automation.ru';
+// ── end s7c ──
 // ── st4b: certificates, firewall, tunnels ──
 import { certsRu } from './ru.certs';
 import { firewallRu } from './ru.firewall';
@@ -250,6 +253,9 @@ export const ru = {
   // ── s7b: smart visualization ──
   ...smartvizRu,
   // ── end s7b ──
+  // ── s7c: automation ──
+  ...automationRu,
+  // ── end s7c ──
   // ── st6b: git/db ──
   'section.git': 'Git',
   'section.db': 'Базы данных',

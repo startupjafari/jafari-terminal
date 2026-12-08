@@ -32,6 +32,9 @@ const ALL = [
   'k8s',
   'git',
   'db',
+  // ── s7c: automation ──
+  'automation',
+  // ── end s7c ──
 ];
 
 describe('section registry', () => {

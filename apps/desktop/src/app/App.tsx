@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 
 import { reportToCore } from '../boot';
 import { api } from '../ipc/api';
@@ -59,6 +59,11 @@ import { appShortcutDef, setCustomBindings } from './shortcuts';
 import { applyTheme } from './theme';
 import { startWindowTitle } from './windowTitle';
 import { isFirstWindow, isPrimaryWindow, openWindowContent, startWindows } from './windows';
+// ── s7c: automation (ADR-0032) ──
+import { AutomationHost } from '../features/automation/host';
+import { useAutomationRuns } from '../features/automation/runs';
+const AutomationView = lazy(() => import('../features/automation/AutomationView'));
+// ── end s7c ──
 
 export function App() {
   const view = useUi((s) => s.view);
@@ -191,6 +196,11 @@ export function App() {
         case 'secretsChanged':
           useProfiles.getState().loadSecrets().catch(fail);
           break;
+        // ── s7c: automation (ADR-0032) ──
+        case 'automationRunChanged':
+          useAutomationRuns.getState().apply(event.run);
+          break;
+        // ── end s7c ──
         case 'workspaceOpenRequested':
           // Every window hears it; the primary one (brought forward) opens it.
           if (isPrimaryWindow()) openRequestedWorkspace(event.id).catch(fail);
@@ -241,6 +251,14 @@ export function App() {
       {view === 'servers' && <ServersView />}
       {view === 'tunnels' && <TunnelsView />}
       {view === 'history' && <HistoryPanel />}
+      {/* ── s7c: automation (ADR-0032) ── */}
+      {view === 'automation' && (
+        <Suspense fallback={null}>
+          <AutomationView />
+        </Suspense>
+      )}
+      <AutomationHost />
+      {/* ── end s7c ── */}
       <CommandPalette />
       <ConnectionEditors />
       <SnippetPicker />

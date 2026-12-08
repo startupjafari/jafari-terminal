@@ -38,6 +38,9 @@ pub use crate::commands_git::*;
 // ── s7a: links between modules ──
 pub use crate::commands_links::*;
 // ── end s7a ──
+// ── s7c: automation (runbooks) ──
+pub use crate::commands_automation::*;
+// ── end s7c ──
 
 #[tauri::command]
 pub async fn app_info(core: CoreState<'_>) -> CmdResult<AppInfo> {

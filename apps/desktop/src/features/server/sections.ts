@@ -24,6 +24,9 @@ import {
 // ── st3a: Docker + Log Viewer ──
 import { Container, ScrollText } from 'lucide-react';
 // ── end st3a ──
+// ── s7c: automation ──
+import { Workflow } from 'lucide-react';
+// ── end s7c ──
 import type { ServerCapabilities } from '@jafari-terminal/shared-types';
 
 import type { MessageKey } from '../../shared/i18n';
@@ -233,6 +236,16 @@ export const SECTIONS: readonly SectionDef[] = [
     needsCapabilities: true,
   },
   // ── end st6b ──
+  // ── s7c: automation ──
+  {
+    id: 'automation',
+    label: 'section.automation',
+    icon: Workflow,
+    View: lazy(() => import('../automation/AutomationSection')),
+    // Each step checks the server itself and says why it cannot run there.
+    needsCapabilities: false,
+  },
+  // ── end s7c ──
 ];
 
 // ── st6b: git/db ──

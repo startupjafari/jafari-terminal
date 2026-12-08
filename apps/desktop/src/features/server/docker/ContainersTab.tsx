@@ -51,6 +51,9 @@ import {
 import { linkItem, usePending } from '../links/links';
 import { dbDraftOf } from '../links/model';
 // ── end s7a ──
+// ── s7c: «save as runbook» ──
+import { offerRunbookStep } from '../../automation/offer';
+// ── end s7c ──
 
 type Row = DockerContainer & { stats?: DockerStats };
 
@@ -156,7 +159,7 @@ export function ContainersTab({
     if (!targets.length) return;
     setBusy(true);
     try {
-      await runAction(
+      const ok = await runAction(
         (confirmed) =>
           dockerApi.containerAction(
             sessionId,
@@ -167,6 +170,15 @@ export function ContainersTab({
           ),
         done,
       );
+      // ── s7c: «save as runbook» (by name: ids change on recreate) ──
+      if (ok && (action.type === 'start' || action.type === 'stop' || action.type === 'restart')) {
+        offerRunbookStep({
+          command: `docker.${action.type}`,
+          fields: { containers: targets.map((c) => c.name) },
+          sudo: sudo.mode !== 'none',
+        });
+      }
+      // ── end s7c ──
       // A failed batch may still have done part of it: reload either way.
       list.reload();
     } finally {
