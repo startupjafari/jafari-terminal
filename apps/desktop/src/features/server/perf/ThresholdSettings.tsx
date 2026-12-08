@@ -4,6 +4,7 @@ import type { MetricThreshold, Settings } from '@jafari-terminal/shared-types';
 import type { MessageKey } from '../../../shared/i18n';
 import { t } from '../../../shared/i18n';
 import { Input } from '../../../shared/ui/input';
+import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
 import { Row, Section } from '../../settings/SettingsView';
 import {
   DEFAULT_THRESHOLD,
@@ -76,9 +77,9 @@ function ThresholdRow({
   ]
     .filter(Boolean)
     .join(' ');
-  const field = (v: string, set: (v: string) => void, name: MessageKey, tone: string) => (
-    <label className="flex items-center gap-2 text-sm text-muted-foreground">
-      <span aria-hidden className={`size-2 shrink-0 rounded-full ${tone}`} />
+  const field = (v: string, set: (v: string) => void, name: MessageKey, status: Status) => (
+    <label className="flex items-center gap-2 text-body text-muted-foreground">
+      <StatusIndicator status={status} className="shrink-0" />
       <span className="whitespace-nowrap">{t(name)}</span>
       <Input
         size="md"
@@ -117,8 +118,8 @@ function ThresholdRow({
         ) : undefined
       }
     >
-      {field(warn, setWarn, 'perf.th.warn', 'bg-warning dark:bg-chart-4')}
-      {field(crit, setCrit, 'perf.th.crit', 'bg-destructive')}
+      {field(warn, setWarn, 'perf.th.warn', 'warning')}
+      {field(crit, setCrit, 'perf.th.crit', 'error')}
     </Row>
   );
 }
