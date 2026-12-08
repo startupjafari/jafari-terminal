@@ -141,12 +141,12 @@ const SWATCH = {
     primary: 'oklch(0.546 0.215 262.9)',
   },
   dark: {
-    bg: 'oklch(0.177 0.009 264.3)',
-    sidebar: 'oklch(0.214 0.019 266.1)',
-    border: 'oklch(0.311 0.022 259.4)',
-    muted: 'oklch(0.261 0.024 267.1)',
-    text: 'oklch(0.714 0.019 261.3)',
-    primary: 'oklch(0.573 0.188 259.8)',
+    bg: '#0f1117',
+    sidebar: '#151a23',
+    border: '#2b3442',
+    muted: '#202735',
+    text: '#94a3b8',
+    primary: '#3b82f6',
   },
 } as const;
 
