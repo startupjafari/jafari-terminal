@@ -1,5 +1,13 @@
 import { useState, type ReactNode } from 'react';
-import { Clock, FolderTree, MoreHorizontal, Pencil, Play, Server } from 'lucide-react';
+import {
+  Clock,
+  FolderTree,
+  MoreHorizontal,
+  MousePointerClick,
+  Pencil,
+  Play,
+  Server,
+} from 'lucide-react';
 import type { SshProfile } from '@jafari-terminal/shared-types';
 
 import { belowElement, showContextMenu, type CtxItem } from '../../app/contextMenu';
@@ -7,12 +15,14 @@ import { Button } from '../../components/Button';
 import { GroupIcon } from '../../components/GroupIcon';
 import { cn } from '../../shared/lib/utils';
 import { Button as KitButton } from '../../shared/ui/button';
+import { EmptyState } from '../../shared/ui/empty-state';
+import { StatusIndicator } from '../../shared/ui/status-indicator';
 import { useGroups } from '../../stores/groups';
 import { useProfiles } from '../../stores/profiles';
 import { useSessions } from '../../stores/sessions';
 import { connectServer, openServerSftp, serverMenu, serversMenu } from '../connections/commands';
 import { editProfile } from '../connections/editors';
-import { SESSION_DOT, SESSION_TEXT } from '../connections/status';
+import { SESSION_STATUS, SESSION_TEXT } from '../connections/status';
 import { CHIP_IDS, CHIP_NAMES, chipView, TONE_CLASS } from '../metrics/chips';
 import { DASH, freshness, pendingUpdates, updatesText } from '../metrics/format';
 import { useMetrics } from '../metrics/store';
@@ -36,8 +46,8 @@ const AUTH: Record<SshProfile['authMethod'], string> = {
  * properties and its commands, or what a multiple selection can do. Resizable
  * from its left edge; the width is remembered.
  *
- * One type scale: labels and values are both `text-sm` (labels muted), section
- * headings `text-xs`; monospace only for the address (host, port).
+ * One type scale: labels and values are both `text-body` (labels muted), section
+ * headings `text-caption`; monospace only for the address (host, port).
  */
 export function Inspector({
   selected,
@@ -71,15 +81,17 @@ export function Inspector({
         className="-left-1"
       />
       {/* 16 px like the table beside it: both start on the same line. */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-(--content-pad)">
         {selected.length > 1 ? (
           <Many list={selected} />
         ) : current ? (
           <Properties p={current} />
         ) : (
-          <p className="pt-8 text-center text-sm text-muted-foreground">
-            Выберите сервер, чтобы увидеть его свойства
-          </p>
+          <EmptyState
+            fill={false}
+            icon={<MousePointerClick />}
+            title="Выберите сервер, чтобы увидеть его свойства"
+          />
         )}
       </div>
     </aside>
@@ -89,14 +101,12 @@ export function Inspector({
 function Many({ list }: { list: readonly SshProfile[] }) {
   return (
     <div className="flex flex-col gap-4">
-      <h2 className="flex h-8 items-center text-sm font-semibold">
-        Выбрано серверов: {list.length}
-      </h2>
+      <h2 className="flex h-(--h-md) items-center text-heading">Выбрано серверов: {list.length}</h2>
       <div className="flex flex-wrap gap-2">
         <Button
           variant="primary"
           size="sm"
-          icon={<Play size={16} />}
+          icon={<Play className="size-(--icon)" />}
           onClick={() => {
             void (async () => {
               for (const p of list) await connectServer(p.id);
@@ -112,7 +122,7 @@ function Many({ list }: { list: readonly SshProfile[] }) {
           }}
         />
       </div>
-      <ul className="flex flex-col gap-1 text-sm text-muted-foreground">
+      <ul className="flex flex-col gap-1 text-body text-muted-foreground">
         {list.map((p) => (
           <li key={p.id} className="truncate">
             {p.name}
@@ -142,7 +152,7 @@ function MoreButton({ menu }: { menu: () => CtxItem[] }) {
         void showContextMenu(menu(), belowElement(button), button);
       }}
     >
-      <MoreHorizontal size={16} aria-hidden />
+      <MoreHorizontal className="size-(--icon)" aria-hidden />
     </KitButton>
   );
 }
@@ -159,11 +169,11 @@ function Section({
 }) {
   return (
     <section aria-label={title} className="flex flex-col gap-2">
-      <div className="flex h-6 items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold text-muted-foreground">{title}</h3>
+      <div className="flex h-(--h-xs) items-center justify-between gap-2">
+        <h3 className="text-caption font-semibold text-muted-foreground">{title}</h3>
         {aside}
       </div>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-sm">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-body">
         {children}
       </dl>
     </section>
@@ -203,15 +213,15 @@ function Properties({ p }: { p: SshProfile }) {
       <div className="flex items-center gap-2">
         <span
           aria-hidden
-          className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
+          className="flex size-(--h-md) shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
         >
-          <Server size={16} />
+          <Server className="size-(--icon)" />
         </span>
         <div className="min-w-0">
-          <h2 className="truncate text-sm font-semibold" title={p.name}>
+          <h2 className="truncate text-heading" title={p.name}>
             {p.name}
           </h2>
-          <p className="truncate text-sm text-muted-foreground" data-selectable>
+          <p className="truncate text-body text-muted-foreground" data-selectable>
             {p.username}@<span className="font-mono">{hostPort(p)}</span>
           </p>
         </div>
@@ -220,15 +230,23 @@ function Properties({ p }: { p: SshProfile }) {
         <Button
           variant="primary"
           size="sm"
-          icon={<Play size={16} />}
+          icon={<Play className="size-(--icon)" />}
           onClick={() => void connectServer(p.id)}
         >
           Подключить
         </Button>
-        <Button size="sm" icon={<FolderTree size={16} />} onClick={() => void openServerSftp(p.id)}>
+        <Button
+          size="sm"
+          icon={<FolderTree className="size-(--icon)" />}
+          onClick={() => void openServerSftp(p.id)}
+        >
           Открыть SFTP
         </Button>
-        <Button size="sm" icon={<Pencil size={16} />} onClick={() => editProfile(p)}>
+        <Button
+          size="sm"
+          icon={<Pencil className="size-(--icon)" />}
+          onClick={() => editProfile(p)}
+        >
           Изменить…
         </Button>
         <MoreButton
@@ -240,7 +258,7 @@ function Properties({ p }: { p: SshProfile }) {
         <Row label="Группа">
           {group ? (
             <span className="inline-flex max-w-full items-center gap-2">
-              <GroupIcon icon={group.icon} color={group.color} size={16} />
+              <GroupIcon icon={group.icon} color={group.color} />
               <span className="truncate">{group.name}</span>
             </span>
           ) : (
@@ -284,12 +302,8 @@ function Properties({ p }: { p: SshProfile }) {
           ) : (
             <ul className="flex flex-col gap-1">
               {open.map((s) => (
-                <li key={s.id} className="flex items-center gap-2">
-                  <span
-                    aria-hidden
-                    className={cn('size-2 shrink-0 rounded-full', SESSION_DOT[s.state])}
-                  />
-                  {SESSION_TEXT[s.state]}
+                <li key={s.id} className="flex min-w-0 items-center">
+                  <StatusIndicator status={SESSION_STATUS[s.state]} label={SESSION_TEXT[s.state]} />
                 </li>
               ))}
             </ul>
@@ -301,10 +315,10 @@ function Properties({ p }: { p: SshProfile }) {
       </Section>
       {p.notes.trim() && (
         <section aria-label="Заметки" className="flex flex-col gap-2">
-          <h3 className="flex h-6 items-center text-xs font-semibold text-muted-foreground">
+          <h3 className="flex h-(--h-xs) items-center text-caption font-semibold text-muted-foreground">
             Заметки
           </h3>
-          <p className="text-sm whitespace-pre-wrap" data-selectable>
+          <p className="text-body whitespace-pre-wrap" data-selectable>
             {p.notes}
           </p>
         </section>
@@ -339,10 +353,10 @@ function HostMetricsSection({ profileId }: { profileId: string }) {
       title="Показатели"
       aside={
         <span
-          className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
+          className="flex min-w-0 items-center gap-1 text-caption text-muted-foreground"
           title={new Date(known!.at).toLocaleString('ru-RU')}
         >
-          {fresh.stale && <Clock size={16} aria-hidden className="shrink-0" />}
+          {fresh.stale && <Clock aria-hidden className="size-(--icon) shrink-0" />}
           <span className="truncate">{fresh.text}</span>
         </span>
       }

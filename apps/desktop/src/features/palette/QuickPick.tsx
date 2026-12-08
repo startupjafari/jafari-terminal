@@ -1,8 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Search } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 
 import { cn } from '../../shared/lib/utils';
+import { SearchInput } from '../../shared/ui/search-input';
 
 import { fuzzyFilter } from './fuzzy';
 
@@ -89,10 +89,9 @@ export function QuickPick({
           className="fixed top-[12vh] left-1/2 z-50 flex max-h-[64vh] w-150 max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col overflow-hidden rounded-(--radius-surface) border border-border bg-popover text-popover-foreground shadow-float data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
           <DialogPrimitive.Title className="sr-only">{label}</DialogPrimitive.Title>
-          <div className="flex items-center gap-2 border-b border-border px-3">
-            <Search size={16} className="shrink-0 text-muted-foreground" aria-hidden />
-            <input
-              ref={input}
+          <div className="flex shrink-0 items-center border-b border-border p-2">
+            <SearchInput
+              inputRef={input}
               role="combobox"
               aria-expanded="true"
               aria-controls={listId}
@@ -100,8 +99,8 @@ export function QuickPick({
               aria-label={label}
               placeholder={placeholder}
               value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
+              onValueChange={(v) => {
+                setQuery(v);
                 setActive(0);
               }}
               onKeyDown={(e) => {
@@ -115,12 +114,14 @@ export function QuickPick({
                   e.preventDefault();
                   run(shown[current], e.ctrlKey || e.metaKey);
                 } else if (e.key === 'Escape') {
+                  // Esc closes the palette at once (not «clear first»): prevented here,
+                  // SearchInput leaves it alone.
                   e.preventDefault();
                   e.stopPropagation();
                   close();
                 }
               }}
-              className="h-10 min-w-0 flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
+              className="min-w-0 flex-1"
             />
           </div>
           <ul
@@ -131,7 +132,7 @@ export function QuickPick({
             className="min-h-0 flex-1 overflow-auto p-1"
           >
             {shown.length === 0 && (
-              <li className="px-3 py-8 text-center text-sm text-muted-foreground">{empty}</li>
+              <li className="px-3 py-6 text-center text-body text-muted-foreground">{empty}</li>
             )}
             {shown.map((item, i) => {
               const header = item.group && item.group !== shown[i - 1]?.group;
@@ -140,7 +141,7 @@ export function QuickPick({
                   {header && (
                     <p
                       role="presentation"
-                      className="px-2 pt-2 pb-1 text-xs font-semibold tracking-wide text-muted-foreground/70 uppercase"
+                      className="px-2 pt-2 pb-1 text-caption font-semibold tracking-wide text-muted-foreground uppercase"
                     >
                       {item.group}
                     </p>
@@ -153,14 +154,14 @@ export function QuickPick({
                     onMouseMove={() => setActive(i)}
                     onClick={(e) => run(item, e.ctrlKey || e.metaKey)}
                     className={cn(
-                      'flex min-h-(--control-md) items-center gap-2 rounded-sm px-2 py-1 text-sm transition-colors',
-                      i === current ? 'bg-primary/10 text-foreground' : 'text-foreground',
+                      'flex min-h-(--h-md) items-center gap-2 rounded-lg px-2 py-1 text-body transition-colors',
+                      i === current ? 'bg-selection text-foreground' : 'text-foreground',
                     )}
                   >
                     {item.icon && (
                       <span
                         className={cn(
-                          'flex shrink-0 [&_svg]:size-4',
+                          'flex shrink-0 [&_svg]:size-(--icon)',
                           i === current ? 'text-primary' : 'text-muted-foreground',
                         )}
                       >
@@ -170,7 +171,7 @@ export function QuickPick({
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{item.label}</span>
                       {item.detail && (
-                        <span className="block truncate font-mono text-xs text-muted-foreground">
+                        <span className="block truncate font-mono text-mono text-muted-foreground">
                           {item.detail}
                         </span>
                       )}
@@ -186,7 +187,7 @@ export function QuickPick({
             })}
           </ul>
           {footer && (
-            <div className="flex min-h-(--h-sm) items-center border-t border-border bg-muted/40 px-3 text-xs text-muted-foreground">
+            <div className="flex min-h-(--h-sm) items-center border-t border-border bg-muted/40 px-3 text-caption text-muted-foreground">
               {footer}
             </div>
           )}

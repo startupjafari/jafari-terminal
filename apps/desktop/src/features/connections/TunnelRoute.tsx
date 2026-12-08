@@ -26,7 +26,7 @@ export function TunnelRoute({
   // The legs between here, the jump and the server go inside SSH.
   const sshLeg = (a: RouteNode, b: RouteNode) => a.role !== 'target' && b.role !== 'target';
   return (
-    <ol aria-label={t('tun.route')} className="flex flex-wrap items-center gap-1 text-xs">
+    <ol aria-label={t('tun.route')} className="flex flex-wrap items-center gap-1 text-caption">
       {nodes.map((n, i) => {
         const Icon = ICON[n.role];
         const next = nodes[i + 1];
@@ -34,11 +34,11 @@ export function TunnelRoute({
           <li key={`${n.role}-${i}`} className="flex items-center gap-1">
             <span
               className={cn(
-                'flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 ring-1',
+                'flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 ring-1',
                 n.role === 'target' ? 'ring-primary/40' : 'ring-border',
               )}
             >
-              <Icon size={16} className="shrink-0 text-muted-foreground" aria-hidden />
+              <Icon className="size-(--icon) shrink-0 text-muted-foreground" aria-hidden />
               <span className="flex min-w-0 flex-col">
                 <span className="truncate font-medium">{n.title}</span>
                 {n.detail && (
@@ -48,8 +48,10 @@ export function TunnelRoute({
             </span>
             {next && (
               <span className="flex items-center gap-0.5 text-muted-foreground" aria-hidden>
-                {sshLeg(n, next) && <span className="text-[10px]">{t('tun.edge.ssh')}</span>}
-                <ArrowRight size={16} />
+                {sshLeg(n, next) && (
+                  <span className="text-caption font-medium">{t('tun.edge.ssh')}</span>
+                )}
+                <ArrowRight className="size-(--icon)" />
               </span>
             )}
           </li>

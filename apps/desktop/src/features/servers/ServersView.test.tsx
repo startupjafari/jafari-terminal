@@ -252,7 +252,7 @@ describe('ServersView', () => {
     await user.type(field, 'nothing');
     // Only the table's «empty» row is left.
     expect(names().filter(Boolean)).toEqual([]);
-    expect(screen.getByText('Нет серверов по запросу «nothing».')).toBeInTheDocument();
+    expect(screen.getByText('Нет серверов по запросу «nothing»')).toBeInTheDocument();
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(names()).toEqual(['db', 'stage', 'web']);
   });

@@ -3,8 +3,9 @@ import type { SmartVizSettings } from '@jafari-terminal/shared-types';
 
 import { t } from '../../shared/i18n';
 import { Checkbox } from '../../shared/ui/checkbox';
+import { SearchInput } from '../../shared/ui/search-input';
 import { SMART_VIZ_DEFAULTS } from '../../stores/settings';
-import { normSearch, SearchField, Toggle } from '../settings/controls';
+import { normSearch, Toggle } from '../settings/controls';
 import { GroupBlock, Section } from '../settings/SettingsView';
 import { isVizKind, VIZ_EXAMPLES, VIZ_KINDS, type VizKind } from './match';
 import { kindLabel } from './kinds';
@@ -48,25 +49,26 @@ export function SmartVizSettingsSection({
       <GroupBlock id="smartVizKinds" className="flex flex-col gap-3 py-4">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="min-w-0 flex-1 basis-60">
-            <p className="text-sm font-medium">{t('smartviz.settings.kinds')}</p>
-            <p className="text-[13px] text-muted-foreground">
+            <p className="text-body font-medium">{t('smartviz.settings.kinds')}</p>
+            <p className="text-caption text-muted-foreground">
               {t('smartviz.settings.kindsHint')} · {on} из {VIZ_KINDS.length}
             </p>
           </div>
-          <SearchField
-            label="Найти команду"
+          <SearchInput
+            aria-label="Найти команду"
+            placeholder="Найти команду"
             value={query}
-            onChange={setQuery}
+            onValueChange={setQuery}
             className="ml-auto w-60 max-w-full"
           />
         </div>
         {kinds.length === 0 ? (
-          <p className="py-2 text-center text-sm text-muted-foreground">Ничего не найдено</p>
+          <p className="py-2 text-center text-body text-muted-foreground">Ничего не найдено</p>
         ) : (
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-4 gap-y-1">
             {kinds.map((kind) => (
               <li key={kind}>
-                <label className="flex min-h-(--h-md) items-center gap-2 rounded-md px-1 text-sm hover:bg-muted/60">
+                <label className="flex min-h-(--h-md) items-center gap-2 rounded-lg px-1 text-body hover:bg-accent">
                   <Checkbox
                     aria-label={`${kindLabel(kind)} (${VIZ_EXAMPLES[kind]})`}
                     checked={!v.muted.includes(kind)}
@@ -74,7 +76,7 @@ export function SmartVizSettingsSection({
                     onCheckedChange={(c) => setKind(kind, c === true)}
                   />
                   <span className="min-w-0 truncate">{kindLabel(kind)}</span>
-                  <code className="min-w-0 truncate text-xs text-muted-foreground">
+                  <code className="min-w-0 truncate font-mono text-mono text-muted-foreground">
                     {VIZ_EXAMPLES[kind]}
                   </code>
                 </label>
@@ -83,7 +85,7 @@ export function SmartVizSettingsSection({
           </ul>
         )}
         {foreign.length > 0 && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             {foreign.map((kind) => t('smartviz.settings.unknown', { kind })).join(' · ')}
           </p>
         )}

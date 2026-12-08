@@ -39,20 +39,20 @@ export function RunStatusBadge({ status }: { status: AutoRunStatus }) {
 /** A step's state as an icon with its name for screen readers. */
 export function StepStatusIcon({ status }: { status: AutoStepStatus }) {
   const label = stepStatusLabel(status);
-  const common = { size: 16, 'aria-label': label, role: 'img' as const };
+  const common = { 'aria-label': label, role: 'img' as const };
   switch (status) {
     case 'ok':
-      return <CircleCheck {...common} className="shrink-0 text-success" />;
+      return <CircleCheck {...common} className="size-(--icon) shrink-0 text-success" />;
     case 'failed':
-      return <CircleX {...common} className="shrink-0 text-destructive" />;
+      return <CircleX {...common} className="size-(--icon) shrink-0 text-destructive" />;
     case 'running':
-      return <Loader2 {...common} className="shrink-0 animate-spin text-info" />;
+      return <Loader2 {...common} className="size-(--icon) shrink-0 animate-spin text-info" />;
     case 'skipped':
-      return <MinusCircle {...common} className="shrink-0 text-muted-foreground" />;
+      return <MinusCircle {...common} className="size-(--icon) shrink-0 text-muted-foreground" />;
     case 'cancelled':
-      return <CircleSlash {...common} className="shrink-0 text-muted-foreground" />;
+      return <CircleSlash {...common} className="size-(--icon) shrink-0 text-muted-foreground" />;
     default:
-      return <CircleDashed {...common} className="shrink-0 text-muted-foreground" />;
+      return <CircleDashed {...common} className="size-(--icon) shrink-0 text-muted-foreground" />;
   }
 }
 

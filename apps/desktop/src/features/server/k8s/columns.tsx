@@ -19,18 +19,17 @@ import type {
 
 import type { DataTableColumn } from '../../../components/DataTable';
 import { t } from '../../../shared/i18n';
-import { cn } from '../../../shared/lib/utils';
+import { StatusIndicator } from '../../../shared/ui/status-indicator';
 import { age, bytes, cpu, duration } from './format';
-import { HEALTH_LABEL, HEALTH_TONE } from './kinds';
+import { HEALTH_LABEL, HEALTH_STATUS } from './kinds';
 
 type Col<T> = DataTableColumn<T>;
 
-/** A health dot with the status text next to it. */
+/** A health mark (shape + colour) with the status text next to it. */
 export function Health({ health, text }: { health: K8sHealth; text: string }) {
   return (
-    <span className="flex min-w-0 items-center gap-2" title={t(HEALTH_LABEL[health])}>
-      <span aria-hidden className={cn('size-2 shrink-0 rounded-full', HEALTH_TONE[health])} />
-      <span className="truncate">{text}</span>
+    <span className="flex min-w-0" title={t(HEALTH_LABEL[health])}>
+      <StatusIndicator status={HEALTH_STATUS[health]} label={text} />
     </span>
   );
 }
@@ -41,8 +40,11 @@ function name<T extends { name: string }>(): Col<T> {
   return {
     id: 'name',
     header: t('k8s.col.name'),
-    width: 260,
+    width: 240,
+    // Grows, but stops: the status, ready and age columns keep their room.
     grow: true,
+    maxWidth: 440,
+    pinned: true,
     cell: (r) => <span className="truncate font-medium">{r.name}</span>,
     cellTitle: (r) => r.name,
     sortValue: (r) => r.name,
@@ -438,7 +440,11 @@ export function eventColumns(now: number): Col<K8sEventRow>[] {
     },
     text('reason', t('k8s.col.reason'), 140, (r) => r.reason),
     text('object', t('k8s.col.object'), 200, (r) => `${r.objectKind}/${r.objectName}`),
-    text('message', t('k8s.col.message'), 360, (r) => r.message, { grow: true, selectable: true }),
+    text('message', t('k8s.col.message'), 360, (r) => r.message, {
+      grow: 1.5,
+      maxWidth: 960,
+      selectable: true,
+    }),
     namespace(),
     num('count', t('k8s.col.count'), (r) => r.count, 64),
   ];

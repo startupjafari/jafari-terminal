@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Play, Workflow } from 'lucide-react';
+import { History, Play, Workflow } from 'lucide-react';
 import type { AutoRun, AutoRunbook } from '@jafari-terminal/shared-types';
 
 import { Button } from '../../components/Button';
-import { ListSkeleton } from '../../components/ListSkeleton';
 import { describeError } from '../../ipc/errors';
 import { t } from '../../shared/i18n';
 import { EmptyState } from '../../shared/ui/empty-state';
+import { ErrorState } from '../../shared/ui/error-state';
+import { LoadingState } from '../../shared/ui/loading-state';
 import { useSessions } from '../../stores/sessions';
 import { useUi } from '../../stores/ui';
 import { toast } from '../../stores/toasts';
@@ -54,35 +55,41 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
 
   const openPage = () => useUi.getState().setView('automation');
 
-  if (!loaded) return <ListSkeleton className="p-4" />;
+  if (!loaded) return <LoadingState variant="rows" className="p-(--content-pad)" />;
   if (error) {
     return (
-      <EmptyState
-        icon={<Workflow />}
+      <ErrorState
         title={t('auto.loadFailed')}
-        description={describeError(error)}
-        action={<Button onClick={() => void load()}>{t('auto.retry')}</Button>}
+        message={describeError(error)}
+        onRetry={() => void load()}
+        retryLabel={t('auto.retry')}
       />
     );
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-(--content-pad)">
       <section aria-label={t('auto.tab.runbooks')} className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex h-(--h-md) items-center gap-2">
           <h2 className="text-heading">{t('auto.tab.runbooks')}</h2>
           <Button size="sm" variant="ghost" className="ml-auto" onClick={openPage}>
             {t('auto.openPage')}
           </Button>
         </div>
         {runbooks.length === 0 ? (
-          <p className="text-caption text-muted-foreground">{t('auto.noRunbooksHere')}</p>
+          <EmptyState
+            fill={false}
+            bordered
+            icon={<Workflow />}
+            title={t('auto.noRunbooks')}
+            description={t('ui3.modules.auto.noRunbooksHereHint')}
+          />
         ) : (
           <ul className={compact ? 'flex flex-col gap-1' : 'grid grid-cols-2 gap-2 xl:grid-cols-3'}>
             {runbooks.map((rb) => (
               <li
                 key={rb.id}
-                className="flex items-center gap-2 rounded-md border border-border px-3 py-2"
+                className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2"
               >
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-medium">{rb.name}</span>
@@ -93,7 +100,7 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
                 <Button
                   size="sm"
                   variant="secondary"
-                  icon={<Play size={16} />}
+                  icon={<Play className="size-(--icon)" />}
                   aria-label={t('auto.runHere', { name: rb.name })}
                   disabled={!profileId}
                   onClick={() => setRunning({ rb })}
@@ -106,17 +113,20 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
         )}
       </section>
       <section aria-label={t('auto.history')} className="flex flex-col gap-2">
-        <h2 className="text-heading">{t('auto.history')}</h2>
+        <h2 className="flex h-(--h-md) items-center text-heading">{t('auto.history')}</h2>
         {runs.length === 0 ? (
-          <p className="text-caption text-muted-foreground">{t('auto.noRuns')}</p>
+          <EmptyState fill={false} bordered icon={<History />} title={t('auto.noRuns')} />
         ) : (
-          <div
-            className={
-              compact ? 'flex flex-col gap-3' : 'grid grid-cols-[18rem_minmax(0,1fr)] gap-4'
-            }
-          >
-            <div className="max-h-96 overflow-auto rounded-md border border-border">
-              <RunsList runs={runs} selected={shown?.id ?? null} onSelect={setSelectedRun} />
+          // The runs table takes the full width (its columns: state, start, result), the
+          // picked run follows under it.
+          <div className="flex flex-col gap-3">
+            <div className="flex h-64 min-w-0 flex-col overflow-hidden rounded-lg border border-border">
+              <RunsList
+                runs={runs}
+                selected={shown?.id ?? null}
+                onSelect={setSelectedRun}
+                tableId="automation.serverRuns"
+              />
             </div>
             {shown && profileId && (
               <RunProgress run={shown} onRerun={rerun} profileId={profileId} />

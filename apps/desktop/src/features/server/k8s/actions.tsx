@@ -152,7 +152,7 @@ function ScaleDialog({ req }: { req: ScaleRequest }) {
           if (valid && n !== req.current) answer(n);
         }}
       >
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="flex flex-col gap-1 text-body">
           <span className="text-muted-foreground">{t('k8s.scale.replicas')}</span>
           <Input
             data-autofocus
@@ -235,7 +235,7 @@ function PortForwardDialog({ req }: { req: ForwardRequest }) {
           submit();
         }}
       >
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="flex flex-col gap-1 text-body">
           <span className="text-muted-foreground">{t('k8s.pf.remote')}</span>
           <Input
             data-autofocus
@@ -248,12 +248,12 @@ function PortForwardDialog({ req }: { req: ForwardRequest }) {
             }}
           />
           {req.ports.length > 1 && (
-            <span className="text-xs text-muted-foreground">
+            <span className="text-caption text-muted-foreground">
               {t('k8s.pf.ports', { ports: req.ports.join(', ') })}
             </span>
           )}
         </label>
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="flex flex-col gap-1 text-body">
           <span className="text-muted-foreground">{t('k8s.pf.local')}</span>
           <Input
             inputMode="numeric"

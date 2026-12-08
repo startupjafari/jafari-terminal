@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { ChevronLeft, ChevronRight, History, Play, RefreshCw, Trash2 } from 'lucide-react';
 import type {
+  DbColumn,
   DbConnection,
   DbHistoryEntry,
   DbObject,
@@ -24,8 +25,12 @@ import { Choice } from '../../../components/Choice';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { Badge } from '../../../shared/ui/badge';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { ErrorState } from '../../../shared/ui/error-state';
 import { Input } from '../../../shared/ui/input';
+import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { SplitPane } from '../../../shared/ui/split-pane';
 import { Textarea } from '../../../shared/ui/textarea';
 import { cn } from '../../../shared/lib/utils';
 import { toast } from '../../../stores/toasts';
@@ -146,29 +151,44 @@ export function StructureView({ sessionId, conn }: { sessionId: string; conn: Db
   );
 
   return (
-    <div className="flex h-full min-h-0">
-      <div className="flex w-[40%] min-w-64 flex-col border-r border-border">
-        <div className="flex shrink-0 items-center gap-1 border-b border-border p-1.5">
-          <Input
+    <SplitPane
+      direction="horizontal"
+      id="db.structure"
+      defaultSize={360}
+      minSize={240}
+      minOtherSize={280}
+      label={t('ui3.modules.db.resizeObjects')}
+      className="h-full min-h-0"
+      firstClassName="flex flex-col border-r border-border"
+      secondClassName="flex flex-col"
+    >
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex h-(--h-toolbar) shrink-0 items-center gap-1 border-b border-border px-2">
+          <SearchInput
             size="sm"
             value={filter}
-            onChange={(e) => setFilter(e.target.value)}
+            onValueChange={setFilter}
             placeholder={t('db.filterTables')}
             aria-label={t('db.filterTables')}
+            className="min-w-0 flex-1"
           />
           <IconButton
             label={t('caps.refresh')}
-            icon={<RefreshCw size={16} className={cn(schema.loading && 'animate-spin')} />}
+            icon={<RefreshCw className={cn('size-(--icon)', schema.loading && 'animate-spin')} />}
             onClick={() => void schema.reload()}
           />
         </div>
         {schema.error && (
-          <p role="alert" className="p-2 text-sm text-destructive whitespace-pre-wrap">
-            {schema.error}
-          </p>
+          <ErrorState
+            variant="inline"
+            title={t('ui3.modules.db.schemaFailed')}
+            message={<span className="whitespace-pre-wrap">{schema.error}</span>}
+            onRetry={() => void schema.reload()}
+            className="m-2"
+          />
         )}
         {schema.data?.truncated && (
-          <p className="bg-warning/10 px-2 py-1 text-sm">{t('db.objectsTruncated')}</p>
+          <p className="bg-warning/10 px-2 py-1 text-body">{t('db.objectsTruncated')}</p>
         )}
         <div className="min-h-0 flex-1">
           <DataTable
@@ -181,11 +201,8 @@ export function StructureView({ sessionId, conn }: { sessionId: string; conn: Db
             focused={focused}
             onSelectionChange={(_s, f) => setFocused(f)}
             typeahead={(o) => o.name}
-            empty={
-              <p className="p-3 text-sm text-muted-foreground">
-                {schema.loading ? t('git.loading') : t('db.noObjects')}
-              </p>
-            }
+            loading={schema.loading}
+            empty={<EmptyState title={t('db.noObjects')} />}
           />
         </div>
         {schema.data?.version && (
@@ -201,10 +218,10 @@ export function StructureView({ sessionId, conn }: { sessionId: string; conn: Db
         {obj ? (
           <ObjectView key={objId(obj)} sessionId={sessionId} conn={conn} obj={obj} />
         ) : (
-          <p className="p-3 text-sm text-muted-foreground">{t('db.pickTable')}</p>
+          <EmptyState title={t('db.pickTable')} />
         )}
       </div>
-    </div>
+    </SplitPane>
   );
 }
 
@@ -220,8 +237,8 @@ function ObjectView({
   const [tab, setTab] = useState<'data' | 'columns'>('data');
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1">
-        <span className="truncate text-sm font-medium">
+      <div className="flex h-(--h-toolbar) shrink-0 items-center gap-2 border-b border-border px-2">
+        <span className="min-w-0 truncate text-body font-medium">
           {obj.schema ? `${obj.schema}.${obj.name}` : obj.name}
         </span>
         <SegmentedTabs
@@ -267,56 +284,91 @@ function ColumnsView({
     ),
   );
   return (
-    <div className="min-h-0 flex-1 overflow-auto p-2">
-      {info.error && (
-        <p role="alert" className="text-sm text-destructive whitespace-pre-wrap">
-          {info.error}
-        </p>
-      )}
-      {info.loading && !info.data && (
-        <p className="text-sm text-muted-foreground">{t('git.loading')}</p>
-      )}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <DataTable
+        label={t('db.columns')}
+        tableId="db.columns"
+        rows={info.data?.columns ?? []}
+        columns={COLUMN_COLUMNS}
+        getRowId={(c) => c.name}
+        typeahead={(c) => c.name}
+        loading={info.loading}
+        error={info.error}
+        className="min-h-0 flex-1"
+      />
       {info.data && (
-        <>
-          <table className="w-full text-sm" aria-label={t('db.columns')}>
-            <thead>
-              <tr className="text-left text-caption text-muted-foreground">
-                <th className="py-1 pr-3 font-medium">{t('db.col.name')}</th>
-                <th className="py-1 pr-3 font-medium">{t('db.col.type')}</th>
-                <th className="py-1 pr-3 font-medium">NULL</th>
-                <th className="py-1 font-medium">{t('db.col.default')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {info.data.columns.map((c) => (
-                <tr key={c.name} className="border-t border-border">
-                  <td className="py-1 pr-3 font-mono">
-                    {c.name} {c.primary && <Badge variant="default">PK</Badge>}
-                  </td>
-                  <td className="py-1 pr-3 font-mono text-xs">{c.dataType}</td>
-                  <td className="py-1 pr-3">{c.nullable ? t('db.yes') : t('db.no')}</td>
-                  <td className="py-1 font-mono text-xs break-all">{c.default ?? ''}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <h4 className="mt-3 mb-1 text-sm font-medium">{t('db.indexes')}</h4>
+        <section
+          aria-label={t('db.indexes')}
+          className="flex max-h-48 shrink-0 flex-col gap-1 overflow-auto border-t border-border p-(--pad-x)"
+        >
+          <h4 className="text-label">{t('db.indexes')}</h4>
           {info.data.indexes.rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('db.noIndexes')}</p>
+            <p className="text-body text-muted-foreground">{t('db.noIndexes')}</p>
           ) : (
             <ul className="flex flex-col gap-1">
               {info.data.indexes.rows.map((r, i) => (
-                <li key={i} className="font-mono text-xs break-all">
+                <li key={i} className="font-mono text-mono break-all" data-selectable>
                   {r.filter((v) => v).join(' · ')}
                 </li>
               ))}
             </ul>
           )}
-        </>
+        </section>
       )}
     </div>
   );
 }
+
+const COLUMN_COLUMNS: DataTableColumn<DbColumn>[] = [
+  {
+    id: 'name',
+    header: t('db.col.name'),
+    width: 200,
+    grow: true,
+    maxWidth: 400,
+    pinned: true,
+    selectable: true,
+    sortValue: (c) => c.name,
+    cell: (c) => (
+      <span className="flex min-w-0 items-center gap-1 font-mono">
+        <span className="truncate">{c.name}</span>
+        {c.primary && (
+          <Badge variant="default" className="shrink-0">
+            PK
+          </Badge>
+        )}
+      </span>
+    ),
+  },
+  {
+    id: 'type',
+    header: t('db.col.type'),
+    width: 160,
+    grow: 0.5,
+    maxWidth: 320,
+    className: 'font-mono text-mono',
+    sortValue: (c) => c.dataType,
+    cell: (c) => c.dataType,
+  },
+  {
+    id: 'null',
+    header: 'NULL',
+    width: 72,
+    sortValue: (c) => (c.nullable ? 1 : 0),
+    cell: (c) => (c.nullable ? t('db.yes') : t('db.no')),
+  },
+  {
+    id: 'default',
+    header: t('db.col.default'),
+    width: 200,
+    grow: 0.5,
+    maxWidth: 480,
+    selectable: true,
+    className: 'font-mono text-mono',
+    sortValue: (c) => c.default,
+    cell: (c) => c.default ?? <span className="text-subtle-foreground">—</span>,
+  },
+];
 
 /** One page of a table's rows (or a collection's documents). */
 function BrowseView({
@@ -345,25 +397,25 @@ function BrowseView({
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1 text-caption text-muted-foreground">
         <IconButton
           label={t('db.prevPage')}
-          icon={<ChevronLeft size={16} />}
+          icon={<ChevronLeft className="size-(--icon)" />}
           disabled={offset === 0 || page.loading}
           onClick={() => setOffset(Math.max(0, offset - PAGE))}
         />
         <span>{t('db.rowsRange', { from: count ? offset + 1 : 0, to: offset + count })}</span>
         <IconButton
           label={t('db.nextPage')}
-          icon={<ChevronRight size={16} />}
+          icon={<ChevronRight className="size-(--icon)" />}
           disabled={count < PAGE || page.loading}
           onClick={() => setOffset(offset + PAGE)}
         />
         <IconButton
           label={t('caps.refresh')}
-          icon={<RefreshCw size={14} className={cn(page.loading && 'animate-spin')} />}
+          icon={<RefreshCw className={cn('size-(--icon)', page.loading && 'animate-spin')} />}
           onClick={() => void page.reload()}
         />
       </div>
       {page.error && (
-        <p role="alert" className="p-2 text-sm text-destructive whitespace-pre-wrap">
+        <p role="alert" className="p-2 text-body text-destructive whitespace-pre-wrap">
           {page.error}
         </p>
       )}
@@ -449,15 +501,15 @@ export function QueryView({ sessionId, conn }: { sessionId: string; conn: DbConn
             onKeyDown={onKey}
             placeholder={redis ? t('db.redisPlaceholder') : t('db.sqlPlaceholder')}
             aria-label={redis ? t('db.tab.commands') : t('db.tab.query')}
-            className="min-h-28 font-mono text-sm"
+            className="min-h-28 font-mono text-body"
             rows={6}
             spellCheck={false}
           />
-          <div className="flex flex-wrap items-center gap-2 text-sm">
+          <div className="flex flex-wrap items-center gap-2 text-body">
             <Button
               size="sm"
               variant="primary"
-              icon={<Play size={14} />}
+              icon={<Play className="size-(--icon)" />}
               busy={running}
               disabled={!text.trim()}
               onClick={() => void run()}
@@ -486,7 +538,7 @@ export function QueryView({ sessionId, conn }: { sessionId: string; conn: DbConn
               size="sm"
               variant="ghost"
               className="ml-auto"
-              icon={<History size={14} />}
+              icon={<History className="size-(--icon)" />}
               aria-pressed={showHistory}
               onClick={() => setShowHistory(!showHistory)}
             >
@@ -497,7 +549,7 @@ export function QueryView({ sessionId, conn }: { sessionId: string; conn: DbConn
         {error && (
           <p
             role="alert"
-            className="border-b border-border bg-destructive/10 p-2 text-sm whitespace-pre-wrap"
+            className="border-b border-border bg-destructive/10 p-2 text-body whitespace-pre-wrap"
           >
             {error}
           </p>
@@ -531,24 +583,24 @@ export function QueryView({ sessionId, conn }: { sessionId: string; conn: DbConn
               {st?.status === 'failed' && (
                 <pre
                   role="alert"
-                  className="m-2 rounded-md bg-destructive/10 p-2 font-mono text-xs whitespace-pre-wrap"
+                  className="m-2 rounded-lg bg-destructive/10 p-2 font-mono text-mono whitespace-pre-wrap"
                 >
                   {st.error}
                 </pre>
               )}
               {st?.status === 'skipped' && (
-                <p className="p-3 text-sm text-muted-foreground">{t('db.skipped')}</p>
+                <p className="p-3 text-body text-muted-foreground">{t('db.skipped')}</p>
               )}
               {st?.status === 'ok' && st.result && (
                 <ResultTable rs={st.result} label={t('db.result')} exportName="query" />
               )}
               {st?.status === 'ok' && !st.result && st.output !== null && (
-                <pre className="m-2 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
+                <pre className="m-2 overflow-auto rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap">
                   {st.output}
                 </pre>
               )}
               {st?.status === 'ok' && !st.result && st.output === null && (
-                <p className="p-3 text-sm text-muted-foreground">
+                <p className="p-3 text-body text-muted-foreground">
                   {st.affected !== null
                     ? t('db.affected', { n: st.affected })
                     : st.kind === 'read'
@@ -565,11 +617,11 @@ export function QueryView({ sessionId, conn }: { sessionId: string; conn: DbConn
           className="flex w-72 shrink-0 flex-col border-l border-border"
           aria-label={t('db.history')}
         >
-          <div className="flex items-center border-b border-border px-2 py-1 text-sm font-medium">
+          <div className="flex h-(--h-toolbar) shrink-0 items-center border-b border-border px-2 text-body font-medium">
             <span className="flex-1">{t('db.history')}</span>
             <IconButton
               label={t('db.clearHistory')}
-              icon={<Trash2 size={14} />}
+              icon={<Trash2 className="size-(--icon)" />}
               disabled={!history?.length}
               onClick={() =>
                 void dbApi
@@ -581,17 +633,17 @@ export function QueryView({ sessionId, conn }: { sessionId: string; conn: DbConn
           </div>
           <ul className="min-h-0 flex-1 overflow-auto">
             {history?.length === 0 && (
-              <li className="p-2 text-sm text-muted-foreground">{t('db.noHistory')}</li>
+              <li className="p-2 text-body text-muted-foreground">{t('db.noHistory')}</li>
             )}
             {history?.map((h) => (
               <li key={`${h.at}-${h.text.length}`}>
                 <button
                   type="button"
-                  className="w-full border-b border-border px-2 py-1 text-left hover:bg-muted"
+                  className="w-full border-b border-border px-2 py-1 text-left hover:bg-accent"
                   onClick={() => setText(h.text)}
                   title={t('db.historyUse')}
                 >
-                  <span className="line-clamp-3 font-mono text-xs break-all">{h.text}</span>
+                  <span className="line-clamp-3 font-mono text-mono break-all">{h.text}</span>
                   <span
                     className={cn(
                       'text-caption',
@@ -687,11 +739,21 @@ export function RedisKeysView({ sessionId, conn }: { sessionId: string; conn: Db
   };
 
   return (
-    <div className="flex h-full min-h-0">
-      <div className="flex w-[40%] min-w-64 flex-col border-r border-border">
+    <SplitPane
+      direction="horizontal"
+      id="db.redisKeys"
+      defaultSize={360}
+      minSize={240}
+      minOtherSize={280}
+      label={t('ui3.modules.db.resizeKeys')}
+      className="h-full min-h-0"
+      firstClassName="flex flex-col border-r border-border"
+      secondClassName="flex flex-col"
+    >
+      <div className="flex min-h-0 flex-1 flex-col">
         <form
           onSubmit={submit}
-          className="flex shrink-0 items-center gap-1 border-b border-border p-1.5"
+          className="flex min-h-(--h-toolbar) shrink-0 items-center gap-1 border-b border-border px-2 py-1"
         >
           <Input
             size="sm"
@@ -714,7 +776,7 @@ export function RedisKeysView({ sessionId, conn }: { sessionId: string; conn: Db
           </p>
         )}
         {error && (
-          <p role="alert" className="p-2 text-sm text-destructive whitespace-pre-wrap">
+          <p role="alert" className="p-2 text-body text-destructive whitespace-pre-wrap">
             {error}
           </p>
         )}
@@ -728,24 +790,21 @@ export function RedisKeysView({ sessionId, conn }: { sessionId: string; conn: Db
             focused={focused}
             onSelectionChange={(_s, f) => setFocused(f)}
             typeahead={(r) => r.k}
-            empty={
-              <p className="p-3 text-sm text-muted-foreground">
-                {loading ? t('git.loading') : t('db.noKeys')}
-              </p>
-            }
+            loading={loading}
+            empty={<EmptyState title={t('db.noKeys')} />}
           />
         </div>
       </div>
       <div className="min-h-0 min-w-0 flex-1 overflow-auto p-3">
-        {!focused && <p className="text-sm text-muted-foreground">{t('db.pickKey')}</p>}
+        {!focused && <EmptyState title={t('db.pickKey')} />}
         {detailError && (
-          <p role="alert" className="text-sm text-destructive whitespace-pre-wrap">
+          <p role="alert" className="text-body text-destructive whitespace-pre-wrap">
             {detailError}
           </p>
         )}
         {detail && (
           <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2 text-body">
               <span className="font-mono font-medium break-all">{detail.key}</span>
               <Badge variant="secondary">{detail.keyType}</Badge>
               <span className="text-caption text-muted-foreground">
@@ -758,13 +817,13 @@ export function RedisKeysView({ sessionId, conn }: { sessionId: string; conn: Db
                 {detail.length !== null && ` · ${t('db.length', { n: detail.length })}`}
               </span>
             </div>
-            <pre className="overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
+            <pre className="overflow-auto rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap">
               {detail.value}
             </pre>
           </div>
         )}
       </div>
-    </div>
+    </SplitPane>
   );
 }
 
@@ -809,12 +868,26 @@ export function MongoView({ sessionId, conn }: { sessionId: string; conn: DbConn
   );
 
   return (
-    <div className="flex h-full min-h-0">
-      <div className="flex w-[38%] min-w-64 flex-col border-r border-border">
+    <SplitPane
+      direction="horizontal"
+      id="db.mongo"
+      defaultSize={340}
+      minSize={240}
+      minOtherSize={280}
+      label={t('ui3.modules.db.resizeCollections')}
+      className="h-full min-h-0"
+      firstClassName="flex flex-col border-r border-border"
+      secondClassName="flex flex-col"
+    >
+      <div className="flex min-h-0 flex-1 flex-col">
         {schema.error && (
-          <p role="alert" className="p-2 text-sm text-destructive whitespace-pre-wrap">
-            {schema.error}
-          </p>
+          <ErrorState
+            variant="inline"
+            title={t('ui3.modules.db.schemaFailed')}
+            message={<span className="whitespace-pre-wrap">{schema.error}</span>}
+            onRetry={() => void schema.reload()}
+            className="m-2"
+          />
         )}
         <div className="min-h-0 flex-1">
           <DataTable
@@ -831,11 +904,8 @@ export function MongoView({ sessionId, conn }: { sessionId: string; conn: DbConn
               setFilter('');
             }}
             typeahead={(o) => o.name}
-            empty={
-              <p className="p-3 text-sm text-muted-foreground">
-                {schema.loading ? t('git.loading') : t('db.noObjects')}
-              </p>
-            }
+            loading={schema.loading}
+            empty={<EmptyState title={t('db.noObjects')} />}
           />
         </div>
         {schema.data?.version && (
@@ -848,7 +918,7 @@ export function MongoView({ sessionId, conn }: { sessionId: string; conn: DbConn
         {obj ? (
           <>
             <form
-              className="flex shrink-0 items-start gap-1 border-b border-border p-1.5"
+              className="flex min-h-(--h-toolbar) shrink-0 items-start gap-1 border-b border-border px-2 py-1"
               onSubmit={(e) => {
                 e.preventDefault();
                 setFilter(draft.trim() === '{}' ? '' : draft.trim());
@@ -859,7 +929,7 @@ export function MongoView({ sessionId, conn }: { sessionId: string; conn: DbConn
                 onChange={(e) => setDraft(e.target.value)}
                 aria-label={t('db.mongoFilter')}
                 placeholder='{"status": "active"}'
-                className="min-h-9 font-mono text-xs"
+                className="min-h-(--h-md) font-mono text-mono"
                 rows={2}
                 spellCheck={false}
               />
@@ -878,9 +948,9 @@ export function MongoView({ sessionId, conn }: { sessionId: string; conn: DbConn
             />
           </>
         ) : (
-          <p className="p-3 text-sm text-muted-foreground">{t('db.pickCollection')}</p>
+          <EmptyState title={t('db.pickCollection')} />
         )}
       </div>
-    </div>
+    </SplitPane>
   );
 }

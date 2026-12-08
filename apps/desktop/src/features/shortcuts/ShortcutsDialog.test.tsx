@@ -59,14 +59,14 @@ describe('shortcuts window', () => {
     const sftp = within(dialog).getByRole('list', { name: 'Панель файлов (SFTP)' });
     expect(within(sftp).getByText('Удалить').closest('li')).toHaveTextContent('DelF8');
     // Typing searches straight away.
-    expect(screen.getByRole('textbox', { name: 'Поиск сочетаний' })).toHaveFocus();
+    expect(screen.getByRole('searchbox', { name: 'Поиск сочетаний' })).toHaveFocus();
   });
 
   it('filters by name or chord', async () => {
     render(<ShortcutsDialog />);
     await openWindow();
     const user = userEvent.setup();
-    const search = screen.getByRole('textbox', { name: 'Поиск сочетаний' });
+    const search = screen.getByRole('searchbox', { name: 'Поиск сочетаний' });
     await user.type(search, 'ctrl shift w');
     expect(headings()).toEqual(['Файл']);
     expect(screen.getAllByRole('listitem')).toHaveLength(1);

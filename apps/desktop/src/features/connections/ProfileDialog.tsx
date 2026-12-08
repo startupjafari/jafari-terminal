@@ -305,7 +305,7 @@ function ProfileForm({
                   className="min-w-0 flex-1 font-mono"
                 />
                 <Button
-                  icon={<FolderOpen size={16} />}
+                  icon={<FolderOpen className="size-(--icon)" />}
                   busy={picking}
                   title="Выбрать файл ключа"
                   onClick={() => void browseKey()}
@@ -359,7 +359,7 @@ function ProfileForm({
           )}
         </Field>
       </div>
-      <label className="col-span-6 flex items-center gap-2 text-sm">
+      <label className="col-span-6 flex items-center gap-2 text-body">
         <Checkbox
           checked={v.autoReconnect}
           onCheckedChange={(c) => set('autoReconnect', c === true)}
@@ -377,7 +377,7 @@ function ProfileForm({
           'connectTimeoutSecs',
           'termType',
         ].includes(error.field ?? '') && (
-          <p role="alert" className="col-span-6 text-xs text-destructive">
+          <p role="alert" className="col-span-6 text-caption text-destructive">
             {error.text}
           </p>
         )}
