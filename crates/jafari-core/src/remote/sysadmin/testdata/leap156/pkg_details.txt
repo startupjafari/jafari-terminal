@@ -1,0 +1,51 @@
+@@jt:info
+Warning: Repository 'Update repository of openSUSE Backports' metadata expired since 2026-07-10 11:19:15 UTC.
+Warning: Repository 'Main Update Repository' metadata expired since 2026-10-13 22:33:04 UTC.
+
+
+
+
+Information for package bash:
+-----------------------------
+Repository     : Update repository with updates from SUSE Linux Enterprise 15
+Name           : bash
+Version        : 4.4-150400.27.6.1
+Arch           : x86_64
+Vendor         : SUSE LLC <https://www.suse.com/>
+Installed Size : 1.1 MiB
+Installed      : Yes (automatically)
+Status         : up-to-date
+Source package : bash-4.4-150400.27.6.1.src
+Upstream URL   : http://www.gnu.org/software/bash/bash.html
+Summary        : The GNU Bourne-Again Shell
+Description    : 
+    Bash is an sh-compatible command interpreter that executes commands
+    read from standard input or from a file.  Bash incorporates useful
+    features from the Korn and C shells (ksh and csh).  Bash is intended to
+    be a conformant implementation of the IEEE Posix Shell and Tools
+    specification (IEEE Working Group 1003.2).
+
+@@jt:deps
+/bin/bash
+config(bash) = 4.4-150400.27.6.1
+libc.so.6()(64bit)
+libc.so.6(GLIBC_2.11)(64bit)
+libc.so.6(GLIBC_2.14)(64bit)
+libc.so.6(GLIBC_2.15)(64bit)
+libc.so.6(GLIBC_2.2.5)(64bit)
+libc.so.6(GLIBC_2.3)(64bit)
+libc.so.6(GLIBC_2.3.4)(64bit)
+libc.so.6(GLIBC_2.4)(64bit)
+libc.so.6(GLIBC_2.7)(64bit)
+libc.so.6(GLIBC_2.8)(64bit)
+libdl.so.2()(64bit)
+libdl.so.2(GLIBC_2.2.5)(64bit)
+libreadline.so.7()(64bit)
+libreadline.so.7(READLINE_6.3)(64bit)
+rpmlib(CompressedFileNames) <= 3.0.4-1
+rpmlib(FileDigests) <= 4.6.0-1
+rpmlib(PayloadFilesHavePrefix) <= 4.0-1
+rpmlib(PayloadIsXz) <= 5.2-1
+@@jt:rdeps
+bash-sh-4.4-150400.27.6.1.x86_64
+@@jt:end

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pkg-plan"
+description = "Enables the pkg_plan command without any pre-configured scope."
+commands.allow = ["pkg_plan"]
+
+[[permission]]
+identifier = "deny-pkg-plan"
+description = "Denies the pkg_plan command without any pre-configured scope."
+commands.deny = ["pkg_plan"]

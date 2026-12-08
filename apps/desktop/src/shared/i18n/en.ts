@@ -8,6 +8,9 @@ import { st3aEn } from './st3a';
 // ── st3b: services, processes, storage, archives ──
 import { systemEn } from './system.en';
 // ── end st3b ──
+// ── st5: sysadmin strings (ADR-0027) ──
+import { sysadminEn } from './sysadmin';
+// ── end st5 ──
 
 /** English strings: the same keys as `ru.ts` (the compiler checks it). */
 export const en: Record<MessageKey, string> = {
@@ -221,4 +224,7 @@ export const en: Record<MessageKey, string> = {
   // ── st3b: services, processes, storage, archives ──
   ...systemEn,
   // ── end st3b ──
+  // ── st5: sysadmin strings ──
+  ...sysadminEn,
+  // ── end st5 ──
 };

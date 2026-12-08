@@ -1,0 +1,5 @@
+@@jt:stat
+2775|drwxrwsr-x|1001|0|alice|root|directory
+@@jt:acl
+@@jt:noacl
+@@jt:end

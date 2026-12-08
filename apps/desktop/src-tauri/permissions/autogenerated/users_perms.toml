@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-users-perms"
+description = "Enables the users_perms command without any pre-configured scope."
+commands.allow = ["users_perms"]
+
+[[permission]]
+identifier = "deny-users-perms"
+description = "Denies the users_perms command without any pre-configured scope."
+commands.deny = ["users_perms"]

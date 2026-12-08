@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sched-cron-run"
+description = "Enables the sched_cron_run command without any pre-configured scope."
+commands.allow = ["sched_cron_run"]
+
+[[permission]]
+identifier = "deny-sched-cron-run"
+description = "Denies the sched_cron_run command without any pre-configured scope."
+commands.deny = ["sched_cron_run"]

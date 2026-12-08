@@ -202,4 +202,26 @@ pub const COMMANDS: &[&str] = &[
     "firewall_probe_ssh",
     "firewall_export_local",
     // ── end st4b ──
+    // ── st5: sysadmin (users/permissions, scheduler, packages) ──
+    "users_overview",
+    "users_action",
+    "users_keys",
+    "users_keys_change",
+    "users_perms",
+    "users_perms_change",
+    "sched_overview",
+    "sched_cron_check",
+    "sched_cron_edit",
+    "sched_cron_run",
+    "sched_timer_action",
+    "sched_calendar",
+    "pkg_overview",
+    "pkg_search",
+    "pkg_details",
+    "pkg_repos",
+    "pkg_history",
+    "pkg_plan",
+    "pkg_change",
+    "pkg_refresh",
+    // ── end st5 ──
 ];

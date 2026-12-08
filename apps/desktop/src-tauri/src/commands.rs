@@ -11,11 +11,15 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 
 pub type CmdResult<T> = Result<T, ErrorPayload>;
 
-fn err(e: CoreError) -> ErrorPayload {
+pub(crate) fn err(e: CoreError) -> ErrorPayload {
     e.payload()
 }
 
-type CoreState<'a> = State<'a, Arc<Core>>;
+pub(crate) type CoreState<'a> = State<'a, Arc<Core>>;
+
+// ── st5: sysadmin (users/permissions, scheduler, packages) ──
+pub use crate::commands_sysadmin::*;
+// ── end st5 ──
 
 // ── st3b: services, processes, storage, archives ──
 pub use crate::commands_system::*;

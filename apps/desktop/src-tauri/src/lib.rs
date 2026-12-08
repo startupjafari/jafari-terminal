@@ -24,6 +24,9 @@ pub mod commands_net;
 pub mod commands_certs;
 pub mod commands_firewall;
 // ── end st4b ──
+// ── st5: sysadmin ──
+pub mod commands_sysadmin;
+// ── end st5 ──
 pub mod main_windows;
 pub mod tray;
 pub mod window;
@@ -249,6 +252,28 @@ jafari_terminal_commands![
     firewall_probe_ssh,
     firewall_export_local,
     // ── end st4b ──
+    // ── st5: sysadmin (users/permissions, scheduler, packages) ──
+    users_overview,
+    users_action,
+    users_keys,
+    users_keys_change,
+    users_perms,
+    users_perms_change,
+    sched_overview,
+    sched_cron_check,
+    sched_cron_edit,
+    sched_cron_run,
+    sched_timer_action,
+    sched_calendar,
+    pkg_overview,
+    pkg_search,
+    pkg_details,
+    pkg_repos,
+    pkg_history,
+    pkg_plan,
+    pkg_change,
+    pkg_refresh,
+    // ── end st5 ──
 ];
 
 /// A workspace for the UI to open as soon as it listens: `--workspace <id>`

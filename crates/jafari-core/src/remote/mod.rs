@@ -42,6 +42,9 @@ pub mod certs;
 pub mod firewall;
 pub mod sudo_choice;
 // ── end st4b ──
+// ── st5: sysadmin (users/permissions, scheduler, packages) ──
+pub mod sysadmin;
+// ── end st5 ──
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -84,7 +87,22 @@ pub struct RunOptions {
     /// command line, so they never show in `ps`, the preview or the audit.
     pub input: Option<SecretString>,
     // ── end st4a ──
+    // ── st5: stdin payload ──
+    /// Data for the script's stdin (a new password for `chpasswd`, a
+    /// crontab, authorized_keys). Sent after [`INPUT_MARKER`]; a script that
+    /// takes input starts with [`sysadmin::SKIP_TO_INPUT`]. Never part of the
+    /// command line, the preview or the audit.
+    pub marked_input: Option<SecretString>,
+    // ── end st5 ──
 }
+
+// ── st5: stdin payload ──
+/// The line that separates the sudo password (when sudo asks for one) from
+/// the script's own input: whatever sudo did not read is skipped up to it,
+/// so a cached sudo ticket or a NOPASSWD rule never lets the password leak
+/// into a crontab or `chpasswd`.
+pub const INPUT_MARKER: &str = "@@jafari-terminal-input@@";
+// ── end st5 ──
 
 /// What a command produced.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -312,6 +330,14 @@ impl RemoteEngine {
                 stdin = Some(b);
             }
             // ── end st4b ──
+            // ── st5: stdin payload ──
+            if let Some(input) = &opts.marked_input {
+                let b = stdin.get_or_insert_with(Vec::new);
+                b.extend_from_slice(INPUT_MARKER.as_bytes());
+                b.push(b'\n');
+                b.extend_from_slice(input.expose().as_bytes());
+            }
+            // ── end st5 ──
             let deadline = def.timeout;
             let exec = tokio::time::timeout(deadline, sessions.exec(session_id, &line))
                 .await

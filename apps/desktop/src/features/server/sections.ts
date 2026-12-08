@@ -11,6 +11,11 @@ import {
   LayoutDashboard,
   Network,
   SquareTerminal,
+  // ── st5: sysadmin icons ──
+  CalendarClock,
+  Package,
+  Users,
+  // ── end st5 ──
   type LucideIcon,
 } from 'lucide-react';
 // ── st3a: Docker + Log Viewer ──
@@ -169,6 +174,32 @@ export const SECTIONS: readonly SectionDef[] = [
     needsCapabilities: true,
   },
   // ── end st4b ──
+  // ── st5: Users & permissions, Scheduler, Packages (ТЗ §16–18, ADR-0027) ──
+  {
+    id: 'users',
+    label: 'section.users',
+    icon: Users,
+    View: lazy(() => import('./sysadmin/UsersSection')),
+    needsCapabilities: true,
+  },
+  {
+    id: 'scheduler',
+    label: 'section.scheduler',
+    icon: CalendarClock,
+    View: lazy(() => import('./sysadmin/SchedulerSection')),
+    unavailable: (caps) =>
+      caps.tools.includes('crontab') || caps.init === 'systemd' ? null : 'reason.noScheduler',
+    needsCapabilities: true,
+  },
+  {
+    id: 'packages',
+    label: 'section.packages',
+    icon: Package,
+    View: lazy(() => import('./sysadmin/PackagesSection')),
+    unavailable: (caps) => (caps.packageManager === null ? 'reason.noPackageManager' : null),
+    needsCapabilities: true,
+  },
+  // ── end st5 ──
 ];
 
 export const DEFAULT_SECTION = 'terminal';

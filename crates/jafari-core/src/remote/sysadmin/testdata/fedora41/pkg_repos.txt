@@ -1,0 +1,15 @@
+@@jt:table
+repo id                         repo name                                           status
+fedora                          Fedora 41 - x86_64                                 enabled
+fedora-cisco-openh264           Fedora 41 openh264 (From Cisco) - x86_64           enabled
+fedora-cisco-openh264-debuginfo Fedora 41 openh264 (From Cisco) - x86_64 - Debug  disabled
+fedora-cisco-openh264-source    Fedora 41 openh264 (From Cisco) - x86_64 - Source disabled
+fedora-debuginfo                Fedora 41 - x86_64 - Debug                        disabled
+fedora-source                   Fedora 41 - Source                                disabled
+updates                         Fedora 41 - x86_64 - Updates                       enabled
+updates-debuginfo               Fedora 41 - x86_64 - Updates - Debug              disabled
+updates-source                  Fedora 41 - Updates Source                        disabled
+updates-testing                 Fedora 41 - x86_64 - Test Updates                 disabled
+updates-testing-debuginfo       Fedora 41 - x86_64 - Test Updates Debug           disabled
+updates-testing-source          Fedora 41 - Test Updates Source                   disabled
+@@jt:end

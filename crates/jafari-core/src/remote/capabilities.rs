@@ -14,6 +14,22 @@ use super::shell::Script;
 
 /// Tools whose presence decides what the UI offers. A constant list: the
 /// loop in [`script`] is fixed text.
+// ── st5: sysadmin tools ──
+/// Account, ACL and scheduler tools looked for on `PATH` and in the sbin
+/// directories (a regular user's `PATH` on Debian has no `/usr/sbin`).
+pub const ADMIN_TOOLS: &[&str] = &[
+    "useradd",
+    "adduser",
+    "usermod",
+    "gpasswd",
+    "chpasswd",
+    "getfacl",
+    "setfacl",
+    "systemd-analyze",
+    "checkupdates",
+];
+// ── end st5 ──
+
 pub const TOOLS: &[&str] = &[
     "bash",
     "sudo",
@@ -92,6 +108,13 @@ kubectl config current-context 2>/dev/null | head -1; fi;")
         .raw("echo @git; git --version 2>/dev/null | head -1;")
         .raw("echo @openssl; openssl version 2>/dev/null | head -1;")
         .raw("echo @cpu; nproc 2>/dev/null;")
+        // ── st5: sysadmin tools (often in sbin, off a user's PATH) ──
+        .raw(
+            "echo @admin; for t in useradd adduser usermod gpasswd chpasswd getfacl setfacl \
+systemd-analyze checkupdates; do command -v \"$t\" >/dev/null 2>&1 || [ -x \"/usr/sbin/$t\" ] \
+|| [ -x \"/sbin/$t\" ] && echo \"$t\"; done;",
+        )
+        // ── end st5 ──
         .raw("echo @end")
 }
 
@@ -180,6 +203,11 @@ pub struct ServerCapabilities {
     pub openssl_version: Option<String>,
     /// The SFTP subsystem opened on this connection.
     pub sftp: bool,
+    // ── st5: sysadmin tools ──
+    /// Tools from [`ADMIN_TOOLS`] found.
+    #[serde(default)]
+    pub admin_tools: Vec<String>,
+    // ── end st5 ──
     /// When the probe ran (ms since the epoch) and how long it took.
     #[ts(type = "number")]
     pub detected_at: i64,
@@ -190,6 +218,12 @@ impl ServerCapabilities {
     pub fn has(&self, tool: &str) -> bool {
         self.tools.iter().any(|t| t == tool)
     }
+
+    // ── st5: sysadmin tools ──
+    pub fn has_admin(&self, tool: &str) -> bool {
+        self.admin_tools.iter().any(|t| t == tool)
+    }
+    // ── end st5 ──
 }
 
 /// Sections of the probe output by marker.
@@ -321,6 +355,14 @@ pub fn parse(output: &str, sftp: bool, detected_at: i64, duration_ms: u32) -> Se
         openssl_version: first("openssl"),
         tools,
         sftp,
+        // ── st5: sysadmin tools ──
+        admin_tools: get("admin")
+            .iter()
+            .map(|t| t.trim())
+            .filter(|t| ADMIN_TOOLS.contains(t))
+            .map(str::to_owned)
+            .collect(),
+        // ── end st5 ──
         detected_at,
         duration_ms,
     }

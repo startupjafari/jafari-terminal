@@ -464,6 +464,9 @@ export function fakeCapabilities(over: Partial<ServerCapabilities> = {}): Server
     init: 'systemd',
     packageManager: 'apt',
     tools: ['bash', 'sudo', 'systemctl', 'docker', 'git', 'openssl'],
+    // ── st5: admin tools (ADR-0027) ──
+    adminTools: ['useradd', 'usermod', 'gpasswd', 'chpasswd'],
+    // ── end st5 ──
     sudo: 'password',
     docker: { installed: true, daemon: true, serverVersion: '27.3.1', problem: null },
     kubectlContext: null,

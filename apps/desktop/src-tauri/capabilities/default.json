@@ -217,6 +217,26 @@
     "allow-firewall-confirm",
     "allow-firewall-rollback",
     "allow-firewall-probe-ssh",
-    "allow-firewall-export-local"
+    "allow-firewall-export-local",
+    "allow-users-overview",
+    "allow-users-action",
+    "allow-users-keys",
+    "allow-users-keys-change",
+    "allow-users-perms",
+    "allow-users-perms-change",
+    "allow-sched-overview",
+    "allow-sched-cron-check",
+    "allow-sched-cron-edit",
+    "allow-sched-cron-run",
+    "allow-sched-timer-action",
+    "allow-sched-calendar",
+    "allow-pkg-overview",
+    "allow-pkg-search",
+    "allow-pkg-details",
+    "allow-pkg-repos",
+    "allow-pkg-history",
+    "allow-pkg-plan",
+    "allow-pkg-change",
+    "allow-pkg-refresh"
   ]
 }

@@ -4,6 +4,9 @@ import { st3aRu } from './st3a';
 // ── st3b: services, processes, storage, archives ──
 import { systemRu } from './system.ru';
 // ── end st3b ──
+// ── st5: sysadmin strings (ADR-0027) ──
+import { sysadminRu } from './sysadmin';
+// ── end st5 ──
 
 /**
  * Russian strings of the Server Workspace (the source catalog: every other
@@ -224,6 +227,9 @@ export const ru = {
   // ── st3b: services, processes, storage, archives ──
   ...systemRu,
   // ── end st3b ──
+  // ── st5: sysadmin strings ──
+  ...sysadminRu,
+  // ── end st5 ──
 } as const;
 
 export type MessageKey = keyof typeof ru;

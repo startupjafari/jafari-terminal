@@ -27,6 +27,10 @@ tools: Array<string>, sudo: SudoAccess, docker: DockerStatus, kubectlContext: st
  */
 sftp: boolean, 
 /**
+ * Tools from [`ADMIN_TOOLS`] found.
+ */
+adminTools: Array<string>, 
+/**
  * When the probe ran (ms since the epoch) and how long it took.
  */
 detectedAt: number, durationMs: number, };

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-users-keys"
+description = "Enables the users_keys command without any pre-configured scope."
+commands.allow = ["users_keys"]
+
+[[permission]]
+identifier = "deny-users-keys"
+description = "Denies the users_keys command without any pre-configured scope."
+commands.deny = ["users_keys"]

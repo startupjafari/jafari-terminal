@@ -52,6 +52,17 @@ impl ServerKey {
     }
 }
 
+// ── st5: authorized_keys fingerprints ──
+/// `SHA256:<base64>` of an OpenSSH public key given as its base64 blob (the
+/// second field of an `authorized_keys` line), as `ssh-keygen -lf` prints
+/// it; `None` when the blob is not a public key.
+pub fn public_key_fingerprint(b64: &str) -> Option<String> {
+    russh::keys::parse_public_key_base64(b64)
+        .ok()
+        .map(|k| k.fingerprint(HashAlg::Sha256).to_string())
+}
+// ── end st5 ──
+
 /// The core's decision about a presented key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "verdict", rename_all = "camelCase")]

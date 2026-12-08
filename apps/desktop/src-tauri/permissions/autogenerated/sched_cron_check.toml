@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sched-cron-check"
+description = "Enables the sched_cron_check command without any pre-configured scope."
+commands.allow = ["sched_cron_check"]
+
+[[permission]]
+identifier = "deny-sched-cron-check"
+description = "Denies the sched_cron_check command without any pre-configured scope."
+commands.deny = ["sched_cron_check"]

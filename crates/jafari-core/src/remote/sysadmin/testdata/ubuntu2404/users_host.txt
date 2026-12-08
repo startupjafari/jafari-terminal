@@ -1,0 +1,130 @@
+@@jt:passwd
+root:x:0:0:root:/root:/bin/bash
+daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin
+bin:x:2:2:bin:/bin:/usr/sbin/nologin
+sys:x:3:3:sys:/dev:/usr/sbin/nologin
+sync:x:4:65534:sync:/bin:/bin/sync
+games:x:5:60:games:/usr/games:/usr/sbin/nologin
+man:x:6:12:man:/var/cache/man:/usr/sbin/nologin
+lp:x:7:7:lp:/var/spool/lpd:/usr/sbin/nologin
+mail:x:8:8:mail:/var/mail:/usr/sbin/nologin
+news:x:9:9:news:/var/spool/news:/usr/sbin/nologin
+uucp:x:10:10:uucp:/var/spool/uucp:/usr/sbin/nologin
+proxy:x:13:13:proxy:/bin:/usr/sbin/nologin
+www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin
+backup:x:34:34:backup:/var/backups:/usr/sbin/nologin
+list:x:38:38:Mailing List Manager:/var/list:/usr/sbin/nologin
+irc:x:39:39:ircd:/run/ircd:/usr/sbin/nologin
+_apt:x:42:65534::/nonexistent:/usr/sbin/nologin
+nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin
+ubuntu:x:1000:1000:Ubuntu:/home/ubuntu:/bin/bash
+deploy:x:1001:1001::/home/deploy:/bin/bash
+@@jt:group
+root:x:0:
+daemon:x:1:
+bin:x:2:
+sys:x:3:
+adm:x:4:ubuntu
+tty:x:5:
+disk:x:6:
+lp:x:7:
+mail:x:8:
+news:x:9:
+uucp:x:10:
+man:x:12:
+proxy:x:13:
+kmem:x:15:
+dialout:x:20:ubuntu
+fax:x:21:
+voice:x:22:
+cdrom:x:24:ubuntu
+floppy:x:25:ubuntu
+tape:x:26:
+sudo:x:27:ubuntu
+audio:x:29:ubuntu
+dip:x:30:ubuntu
+www-data:x:33:
+backup:x:34:
+operator:x:37:
+list:x:38:
+irc:x:39:
+src:x:40:
+shadow:x:42:
+utmp:x:43:
+video:x:44:ubuntu
+sasl:x:45:
+plugdev:x:46:ubuntu
+staff:x:50:
+games:x:60:
+users:x:100:
+nogroup:x:65534:
+ubuntu:x:1000:
+deploy:x:1001:
+@@jt:shells
+# /etc/shells: valid login shells
+/bin/sh
+/usr/bin/sh
+/bin/bash
+/usr/bin/bash
+/bin/rbash
+/usr/bin/rbash
+/usr/bin/dash
+@@jt:defs
+UID_MIN			 1000
+UID_MAX			60000
+@@jt:who
+@@jt:last
+reboot   system boot  6.18.58.1-microsoft-standard-WSL2 Mon Dec  7 15:16   still running
+reboot   system boot  6.18.58.1-microsoft-standard-WSL2 Wed Dec  2 11:23 - 15:16 (5+03:52)
+reboot   system boot  6.18.58.1-microsoft-standard-WSL2 Mon Nov 30 17:25 - 15:16 (6+21:51)
+reboot   system boot  6.18.58.1-microsoft-standard-WSL2 Wed Nov 25 17:29 - 17:23 (4+23:54)
+reboot   system boot  6.18.58.1-microsoft-standard-WSL2 Wed Nov 25 09:05 - 17:23 (5+08:18)
+reboot   system boot  6.18.58.1-microsoft-standard-WSL2 Tue Nov 24 17:56 - 17:23 (5+23:27)
+reboot   system boot  6.18.58.1-microsoft-standard-WSL2 Sat Nov 21 07:40 - 17:54 (3+10:13)
+reboot   system boot  6.18.58.1-microsoft-standard-WSL2 Fri Nov 20 10:32 - 07:39  (21:07)
+reboot   system boot  6.18.58.1-microsoft-standard-WSL2 Wed Nov 18 14:13 - 10:12 (1+19:58)
+reboot   system boot  6.18.58.1-microsoft-standard-WSL2 Tue Nov 17 20:21 - 14:12  (17:51)
+reboot   system boot  6.18.58.1-microsoft-standard-WSL2 Tue Nov 17 12:26 - 20:20  (07:54)
+reboot   system boot  6.18.58.1-microsoft-standard-WSL2 Tue Nov 17 09:11 - 11:18  (02:07)
+reboot   system boot  6.18.58.1-microsoft-standard-WSL2 Mon Nov 16 14:46 - 09:09  (18:23)
+reboot   system boot  6.18.58.1-microsoft-standard-WSL2 Thu Nov 12 14:38 - 14:45 (4+00:06)
+reboot   system boot  6.18.58.1-microsoft-standard-WSL2 Tue Nov 10 18:48 - 14:38 (1+19:50)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Tue Nov 10 16:46 - 18:47  (02:01)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Tue Nov 10 12:39 - 16:32  (03:53)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Thu Nov  5 18:41 - 12:37 (4+17:56)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Thu Nov  5 18:15 - 12:37 (4+18:22)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Thu Nov  5 11:24 - 18:14  (06:50)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Tue Nov  3 18:12 - 11:21 (1+17:08)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Fri Oct 30 09:18 - 11:21 (6+02:02)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Wed Oct 28 10:16 - 11:21 (8+01:05)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Wed Oct 28 09:57 - 09:59  (00:02)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Wed Oct 28 09:33 - 09:54  (00:21)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Wed Oct 28 09:07 - 09:32  (00:25)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Tue Oct 27 18:00 - 18:20  (00:19)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Sun Oct 25 23:36 - 18:20 (1+18:43)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Sat Oct 24 14:07 - 18:20 (3+04:13)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Fri Oct 23 23:28 - 18:20 (3+18:51)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Fri Oct 23 21:02 - 18:20 (3+21:17)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Fri Oct 23 20:38 - 21:00  (00:22)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Fri Oct 23 15:26 - 21:00  (05:34)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Fri Oct 23 13:38 - 21:00  (07:22)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Fri Oct 23 11:09 - 21:00  (09:50)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Fri Oct 23 09:42 - 21:00  (11:18)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Thu Oct 22 15:57 - 21:00 (1+05:03)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Wed Oct 21 17:45 - 21:00 (2+03:15)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Wed Oct 21 15:26 - 21:00 (2+05:34)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Sat Oct 17 00:20 - 21:00 (6+20:40)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Thu Oct 15 15:18 - 21:00 (8+05:42)
+reboot   system boot  6.18.54.1-microsoft-standard-WSL2 Wed Oct 14 09:17 - 21:00 (9+11:43)
+reboot   system boot  6.18.40.1-microsoft-standard-WSL2 Tue Oct 13 17:44 - 21:00 (10+03:16)
+reboot   system boot  6.18.40.1-microsoft-standard-WSL2 Tue Oct 13 16:54 - 21:00 (10+04:06)
+reboot   system boot  6.18.40.1-microsoft-standard-WSL2 Tue Oct 13 10:35 - 21:00 (10+10:25)
+reboot   system boot  6.18.40.1-microsoft-standard-WSL2 Tue Oct 13 10:31 - 21:00 (10+10:29)
+reboot   system boot  6.18.40.1-microsoft-standard-WSL2 Tue Oct 13 10:15 - 10:15  (00:00)
+reboot   system boot  6.18.40.1-microsoft-standard-WSL2 Tue Oct 13 09:37 - 10:15  (00:37)
+reboot   system boot  6.18.40.1-microsoft-standard-WSL2 Mon Oct 12 15:17 - 10:15  (18:57)
+reboot   system boot  6.18.40.1-microsoft-standard-WSL2 Mon Oct 12 09:47 - 15:17  (05:29)
+
+wtmp begins Tue Apr 21 00:54:41 2026
+@@jt:lock
+@@jt:end

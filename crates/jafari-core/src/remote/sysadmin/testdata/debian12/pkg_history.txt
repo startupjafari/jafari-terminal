@@ -1,0 +1,7 @@
+@@jt:log
+
+Start-Date: 2026-12-08  05:01:58
+Commandline: apt-get install -y -qq acl cron nano
+Install: libkeyutils1:amd64 (1.6.3-2, automatic), krb5-locales:amd64 (1.20.1-2+deb12u5, automatic), libgssapi-krb5-2:amd64 (1.20.1-2+deb12u5, automatic), netbase:amd64 (6.4, automatic), libidn12:amd64 (1.41-1, automatic), acl:amd64 (2.3.1-3), libtirpc-common:amd64 (1.3.3+ds-1, automatic), libgpm2:amd64 (1.20.7-10+b1, automatic), liblockfile-bin:amd64 (1.17-1+b1, automatic), exim4-config:amd64 (4.96-15+deb12u11, automatic), libkrb5support0:amd64 (1.20.1-2+deb12u5, automatic), libbsd0:amd64 (0.11.7-2, automatic), psmisc:amd64 (23.6-1, automatic), exim4-base:amd64 (4.96-15+deb12u11, automatic), sensible-utils:amd64 (0.0.17+nmu1, automatic), libssl3:amd64 (3.0.22-1~deb12u2, automatic), libkrb5-3:amd64 (1.20.1-2+deb12u5, automatic), libnsl2:amd64 (1.3.0-2, automatic), libk5crypto3:amd64 (1.20.1-2+deb12u5, automatic), libevent-2.1-7:amd64 (2.1.12-stable-8+deb12u1, automatic), libunbound8:amd64 (1.17.1-2+deb12u4, automatic), ca-certificates:amd64 (20250419~deb12u2, automatic), nano:amd64 (7.2-1+deb12u1), cron-daemon-common:amd64 (3.0pl1-162, automatic), exim4-daemon-light:amd64 (4.96-15+deb12u11, automatic), bsd-mailx:amd64 (8.1.2-0.20220412cvs-1, automatic), cron:amd64 (3.0pl1-162), libncursesw6:amd64 (6.4-4, automatic), liblockfile1:amd64 (1.17-1+b1, automatic), libtirpc3:amd64 (1.3.3+ds-1, automatic), libgnutls-dane0:amd64 (3.7.9-2+deb12u7, automatic), openssl:amd64 (3.0.22-1~deb12u2, automatic)
+End-Date: 2026-12-08  05:02:37
+@@jt:end
