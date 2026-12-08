@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PanelLeftOpen } from 'lucide-react';
 
-import { applyDensity } from '../app/appearance';
+import { applyDensity, applyScale } from '../app/appearance';
 import { OS } from '../app/platform';
 import { Sidebar, type SidebarChrome } from '../features/sidebar/Sidebar';
 import { clampWidth, readWidth, Splitter, writeWidth } from '../features/sidebar/Splitter';
@@ -63,6 +63,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     readWidth(WIDTH_KEY, SIDEBAR_DEFAULT, SIDEBAR_MIN, SIDEBAR_MAX),
   );
   const density = useSettings((s) => s.settings?.uiDensity);
+  const scale = useSettings((s) => s.settings?.uiScale);
   const integrated = useIntegratedChrome();
   const controls = useWindowChrome((s) => s.controls);
   const frame = useWindowFrame(integrated);
@@ -73,6 +74,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (density) applyDensity(density);
   }, [density]);
+  // The interface scale (Настройки → Внешний вид): this window's page zoom.
+  useEffect(() => {
+    if (scale) applyScale(scale);
+  }, [scale]);
 
   // Switching sections moves keyboard focus to the start of the content.
   useEffect(() => {

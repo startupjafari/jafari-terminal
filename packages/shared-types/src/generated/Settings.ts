@@ -13,6 +13,11 @@ export type Settings = { theme: Theme,
  */
 uiDensity: UiDensity, 
 /**
+ * Interface scale, percent of the WebView's zoom (every window); settings
+ * saved before it existed get 100.
+ */
+uiScale: number, 
+/**
  * The main windows' title bar. Windows and Linux switch at once; macOS
  * on the next start (ADR-0019).
  */

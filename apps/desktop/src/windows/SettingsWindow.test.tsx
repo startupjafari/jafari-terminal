@@ -17,6 +17,7 @@ import { SETTINGS_PANE_KEY, SettingsWindow } from './SettingsWindow';
 const SETTINGS: Settings = {
   theme: 'dark',
   uiDensity: 'compact',
+  uiScale: 100,
   windowChrome: 'integrated',
   useSystemAccent: false,
   restoreOnStartup: true,
@@ -47,6 +48,8 @@ function core() {
   let settings = structuredClone(SETTINGS);
   let chrome: WindowChromeInfo = { chrome: 'integrated', live: true };
   let shells: ShellSpec[] = [];
+  // What a native confirmation answers.
+  let pressed = 'Отмена';
   const calls: { cmd: string; args: unknown }[] = [];
   mockWindows('settings');
   mockIPC(
@@ -76,6 +79,8 @@ function core() {
         case 'plugin:window|set_title':
         case 'plugin:window|close':
           return null;
+        case 'plugin:dialog|message':
+          return pressed;
         default:
           throw new Error(`not in the settings capability: ${cmd}`);
       }
@@ -90,6 +95,9 @@ function core() {
     },
     setShells: (list: ShellSpec[]) => {
       shells = list;
+    },
+    press: (label: string) => {
+      pressed = label;
     },
     /** What the main windows have (macOS: `live: false`). */
     setChrome: (c: WindowChromeInfo) => {
@@ -120,7 +128,7 @@ describe('settings window', () => {
     localStorage.clear();
   });
 
-  it('Windows/Linux: panes listed on the left, the pane named over its content', async () => {
+  it('panes listed on the left in groups, the pane named over its content', async () => {
     setOsForTesting('linux');
     core();
     render(<SettingsWindow />);
@@ -131,13 +139,11 @@ describe('settings window', () => {
         .map((t) => t.textContent),
     ).toEqual([
       'Общие',
-      'Вид',
+      'Внешний вид',
+      'Горячие клавиши',
       'Терминал',
-      'Клавиши',
-      'Безопасность',
-      // ── s7d ──
       'Мониторинг',
-      // ── end s7d ──
+      'Безопасность',
       'Журналы',
     ]);
     expect(tab('Общие')).toHaveAttribute('aria-selected', 'true');
@@ -147,19 +153,26 @@ describe('settings window', () => {
     ).toBeInTheDocument();
     await userEvent.setup().click(tab('Безопасность'));
     expect(screen.getByRole('heading', { level: 1, name: 'Безопасность' })).toBeInTheDocument();
-    expect(await screen.findByText('Доверенные ключи хостов')).toBeInTheDocument();
-    expect(screen.getByText('Хранилище паролей')).toBeInTheDocument();
+    expect(await screen.findByText('Доверенные SSH-ключи')).toBeInTheDocument();
+    expect(screen.getByText('Хранение паролей')).toBeInTheDocument();
+    expect(screen.getByText('Защита приложения')).toBeInTheDocument();
+    // The version sits at the bottom of the sidebar.
+    expect(
+      screen.getByRole('navigation', { name: 'Настройки: разделы и поиск' }),
+    ).toHaveTextContent('Jafari Terminal');
   });
 
-  it('one scroll container under a fixed pane title; nothing scrolls sideways', async () => {
+  it('one scroll container beside a fixed sidebar; nothing scrolls sideways', async () => {
     setOsForTesting('windows');
     core();
     render(<SettingsWindow />);
     await screen.findByRole('switch', { name: 'Системные уведомления' });
     const panel = screen.getByRole('tabpanel');
-    const title = screen.getByRole('heading', { level: 1, name: 'Общие' });
-    // The title stays put: it is not inside what scrolls.
-    expect(panel).not.toContainElement(title);
+    // The sidebar (its search, the panes) stays put: it is not inside what scrolls.
+    expect(panel).not.toContainElement(tablist());
+    expect(panel).not.toContainElement(
+      screen.getByRole('searchbox', { name: 'Поиск по настройкам' }),
+    );
     expect(panel.className).toContain('overflow-y-auto');
     expect(panel.className).toContain('overflow-x-hidden');
     // Panes inside have no scroll containers of their own.
@@ -187,9 +200,9 @@ describe('settings window', () => {
       }),
     );
     // `shells_list` knows no fish: the field says so instead of going blank.
-    expect(await screen.findByText(/«fish» не найден/)).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Shell по умолчанию' })).toHaveTextContent(
-      'fish (не найден)',
+    expect(await screen.findByText(/«fish» не найдена/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Оболочка по умолчанию' })).toHaveTextContent(
+      'fish (не найдена)',
     );
   });
 
@@ -202,22 +215,22 @@ describe('settings window', () => {
     unmount();
     render(<SettingsWindow />);
     expect(tab('Журналы')).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByText('Логи сессий')).toBeInTheDocument();
+    expect(await screen.findByText('Запись сессий')).toBeInTheDocument();
   });
 
-  it('macOS: a toolbar of panes and the pane as the window title', async () => {
+  it('macOS: the same sidebar, and the pane as the window title', async () => {
     setOsForTesting('macos');
     const c = core();
     render(<SettingsWindow />);
-    expect(tablist()).toHaveAttribute('aria-orientation', 'horizontal');
-    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(tablist()).toHaveAttribute('aria-orientation', 'vertical');
+    expect(screen.getByRole('heading', { level: 1, name: 'Общие' })).toBeInTheDocument();
     await waitFor(() => expect(c.titles()).toEqual(['Общие']));
-    await userEvent.setup().click(tab('Вид'));
-    await waitFor(() => expect(c.titles()).toEqual(['Общие', 'Вид']));
-    // Arrow keys move along the toolbar.
-    fireEvent.keyDown(tab('Вид'), { key: 'ArrowRight' });
-    expect(tab('Терминал')).toHaveAttribute('aria-selected', 'true');
-    expect(document.activeElement).toBe(tab('Терминал'));
+    await userEvent.setup().click(tab('Внешний вид'));
+    await waitFor(() => expect(c.titles()).toEqual(['Общие', 'Внешний вид']));
+    // Arrow keys move along the list.
+    fireEvent.keyDown(tab('Внешний вид'), { key: 'ArrowDown' });
+    expect(tab('Горячие клавиши')).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(tab('Горячие клавиши'));
   });
 
   it('elsewhere the title stays «Настройки»; arrows go up and down the list', async () => {
@@ -237,7 +250,7 @@ describe('settings window', () => {
     core();
     (window as unknown as Record<string, unknown>).__JAFARI_TERMINAL_AUX_PANE__ = 'hotkeys';
     render(<SettingsWindow />);
-    expect(tab('Клавиши')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Горячие клавиши')).toHaveAttribute('aria-selected', 'true');
     await waitFor(() =>
       expect(document.activeElement).toBe(document.querySelector('#hotkeys [data-rebind]')),
     );
@@ -250,13 +263,13 @@ describe('settings window', () => {
     render(<SettingsWindow />);
     await screen.findByRole('switch', { name: 'Системные уведомления' });
     await act(() => emit(AUX_PANE_EVENT, 'hotkeys'));
-    expect(tab('Клавиши')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Горячие клавиши')).toHaveAttribute('aria-selected', 'true');
     await waitFor(() =>
       expect(document.activeElement).toBe(document.querySelector('#hotkeys [data-rebind]')),
     );
     // Unknown panes are ignored.
     await act(() => emit(AUX_PANE_EVENT, 'nope'));
-    expect(tab('Клавиши')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Горячие клавиши')).toHaveAttribute('aria-selected', 'true');
   });
 
   it('saves at once; a save from the main window shows here too', async () => {
@@ -341,5 +354,78 @@ describe('settings window', () => {
     window.dispatchEvent(taken);
     await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(closes()).toBe(1);
+  });
+
+  it('the search finds a setting on another pane, opens it and focuses its control', async () => {
+    setOsForTesting('linux');
+    core();
+    render(<SettingsWindow />);
+    await screen.findByRole('switch', { name: 'Системные уведомления' });
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('searchbox', { name: 'Поиск по настройкам' }), 'прокрутк');
+    const hits = screen.getByRole('list', { name: 'Найденные настройки' });
+    await user.click(within(hits).getByRole('button', { name: /Строк прокрутки/ }));
+    // The hits stay in the sidebar; the pane they lead to is open.
+    expect(screen.getByRole('heading', { level: 1, name: 'Терминал' })).toBeInTheDocument();
+    const row = await waitFor(() => {
+      const el = document.querySelector('[data-setting="scrollback"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    await waitFor(() => expect(row).toHaveAttribute('data-found'));
+    expect(row).toContainElement(document.activeElement as HTMLElement);
+    // Nothing matches: said so.
+    await user.clear(screen.getByRole('searchbox', { name: 'Поиск по настройкам' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Поиск по настройкам' }), 'qqqzzz');
+    expect(screen.getByText('Ничего не найдено')).toBeInTheDocument();
+  });
+
+  it('«Сбросить раздел» asks first, then puts only that pane back', async () => {
+    setOsForTesting('linux');
+    const c = core();
+    c.setSettings({ ...SETTINGS, systemNotifications: false, theme: 'light' });
+    render(<SettingsWindow />);
+    const user = userEvent.setup();
+    const reset = await screen.findByRole('button', { name: 'Сбросить раздел' });
+    expect(reset).toBeEnabled();
+    // «Отмена»: nothing changes.
+    await user.click(reset);
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(c.settings().systemNotifications).toBe(false);
+    c.press('Сбросить');
+    await user.click(reset);
+    await waitFor(() => expect(c.settings().systemNotifications).toBe(true));
+    // Another pane's setting stays as it was.
+    expect(c.settings().theme).toBe('light');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Сбросить раздел' })).toBeDisabled(),
+    );
+    // The header says it was saved.
+    expect(screen.getByRole('status')).toHaveTextContent('Сохранено');
+  });
+
+  it('interface scale is saved and applied', async () => {
+    setOsForTesting('linux');
+    const c = core();
+    localStorage.setItem(SETTINGS_PANE_KEY, 'appearance');
+    render(<SettingsWindow />);
+    const scale = await screen.findByRole('radiogroup', { name: 'Масштаб интерфейса' });
+    await userEvent.setup().click(within(scale).getByRole('radio', { name: '125%' }));
+    await waitFor(() => expect(c.settings().uiScale).toBe(125));
+    await waitFor(() => expect(localStorage.getItem('jafari-terminal.uiScale')).toBe('125'));
+  });
+
+  it('theme thumbnails are a radio group', async () => {
+    setOsForTesting('linux');
+    const c = core();
+    localStorage.setItem(SETTINGS_PANE_KEY, 'appearance');
+    render(<SettingsWindow />);
+    const themes = await screen.findByRole('radiogroup', { name: 'Тема' });
+    expect(within(themes).getByRole('radio', { name: 'Тёмная' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await userEvent.setup().click(within(themes).getByRole('radio', { name: 'Как в системе' }));
+    await waitFor(() => expect(c.settings().theme).toBe('system'));
   });
 });

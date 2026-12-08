@@ -28,6 +28,7 @@ export function defaultSettings(): Settings {
   return {
     theme: 'dark',
     uiDensity: 'compact',
+    uiScale: 100,
     windowChrome: 'integrated',
     useSystemAccent: false,
     restoreOnStartup: true,

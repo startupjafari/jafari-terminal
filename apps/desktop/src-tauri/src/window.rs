@@ -229,10 +229,11 @@ impl AuxWindow {
         }
     }
 
-    /// Default and minimum inner size, logical pixels.
+    /// Default and minimum inner size, logical pixels. A screen smaller than
+    /// the default gets the window shrunk to its work area ([`show_restored`]).
     fn size(self) -> ((f64, f64), (f64, f64)) {
         match self {
-            Self::Settings => ((760.0, 560.0), (640.0, 480.0)),
+            Self::Settings => ((1100.0, 740.0), (800.0, 560.0)),
             Self::Diagnostics => ((720.0, 560.0), (560.0, 420.0)),
         }
     }
@@ -284,6 +285,32 @@ pub fn open_aux<R: Runtime>(
     // Apple HIG: a settings window has its minimize and zoom buttons dimmed.
     if cfg!(target_os = "macos") && kind == AuxWindow::Settings {
         builder = builder.minimizable(false).maximizable(false);
+    }
+    // Settings take the main windows' title bar (ADR-0019): integrated by
+    // default — the page draws the row and, on Windows and Linux, the window
+    // buttons —, the system one when the user chose it.
+    if kind == AuxWindow::Settings {
+        let info = app
+            .try_state::<crate::chrome::ChromeState>()
+            .map(|s| s.info())
+            .unwrap_or(crate::chrome::ChromeInfo {
+                chrome: jafari_core::storage::settings::WindowChrome::Native,
+                live: crate::chrome::Platform::CURRENT.live_switch(),
+            });
+        let frame = crate::chrome::frame(crate::chrome::Platform::CURRENT, info.chrome);
+        builder = builder
+            .decorations(frame.decorations)
+            .shadow(frame.shadow)
+            .initialization_script(crate::chrome::init_script(info));
+        #[cfg(target_os = "macos")]
+        if frame.overlay_title_bar {
+            builder = builder
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true);
+            if let Some((x, y)) = frame.traffic_lights {
+                builder = builder.traffic_light_position(tauri::LogicalPosition::new(x, y));
+            }
+        }
     }
     // Windows: owned by the main window (stays above it, goes with it);
     // Linux: transient for it, as GNOME's preferences windows are. macOS

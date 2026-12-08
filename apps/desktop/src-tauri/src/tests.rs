@@ -122,6 +122,8 @@ fn typescript_command_list_is_generated() {
         index.push_str(&format!("export type {{ {n} }} from './generated/{n}';\n"));
     }
     index.push_str("export { COMMANDS, type CommandName } from './commands';\n");
+    // Written by jafari-storage's `export_settings_defaults_for_the_ui` test.
+    index.push_str("export { SETTINGS_DEFAULTS } from './settingsDefaults';\n");
     let index_path = format!("{dir}/index.ts");
     if std::fs::read_to_string(&index_path).unwrap_or_default() != index {
         std::fs::write(index_path, index).unwrap();
@@ -861,6 +863,7 @@ fn capability_grants_only_the_window_calls_the_ui_makes() {
     // and internal-toggle-maximize), the maximize/restore button and its
     // glyph. is-minimized: host metrics pause while the window is minimised
     // (ADR-0020). No resize permission: Tauri resizes undecorated windows itself.
+    // Not window-scoped, so not here: the interface scale's webview zoom.
     assert_eq!(
         window,
         [
@@ -925,14 +928,27 @@ fn auxiliary_windows_have_their_own_minimal_capabilities() {
             "allow-vault-create",
             "allow-vault-lock",
             "allow-vault-unlock",
+            // The integrated title bar's buttons (Linux: the desktop's layout).
+            "allow-window-controls",
             // Row menus of the trusted-keys table: create, show, release.
             "core:event:default",
             "core:menu:allow-new",
             "core:menu:allow-popup",
             "core:resources:allow-close",
+            // The interface scale (every window zooms its own page).
+            "core:webview:allow-set-webview-zoom",
             // ⌘W / Ctrl+W closes it; the title follows the pane (macOS).
             "core:window:allow-close",
+            // The integrated title bar (ADR-0019), as the main window's:
+            // drag and double-click, minimize / maximize and their glyph.
+            "core:window:allow-internal-toggle-maximize",
+            "core:window:allow-is-fullscreen",
+            "core:window:allow-is-maximized",
+            "core:window:allow-minimize",
             "core:window:allow-set-title",
+            "core:window:allow-start-dragging",
+            "core:window:allow-toggle-maximize",
+            // «Сбросить раздел» asks first.
             "dialog:allow-message",
             "dialog:allow-open",
         ]
@@ -955,6 +971,7 @@ fn auxiliary_windows_have_their_own_minimal_capabilities() {
             "allow-system-accent",
             "allow-ui-log",
             "core:event:default",
+            "core:webview:allow-set-webview-zoom",
             "core:window:allow-close",
             "dialog:allow-open",
         ]
@@ -1282,8 +1299,9 @@ fn closing_one_of_several_windows_keeps_the_others() {
 
 // ---- the title bar (chrome.rs, ADR-0019) ---------------------------------------
 
-/// Main windows and Settings know the title bar of this run; Diagnostics has
-/// no use for it. The window buttons are for main windows only.
+/// Main windows and Settings know the title bar of this run and draw its
+/// window buttons (Settings has the integrated title bar too); Diagnostics
+/// has no use for either.
 #[test]
 fn the_title_bar_is_known_to_main_windows_and_settings() {
     let (_dir, app, main) = app();
@@ -1298,19 +1316,20 @@ fn the_title_bar_is_known_to_main_windows_and_settings() {
             w.label()
         );
     }
-    let controls = invoke(&main, "window_controls", json!({})).unwrap();
-    for side in ["start", "end"] {
-        for b in controls[side].as_array().unwrap() {
-            assert!(
-                ["minimize", "maximize", "close"].contains(&b.as_str().unwrap()),
-                "{controls}"
-            );
+    for w in [&main, &aux(&app, "settings")] {
+        let controls = invoke(w, "window_controls", json!({})).unwrap();
+        for side in ["start", "end"] {
+            for b in controls[side].as_array().unwrap() {
+                assert!(
+                    ["minimize", "maximize", "close"].contains(&b.as_str().unwrap()),
+                    "{controls}"
+                );
+            }
         }
     }
     for (w, cmd) in [
         (aux(&app, "diagnostics"), "app_window_chrome"),
         (aux(&app, "diagnostics"), "window_controls"),
-        (aux(&app, "settings"), "window_controls"),
     ] {
         let err = invoke(&w, cmd, json!({})).unwrap_err();
         assert!(

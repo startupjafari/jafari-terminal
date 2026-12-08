@@ -38,7 +38,7 @@ for (const theme of THEMES) {
       await expect(page).toHaveScreenshot(`servers-${theme}.png`);
     });
 
-    test(`Настройки → Вид @visual`, async ({ page }) => {
+    test(`Настройки → Внешний вид @visual`, async ({ page }) => {
       await page.addInitScript(() =>
         globalThis.localStorage.setItem('jafari-terminal.settings.pane', 'appearance'),
       );

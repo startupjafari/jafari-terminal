@@ -22,8 +22,8 @@ function group() {
 describe('settings groups', () => {
   afterEach(() => setOsForTesting(null));
 
-  it('macOS and Linux: one card, rows divided (grouped form / boxed list)', () => {
-    for (const os of ['macos', 'linux'] as const) {
+  it('one card with rows divided by hairlines, on every OS', () => {
+    for (const os of ['macos', 'linux', 'windows'] as const) {
       setOsForTesting(os);
       const region = group();
       const body = region.querySelector('[data-group-body]')!;
@@ -31,13 +31,6 @@ describe('settings groups', () => {
       expect(body.className, os).toContain('rounded-xl');
       expect(body.children).toHaveLength(2);
     }
-  });
-
-  it('Windows: every row its own card', () => {
-    setOsForTesting('windows');
-    const body = group().querySelector('[data-group-body]')!;
-    expect(body.className).toContain('[&>*]:rounded-lg');
-    expect(body.className).not.toContain('divide-y');
   });
 
   it('the title and purpose sit above the rows', () => {

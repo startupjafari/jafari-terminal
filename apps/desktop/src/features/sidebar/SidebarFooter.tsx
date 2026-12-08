@@ -1,35 +1,9 @@
-import { useEffect, useState } from 'react';
 import { Settings } from 'lucide-react';
 
 import { runAction } from '../../app/actions';
 import { formatChord } from '../../app/platform';
 import { actionById, chordFor, useBindings } from '../../app/shortcuts';
-import { api } from '../../ipc/api';
-
-/** The app's version, asked once per run. */
-let knownVersion: string | null = null;
-
-export function useAppVersion(): string | null {
-  const [version, setVersion] = useState(knownVersion);
-  useEffect(() => {
-    if (knownVersion) return;
-    let live = true;
-    api.appInfo().then(
-      (info) => {
-        if (typeof info?.version !== 'string') return;
-        knownVersion = info.version;
-        if (live) setVersion(info.version);
-      },
-      () => {
-        // No version line then; About has the details.
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
-  return version;
-}
+import { useAppVersion } from '../../app/version';
 
 /**
  * The bottom of the sidebar: Настройки and, at the right, the version. Pinned

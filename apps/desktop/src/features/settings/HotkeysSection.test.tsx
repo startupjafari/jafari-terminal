@@ -147,4 +147,31 @@ describe('hotkeys settings', () => {
       within(row).getByRole('button', { name: 'Вернуть по умолчанию: Новый терминал' }),
     ).toBeDisabled();
   });
+
+  it('filters by name, keys and category; marks chords two actions share', async () => {
+    setOsForTesting('linux');
+    // «Новый терминал» saved on «Закрыть панель»'s chord (an old or hand-edited config).
+    render(<HotkeysSection value={{ newTerminal: 'Ctrl+Shift+W' }} onChange={() => {}} />);
+    const user = userEvent.setup();
+    expect(screen.getByText(/срабатывает только первое/)).toBeInTheDocument();
+    const term = screen.getByRole('listitem', { name: 'Новый терминал' });
+    expect(term).toHaveTextContent('Конфликт: «Закрыть панель»');
+    expect(screen.getByRole('listitem', { name: 'Закрыть панель' })).toHaveTextContent(
+      'Конфликт: «Новый терминал»',
+    );
+    const search = screen.getByRole('searchbox', { name: 'Найти действие или клавиши' });
+    await user.type(search, 'новый терм');
+    expect(screen.getAllByRole('listitem').map((li) => li.getAttribute('aria-label'))).toEqual([
+      'Новый терминал',
+    ]);
+    // By the keys as shown.
+    await user.clear(search);
+    await user.type(search, 'ctrl+shift+w');
+    expect(screen.getAllByRole('listitem').map((li) => li.getAttribute('aria-label'))).toEqual(
+      expect.arrayContaining(['Новый терминал', 'Закрыть панель']),
+    );
+    await user.clear(search);
+    await user.type(search, 'qqqzzz');
+    expect(screen.getByText('Ничего не найдено')).toBeInTheDocument();
+  });
 });

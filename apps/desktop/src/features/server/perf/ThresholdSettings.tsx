@@ -35,25 +35,8 @@ export function ThresholdSettings({
   onChange: (monitoring: Settings['monitoring']) => void;
 }) {
   const current = thresholdsOf(settings.monitoring?.thresholds);
-  const changed = Object.keys(settings.monitoring?.thresholds ?? {}).length > 0;
   return (
-    <Section
-      title={t('perf.th.title')}
-      subtitle={t('perf.th.subtitle')}
-      actions={
-        changed ? (
-          <button
-            type="button"
-            onClick={() =>
-              onChange({ intervals: settings.monitoring?.intervals ?? {}, thresholds: {} })
-            }
-            className="rounded-md px-2 text-sm text-primary hover:underline"
-          >
-            {t('perf.reset')}
-          </button>
-        ) : undefined
-      }
-    >
+    <Section title={t('perf.th.title')} subtitle={t('perf.th.subtitle')}>
       {THRESHOLD_IDS.map((id) => (
         <ThresholdRow
           // Saved elsewhere (reset, another window): the fields start over from it.
@@ -87,7 +70,6 @@ function ThresholdRow({
   const label = t(LABEL[id]);
   const hint = [
     id === 'load' ? t('perf.th.loadHint') : null,
-    valid ? null : t('perf.th.invalid'),
     isDefault
       ? null
       : t('perf.byDefault', { v: `${DEFAULT_THRESHOLD.warn} / ${DEFAULT_THRESHOLD.crit}%` }),
@@ -118,7 +100,23 @@ function ThresholdRow({
     </label>
   );
   return (
-    <Row label={label} hint={hint || undefined}>
+    <Row
+      id={`threshold:${id}`}
+      label={label}
+      hint={
+        hint || !valid ? (
+          <>
+            {hint}
+            {!valid && (
+              // Said at once, beside the fields; nothing is saved until it is right.
+              <span role="alert" className="block text-destructive">
+                {t('perf.th.invalid')}
+              </span>
+            )}
+          </>
+        ) : undefined
+      }
+    >
       {field(warn, setWarn, 'perf.th.warn', 'bg-warning dark:bg-chart-4')}
       {field(crit, setCrit, 'perf.th.crit', 'bg-destructive')}
     </Row>

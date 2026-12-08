@@ -12,6 +12,13 @@
     "core:resources:allow-close",
     "core:window:allow-set-title",
     "core:window:allow-close",
+    "core:window:allow-minimize",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-is-maximized",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-start-dragging",
+    "core:webview:allow-set-webview-zoom",
     "dialog:allow-open",
     "dialog:allow-message",
     "allow-ui-log",
@@ -31,6 +38,7 @@
     "allow-known-host-delete",
     "allow-known-hosts-import",
     "allow-system-accent",
-    "allow-app-window-chrome"
+    "allow-app-window-chrome",
+    "allow-window-controls"
   ]
 }

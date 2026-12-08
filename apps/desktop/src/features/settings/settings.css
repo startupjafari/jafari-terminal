@@ -1,0 +1,19 @@
+/*
+ * The Settings window's previews (Терминал, Внешний вид).
+ * The terminal preview's cursor blinks as xterm's does: on, off, no fade.
+ */
+@keyframes term-cursor-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.term-cursor-blink {
+  animation: term-cursor-blink 1.1s step-end infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .term-cursor-blink {
+    animation: none;
+  }
+}

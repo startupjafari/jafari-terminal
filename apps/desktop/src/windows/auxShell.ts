@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { Settings } from '@jafari-terminal/shared-types';
 
-import { applyDensity, cachedTheme } from '../app/appearance';
+import { applyDensity, applyScale, cachedTheme } from '../app/appearance';
 import { isMac } from '../app/platform';
 import { applyTheme } from '../app/theme';
 import { describeError } from '../ipc/errors';
@@ -41,11 +41,15 @@ export function useAuxWindowShell(): Settings | null {
   const settings = useSettings((s) => s.settings);
   const theme = settings?.theme ?? cachedTheme();
   const density = settings?.uiDensity;
+  const scale = settings?.uiScale;
 
   useEffect(() => applyTheme(theme), [theme]);
   useEffect(() => {
     if (density) applyDensity(density);
   }, [density]);
+  useEffect(() => {
+    if (scale) applyScale(scale);
+  }, [scale]);
 
   useEffect(() => {
     const fail = (e: unknown) => toast.error(describeError(e));

@@ -1,6 +1,7 @@
 //! The main windows' title bar (desktop UX Phase 5, task 23; ADR-0019):
 //! integrated — the tab row is the title bar — or the system's, as before.
-//! Settings and Diagnostics keep the system title bar either way.
+//! The Settings window follows the same choice (its page draws the row);
+//! Diagnostics keep the system title bar either way.
 //!
 //! What each OS gets in integrated mode ([`frame`]):
 //! - macOS: the native traffic lights over a transparent title bar
@@ -224,7 +225,8 @@ pub async fn sync<R: Runtime>(app: &AppHandle<R>, core: &Core) {
     };
     let frame = frame(Platform::CURRENT, chrome);
     for (label, window) in app.webview_windows() {
-        if !crate::main_windows::is_main_label(&label) {
+        // Settings follow the main windows' title bar.
+        if !crate::main_windows::is_main_label(&label) && label != "settings" {
             continue;
         }
         if let Err(e) = window.set_decorations(frame.decorations) {

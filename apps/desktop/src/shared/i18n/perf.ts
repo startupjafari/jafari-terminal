@@ -5,7 +5,6 @@ export const perfRu = {
   'perf.title': 'Мониторинг серверов',
   'perf.subtitle':
     'Как часто разделы сервера опрашивают его. Опрос идёт, только пока раздел открыт и окно видно: свёрнутое окно, другая вкладка или «Домой» сервер не нагружают',
-  'perf.reset': 'Сбросить',
   'perf.secs': '{n} с',
   'perf.mins': '{n} мин',
   'perf.byDefault': 'По умолчанию {v}.',
@@ -56,7 +55,6 @@ export const perfEn: Record<keyof typeof perfRu, string> = {
   'perf.title': 'Server monitoring',
   'perf.subtitle':
     'How often the server sections poll the server. Polling runs only while the section is open and the window is visible: a minimised window, another tab or Home put no load on the server',
-  'perf.reset': 'Reset',
   'perf.secs': '{n} s',
   'perf.mins': '{n} min',
   'perf.byDefault': 'Default {v}.',
