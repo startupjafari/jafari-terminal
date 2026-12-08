@@ -9,7 +9,9 @@ import { SplitPane, type SplitPaneProps } from '../../shared/ui/split-pane';
  * is given. The split stays mounted either way, so the list (its scroll, its
  * keyboard focus) is not rebuilt when a row is selected or cleared; without
  * details the divider and the empty pane are hidden and the list takes the
- * room. The details pane's size is remembered under `id`.
+ * room. The size is remembered under `id`: the details pane's by default
+ * (`primary="second"`), or the work area's (`primary="first"`, a narrow list
+ * beside wide details) — then the list fills the width while nothing is selected.
  */
 export function DetailsSplit({
   details,
@@ -17,8 +19,9 @@ export function DetailsSplit({
   className,
   firstClassName,
   secondClassName,
+  primary = 'second',
   ...split
-}: Omit<SplitPaneProps, 'children' | 'gap' | 'primary'> & {
+}: Omit<SplitPaneProps, 'children' | 'gap'> & {
   /** The details card, or nothing (`null`/`false`) when nothing is selected. */
   details: ReactNode;
   /** The work area (a `Panel`). */
@@ -28,14 +31,19 @@ export function DetailsSplit({
   return (
     <SplitPane
       gap
-      primary="second"
+      primary={primary}
       {...split}
       className={cn(
         'min-h-0 min-w-0 flex-1',
         !open && '[&>[data-slot=split-pane-divider]]:hidden',
         className,
       )}
-      firstClassName={cn('flex flex-col', firstClassName)}
+      // A sized list alone takes the room (`!` beats the inline flex-basis).
+      firstClassName={cn(
+        'flex flex-col',
+        !open && primary === 'first' && 'flex-1!',
+        firstClassName,
+      )}
       secondClassName={cn('flex flex-col', !open && 'hidden', secondClassName)}
     >
       {children}

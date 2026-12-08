@@ -10,7 +10,7 @@ import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
 import { SplitPane } from '../../../shared/ui/split-pane';
-import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { cn } from '../../../shared/lib/utils';
 import { toast } from '../../../stores/toasts';
 import { useCapabilities } from '../capabilities';
@@ -105,21 +105,18 @@ export default function DbSection({ sessionId, tabId, compact }: SectionViewProp
   const conn = list?.connections.find((c) => c.id === selected) ?? null;
 
   const aside = (
-    <aside
-      className={cn(
-        'flex min-h-0 flex-col',
-        compact ? 'max-h-40 shrink-0 border-b border-border' : 'flex-1',
-      )}
+    <Panel
       aria-label={t('db.connections')}
-    >
-      <div className="flex h-(--h-toolbar) shrink-0 items-center gap-1 border-b border-border px-2">
-        <span className="min-w-0 flex-1 truncate text-body font-medium">{t('db.connections')}</span>
+      className={compact ? 'max-h-48 shrink-0' : 'min-h-0 flex-1'}
+      title={t('db.connections')}
+      actions={
         <IconButton
           label={t('db.newConnection')}
           icon={<Plus className="size-(--icon)" />}
           onClick={() => setForm({ existing: null })}
         />
-      </div>
+      }
+    >
       {error && (
         <ErrorState
           variant="inline"
@@ -166,57 +163,63 @@ export default function DbSection({ sessionId, tabId, compact }: SectionViewProp
           </li>
         ))}
       </ul>
-    </aside>
+    </Panel>
   );
   const main = (
-    <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-(--panel-gap)">
       {conn ? (
         <ConnectionView key={conn.id} sessionId={sessionId} conn={conn} />
       ) : (
-        <EmptyState
-          icon={<Database />}
-          title={list ? t('db.noConnections') : t('git.loading')}
-          description={list ? t('db.noConnectionsHint') : undefined}
-          action={
-            list ? (
-              <Button
-                size="sm"
-                icon={<Plus className="size-(--icon)" />}
-                onClick={() => setForm({ existing: null })}
-              >
-                {t('db.newConnection')}
-              </Button>
-            ) : undefined
-          }
-        />
+        <Panel className="flex-1">
+          <EmptyState
+            icon={<Database />}
+            title={list ? t('db.noConnections') : t('git.loading')}
+            description={list ? t('db.noConnectionsHint') : undefined}
+            action={
+              list ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<Plus className="size-(--icon)" />}
+                  onClick={() => setForm({ existing: null })}
+                >
+                  {t('db.newConnection')}
+                </Button>
+              ) : undefined
+            }
+          />
+        </Panel>
       )}
     </main>
   );
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      {compact ? (
-        <>
-          {aside}
-          {main}
-        </>
-      ) : (
-        <SplitPane
-          direction="horizontal"
-          id="db.connections"
-          defaultSize={240}
-          minSize={180}
-          maxSize={420}
-          minOtherSize={360}
-          label={t('ui3.modules.db.resizeList')}
-          className="min-h-0 flex-1"
-          firstClassName="flex flex-col border-r border-border"
-          secondClassName="flex flex-col"
-        >
-          {aside}
-          {main}
-        </SplitPane>
-      )}
+      <PanelLayout>
+        {compact ? (
+          <>
+            {aside}
+            {main}
+          </>
+        ) : (
+          <SplitPane
+            gap
+            direction="horizontal"
+            id="db.connections"
+            defaultSize={240}
+            minSize={180}
+            maxSize={420}
+            minOtherSize={360}
+            label={t('ui3.modules.db.resizeList')}
+            className="min-h-0 flex-1"
+            firstClassName="flex flex-col"
+            secondClassName="flex flex-col"
+          >
+            {aside}
+            {main}
+          </SplitPane>
+        )}
+      </PanelLayout>
       {form && (
         <ConnectionForm
           sessionId={sessionId}
@@ -298,57 +301,71 @@ function ConnectionView({ sessionId, conn }: { sessionId: string; conn: DbConnec
       : `${conn.user ? `${conn.user}@` : ''}${conn.host || 'localhost'}${conn.port ? `:${conn.port}` : ''}${conn.database ? ` / ${conn.database}` : ''}`;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar label={t('ui3.modules.db.connToolbar', { name: conn.name })} className="text-body">
-        <Database aria-hidden className="size-(--icon) shrink-0 text-muted-foreground" />
-        <span className="min-w-0 shrink truncate font-medium">{conn.name}</span>
-        <span className="min-w-0 truncate text-muted-foreground">
-          {engineLabel(conn.engine)} · {where}
-        </span>
-        {conn.readOnly ? (
-          <Badge variant="info" title={t('db.readOnlyHint')} className="shrink-0">
-            {t('db.ro')}
-          </Badge>
-        ) : (
-          <Badge variant="warning" title={t('db.writableHint')} className="shrink-0">
-            {t('db.rw')}
-          </Badge>
-        )}
-        <ToolbarSpacer />
-        {ping && (
-          <span
-            className="min-w-0 truncate text-caption text-muted-foreground tabular-nums"
-            title={ping.version}
-          >
-            <Zap className="inline size-(--icon-sm) text-success" aria-hidden />{' '}
-            {ping.version.slice(0, 60)} · {ping.ms} мс
+    <>
+      <Panel
+        aria-label={t('ui3.modules.db.connToolbar', { name: conn.name })}
+        className="shrink-0"
+        title={
+          <span className="flex min-w-0 items-center gap-2">
+            <Database aria-hidden className="size-(--icon) shrink-0 text-muted-foreground" />
+            <span className="truncate">{conn.name}</span>
           </span>
+        }
+        description={
+          <span title={where}>
+            {engineLabel(conn.engine)} · {where}
+          </span>
+        }
+        actions={
+          <>
+            {conn.readOnly ? (
+              <Badge variant="info" title={t('db.readOnlyHint')} className="shrink-0">
+                {t('db.ro')}
+              </Badge>
+            ) : (
+              <Badge variant="warning" title={t('db.writableHint')} className="shrink-0">
+                {t('db.rw')}
+              </Badge>
+            )}
+            {ping && (
+              <span
+                className="max-w-64 min-w-0 truncate text-caption text-muted-foreground tabular-nums"
+                title={ping.version}
+              >
+                <Zap className="inline size-(--icon-sm) text-success" aria-hidden />{' '}
+                {ping.version.slice(0, 60)} · {ping.ms} мс
+              </span>
+            )}
+            <IconButton
+              label={t('db.test')}
+              icon={<RefreshCw className={cn('size-(--icon)', pinging && 'animate-spin')} />}
+              onClick={() => void test()}
+            />
+          </>
+        }
+        toolbar={
+          <div className="flex h-(--h-toolbar) items-center px-2">
+            <SegmentedTabs
+              compact
+              items={tabs}
+              value={tab}
+              onChange={setTab}
+              aria-label={t('db.tabs')}
+            />
+          </div>
+        }
+      >
+        {pingError && (
+          <ErrorState
+            variant="inline"
+            title={t('ui3.modules.db.pingFailed')}
+            message={<span className="whitespace-pre-wrap">{pingError}</span>}
+            onRetry={() => void test()}
+            className="m-2"
+          />
         )}
-        <IconButton
-          label={t('db.test')}
-          icon={<RefreshCw className={cn('size-(--icon)', pinging && 'animate-spin')} />}
-          onClick={() => void test()}
-        />
-      </Toolbar>
-      {pingError && (
-        <ErrorState
-          variant="inline"
-          title={t('ui3.modules.db.pingFailed')}
-          message={<span className="whitespace-pre-wrap">{pingError}</span>}
-          onRetry={() => void test()}
-          className="m-2"
-        />
-      )}
-      <div className="flex h-(--h-toolbar) shrink-0 items-center border-b border-border px-2">
-        <SegmentedTabs
-          compact
-          items={tabs}
-          value={tab}
-          onChange={setTab}
-          aria-label={t('db.tabs')}
-        />
-      </div>
-      <div className="min-h-0 flex-1">
+      </Panel>
+      <div className="flex min-h-0 flex-1 flex-col">
         {tab === 'structure' && <StructureView sessionId={sessionId} conn={conn} />}
         {tab === 'query' && <QueryView sessionId={sessionId} conn={conn} />}
         {tab === 'keys' && <RedisKeysView sessionId={sessionId} conn={conn} />}
@@ -356,6 +373,6 @@ function ConnectionView({ sessionId, conn }: { sessionId: string; conn: DbConnec
         {tab === 'activity' && <ActivityView sessionId={sessionId} conn={conn} />}
         {tab === 'diagnostics' && <DiagnosticsView sessionId={sessionId} conn={conn} />}
       </div>
-    </div>
+    </>
   );
 }

@@ -28,15 +28,18 @@ import { Badge } from '../../../shared/ui/badge';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { Input } from '../../../shared/ui/input';
+import { LoadingState } from '../../../shared/ui/loading-state';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
-import { SplitPane } from '../../../shared/ui/split-pane';
+import { Panel } from '../../../shared/ui/panel';
 import { Textarea } from '../../../shared/ui/textarea';
+import { Toolbar } from '../../../shared/ui/toolbar';
 import { cn } from '../../../shared/lib/utils';
 import { toast } from '../../../stores/toasts';
 import { runConfirmed } from '../ConfirmOperation';
 import { dbApi } from './api';
 import { describeDbError } from './errors';
+import { DetailsSplit } from '../../servers/DetailsSplit';
 import { ResultTable } from './ResultTable';
 
 const PAGE = 200;
@@ -59,6 +62,15 @@ const objId = (o: DbObject) => `${o.schema}\u0001${o.name}`;
  * Loads `fetch` (a memoized callback) whenever it changes; `reload` runs it
  * again with the spinner. State is set only in the promise callbacks.
  */
+/**
+ * The one selected row of a single-selection list (its details show), or
+ * none: Ctrl+click on it clears the selection and the details go.
+ */
+export function single(selected: readonly string[], focused: string | null): string | null {
+  if (selected.length === 0) return null;
+  return focused && selected.includes(focused) ? focused : selected[0]!;
+}
+
 function useLoad<T>(fetch: () => Promise<T>) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -151,33 +163,44 @@ export function StructureView({ sessionId, conn }: { sessionId: string; conn: Db
   );
 
   return (
-    <SplitPane
+    <DetailsSplit
+      primary="first"
       direction="horizontal"
       id="db.structure"
       defaultSize={360}
       minSize={240}
       minOtherSize={280}
       label={t('ui3.modules.db.resizeObjects')}
-      className="h-full min-h-0"
-      firstClassName="flex flex-col border-r border-border"
-      secondClassName="flex flex-col"
+      details={obj && <ObjectView key={objId(obj)} sessionId={sessionId} conn={conn} obj={obj} />}
     >
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex h-(--h-toolbar) shrink-0 items-center gap-1 border-b border-border px-2">
-          <SearchInput
-            size="sm"
-            value={filter}
-            onValueChange={setFilter}
-            placeholder={t('db.filterTables')}
-            aria-label={t('db.filterTables')}
-            className="min-w-0 flex-1"
-          />
-          <IconButton
-            label={t('caps.refresh')}
-            icon={<RefreshCw className={cn('size-(--icon)', schema.loading && 'animate-spin')} />}
-            onClick={() => void schema.reload()}
-          />
-        </div>
+      <Panel
+        aria-label={t('db.tab.structure')}
+        className="min-h-0 flex-1"
+        toolbar={
+          <Toolbar label={t('db.filterTables')} bordered={false} className="gap-1 px-2">
+            <SearchInput
+              size="sm"
+              value={filter}
+              onValueChange={setFilter}
+              placeholder={t('db.filterTables')}
+              aria-label={t('db.filterTables')}
+              className="min-w-0 flex-1"
+            />
+            <IconButton
+              label={t('caps.refresh')}
+              icon={<RefreshCw className={cn('size-(--icon)', schema.loading && 'animate-spin')} />}
+              onClick={() => void schema.reload()}
+            />
+          </Toolbar>
+        }
+        footer={
+          schema.data?.version ? (
+            <span className="truncate" title={schema.data.version}>
+              {schema.data.version}
+            </span>
+          ) : undefined
+        }
+      >
         {schema.error && (
           <ErrorState
             variant="inline"
@@ -199,29 +222,14 @@ export function StructureView({ sessionId, conn }: { sessionId: string; conn: Db
             getRowId={objId}
             selected={focused ? [focused] : []}
             focused={focused}
-            onSelectionChange={(_s, f) => setFocused(f)}
+            onSelectionChange={(sel, f) => setFocused(single(sel, f))}
             typeahead={(o) => o.name}
             loading={schema.loading}
             empty={<EmptyState title={t('db.noObjects')} />}
           />
         </div>
-        {schema.data?.version && (
-          <p
-            className="truncate border-t border-border px-2 py-1 text-caption text-muted-foreground"
-            title={schema.data.version}
-          >
-            {schema.data.version}
-          </p>
-        )}
-      </div>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {obj ? (
-          <ObjectView key={objId(obj)} sessionId={sessionId} conn={conn} obj={obj} />
-        ) : (
-          <EmptyState title={t('db.pickTable')} />
-        )}
-      </div>
-    </SplitPane>
+      </Panel>
+    </DetailsSplit>
   );
 }
 
@@ -235,15 +243,15 @@ function ObjectView({
   obj: DbObject;
 }) {
   const [tab, setTab] = useState<'data' | 'columns'>('data');
+  const name = obj.schema ? `${obj.schema}.${obj.name}` : obj.name;
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-(--h-toolbar) shrink-0 items-center gap-2 border-b border-border px-2">
-        <span className="min-w-0 truncate text-body font-medium">
-          {obj.schema ? `${obj.schema}.${obj.name}` : obj.name}
-        </span>
+    <Panel
+      aria-label={name}
+      className="min-h-0 flex-1"
+      title={<span title={name}>{name}</span>}
+      actions={
         <SegmentedTabs
           compact
-          className="ml-auto"
           items={[
             { value: 'data', label: t('db.data') },
             { value: 'columns', label: t('db.columns') },
@@ -252,7 +260,8 @@ function ObjectView({
           onChange={setTab}
           aria-label={obj.name}
         />
-      </div>
+      }
+    >
       {tab === 'data' ? (
         <BrowseView
           sessionId={sessionId}
@@ -264,7 +273,7 @@ function ObjectView({
       ) : (
         <ColumnsView sessionId={sessionId} conn={conn} obj={obj} />
       )}
-    </div>
+    </Panel>
   );
 }
 
@@ -492,9 +501,13 @@ export function QueryView({ sessionId, conn }: { sessionId: string; conn: DbConn
   const st = result?.statements[shown];
 
   return (
-    <div className="flex h-full min-h-0">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="flex shrink-0 flex-col gap-1 border-b border-border p-2">
+    <div className="flex min-h-0 flex-1 gap-(--panel-gap)">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-(--panel-gap)">
+        <Panel
+          aria-label={redis ? t('db.tab.commands') : t('db.tab.query')}
+          className="shrink-0"
+          bodyClassName="gap-1 p-2"
+        >
           <Textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -536,7 +549,6 @@ export function QueryView({ sessionId, conn }: { sessionId: string; conn: DbConn
             </span>
             <Button
               size="sm"
-              variant="ghost"
               className="ml-auto"
               icon={<History className="size-(--icon)" />}
               aria-pressed={showHistory}
@@ -545,17 +557,17 @@ export function QueryView({ sessionId, conn }: { sessionId: string; conn: DbConn
               {t('db.history')}
             </Button>
           </div>
-        </div>
-        {error && (
-          <p
-            role="alert"
-            className="border-b border-border bg-destructive/10 p-2 text-body whitespace-pre-wrap"
-          >
-            {error}
-          </p>
-        )}
+          {error && (
+            <p
+              role="alert"
+              className="rounded-lg bg-destructive/10 p-2 text-body whitespace-pre-wrap"
+            >
+              {error}
+            </p>
+          )}
+        </Panel>
         {result && (
-          <div className="flex min-h-0 flex-1 flex-col">
+          <Panel aria-label={t('db.result')} className="min-h-0 flex-1">
             <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-2 py-1">
               {result.statements.map((s, i) => (
                 <button
@@ -609,16 +621,15 @@ export function QueryView({ sessionId, conn }: { sessionId: string; conn: DbConn
                 </p>
               )}
             </div>
-          </div>
+          </Panel>
         )}
       </div>
       {showHistory && (
-        <aside
-          className="flex w-72 shrink-0 flex-col border-l border-border"
+        <Panel
           aria-label={t('db.history')}
-        >
-          <div className="flex h-(--h-toolbar) shrink-0 items-center border-b border-border px-2 text-body font-medium">
-            <span className="flex-1">{t('db.history')}</span>
+          className="w-72 shrink-0"
+          title={t('db.history')}
+          actions={
             <IconButton
               label={t('db.clearHistory')}
               icon={<Trash2 className="size-(--icon)" />}
@@ -630,7 +641,8 @@ export function QueryView({ sessionId, conn }: { sessionId: string; conn: DbConn
                   .catch((e: unknown) => toast.error(describeDbError(e)))
               }
             />
-          </div>
+          }
+        >
           <ul className="min-h-0 flex-1 overflow-auto">
             {history?.length === 0 && (
               <li className="p-2 text-body text-muted-foreground">{t('db.noHistory')}</li>
@@ -658,7 +670,7 @@ export function QueryView({ sessionId, conn }: { sessionId: string; conn: DbConn
               </li>
             ))}
           </ul>
-        </aside>
+        </Panel>
       )}
     </div>
   );
@@ -738,34 +750,73 @@ export function RedisKeysView({ sessionId, conn }: { sessionId: string; conn: Db
     void scan(pattern);
   };
 
+  const keyPanel = focused && (
+    <Panel
+      aria-label={focused}
+      className="min-h-0 flex-1"
+      title={
+        <span className="font-mono" title={focused}>
+          {focused}
+        </span>
+      }
+      padded
+      scroll
+    >
+      {detailError && (
+        <p role="alert" className="text-body text-destructive whitespace-pre-wrap">
+          {detailError}
+        </p>
+      )}
+      {!fresh && <LoadingState variant="rows" rows={3} />}
+      {detail && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2 text-body">
+            <Badge variant="secondary">{detail.keyType}</Badge>
+            <span className="text-caption text-muted-foreground">
+              TTL:{' '}
+              {detail.ttl === -1 ? t('db.noExpiry') : detail.ttl === null ? '?' : `${detail.ttl} с`}
+              {detail.length !== null && ` · ${t('db.length', { n: detail.length })}`}
+            </span>
+          </div>
+          <pre className="overflow-auto rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap">
+            {detail.value}
+          </pre>
+        </div>
+      )}
+    </Panel>
+  );
+
   return (
-    <SplitPane
+    <DetailsSplit
+      primary="first"
       direction="horizontal"
       id="db.redisKeys"
       defaultSize={360}
       minSize={240}
       minOtherSize={280}
       label={t('ui3.modules.db.resizeKeys')}
-      className="h-full min-h-0"
-      firstClassName="flex flex-col border-r border-border"
-      secondClassName="flex flex-col"
+      details={keyPanel}
     >
-      <div className="flex min-h-0 flex-1 flex-col">
-        <form
-          onSubmit={submit}
-          className="flex min-h-(--h-toolbar) shrink-0 items-center gap-1 border-b border-border px-2 py-1"
-        >
-          <Input
-            size="sm"
-            value={pattern}
-            onChange={(e) => setPattern(e.target.value)}
-            aria-label={t('db.pattern')}
-            spellCheck={false}
-          />
-          <Button size="sm" type="submit" busy={loading}>
-            {t('db.scan')}
-          </Button>
-        </form>
+      <Panel
+        aria-label={t('db.tab.keys')}
+        className="min-h-0 flex-1"
+        toolbar={
+          <form onSubmit={submit}>
+            <Toolbar label={t('db.pattern')} bordered={false} className="gap-1 px-2">
+              <Input
+                size="sm"
+                value={pattern}
+                onChange={(e) => setPattern(e.target.value)}
+                aria-label={t('db.pattern')}
+                spellCheck={false}
+              />
+              <Button size="sm" variant="primary" type="submit" busy={loading}>
+                {t('db.scan')}
+              </Button>
+            </Toolbar>
+          </form>
+        }
+      >
         {keys && (
           <p
             className="truncate px-2 py-1 text-caption text-muted-foreground"
@@ -788,42 +839,14 @@ export function RedisKeysView({ sessionId, conn }: { sessionId: string; conn: Db
             getRowId={(r) => r.k}
             selected={focused ? [focused] : []}
             focused={focused}
-            onSelectionChange={(_s, f) => setFocused(f)}
+            onSelectionChange={(sel, f) => setFocused(single(sel, f))}
             typeahead={(r) => r.k}
             loading={loading}
             empty={<EmptyState title={t('db.noKeys')} />}
           />
         </div>
-      </div>
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto p-3">
-        {!focused && <EmptyState title={t('db.pickKey')} />}
-        {detailError && (
-          <p role="alert" className="text-body text-destructive whitespace-pre-wrap">
-            {detailError}
-          </p>
-        )}
-        {detail && (
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2 text-body">
-              <span className="font-mono font-medium break-all">{detail.key}</span>
-              <Badge variant="secondary">{detail.keyType}</Badge>
-              <span className="text-caption text-muted-foreground">
-                TTL:{' '}
-                {detail.ttl === -1
-                  ? t('db.noExpiry')
-                  : detail.ttl === null
-                    ? '?'
-                    : `${detail.ttl} с`}
-                {detail.length !== null && ` · ${t('db.length', { n: detail.length })}`}
-              </span>
-            </div>
-            <pre className="overflow-auto rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap">
-              {detail.value}
-            </pre>
-          </div>
-        )}
-      </div>
-    </SplitPane>
+      </Panel>
+    </DetailsSplit>
   );
 }
 
@@ -867,19 +890,63 @@ export function MongoView({ sessionId, conn }: { sessionId: string; conn: DbConn
     [],
   );
 
+  const collectionPanel = obj && (
+    <Panel
+      aria-label={obj.name}
+      className="min-h-0 flex-1"
+      title={<span title={`${obj.schema}.${obj.name}`}>{obj.name}</span>}
+      description={obj.schema}
+      toolbar={
+        <form
+          className="flex min-h-(--h-toolbar) items-start gap-1 px-2 py-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setFilter(draft.trim() === '{}' ? '' : draft.trim());
+          }}
+        >
+          <Textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            aria-label={t('db.mongoFilter')}
+            placeholder='{"status": "active"}'
+            className="min-h-(--h-md) font-mono text-mono"
+            rows={2}
+            spellCheck={false}
+          />
+          <Button size="sm" variant="primary" type="submit">
+            {t('db.find')}
+          </Button>
+        </form>
+      }
+    >
+      <p className="px-2 pt-1 text-caption text-muted-foreground">{t('db.mongoHint')}</p>
+      <BrowseView
+        key={`${objId(obj)}-${filter}`}
+        sessionId={sessionId}
+        conn={conn}
+        schema={obj.schema}
+        table={obj.name}
+        filter={filter}
+      />
+    </Panel>
+  );
+
   return (
-    <SplitPane
+    <DetailsSplit
+      primary="first"
       direction="horizontal"
       id="db.mongo"
       defaultSize={340}
       minSize={240}
       minOtherSize={280}
       label={t('ui3.modules.db.resizeCollections')}
-      className="h-full min-h-0"
-      firstClassName="flex flex-col border-r border-border"
-      secondClassName="flex flex-col"
+      details={collectionPanel}
     >
-      <div className="flex min-h-0 flex-1 flex-col">
+      <Panel
+        aria-label={t('db.tab.collections')}
+        className="min-h-0 flex-1"
+        footer={schema.data?.version ? `MongoDB ${schema.data.version}` : undefined}
+      >
         {schema.error && (
           <ErrorState
             variant="inline"
@@ -898,8 +965,8 @@ export function MongoView({ sessionId, conn }: { sessionId: string; conn: DbConn
             getRowId={objId}
             selected={focused ? [focused] : []}
             focused={focused}
-            onSelectionChange={(_s, f) => {
-              setFocused(f);
+            onSelectionChange={(sel, f) => {
+              setFocused(single(sel, f));
               setDraft('{}');
               setFilter('');
             }}
@@ -908,49 +975,7 @@ export function MongoView({ sessionId, conn }: { sessionId: string; conn: DbConn
             empty={<EmptyState title={t('db.noObjects')} />}
           />
         </div>
-        {schema.data?.version && (
-          <p className="border-t border-border px-2 py-1 text-caption text-muted-foreground">
-            MongoDB {schema.data.version}
-          </p>
-        )}
-      </div>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {obj ? (
-          <>
-            <form
-              className="flex min-h-(--h-toolbar) shrink-0 items-start gap-1 border-b border-border px-2 py-1"
-              onSubmit={(e) => {
-                e.preventDefault();
-                setFilter(draft.trim() === '{}' ? '' : draft.trim());
-              }}
-            >
-              <Textarea
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                aria-label={t('db.mongoFilter')}
-                placeholder='{"status": "active"}'
-                className="min-h-(--h-md) font-mono text-mono"
-                rows={2}
-                spellCheck={false}
-              />
-              <Button size="sm" type="submit">
-                {t('db.find')}
-              </Button>
-            </form>
-            <p className="px-2 pt-1 text-caption text-muted-foreground">{t('db.mongoHint')}</p>
-            <BrowseView
-              key={`${objId(obj)}-${filter}`}
-              sessionId={sessionId}
-              conn={conn}
-              schema={obj.schema}
-              table={obj.name}
-              filter={filter}
-            />
-          </>
-        ) : (
-          <EmptyState title={t('db.pickCollection')} />
-        )}
-      </div>
-    </SplitPane>
+      </Panel>
+    </DetailsSplit>
   );
 }
