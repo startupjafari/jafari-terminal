@@ -28,6 +28,9 @@ import { specLabel } from '../workspace/titles';
 import { useBookmarks } from './bookmarks';
 import { editInServer, useServerFiles } from './files';
 import type { SectionViewProps } from './sections';
+// ── st3b: archives ──
+import { ArchiveMenu } from './system/ArchiveMenu';
+// ── end st3b ──
 
 /**
  * The server's files (ТЗ §5): this computer and the server side by side with
@@ -102,6 +105,9 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
               disabled={!view.browser}
             />
           )}
+          {/* ── st3b: archives ── */}
+          <ArchiveMenu sessionId={sessionId} viewId={viewId} />
+          {/* ── end st3b ── */}
           {!compact && (
             <IconButton
               label={t('files.compare')}

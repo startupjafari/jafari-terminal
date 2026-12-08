@@ -17,6 +17,10 @@ fn err(e: CoreError) -> ErrorPayload {
 
 type CoreState<'a> = State<'a, Arc<Core>>;
 
+// ── st3b: services, processes, storage, archives ──
+pub use crate::commands_system::*;
+// ── end st3b ──
+
 #[tauri::command]
 pub async fn app_info(core: CoreState<'_>) -> CmdResult<AppInfo> {
     core.app_info().await.map_err(err)

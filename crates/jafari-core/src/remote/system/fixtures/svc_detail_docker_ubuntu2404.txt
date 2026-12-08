@@ -1,0 +1,76 @@
+@uptime
+9906.69 29129.87
+@show
+Type=notify
+Restart=always
+MainPID=2202
+StatusText=
+Result=success
+NRestarts=0
+ExecMainStatus=0
+MemoryCurrent=920064000
+CPUUsageNSec=196801824000
+TasksCurrent=91
+User=
+Id=docker.service
+Requires=docker.socket sysinit.target system.slice
+Wants=network-online.target containerd.service
+BindsTo=
+PartOf=
+RequiredBy=
+WantedBy=multi-user.target
+Conflicts=shutdown.target
+Before=multi-user.target shutdown.target
+After=time-set.target network-online.target nss-lookup.target sysinit.target system.slice systemd-journald.socket containerd.service basic.target firewalld.service docker.socket
+TriggeredBy=docker.socket
+Description=Docker Application Container Engine
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/system/docker.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=132514645
+CanReload=yes
+@cat
+# /usr/lib/systemd/system/docker.service
+[Unit]
+Description=Docker Application Container Engine
+Documentation=https://docs.docker.com
+After=network-online.target nss-lookup.target docker.socket firewalld.service containerd.service time-set.target
+Wants=network-online.target containerd.service
+Requires=docker.socket
+StartLimitBurst=3
+StartLimitIntervalSec=60
+
+[Service]
+Type=notify
+# the default is not to use systemd for cgroups because the delegate issues still
+# exists and systemd currently does not support the cgroup feature set required
+# for containers run by docker
+ExecStart=/usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock
+ExecReload=/bin/kill -s HUP $MAINPID
+TimeoutStartSec=0
+RestartSec=2
+Restart=always
+
+# Having non-zero Limit*s causes performance problems due to accounting overhead
+# in the kernel. We recommend using cgroups to do container-local accounting.
+LimitNPROC=infinity
+LimitCORE=infinity
+
+# Comment TasksMax if your systemd version does not support it.
+# Only systemd 226 and above support this option.
+TasksMax=infinity
+
+# set delegate yes so that systemd does not reset the cgroups of docker containers
+Delegate=yes
+
+# kill only the docker process, not all processes in the cgroup
+KillMode=process
+OOMScoreAdjust=-500
+
+[Install]
+WantedBy=multi-user.target
+@journal
+@end

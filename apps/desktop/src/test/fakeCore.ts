@@ -8,6 +8,10 @@ import type {
   Settings,
 } from '@jafari-terminal/shared-types';
 
+// ── st3b: services, processes, storage ──
+import { fakeProcesses, fakeServices, fakeStorage } from './fakeSystem';
+// ── end st3b ──
+
 export interface FakeCoreOptions {
   /** Settings to start from instead of the defaults below. */
   settings?: Settings;
@@ -396,6 +400,14 @@ export function createFakeCore(
         return null;
       case 'audit_list':
         return [];
+      // ── st3b: services, processes, storage ──
+      case 'services_list':
+        return fakeServices();
+      case 'processes_list':
+        return fakeProcesses();
+      case 'storage_overview':
+        return fakeStorage();
+      // ── end st3b ──
       // The title bar (chrome.rs): Windows/Linux switch live, as the core does there.
       case 'app_window_chrome':
         return { chrome: settings.windowChrome, live: true };

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-process-renice"
+description = "Enables the process_renice command without any pre-configured scope."
+commands.allow = ["process_renice"]
+
+[[permission]]
+identifier = "deny-process-renice"
+description = "Denies the process_renice command without any pre-configured scope."
+commands.deny = ["process_renice"]

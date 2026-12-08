@@ -1,0 +1,64 @@
+@du
+116	/var/log/bootstrap.log
+8	/var/log/dpkg.log.6.gz
+5052	/var/log/syslog.1
+8	/var/log/auth.log.3.gz
+12	/var/log/dmesg.1.gz
+4	/var/log/landscape
+8	/var/log/dpkg.log.5.gz
+1844	/var/log/syslog
+0	/var/log/btmp
+4	/var/log/alternatives.log.4.gz
+24	/var/log/auth.log
+4	/var/log/dpkg.log.4.gz
+4	/var/log/alternatives.log.8.gz
+192	/var/log/kern.log.3.gz
+2696	/var/log/kern.log.1
+4	/var/log/alternatives.log.3.gz
+0	/var/log/btmp.1
+8	/var/log/auth.log.4.gz
+4	/var/log/alternatives.log.6.gz
+8	/var/log/auth.log.2.gz
+8	/var/log/fontconfig.log
+40	/var/log/dmesg
+512	/var/log/wtmp
+200	/var/log/apt
+761488	/var/log/journal
+504	/var/log/syslog.3.gz
+464	/var/log/syslog.2.gz
+4	/var/log/dpkg.log.7.gz
+4	/var/log/private
+0	/var/log/README
+4	/var/log/dist-upgrade
+64	/var/log/dmesg.0
+0	/var/log/faillog
+4	/var/log/alternatives.log.5.gz
+0	/var/log/lastlog
+0	/var/log/ubuntu-advantage-apt-hook.log
+4	/var/log/alternatives.log.1
+4	/var/log/unattended-upgrades
+12	/var/log/dpkg.log.2.gz
+104	/var/log/kern.log.4.gz
+1264	/var/log/kern.log
+212	/var/log/kern.log.2.gz
+68	/var/log/dpkg.log
+144	/var/log/dpkg.log.1
+4	/var/log/alternatives.log.2.gz
+56	/var/log/auth.log.1
+12	/var/log/dmesg.3.gz
+0	/var/log/alternatives.log
+536	/var/log/syslog.4.gz
+60	/var/log/dpkg.log.8.gz
+4	/var/log/alternatives.log.7.gz
+8	/var/log/dpkg.log.3.gz
+12	/var/log/dmesg.4.gz
+24	/var/log/dmesg.2.gz
+775828	/var/log
+@dirs
+/var/log/landscape
+/var/log/apt
+/var/log/journal
+/var/log/private
+/var/log/dist-upgrade
+/var/log/unattended-upgrades
+@end

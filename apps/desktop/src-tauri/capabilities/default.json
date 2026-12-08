@@ -167,6 +167,22 @@
     "allow-logs-journal-units",
     "allow-logs-stream-start",
     "allow-logs-stream-stop",
-    "allow-logs-export"
+    "allow-logs-export",
+    "allow-services-list",
+    "allow-service-detail",
+    "allow-service-action",
+    "allow-services-daemon-reload",
+    "allow-processes-list",
+    "allow-process-detail",
+    "allow-process-signal",
+    "allow-process-renice",
+    "allow-storage-overview",
+    "allow-storage-usage",
+    "allow-storage-scan",
+    "allow-storage-docker",
+    "allow-storage-remove-files",
+    "allow-archive-list",
+    "allow-archive-create",
+    "allow-archive-extract"
   ]
 }

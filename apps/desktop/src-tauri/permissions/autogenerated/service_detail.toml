@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-service-detail"
+description = "Enables the service_detail command without any pre-configured scope."
+commands.allow = ["service_detail"]
+
+[[permission]]
+identifier = "deny-service-detail"
+description = "Denies the service_detail command without any pre-configured scope."
+commands.deny = ["service_detail"]

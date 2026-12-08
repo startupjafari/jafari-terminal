@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-archive-create"
+description = "Enables the archive_create command without any pre-configured scope."
+commands.allow = ["archive_create"]
+
+[[permission]]
+identifier = "deny-archive-create"
+description = "Denies the archive_create command without any pre-configured scope."
+commands.deny = ["archive_create"]

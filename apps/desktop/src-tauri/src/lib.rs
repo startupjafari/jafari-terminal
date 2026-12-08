@@ -14,6 +14,9 @@ pub mod commands;
 pub mod commands_docker;
 pub mod commands_logs;
 // ── end st3a ──
+// ── st3b: services, processes, storage, archives ──
+pub mod commands_system;
+// ── end st3b ──
 pub mod main_windows;
 pub mod tray;
 pub mod window;
@@ -183,6 +186,24 @@ jafari_terminal_commands![
     logs_stream_stop,
     logs_export,
     // ── end st3a ──
+    // ── st3b: services, processes, storage, archives ──
+    services_list,
+    service_detail,
+    service_action,
+    services_daemon_reload,
+    processes_list,
+    process_detail,
+    process_signal,
+    process_renice,
+    storage_overview,
+    storage_usage,
+    storage_scan,
+    storage_docker,
+    storage_remove_files,
+    archive_list,
+    archive_create,
+    archive_extract,
+    // ── end st3b ──
 ];
 
 /// A workspace for the UI to open as soon as it listens: `--workspace <id>`

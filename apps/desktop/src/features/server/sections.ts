@@ -14,6 +14,12 @@ import type { ServerCapabilities } from '@jafari-terminal/shared-types';
 
 import type { MessageKey } from '../../shared/i18n';
 import type { CapsEntry } from './capabilities';
+// ── st3b: services, processes, storage ──
+import { Activity, HardDrive, ServerCog } from 'lucide-react';
+import { processesUnavailable } from './system/processes';
+import { servicesUnavailable } from './system/services';
+import { storageUnavailable } from './system/storage';
+// ── end st3b ──
 
 /**
  * Section registry of the Server Workspace (ТЗ §3 «Панель инструментов
@@ -93,6 +99,32 @@ export const SECTIONS: readonly SectionDef[] = [
     needsCapabilities: true,
   },
   // ── end st3a ──
+  // ── st3b: services, processes, storage ──
+  {
+    id: 'services',
+    label: 'section.services',
+    icon: ServerCog,
+    View: lazy(() => import('./system/ServicesSection')),
+    unavailable: servicesUnavailable,
+    needsCapabilities: true,
+  },
+  {
+    id: 'processes',
+    label: 'section.processes',
+    icon: Activity,
+    View: lazy(() => import('./system/ProcessesSection')),
+    unavailable: processesUnavailable,
+    needsCapabilities: true,
+  },
+  {
+    id: 'storage',
+    label: 'section.storage',
+    icon: HardDrive,
+    View: lazy(() => import('./system/StorageSection')),
+    unavailable: storageUnavailable,
+    needsCapabilities: true,
+  },
+  // ── end st3b ──
 ];
 
 export const DEFAULT_SECTION = 'terminal';

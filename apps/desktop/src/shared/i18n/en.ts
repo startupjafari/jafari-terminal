@@ -2,6 +2,9 @@ import type { MessageKey } from './ru';
 // ── st3a: Docker + Log Viewer ──
 import { st3aEn } from './st3a';
 // ── end st3a ──
+// ── st3b: services, processes, storage, archives ──
+import { systemEn } from './system.en';
+// ── end st3b ──
 
 /** English strings: the same keys as `ru.ts` (the compiler checks it). */
 export const en: Record<MessageKey, string> = {
@@ -194,4 +197,7 @@ export const en: Record<MessageKey, string> = {
   // ── st3a: Docker + Log Viewer ──
   ...st3aEn,
   // ── end st3a ──
+  // ── st3b: services, processes, storage, archives ──
+  ...systemEn,
+  // ── end st3b ──
 };

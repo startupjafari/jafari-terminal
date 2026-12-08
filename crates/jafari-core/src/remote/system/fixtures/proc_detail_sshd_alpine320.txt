@@ -1,0 +1,86 @@
+@status
+Name:	sshd
+Umask:	0022
+State:	S (sleeping)
+Tgid:	1
+Ngid:	0
+Pid:	1
+PPid:	0
+TracerPid:	0
+Uid:	0	0	0	0
+Gid:	0	0	0	0
+FDSize:	64
+Groups:	 
+NStgid:	1
+NSpid:	1
+NSpgid:	1
+NSsid:	1
+Kthread:	0
+VmPeak:	    6660 kB
+VmSize:	    6636 kB
+VmLck:	       0 kB
+VmPin:	       0 kB
+VmHWM:	    4672 kB
+VmRSS:	    4672 kB
+RssAnon:	     892 kB
+RssFile:	    3780 kB
+RssShmem:	       0 kB
+VmData:	     540 kB
+VmStk:	     132 kB
+VmExe:	     472 kB
+VmLib:	    3232 kB
+VmPTE:	      60 kB
+VmSwap:	       0 kB
+HugetlbPages:	       0 kB
+CoreDumping:	0
+THP_enabled:	1
+untag_mask:	0xffffffffffffffff
+Threads:	1
+SigQ:	1/47820
+SigPnd:	0000000000000000
+ShdPnd:	0000000000000000
+SigBlk:	0000000000000000
+SigIgn:	0000000000001000
+SigCgt:	0000000000014005
+CapInh:	0000000000000000
+CapPrm:	00000000a80425fb
+CapEff:	00000000a80425fb
+CapBnd:	00000000a80425fb
+CapAmb:	0000000000000000
+NoNewPrivs:	0
+Seccomp:	2
+Seccomp_filters:	1
+Speculation_Store_Bypass:	thread vulnerable
+SpeculationIndirectBranch:	conditional enabled
+Cpus_allowed:	f
+Cpus_allowed_list:	0-3
+Mems_allowed:	00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001
+Mems_allowed_list:	0
+voluntary_ctxt_switches:	28
+nonvoluntary_ctxt_switches:	14
+@cwd
+/
+@exe
+/usr/sbin/sshd
+@cgroup
+0::/
+@fdcount
+5
+@fd
+total 0
+lrwx------    1 root     root            64 Dec  8 04:26 0 -> /dev/null
+l-wx------    1 root     root            64 Dec  8 04:26 1 -> pipe:[4641417]
+l-wx------    1 root     root            64 Dec  8 04:26 2 -> pipe:[4641418]
+lrwx------    1 root     root            64 Dec  8 04:26 3 -> socket:[4643865]
+lrwx------    1 root     root            64 Dec  8 04:26 4 -> socket:[4643866]
+@tcp
+  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode                                                     
+   0: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 4643865 1 0000000000000000 100 0 0 10 0                   
+@tcpsix
+  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 00000000000000000000000000000000:0016 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 4643866 1 0000000000000000 100 0 0 10 0
+@udp
+   sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops            
+@udpsix
+  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops
+@end

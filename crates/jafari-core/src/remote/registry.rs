@@ -169,6 +169,37 @@ static ALL: &[&CommandDef] = &[
     &super::logs::LOGS_JOURNAL,
     &super::logs::LOGS_FILE,
     // ── end st3a ──
+    // ── st3b: services, processes, storage, archives ──
+    &super::system::services::SVC_LIST,
+    &super::system::services::SVC_DETAIL,
+    &super::system::services::SVC_START,
+    &super::system::services::SVC_STOP,
+    &super::system::services::SVC_STOP_ACCESS,
+    &super::system::services::SVC_RESTART,
+    &super::system::services::SVC_RELOAD,
+    &super::system::services::SVC_ENABLE,
+    &super::system::services::SVC_DISABLE,
+    &super::system::services::SVC_DISABLE_ACCESS,
+    &super::system::services::SVC_RESET_FAILED,
+    &super::system::services::SVC_DAEMON_RELOAD,
+    &super::system::processes::PROC_LIST,
+    &super::system::processes::PROC_DETAIL,
+    &super::system::processes::PROC_TERM,
+    &super::system::processes::PROC_KILL,
+    &super::system::processes::PROC_SIGNAL,
+    &super::system::processes::PROC_STOP,
+    &super::system::processes::PROC_CONT,
+    &super::system::processes::PROC_RENICE,
+    &super::system::storage::STORAGE_OVERVIEW,
+    &super::system::storage::STORAGE_USAGE,
+    &super::system::storage::STORAGE_SCAN,
+    &super::system::storage::STORAGE_DOCKER,
+    &super::system::storage::STORAGE_REMOVE,
+    &super::system::archive::ARCHIVE_LIST,
+    &super::system::archive::ARCHIVE_CREATE,
+    &super::system::archive::ARCHIVE_EXTRACT,
+    &super::system::archive::ARCHIVE_EXTRACT_OVERWRITE,
+    // ── end st3b ──
 ];
 
 pub fn all() -> &'static [&'static CommandDef] {

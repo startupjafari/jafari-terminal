@@ -31,6 +31,9 @@ pub mod docker;
 pub mod logs;
 pub mod stream;
 // ── end st3a ──
+// ── st3b: services, processes, storage, archives ──
+pub mod system;
+// ── end st3b ──
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

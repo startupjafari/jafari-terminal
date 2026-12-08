@@ -1,0 +1,84 @@
+@status
+Name:	cron
+Umask:	0022
+State:	S (sleeping)
+Tgid:	2029
+Ngid:	0
+Pid:	2029
+PPid:	1
+TracerPid:	0
+Uid:	0	0	0	0
+Gid:	0	0	0	0
+FDSize:	128
+Groups:	 
+NStgid:	2029
+NSpid:	2029
+NSpgid:	2029
+NSsid:	2029
+Kthread:	0
+VmPeak:	    4248 kB
+VmSize:	    4248 kB
+VmLck:	       0 kB
+VmPin:	       0 kB
+VmHWM:	    2684 kB
+VmRSS:	    2684 kB
+RssAnon:	     256 kB
+RssFile:	    2428 kB
+RssShmem:	       0 kB
+VmData:	     308 kB
+VmStk:	     132 kB
+VmExe:	      32 kB
+VmLib:	    2388 kB
+VmPTE:	      52 kB
+VmSwap:	       0 kB
+HugetlbPages:	       0 kB
+CoreDumping:	0
+THP_enabled:	1
+untag_mask:	0xffffffffffffffff
+Threads:	1
+SigQ:	1/47820
+SigPnd:	0000000000000000
+ShdPnd:	0000000000000000
+SigBlk:	0000000000000000
+SigIgn:	0000000000000000
+SigCgt:	0000000000010001
+CapInh:	0000000000000000
+CapPrm:	000001ffffffffff
+CapEff:	000001ffffffffff
+CapBnd:	000001ffffffffff
+CapAmb:	0000000000000000
+NoNewPrivs:	0
+Seccomp:	0
+Seccomp_filters:	0
+Speculation_Store_Bypass:	thread vulnerable
+SpeculationIndirectBranch:	conditional enabled
+Cpus_allowed:	f
+Cpus_allowed_list:	0-3
+Mems_allowed:	00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001
+Mems_allowed_list:	0
+voluntary_ctxt_switches:	1117
+nonvoluntary_ctxt_switches:	5
+@cwd
+@exe
+@cgroup
+0::/system.slice/cron.service
+@fdcount
+0
+@fd
+@tcp
+  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode                                                     
+   0: 0100007F:A8BC 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 4483764 1 0000000000000000 100 0 0 10 0                   
+   1: 3500007F:0035 00000000:0000 0A 00000000:00000000 00:00000000 00000000   991        0 12246 1 0000000000000000 100 0 0 10 5                     
+   2: 0100007F:EC0C 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 4482900 1 0000000000000000 100 0 0 10 0                   
+   3: 0100007F:8C6F 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 4485341 1 0000000000000000 100 0 0 10 0                   
+@tcpsix
+  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 00000000000000000000000000000000:2328 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 16980 1 0000000000000000 100 0 0 10 0
+   1: 00000000000000000000000000000000:2382 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 18572 1 0000000000000000 100 0 0 10 0
+   2: 0000000000000000FFFF00000100007F:A53F 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 4497636 1 0000000000000000 100 0 0 10 0
+   3: 00000000000000000000000000000000:18EB 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 17662 1 0000000000000000 100 0 0 10 0
+@udp
+   sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops            
+@udpsix
+  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops
+@end

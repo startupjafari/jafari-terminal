@@ -1,0 +1,12 @@
+Archive:  /tmp/site.zip
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+        0  12-08-2026 09:28   site/
+        6  11-30-2026 10:15   site/index.html
+        0  12-08-2026 09:28   site/assets/
+    20000  12-08-2026 09:28   site/assets/app.bin
+       10  12-08-2026 09:28   site/home.html
+        0  12-08-2026 09:28   site/my docs/
+       13  12-08-2026 09:28   site/my docs/?????????? 2026.txt
+ --------                     -------
+    20029                     7 files

@@ -209,7 +209,8 @@ pub struct ServerInventory {
 // ---- parsing ----------------------------------------------------------------------
 
 /// `@marker` sections in order; lines before the first marker are dropped.
-fn sections(output: &str) -> Vec<(&str, Vec<&str>)> {
+/// Shared with the other agentless collectors (`remote::system`).
+pub(crate) fn sections(output: &str) -> Vec<(&str, Vec<&str>)> {
     let mut out: Vec<(&str, Vec<&str>)> = Vec::new();
     for line in output.lines() {
         let trimmed = line.trim_end();
@@ -225,14 +226,14 @@ fn sections(output: &str) -> Vec<(&str, Vec<&str>)> {
     out
 }
 
-fn section<'a>(all: &'a [(&str, Vec<&'a str>)], name: &str) -> &'a [&'a str] {
+pub(crate) fn section<'a>(all: &'a [(&str, Vec<&'a str>)], name: &str) -> &'a [&'a str] {
     all.iter()
         .find(|(n, _)| *n == name)
         .map(|(_, l)| l.as_slice())
         .unwrap_or(&[])
 }
 
-fn has(all: &[(&str, Vec<&str>)], name: &str) -> bool {
+pub(crate) fn has(all: &[(&str, Vec<&str>)], name: &str) -> bool {
     all.iter().any(|(n, _)| *n == name)
 }
 
@@ -249,7 +250,7 @@ fn cpu_times(fields: &[&str]) -> Option<CpuTimes> {
 
 /// Whole disks only: their partitions, device-mapper and md devices count
 /// the same sectors again.
-fn is_whole_disk(name: &str) -> bool {
+pub(crate) fn is_whole_disk(name: &str) -> bool {
     let tail_digits = |rest: &str| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit());
     let letters = |rest: &str| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_lowercase());
     for p in ["sd", "vd", "hd", "xvd"] {
@@ -315,19 +316,7 @@ pub fn parse_sample(output: &str, at: i64) -> MetricsSample {
         .and_then(|l| l.split_whitespace().next())
         .and_then(|v| v.parse().ok());
     s.mem = parse_mem(section(&all, "mem"));
-    for line in section(&all, "diskio") {
-        let f: Vec<&str> = line.split_whitespace().collect();
-        if f.len() < 13 || !is_whole_disk(f[2]) || s.disks.len() >= MAX_ITEMS {
-            continue;
-        }
-        let n = |i: usize| f[i].parse::<u64>().unwrap_or(0);
-        s.disks.push(DiskIo {
-            name: f[2].to_owned(),
-            read_bytes: n(5).saturating_mul(512),
-            written_bytes: n(9).saturating_mul(512),
-            busy_ms: n(12),
-        });
-    }
+    s.disks = parse_diskstats(section(&all, "diskio"), is_whole_disk, MAX_ITEMS);
     for line in section(&all, "net") {
         let Some((name, rest)) = line.split_once(':') else {
             continue;
@@ -351,7 +340,7 @@ pub fn parse_sample(output: &str, at: i64) -> MetricsSample {
     s
 }
 
-fn parse_mem(lines: &[&str]) -> Option<MemInfo> {
+pub(crate) fn parse_mem(lines: &[&str]) -> Option<MemInfo> {
     let mut kb = std::collections::HashMap::new();
     for line in lines {
         if let Some((k, v)) = line.split_once(':')
@@ -378,30 +367,49 @@ fn parse_mem(lines: &[&str]) -> Option<MemInfo> {
     })
 }
 
-/// `ps` with a header line: columns found by name, so procps and busybox
-/// (which has no %CPU) both read right. The command is the rest of the line.
-fn parse_ps(lines: &[&str]) -> Vec<ProcessInfo> {
-    let Some((header, rows)) = lines.split_first() else {
-        return Vec::new();
-    };
+/// `/proc/diskstats` lines of the devices `keep` accepts (at most `max`).
+pub(crate) fn parse_diskstats(
+    lines: &[&str],
+    keep: impl Fn(&str) -> bool,
+    max: usize,
+) -> Vec<DiskIo> {
+    let mut out = Vec::new();
+    for line in lines {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        if f.len() < 13 || !keep(f[2]) || out.len() >= max {
+            continue;
+        }
+        let n = |i: usize| f[i].parse::<u64>().unwrap_or(0);
+        out.push(DiskIo {
+            name: f[2].to_owned(),
+            read_bytes: n(5).saturating_mul(512),
+            written_bytes: n(9).saturating_mul(512),
+            busy_ms: n(12),
+        });
+    }
+    out
+}
+
+/// A `ps` table with a header line: upper-cased column names and, per row,
+/// the fields before the last column plus the rest of the line (the command,
+/// which may contain spaces). `None` without a header or when the command
+/// column (COMMAND/ARGS/CMD) is not last.
+pub(crate) type PsRow<'a> = (Vec<&'a str>, &'a str);
+
+pub(crate) fn ps_table<'a>(lines: &[&'a str]) -> Option<(Vec<String>, Vec<PsRow<'a>>)> {
+    let (header, rows) = lines.split_first()?;
     let cols: Vec<String> = header
         .split_whitespace()
         .map(str::to_ascii_uppercase)
         .collect();
-    let idx = |names: &[&str]| cols.iter().position(|c| names.contains(&c.as_str()));
-    let (Some(pid_i), Some(cmd_i)) = (idx(&["PID"]), idx(&["COMMAND", "ARGS", "CMD"])) else {
-        return Vec::new();
-    };
+    let cmd_i = cols
+        .iter()
+        .position(|c| matches!(c.as_str(), "COMMAND" | "ARGS" | "CMD"))?;
     // The command must be the last column for the rest-of-line rule.
     if cmd_i != cols.len() - 1 {
-        return Vec::new();
+        return None;
     }
-    let user_i = idx(&["USER", "UID"]);
-    let cpu_i = idx(&["%CPU"]);
-    let mem_i = idx(&["%MEM"]);
-    let rss_i = idx(&["RSS"]);
-    let time_i = idx(&["ELAPSED"]);
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let mut fields = Vec::with_capacity(cols.len());
         let mut rest = row.trim_start();
@@ -413,6 +421,28 @@ fn parse_ps(lines: &[&str]) -> Vec<ProcessInfo> {
         if fields.len() != cmd_i || rest.is_empty() {
             continue;
         }
+        out.push((fields, rest));
+    }
+    Some((cols, out))
+}
+
+/// `ps` with a header line: columns found by name, so procps and busybox
+/// (which has no %CPU) both read right. The command is the rest of the line.
+fn parse_ps(lines: &[&str]) -> Vec<ProcessInfo> {
+    let Some((cols, rows)) = ps_table(lines) else {
+        return Vec::new();
+    };
+    let idx = |names: &[&str]| cols.iter().position(|c| names.contains(&c.as_str()));
+    let Some(pid_i) = idx(&["PID"]) else {
+        return Vec::new();
+    };
+    let user_i = idx(&["USER", "UID"]);
+    let cpu_i = idx(&["%CPU"]);
+    let mem_i = idx(&["%MEM"]);
+    let rss_i = idx(&["RSS"]);
+    let time_i = idx(&["ELAPSED"]);
+    let mut out = Vec::new();
+    for (fields, rest) in rows {
         let Ok(pid) = fields[pid_i].parse::<u32>() else {
             continue;
         };

@@ -1,6 +1,9 @@
 // ── st3a: Docker + Log Viewer ──
 import { st3aRu } from './st3a';
 // ── end st3a ──
+// ── st3b: services, processes, storage, archives ──
+import { systemRu } from './system.ru';
+// ── end st3b ──
 
 /**
  * Russian strings of the Server Workspace (the source catalog: every other
@@ -197,6 +200,9 @@ export const ru = {
   // ── st3a: Docker + Log Viewer ──
   ...st3aRu,
   // ── end st3a ──
+  // ── st3b: services, processes, storage, archives ──
+  ...systemRu,
+  // ── end st3b ──
 } as const;
 
 export type MessageKey = keyof typeof ru;

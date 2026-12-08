@@ -1,0 +1,110 @@
+@uptime
+65502.33 235855.36
+@lsblk
+@partitions
+major minor  #blocks  name
+
+   1        0       4096 ram0
+   1        1       4096 ram1
+   1        2       4096 ram2
+   1        3       4096 ram3
+   1        4       4096 ram4
+   1        5       4096 ram5
+   1        6       4096 ram6
+   1        7       4096 ram7
+   1        8       4096 ram8
+   1        9       4096 ram9
+   1       10       4096 ram10
+   1       11       4096 ram11
+   1       12       4096 ram12
+   1       13       4096 ram13
+   1       14       4096 ram14
+   1       15       4096 ram15
+   8        0     740272 sda
+   8       16      99728 sdb
+   8       32    8388612 sdc
+   8       48 1073741824 sdd
+@mounts
+overlay / overlay rw,relatime,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12450/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/11705/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/11704/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/11698/fs,upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12451/fs,workdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/12451/work 0 0
+proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0
+tmpfs /dev tmpfs rw,nosuid,size=65536k,mode=755 0 0
+devpts /dev/pts devpts rw,nosuid,noexec,relatime,gid=5,mode=620,ptmxmode=666 0 0
+sysfs /sys sysfs ro,nosuid,nodev,noexec,relatime 0 0
+cgroup /sys/fs/cgroup cgroup2 ro,nosuid,nodev,noexec,relatime,nsdelegate 0 0
+mqueue /dev/mqueue mqueue rw,nosuid,nodev,noexec,relatime 0 0
+shm /dev/shm tmpfs rw,nosuid,nodev,noexec,relatime,size=65536k 0 0
+/dev/sdd /etc/resolv.conf ext4 rw,relatime,discard,errors=remount-ro,data=ordered 0 0
+/dev/sdd /etc/hostname ext4 rw,relatime,discard,errors=remount-ro,data=ordered 0 0
+/dev/sdd /etc/hosts ext4 rw,relatime,discard,errors=remount-ro,data=ordered 0 0
+proc /proc/bus proc ro,nosuid,nodev,noexec,relatime 0 0
+proc /proc/fs proc ro,nosuid,nodev,noexec,relatime 0 0
+proc /proc/irq proc ro,nosuid,nodev,noexec,relatime 0 0
+proc /proc/sys proc ro,nosuid,nodev,noexec,relatime 0 0
+proc /proc/sysrq-trigger proc ro,nosuid,nodev,noexec,relatime 0 0
+tmpfs /proc/acpi tmpfs ro,relatime 0 0
+tmpfs /proc/interrupts tmpfs rw,nosuid,size=65536k,mode=755 0 0
+tmpfs /proc/kcore tmpfs rw,nosuid,size=65536k,mode=755 0 0
+tmpfs /proc/keys tmpfs rw,nosuid,size=65536k,mode=755 0 0
+tmpfs /proc/scsi tmpfs ro,relatime 0 0
+tmpfs /proc/timer_list tmpfs rw,nosuid,size=65536k,mode=755 0 0
+tmpfs /sys/firmware tmpfs ro,relatime 0 0
+@df
+Filesystem           1024-blocks    Used Available Capacity Mounted on
+overlay              1055762868 316976292 685083104  32% /
+tmpfs                    65536         0     65536   0% /dev
+shm                      65536         0     65536   0% /dev/shm
+/dev/sdd             1055762868 316976292 685083104  32% /etc/resolv.conf
+/dev/sdd             1055762868 316976292 685083104  32% /etc/hostname
+/dev/sdd             1055762868 316976292 685083104  32% /etc/hosts
+tmpfs                  6125844         0   6125844   0% /proc/acpi
+tmpfs                    65536         0     65536   0% /proc/interrupts
+tmpfs                    65536         0     65536   0% /proc/kcore
+tmpfs                    65536         0     65536   0% /proc/keys
+tmpfs                  6125844         0   6125844   0% /proc/scsi
+tmpfs                    65536         0     65536   0% /proc/timer_list
+tmpfs                  6125844         0   6125844   0% /sys/firmware
+@dfi
+Filesystem              Inodes      Used Available Capacity Mounted on
+overlay               67108864   3886801  63222063   6% /
+tmpfs                  1531461        16   1531445   0% /dev
+shm                    1531461         1   1531460   0% /dev/shm
+/dev/sdd              67108864   3886801  63222063   6% /etc/resolv.conf
+/dev/sdd              67108864   3886801  63222063   6% /etc/hostname
+/dev/sdd              67108864   3886801  63222063   6% /etc/hosts
+tmpfs                  1531461         1   1531460   0% /proc/acpi
+tmpfs                  1531461        16   1531445   0% /proc/interrupts
+tmpfs                  1531461        16   1531445   0% /proc/kcore
+tmpfs                  1531461        16   1531445   0% /proc/keys
+tmpfs                  1531461         1   1531460   0% /proc/scsi
+tmpfs                  1531461        16   1531445   0% /proc/timer_list
+tmpfs                  1531461         1   1531460   0% /sys/firmware
+@diskstats
+   1       0 ram0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       1 ram1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       2 ram2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       3 ram3 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       4 ram4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       5 ram5 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       6 ram6 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       7 ram7 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       8 ram8 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       9 ram9 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      10 ram10 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      11 ram11 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      12 ram12 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      13 ram13 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      14 ram14 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      15 ram15 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       0 loop0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       1 loop1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       2 loop2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       3 loop3 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       4 loop4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       5 loop5 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       6 loop6 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       7 loop7 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   8       0 sda 978 443 348706 802 0 0 0 0 0 416 802 0 0 0 0 0 0
+   8      16 sdb 176 120 10458 91 0 0 0 0 0 8038696 91 0 0 0 0 0 0
+   8      32 sdc 11288 5219 135984 24690 4518 127951 1059736 241450 0 31272 266145 0 0 0 0 2 4
+   8      48 sdd 1920268 463681 66447594 5707076 1303393 3063378 94545808 16188509 0 3471180 24016111 228266 36338 274226816 1082589 278689 1037936
+@end
