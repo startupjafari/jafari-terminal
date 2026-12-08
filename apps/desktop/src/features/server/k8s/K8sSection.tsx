@@ -9,6 +9,7 @@ import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { Input } from '../../../shared/ui/input';
 import { LoadingState } from '../../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
 import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
 import type { SectionViewProps } from '../sections';
@@ -111,13 +112,19 @@ export default function K8sSection({ sessionId, tabId, compact }: SectionViewPro
 
   let body;
   if (overview.status === 'error' && !data) {
-    body = <ProblemView problem={overview.error} onRetry={() => setTick((n) => n + 1)} />;
+    body = (
+      <PanelLayout>
+        <ProblemView problem={overview.error} onRetry={() => setTick((n) => n + 1)} />
+      </PanelLayout>
+    );
   } else if (!data) {
     body = (
-      <div className="flex flex-col" aria-busy="true" aria-label={t('k8s.loading')}>
-        <LoadingState label={t('k8s.loading')} className="px-3 pt-3" />
-        <LoadingState variant="rows" rows={5} label={t('k8s.loading')} />
-      </div>
+      <PanelLayout>
+        <Panel aria-busy="true" aria-label={t('k8s.loading')}>
+          <LoadingState label={t('k8s.loading')} className="px-3 pt-3" />
+          <LoadingState variant="rows" rows={5} label={t('k8s.loading')} />
+        </Panel>
+      </PanelLayout>
     );
   } else if (data.problem) {
     const p = explainProblem(data.problem);
@@ -125,7 +132,11 @@ export default function K8sSection({ sessionId, tabId, compact }: SectionViewPro
       !view.sudo && ['k8s.no_config', 'k8s.kubeconfig_denied'].includes(p.code)
         ? () => patch(sessionId, { sudo: true, namespace: undefined })
         : undefined;
-    body = <ProblemView problem={p} onRetry={() => setTick((n) => n + 1)} onSudo={trySudo} />;
+    body = (
+      <PanelLayout>
+        <ProblemView problem={p} onRetry={() => setTick((n) => n + 1)} onSudo={trySudo} />
+      </PanelLayout>
+    );
   } else if (view.namespace !== undefined) {
     body = (
       <Browser
@@ -288,14 +299,18 @@ function ProblemView({
   onSudo?: () => void;
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <Panel className="flex-1">
       <EmptyState
         icon={<CircleSlash />}
         title={problem.title}
         description={problem.detail}
         action={
           <div className="flex flex-wrap justify-center gap-2">
-            <Button icon={<RefreshCw className="size-(--icon)" />} onClick={onRetry}>
+            <Button
+              variant="primary"
+              icon={<RefreshCw className="size-(--icon)" />}
+              onClick={onRetry}
+            >
               {t('caps.retry')}
             </Button>
             {onSudo && (
@@ -306,7 +321,7 @@ function ProblemView({
           </div>
         }
       />
-    </div>
+    </Panel>
   );
 }
 
@@ -349,9 +364,12 @@ function Browser({
       />
     </div>
   ) : (
-    <nav
+    <Panel
+      role="navigation"
       aria-label={t('k8s.kinds')}
-      className="flex w-48 shrink-0 flex-col gap-3 overflow-y-auto border-r border-border bg-sidebar p-2"
+      className="w-48 shrink-0"
+      bodyClassName="gap-3 p-2"
+      scroll
     >
       {GROUPS.map((g) => {
         const items = kinds.filter((k) => k.group === g.id);
@@ -380,22 +398,31 @@ function Browser({
           </div>
         );
       })}
-    </nav>
+    </Panel>
   );
   const info = kindInfo(current);
-  return (
-    <div className={cn('flex min-h-0 flex-1', compact && 'flex-col')}>
+  const pane = (
+    <ResourcePane
+      key={`${current}|${info.namespaced ? namespace : ''}`}
+      sessionId={sessionId}
+      kind={current}
+      namespace={info.namespaced ? namespace : null}
+      compact={compact}
+      tabId={tabId}
+      focus={focus?.kind === current ? focus : null}
+      onFocusDone={onFocusDone}
+    />
+  );
+  // Narrow: the kind choice is a strip above the cards; wide: a card on the left.
+  return compact ? (
+    <>
       {nav}
-      <ResourcePane
-        key={`${current}|${info.namespaced ? namespace : ''}`}
-        sessionId={sessionId}
-        kind={current}
-        namespace={info.namespaced ? namespace : null}
-        compact={compact}
-        tabId={tabId}
-        focus={focus?.kind === current ? focus : null}
-        onFocusDone={onFocusDone}
-      />
-    </div>
+      <PanelLayout>{pane}</PanelLayout>
+    </>
+  ) : (
+    <PanelLayout direction="row">
+      {nav}
+      {pane}
+    </PanelLayout>
   );
 }

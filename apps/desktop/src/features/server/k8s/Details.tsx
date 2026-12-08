@@ -24,6 +24,7 @@ import { Choice } from '../../../components/Choice';
 import { Dialog, DialogActions } from '../../../components/Dialog';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
+import { Panel } from '../../../shared/ui/panel';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
@@ -77,43 +78,39 @@ interface DetailsProps {
 
 /** The chosen object: describe, YAML (view and edit), logs, rollouts, secret keys. */
 export function Details(props: DetailsProps) {
-  const { kind, row, tab, onTab, onClose, compact } = props;
+  const { kind, row, tab, onTab, onClose } = props;
   if (!('name' in row)) return null;
   const tabs = detailTabs(kind);
   return (
-    <section
+    <Panel
       aria-label={t('k8s.details', { name: row.name })}
-      className={cn(
-        'flex min-h-0 flex-col border-t border-border',
-        compact ? 'flex-1' : 'basis-1/2',
-      )}
+      className="min-h-0 flex-1"
+      title={<span title={row.name}>{row.name}</span>}
+      actions={
+        <>
+          <SegmentedTabs
+            compact
+            aria-label={t('k8s.detailTabs')}
+            items={tabs.map((x) => ({ value: x, label: t(`k8s.tab.${x}`) }))}
+            value={tab}
+            onChange={onTab}
+            className="min-w-0"
+          />
+          {/* Clears the selection: the details follow it (ADR-0035 §8). */}
+          <IconButton
+            label={t('k8s.closeDetails')}
+            icon={<X className="size-(--icon)" />}
+            onClick={onClose}
+          />
+        </>
+      }
     >
-      <div className="flex h-(--h-toolbar) shrink-0 items-center gap-2 border-b border-border px-(--pad-x)">
-        <span className="min-w-0 truncate text-heading" title={row.name}>
-          {row.name}
-        </span>
-        <SegmentedTabs
-          compact
-          aria-label={t('k8s.detailTabs')}
-          items={tabs.map((x) => ({ value: x, label: t(`k8s.tab.${x}`) }))}
-          value={tab}
-          onChange={onTab}
-          className="min-w-0 flex-1"
-        />
-        <IconButton
-          label={t('k8s.closeDetails')}
-          icon={<X className="size-(--icon)" />}
-          onClick={onClose}
-        />
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col">
-        {tab === 'describe' && <DescribeTab {...props} />}
-        {tab === 'yaml' && <YamlTab {...props} />}
-        {tab === 'logs' && <LogsTab {...props} />}
-        {tab === 'history' && <HistoryTab {...props} />}
-        {tab === 'keys' && <KeysTab {...props} />}
-      </div>
-    </section>
+      {tab === 'describe' && <DescribeTab {...props} />}
+      {tab === 'yaml' && <YamlTab {...props} />}
+      {tab === 'logs' && <LogsTab {...props} />}
+      {tab === 'history' && <HistoryTab {...props} />}
+      {tab === 'keys' && <KeysTab {...props} />}
+    </Panel>
   );
 }
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Inbox, RefreshCw, SearchX } from 'lucide-react';
 import type { K8sItems, K8sKind, K8sUsageRow } from '@jafari-terminal/shared-types';
 
@@ -6,10 +6,10 @@ import type { CtxItem } from '../../../app/contextMenu';
 import { IconButton } from '../../../components/Button';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { t } from '../../../shared/i18n';
-import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { LoadingState } from '../../../shared/ui/loading-state';
+import { Panel } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
 import { askPortForward, askReplicas, k8sActions } from './actions';
@@ -35,12 +35,16 @@ import { Details, detailTabs, type DetailTab } from './Details';
 import { kindInfo, objectRef } from './kinds';
 import { useLoad } from './load';
 import { DEFAULT_VIEW, targetOf, useK8sView } from './store';
+import { DetailsSplit } from '../../servers/DetailsSplit';
 // ── s7a: links ──
 import { toast } from '../../../stores/toasts';
 import { linkItem, useWhenFound } from '../links/links';
 import { k8sKindOf } from '../links/model';
 import { k8sLinks } from './links';
 // ── end s7a ──
+
+/** How long the selection rests before its details load. */
+const DETAILS_DELAY_MS = 200;
 
 /** Any row of any list. */
 export type Row = K8sItems['items'][number];
@@ -161,7 +165,21 @@ export function ResourcePane({
   );
   const [filter, setFilter] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
-  const [detail, setDetail] = useState<{ id: string; tab: DetailTab } | null>(null);
+  // The details follow the selection (ADR-0035 §8): one selected object
+  // shows them, none or several hide them. Only the tab is remembered.
+  const [tab, setTab] = useState<DetailTab | null>(null);
+  const tabs = detailTabs(kind);
+  const one = selected.length === 1 && tabs.length > 0 ? selected[0]! : null;
+  // Arrow keys walk the list: the details (a kubectl call each) wait until
+  // the selection settles; clearing it hides them at once.
+  const [shownId, setShownId] = useState<string | null>(one);
+  // (`detailRow` below also needs `shownId === one`, so a cleared or changed
+  // selection hides the old details at once.)
+  useEffect(() => {
+    if (one === null) return;
+    const timer = setTimeout(() => setShownId(one), DETAILS_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [one]);
   const actions = useMemo(() => k8sActions(sessionId, target), [sessionId, target]);
   const reload = () => setTick((n) => n + 1);
 
@@ -182,12 +200,16 @@ export function ResourcePane({
   }, [items, filter]);
 
   const byId = (id: string) => items?.items.find((r) => rowKey(r) === id);
-  const detailRow = detail ? byId(detail.id) : undefined;
+  const detailRow = shownId !== null && shownId === one ? byId(shownId) : undefined;
+  const detailTab = tab && tabs.includes(tab) ? tab : (tabs[0] ?? null);
 
-  const open = (r: Row, tab?: DetailTab) => {
-    const tabs = detailTabs(kind);
+  /** Selects the object (its details show) on `tab`, at once. */
+  const open = (r: Row, next?: DetailTab) => {
     if (tabs.length === 0) return;
-    setDetail({ id: rowKey(r), tab: tab ?? tabs[0]! });
+    const id = rowKey(r);
+    setSelected([id]);
+    setShownId(id);
+    if (next) setTab(next);
   };
 
   // ── s7a: links ──
@@ -206,7 +228,6 @@ export function ResourcePane({
         toast.info(t('links.notFound.k8s', { name: f.name }));
         return;
       }
-      setSelected([rowKey(r)]);
       open(r);
     },
   );
@@ -295,7 +316,7 @@ export function ResourcePane({
         label: t('k8s.act.delete'),
         action: async () => {
           if (await actions.remove(obj)) {
-            if (detail?.id === rowKey(r)) setDetail(null);
+            setSelected((sel) => sel.filter((id) => id !== rowKey(r)));
             reload();
           }
         },
@@ -309,7 +330,7 @@ export function ResourcePane({
   };
 
   const toolbar = (
-    <Toolbar label={t('ui3.modules.k8s.listToolbar', { kind: t(info.label) })}>
+    <Toolbar label={t('ui3.modules.k8s.listToolbar', { kind: t(info.label) })} bordered={false}>
       <SearchInput
         aria-label={t('k8s.filter')}
         placeholder={t('k8s.filter')}
@@ -391,34 +412,48 @@ export function ResourcePane({
     );
   }
 
-  return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {toolbar}
-      <div
-        className={cn(
-          'flex min-h-0 flex-1 flex-col',
-          detailRow && !compact && 'basis-1/2',
-          detailRow && compact && 'hidden',
-        )}
-      >
-        {body}
+  const listPanel = (
+    <Panel aria-label={t(info.label)} toolbar={toolbar} className="min-h-0 flex-1">
+      {body}
+    </Panel>
+  );
+  const details = detailRow && detailTab && (
+    <Details
+      key={shownId}
+      sessionId={sessionId}
+      target={target}
+      kind={kind}
+      row={detailRow}
+      tab={detailTab}
+      onTab={setTab}
+      onClose={() => setSelected([])}
+      onChanged={reload}
+      actions={actions}
+      compact={compact}
+    />
+  );
+
+  // Narrow (hybrid pane): the details take the place of the list.
+  if (compact) {
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className={details ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>{listPanel}</div>
+        {details}
       </div>
-      {detailRow && detail && (
-        <Details
-          key={detail.id}
-          sessionId={sessionId}
-          target={target}
-          kind={kind}
-          row={detailRow}
-          tab={detail.tab}
-          onTab={(tab) => setDetail({ ...detail, tab })}
-          onClose={() => setDetail(null)}
-          onChanged={reload}
-          actions={actions}
-          compact={compact}
-        />
-      )}
-    </div>
+    );
+  }
+  return (
+    <DetailsSplit
+      direction="vertical"
+      id="k8s.details"
+      defaultSize={320}
+      minSize={160}
+      minOtherSize={140}
+      label={t('ui3.modules.k8s.resizeDetails')}
+      details={details}
+    >
+      {listPanel}
+    </DetailsSplit>
   );
 }
 
