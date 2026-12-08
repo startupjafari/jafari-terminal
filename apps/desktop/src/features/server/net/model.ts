@@ -161,3 +161,176 @@ export function daysLeft(unixSecs: number, now = Date.now()): number {
 export function formatDate(unixSecs: number): string {
   return new Date(unixSecs * 1000).toLocaleDateString();
 }
+
+// ── ui3-net ──
+
+/** How a socket's local address is bound (ТЗ §26). */
+export type BindScope = 'all' | 'loopback' | 'specific';
+
+const ANY_ADDRESSES = new Set(['0.0.0.0', '*', '::', '[::]', '::0', '0:0:0:0:0:0:0:0']);
+
+/**
+ * `all` — listens on every interface (0.0.0.0, ::, *); this is NOT «reachable from
+ * the Internet»: a firewall, NAT or a private network decide that. `loopback` — only
+ * this machine (127.0.0.0/8, ::1).
+ */
+export function bindScope(address: string): BindScope {
+  const a = address.trim().replace(/%.*$/, '').toLowerCase();
+  if (ANY_ADDRESSES.has(a)) return 'all';
+  if (a.startsWith('127.') || a === '::1' || a === '[::1]' || a === 'localhost') return 'loopback';
+  if (a.startsWith('::ffff:127.')) return 'loopback';
+  return 'specific';
+}
+
+/** Which sockets the port list shows. */
+export type PortFilter = 'listening' | 'established' | 'all';
+
+/** A socket waiting for connections (TCP LISTEN, or an unconnected UDP socket). */
+export function isListening(s: NetSocket): boolean {
+  const st = s.state.toUpperCase();
+  return st === 'LISTEN' || st === 'LISTENING' || (s.protocol === 'udp' && st === 'UNCONN');
+}
+
+/** An open connection (ss `ESTAB`, netstat `ESTABLISHED`). */
+export function isEstablished(s: NetSocket): boolean {
+  const st = s.state.toUpperCase();
+  return st === 'ESTAB' || st === 'ESTABLISHED';
+}
+
+export function filterByKind(sockets: readonly NetSocket[], f: PortFilter): NetSocket[] {
+  if (f === 'listening') return sockets.filter(isListening);
+  if (f === 'established') return sockets.filter(isEstablished);
+  return [...sockets];
+}
+
+/** `host:port`, IPv6 in brackets. */
+export function endpoint(a: string, p: number | null): string {
+  return p === null ? a : a.includes(':') ? `[${a}]:${p}` : `${a}:${p}`;
+}
+
+/** One query parameter of the URL (the Query tab). */
+export interface QueryParam {
+  name: string;
+  value: string;
+}
+
+/** The query parameters of `url`, in order (an unparsable URL: none). */
+export function readQuery(url: string): QueryParam[] {
+  const q = url.indexOf('?');
+  if (q < 0) return [];
+  const end = url.indexOf('#', q);
+  const query = url.slice(q + 1, end < 0 ? undefined : end);
+  if (!query) return [];
+  return query.split('&').map((pair) => {
+    const eq = pair.indexOf('=');
+    const dec = (s: string) => {
+      try {
+        return decodeURIComponent(s.replace(/\+/g, ' '));
+      } catch {
+        return s;
+      }
+    };
+    return eq < 0
+      ? { name: dec(pair), value: '' }
+      : { name: dec(pair.slice(0, eq)), value: dec(pair.slice(eq + 1)) };
+  });
+}
+
+/** `url` with its query replaced by `params` (empty names dropped; the fragment kept). */
+export function writeQuery(url: string, params: readonly QueryParam[]): string {
+  const hash = url.indexOf('#');
+  const fragment = hash < 0 ? '' : url.slice(hash);
+  const noHash = hash < 0 ? url : url.slice(0, hash);
+  const q = noHash.indexOf('?');
+  const base = q < 0 ? noHash : noHash.slice(0, q);
+  const query = params
+    .filter((p) => p.name !== '')
+    .map((p) =>
+      p.value === ''
+        ? encodeURIComponent(p.name)
+        : `${encodeURIComponent(p.name)}=${encodeURIComponent(p.value)}`,
+    )
+    .join('&');
+  return `${base}${query ? `?${query}` : ''}${fragment}`;
+}
+
+/** A cookie the server set (`Set-Cookie`), its attributes as written. */
+export interface ResponseCookie {
+  name: string;
+  value: string;
+  attributes: string[];
+}
+
+export function responseCookies(
+  headers: readonly { name: string; value: string }[],
+): ResponseCookie[] {
+  return headers
+    .filter((h) => h.name.toLowerCase() === 'set-cookie')
+    .map((h) => {
+      const [pair = '', ...attrs] = h.value.split(';').map((s) => s.trim());
+      const eq = pair.indexOf('=');
+      return {
+        name: eq < 0 ? pair : pair.slice(0, eq),
+        value: eq < 0 ? '' : pair.slice(eq + 1),
+        attributes: attrs.filter(Boolean),
+      };
+    });
+}
+
+/** The body's format for display. */
+export type BodyFormat = 'json' | 'xml' | 'text';
+
+export function bodyFormat(body: string, contentType: string | null): BodyFormat {
+  const ct = (contentType ?? '').toLowerCase();
+  const head = body.trimStart().slice(0, 1);
+  if (ct.includes('json') || (!ct && (head === '{' || head === '['))) return 'json';
+  if (ct.includes('xml') || ct.includes('soap') || (!ct.includes('html') && head === '<'))
+    return 'xml';
+  return 'text';
+}
+
+/**
+ * XML (and SOAP) indented two spaces per level; anything that does not look like
+ * well-formed tags is returned as received. Text nodes and CDATA are kept verbatim.
+ */
+export function prettyXml(body: string): string {
+  const src = body.trim();
+  if (!src.startsWith('<') || src.length > 2_000_000) return body;
+  const tokens = src.match(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<[^>]+>|[^<]+/g);
+  if (!tokens) return body;
+  const out: string[] = [];
+  let depth = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!;
+    const pad = '  '.repeat(Math.max(0, depth));
+    if (/^<\//.test(tok)) {
+      depth--;
+      out.push('  '.repeat(Math.max(0, depth)) + tok);
+    } else if (/^<[^!?][^>]*[^/]>$|^<[a-zA-Z]>$/.test(tok)) {
+      // <a>text</a> stays on one line.
+      const text = tokens[i + 1];
+      const close = tokens[i + 2];
+      if (text && !text.startsWith('<') && close && /^<\//.test(close)) {
+        out.push(pad + tok + text.trim() + close);
+        i += 2;
+      } else {
+        out.push(pad + tok);
+        depth++;
+      }
+    } else if (tok.startsWith('<')) {
+      out.push(pad + tok);
+    } else if (tok.trim()) {
+      out.push(pad + tok.trim());
+    }
+  }
+  return depth === 0 ? out.join('\n') : body;
+}
+
+/** The body for reading: JSON and XML/SOAP indented, text as received. */
+export function formatBody(body: string, contentType: string | null): string {
+  const f = bodyFormat(body, contentType);
+  if (f === 'json') return prettyBody(body, contentType ?? 'application/json');
+  if (f === 'xml') return prettyXml(body);
+  return body;
+}
+// ── end ui3-net ──

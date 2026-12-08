@@ -1,40 +1,134 @@
 import { useMemo, useState } from 'react';
 import { Copy } from 'lucide-react';
-import type { HttpResponse } from '@jafari-terminal/shared-types';
+import type { HttpResponse, NameValue, NetSource } from '@jafari-terminal/shared-types';
 
 import { IconButton } from '../../../components/Button';
+import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
-import { Checkbox } from '../../../shared/ui/checkbox';
+import { Badge } from '../../../shared/ui/badge';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { ProgressBar } from '../../../shared/ui/usage-bar';
 import { toast } from '../../../stores/toasts';
 import { DASH, bytes } from '../../metrics/format';
-import { TONE_TEXT, formatMs, prettyBody, statusTone } from './model';
-import { Facts, FailureBox, TlsView } from './parts';
+import {
+  TONE_TEXT,
+  bodyFormat,
+  formatBody,
+  formatMs,
+  responseCookies,
+  statusTone,
+  type ResponseCookie,
+} from './model';
+import { Facts, FailureBox, SourceBadge, TlsView } from './parts';
 
-type RespTab = 'body' | 'headers' | 'timing' | 'tls' | 'log';
+type RespTab = 'body' | 'headers' | 'cookies' | 'timing' | 'tls' | 'log';
+type BodyView = 'pretty' | 'raw';
 
 const STAGES = [
-  { key: 'dnsMs', label: 'http.stage.dns', cls: 'bg-chart-1' },
-  { key: 'connectMs', label: 'http.stage.connect', cls: 'bg-chart-2' },
-  { key: 'tlsMs', label: 'http.stage.tls', cls: 'bg-chart-3' },
-  { key: 'waitMs', label: 'http.stage.wait', cls: 'bg-chart-4' },
-  { key: 'downloadMs', label: 'http.stage.download', cls: 'bg-chart-5' },
+  { key: 'dnsMs', label: 'http.stage.dns' },
+  { key: 'connectMs', label: 'http.stage.connect' },
+  { key: 'tlsMs', label: 'http.stage.tls' },
+  { key: 'waitMs', label: 'http.stage.wait' },
+  { key: 'downloadMs', label: 'http.stage.download' },
 ] as const;
 
+const formatLabel = (f: 'json' | 'xml' | 'text') =>
+  f === 'json' ? 'JSON' : f === 'xml' ? 'XML / SOAP' : t('http.body.text');
+
+type HeaderRow = NameValue & { i: number };
+
+const headerCols = (): DataTableColumn<HeaderRow>[] => [
+  {
+    id: 'name',
+    header: t('http.headerName'),
+    width: 200,
+    grow: 0.5,
+    maxWidth: 320,
+    cell: (h) => <span className="font-mono text-mono text-muted-foreground">{h.name}</span>,
+    sortValue: (h) => h.name.toLowerCase(),
+  },
+  {
+    id: 'value',
+    header: t('http.headerValue'),
+    width: 320,
+    grow: 1,
+    maxWidth: 1200,
+    selectable: true,
+    cell: (h) => <span className="font-mono text-mono">{h.value}</span>,
+    sortValue: (h) => h.value,
+  },
+];
+
+type CookieRow = ResponseCookie & { i: number };
+
+const cookieCols = (): DataTableColumn<CookieRow>[] => [
+  {
+    id: 'name',
+    header: t('ui3.net.http.cookieName'),
+    width: 160,
+    grow: 0.5,
+    maxWidth: 280,
+    cell: (c) => <span className="font-mono text-mono">{c.name}</span>,
+    sortValue: (c) => c.name,
+  },
+  {
+    id: 'value',
+    header: t('http.headerValue'),
+    width: 220,
+    grow: 1,
+    maxWidth: 480,
+    selectable: true,
+    cell: (c) => <span className="font-mono text-mono">{c.value || DASH}</span>,
+    sortValue: (c) => c.value,
+  },
+  {
+    id: 'attrs',
+    header: t('ui3.net.http.cookieAttrs'),
+    width: 260,
+    grow: 1,
+    maxWidth: 520,
+    cell: (c) => (
+      <span className="text-caption text-muted-foreground">{c.attributes.join('; ') || DASH}</span>
+    ),
+    sortValue: (c) => c.attributes.join(';'),
+  },
+];
+
 /**
- * The answer (ТЗ §11): status, time, size, headers, body, the stages of the
- * connection, the TLS session, and why there was no answer (DNS, refused,
- * timeout, TLS, proxy).
+ * The answer (ТЗ §28): status, time, size and where it was sent from; the body
+ * formatted (JSON, XML/SOAP) or as received; headers, cookies the server set,
+ * the stages of the connection, the TLS session, and why there was no answer
+ * (DNS, refused, timeout, TLS, proxy).
  */
-export function HttpResponseView({ response: r }: { response: HttpResponse }) {
+export function HttpResponseView({
+  response: r,
+  sentFrom = null,
+  server,
+}: {
+  response: HttpResponse;
+  /** Where the request was sent from (null: not known). */
+  sentFrom?: NetSource | null;
+  /** The server's name (server source). */
+  server?: string;
+}) {
   const [tab, setTab] = useState<RespTab>('body');
-  const [raw, setRaw] = useState(false);
+  const [view, setView] = useState<BodyView>('pretty');
+  const format = useMemo(() => bodyFormat(r.body, r.contentType), [r.body, r.contentType]);
   const body = useMemo(
-    () => (raw ? r.body : prettyBody(r.body, r.contentType)),
-    [raw, r.body, r.contentType],
+    () => (view === 'raw' ? r.body : formatBody(r.body, r.contentType)),
+    [view, r.body, r.contentType],
   );
+  const cookies = useMemo(
+    () => responseCookies(r.headers).map((c, i) => ({ ...c, i })),
+    [r.headers],
+  );
+  const headers = useMemo(() => r.headers.map((h, i) => ({ ...h, i })), [r.headers]);
+  const hCols = useMemo(() => headerCols(), []);
+  const cCols = useMemo(() => cookieCols(), []);
   const total = r.timings.totalMs ?? 0;
+  const current: RespTab =
+    (tab === 'cookies' && cookies.length === 0) || (tab === 'tls' && !r.tls) ? 'body' : tab;
 
   const copy = (text: string) =>
     void navigator.clipboard.writeText(text).then(
@@ -43,10 +137,10 @@ export function HttpResponseView({ response: r }: { response: HttpResponse }) {
     );
 
   return (
-    <div className="flex min-h-0 flex-col gap-2" aria-live="polite">
+    <div className="flex min-h-0 flex-1 flex-col gap-2" aria-live="polite">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body">
         <span className={cn('text-heading tabular-nums', TONE_TEXT[statusTone(r.status)])}>
-          {r.status !== null ? `${r.status} ${r.reason ?? ''}` : t('http.noAnswer')}
+          {r.status !== null ? `${r.status} ${r.reason ?? ''}`.trim() : t('http.noAnswer')}
         </span>
         <span className="text-muted-foreground">
           {t('http.time')}:{' '}
@@ -60,45 +154,56 @@ export function HttpResponseView({ response: r }: { response: HttpResponse }) {
         {r.remoteAddress && (
           <span className="font-mono text-mono text-muted-foreground">{r.remoteAddress}</span>
         )}
+        {sentFrom && <SourceBadge source={sentFrom} server={server} />}
         <span className="text-caption text-muted-foreground">
           {t('http.engine', { engine: r.engine })}
         </span>
       </div>
       {r.failure && <FailureBox failure={r.failure} />}
       {r.redirects.length > 0 && (
-        <p className="text-caption text-muted-foreground break-all">
+        <p className="text-caption break-all text-muted-foreground">
           {t('http.redirects', { n: r.redirects.length })}: {r.redirects.join(' → ')}
         </p>
       )}
       <SegmentedTabs<RespTab>
         compact
         aria-label={t('http.response')}
-        value={tab}
+        value={current}
         onChange={setTab}
         items={[
           { value: 'body', label: t('http.tab.body') },
           { value: 'headers', label: t('http.tab.headers'), count: r.headers.length },
+          ...(cookies.length > 0
+            ? [{ value: 'cookies' as const, label: 'Cookies', count: cookies.length }]
+            : []),
           { value: 'timing', label: t('http.tab.timing') },
           ...(r.tls ? [{ value: 'tls' as const, label: 'TLS' }] : []),
           { value: 'log', label: t('http.tab.log') },
         ]}
       />
-      {tab === 'body' && (
-        <div className="flex min-h-0 flex-col gap-1">
-          <div className="flex items-center gap-2 text-caption text-muted-foreground">
-            <span className="flex-1">
+      {current === 'body' && (
+        <div className="flex min-h-0 flex-1 flex-col gap-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-caption text-muted-foreground">
+            {!r.bodyBinary && r.body && <Badge variant="outline">{formatLabel(format)}</Badge>}
+            <span className="min-w-0 flex-1 truncate">
               {r.contentType ?? DASH}
               {r.bodyTruncated && ` · ${t('http.bodyCut', { size: bytes(r.body.length) })}`}
             </span>
             {!r.bodyBinary && r.body && (
               <>
-                <label className="flex items-center gap-1">
-                  <Checkbox checked={raw} onCheckedChange={(v) => setRaw(v === true)} />
-                  {t('http.raw')}
-                </label>
+                <SegmentedTabs<BodyView>
+                  compact
+                  aria-label={t('ui3.net.http.bodyView')}
+                  value={view}
+                  onChange={setView}
+                  items={[
+                    { value: 'pretty', label: t('ui3.net.http.pretty') },
+                    { value: 'raw', label: t('http.raw') },
+                  ]}
+                />
                 <IconButton
                   label={t('http.copyBody')}
-                  icon={<Copy size={16} />}
+                  icon={<Copy className="size-(--icon)" />}
                   onClick={() => copy(r.body)}
                 />
               </>
@@ -109,7 +214,7 @@ export function HttpResponseView({ response: r }: { response: HttpResponse }) {
               {t('http.binary', { size: bytes(r.bodyBytes) })}
             </p>
           ) : r.body ? (
-            <pre className="max-h-[50vh] min-h-24 overflow-auto rounded-md border border-border px-3 py-2 font-mono text-mono whitespace-pre-wrap break-all select-text">
+            <pre className="min-h-24 flex-1 overflow-auto rounded-lg border border-border px-3 py-2 font-mono text-mono break-all whitespace-pre-wrap select-text">
               {body}
             </pre>
           ) : (
@@ -117,24 +222,27 @@ export function HttpResponseView({ response: r }: { response: HttpResponse }) {
           )}
         </div>
       )}
-      {tab === 'headers' && (
-        <table className="w-full text-body">
-          <tbody>
-            {r.headers.map((h, i) => (
-              <tr
-                key={`${h.name}-${i}`}
-                className="border-b border-border/60 align-top last:border-0"
-              >
-                <td className="py-0.5 pr-4 font-mono text-mono whitespace-nowrap text-muted-foreground">
-                  {h.name}
-                </td>
-                <td className="py-0.5 font-mono text-mono break-all select-text">{h.value}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {current === 'headers' && (
+        <DataTable<HeaderRow>
+          label={t('ui3.net.http.headersTable')}
+          tableId="net-http-response-headers"
+          rows={headers}
+          columns={hCols}
+          getRowId={(h) => String(h.i)}
+          className="min-h-0 flex-1 rounded-lg border border-border"
+        />
       )}
-      {tab === 'timing' && (
+      {current === 'cookies' && (
+        <DataTable<CookieRow>
+          label="Cookies"
+          tableId="net-http-response-cookies"
+          rows={cookies}
+          columns={cCols}
+          getRowId={(c) => String(c.i)}
+          className="min-h-0 flex-1 rounded-lg border border-border"
+        />
+      )}
+      {current === 'timing' && (
         <div className="flex max-w-xl flex-col gap-1.5">
           {STAGES.map((s) => {
             const v = r.timings[s.key];
@@ -144,14 +252,15 @@ export function HttpResponseView({ response: r }: { response: HttpResponse }) {
                 className="grid grid-cols-[10rem_1fr_5rem] items-center gap-2 text-body"
               >
                 <span className="text-muted-foreground">{t(s.label)}</span>
-                <div className="h-2 rounded-full bg-muted">
-                  {v !== null && total > 0 && (
-                    <div
-                      className={cn('h-2 rounded-full', s.cls)}
-                      style={{ width: `${Math.max(1, Math.min(100, (v / total) * 100))}%` }}
-                    />
-                  )}
-                </div>
+                {v !== null && total > 0 ? (
+                  <ProgressBar
+                    value={Math.max(0.01, Math.min(1, v / total))}
+                    label={t(s.label)}
+                    valueText={formatMs(v)}
+                  />
+                ) : (
+                  <span className="text-subtle-foreground">{DASH}</span>
+                )}
                 <span className="text-right tabular-nums">{v !== null ? formatMs(v) : DASH}</span>
               </div>
             );
@@ -166,9 +275,9 @@ export function HttpResponseView({ response: r }: { response: HttpResponse }) {
           )}
         </div>
       )}
-      {tab === 'tls' && r.tls && <TlsView report={r.tls} />}
-      {tab === 'log' && (
-        <div className="flex flex-col gap-2">
+      {current === 'tls' && r.tls && <TlsView report={r.tls} />}
+      {current === 'log' && (
+        <div className="flex min-h-0 flex-1 flex-col gap-2">
           <Facts
             rows={[
               [
@@ -179,7 +288,7 @@ export function HttpResponseView({ response: r }: { response: HttpResponse }) {
               ],
             ]}
           />
-          <pre className="max-h-[50vh] overflow-auto rounded-md border border-border px-3 py-2 font-mono text-mono whitespace-pre-wrap break-all select-text">
+          <pre className="min-h-24 flex-1 overflow-auto rounded-lg border border-border px-3 py-2 font-mono text-mono break-all whitespace-pre-wrap select-text">
             {r.log.length ? r.log.join('\n') : DASH}
           </pre>
         </div>
