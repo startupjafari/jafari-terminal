@@ -1,16 +1,18 @@
-import { Suspense, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   ChevronDown,
   Columns2,
   LayoutPanelTop,
+  Pin,
   ServerOff,
   Settings2,
   SquareTerminal,
 } from 'lucide-react';
 import type { SessionInfo } from '@jafari-terminal/shared-types';
 
+import { contextMenuHandlers, type CtxItem } from '../../app/contextMenu';
 import { Spinner } from '../../components/Button';
 import { Dialog, DialogActions } from '../../components/Dialog';
 import { MenuButton, type MenuEntry } from '../../components/Menu';
@@ -35,6 +37,7 @@ import { HybridColumn, HybridFiles } from './HybridPanes';
 // ── end s7d ──
 import {
   arrange,
+  fitSections,
   sectionById,
   SECTIONS,
   sectionState,
@@ -173,6 +176,21 @@ function SectionHost({
   );
 }
 
+/** Gap between the bar's items, px: `gap-1`. */
+const NAV_GAP = 4;
+/** A section button's box; the measuring copies use it too, so widths match. */
+const NAV_ITEM =
+  'flex h-(--h-sm) shrink-0 items-center gap-2 rounded-md px-2.5 text-sm whitespace-nowrap';
+
+/**
+ * Connection Navigation (ТЗ §8): the server's sections on one 40 px line.
+ * Every section is measured once in an invisible row, and a ResizeObserver
+ * on the bar decides how many fit (`fitSections`): the terminal, the open
+ * section and the pinned ones stay; the rest — in the user's order — fill the
+ * room left, and whatever does not fit moves into «Ещё» with the sections the
+ * user hid. Nothing wraps, scrolls or cuts a label. A section's context menu
+ * pins it, hides it or opens the settings of the bar.
+ */
 function ServerBar({
   tab,
   server,
@@ -194,23 +212,98 @@ function ServerBar({
   const arranged = arrange(prefs);
   // In the hybrid layout the terminal is always there: no button for it.
   const bar = hybrid ? arranged.bar.filter((s) => s.View) : arranged.bar;
-  const more = arranged.more;
   const open = (id: string) => setServerView(tab.id, { section: id });
+  const reasonOf = (s: SectionDef) => {
+    const st = sectionState(s, entry);
+    return st.ok ? null : t(st.reason);
+  };
 
+  // Fitting: the bar's room, minus «Ещё», against the measured sections.
+  const list = useRef<HTMLDivElement>(null);
+  const measure = useRef<HTMLDivElement>(null);
+  const moreButton = useRef<HTMLSpanElement>(null);
+  const [fit, setFit] = useState<{ room: number; widths: Record<string, number> } | null>(null);
+  useEffect(() => {
+    // No ResizeObserver (jsdom in tests): every section stays on the bar.
+    if (typeof ResizeObserver === 'undefined') return;
+    let frame = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const box = list.current;
+        const row = measure.current;
+        if (!box || !row || box.clientWidth === 0) return;
+        const widths: Record<string, number> = {};
+        row.querySelectorAll<HTMLElement>('[data-section]').forEach((el) => {
+          widths[el.dataset.section!] = el.offsetWidth;
+        });
+        const room = box.clientWidth - (moreButton.current?.offsetWidth ?? 0) - NAV_GAP;
+        setFit((old) =>
+          old &&
+          old.room === room &&
+          Object.keys(widths).every((k) => old.widths[k] === widths[k])
+            ? old
+            : { room, widths },
+        );
+      });
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    for (const el of [list.current, measure.current]) if (el) observer.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, []);
+
+  const ids = bar.map((s) => s.id);
+  const visible = fit
+    ? fitSections(ids, fit.widths, fit.room, NAV_GAP, { active, pinned: prefs.pinned })
+    : new Set(ids);
+  const shown = bar.filter((s) => visible.has(s.id));
+  const overflow = bar.filter((s) => !visible.has(s.id));
+  const more = arranged.more;
+
+  const sectionItems = (defs: SectionDef[]): MenuEntry[] =>
+    defs.map((s) => {
+      const reason = reasonOf(s);
+      return {
+        label: t(s.label),
+        // Why it cannot open, in place of a tooltip (menu items have none).
+        hint: reason ?? (s.id === active ? t('ui3.layout.nav.open') : undefined),
+        icon: <s.icon size={16} />,
+        disabled: reason !== null,
+        onSelect: () => open(s.id),
+      };
+    });
   const moreItems = (): MenuEntry[] => [
-    ...more.map((s) => ({
-      label: t(s.label),
-      icon: <s.icon size={16} />,
-      disabled: !sectionState(s, entry).ok,
-      onSelect: () => open(s.id),
-    })),
-    ...(more.length ? (['separator'] as const) : []),
+    ...sectionItems(overflow),
+    ...(overflow.length && more.length ? (['separator'] as const) : []),
+    ...(more.length ? [{ heading: t('ui3.layout.nav.hidden') }, ...sectionItems(more)] : []),
+    ...(overflow.length || more.length ? (['separator'] as const) : []),
     {
       label: t('section.customize'),
       icon: <Settings2 size={16} />,
       onSelect: () => setCustomizing(true),
     },
   ];
+  const sectionMenu = (s: SectionDef) => (): CtxItem[] => {
+    const fixed = s.id === 'terminal';
+    const pinned = prefs.pinned.includes(s.id);
+    return [
+      reasonOf(s) === null && { label: t('ui3.layout.nav.openSection'), action: () => open(s.id) },
+      !fixed && {
+        label: pinned ? t('ui3.layout.nav.unpin') : t('ui3.layout.nav.pin'),
+        action: () => useSectionPrefs.getState().setPinned(s.id, !pinned),
+      },
+      !fixed && {
+        label: t('ui3.layout.nav.hide'),
+        action: () => useSectionPrefs.getState().setHidden(s.id, true),
+      },
+      'separator',
+      { label: t('section.customize'), action: () => setCustomizing(true) },
+    ];
+  };
   const modeItems = (): MenuEntry[] => [
     {
       label: t('mode.classic'),
@@ -235,34 +328,59 @@ function ServerBar({
         }),
     },
   ];
+  const hiddenCount = overflow.length + more.length;
 
   return (
-    <div className="flex h-(--h-md) shrink-0 items-center gap-1 border-b border-border bg-sidebar px-2">
+    <div
+      data-slot="connection-nav"
+      className="flex h-(--h-nav) shrink-0 items-center gap-2 border-b border-border bg-sidebar px-2"
+    >
       <div
+        ref={list}
         role="tablist"
         aria-label={t('section.list')}
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+        className="relative flex min-w-0 flex-1 items-center gap-1 overflow-hidden"
       >
-        {bar.map((s) => (
+        {shown.map((s) => (
           <SectionButton
             key={s.id}
             def={s}
             selected={s.id === active}
-            reason={(() => {
-              const st = sectionState(s, entry);
-              return st.ok ? null : t(st.reason);
-            })()}
+            pinned={prefs.pinned.includes(s.id)}
+            reason={reasonOf(s)}
             onOpen={() => open(s.id)}
+            menu={sectionMenu(s)}
           />
         ))}
-        <MenuButton
-          label={t('section.more')}
-          items={moreItems}
-          className="flex h-(--h-sm) shrink-0 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+        <span ref={moreButton} className="flex shrink-0">
+          <MenuButton
+            label={t('section.more')}
+            items={moreItems}
+            className="flex h-(--h-sm) shrink-0 items-center gap-1.5 rounded-md px-2 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent"
+          >
+            {t('section.more')}
+            {hiddenCount > 0 && (
+              <span className="rounded-sm bg-muted px-1 text-xs text-muted-foreground tabular-nums">
+                {hiddenCount}
+              </span>
+            )}
+            <ChevronDown className="size-(--icon)" aria-hidden />
+          </MenuButton>
+        </span>
+        {/* Every section once, out of sight: the widths the fitting works with. */}
+        <div
+          aria-hidden
+          className="pointer-events-none invisible absolute top-0 left-0 h-0 w-0 overflow-hidden"
         >
-          {t('section.more')}
-          <ChevronDown size={16} aria-hidden />
-        </MenuButton>
+          <div ref={measure} className="flex w-max items-center gap-1">
+            {bar.map((s) => (
+              <span key={s.id} data-section={s.id} className={cn(NAV_ITEM, 'font-medium')}>
+                <s.icon className="size-(--icon) shrink-0" />
+                {t(s.label)}
+              </span>
+            ))}
+          </div>
+        </div>
       </div>
       {entry?.status === 'loading' && (
         <span className="flex items-center gap-1 text-xs text-muted-foreground" role="status">
@@ -275,9 +393,9 @@ function ServerBar({
         label={t('mode.label')}
         items={modeItems}
         align="right"
-        className="grid size-(--h-sm) place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+        className="grid size-(--h-sm) shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent"
       >
-        <LayoutPanelTop size={16} aria-hidden />
+        <LayoutPanelTop className="size-(--icon)" aria-hidden />
       </MenuButton>
       <CustomizeDialog open={customizing} onClose={() => setCustomizing(false)} />
     </div>
@@ -287,15 +405,20 @@ function ServerBar({
 function SectionButton({
   def,
   selected,
+  pinned,
   reason,
   onOpen,
+  menu,
 }: {
   def: SectionDef;
   selected: boolean;
+  pinned: boolean;
   reason: string | null;
   onOpen: () => void;
+  menu: () => CtxItem[];
 }) {
   const Icon = def.icon;
+  const handlers = contextMenuHandlers(menu);
   const button = (
     <button
       type="button"
@@ -303,15 +426,20 @@ function SectionButton({
       aria-selected={selected}
       aria-disabled={reason !== null}
       onClick={() => reason === null && onOpen()}
+      onContextMenu={handlers.onContextMenu}
+      onKeyDown={handlers.onKeyDown}
+      title={reason === null && pinned ? t('ui3.layout.nav.pinned') : undefined}
       className={cn(
-        'flex h-(--h-sm) shrink-0 items-center gap-2 rounded-md px-2 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        NAV_ITEM,
+        'transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        // One active style across the app: the selection tint, the accent text.
         selected
-          ? 'bg-background font-medium text-foreground shadow-xs dark:bg-muted'
-          : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+          ? 'bg-selection font-medium text-primary'
+          : 'text-muted-foreground hover:bg-accent hover:text-foreground',
         reason !== null && 'cursor-not-allowed opacity-50 hover:bg-transparent',
       )}
     >
-      <Icon size={16} aria-hidden />
+      <Icon className="size-(--icon) shrink-0" aria-hidden />
       {t(def.label)}
     </button>
   );
@@ -359,6 +487,22 @@ function CustomizeDialog({ open, onClose }: { open: boolean; onClose: () => void
                 />
                 {t('customize.visible')}
               </label>
+              {!fixed && (
+                <button
+                  type="button"
+                  aria-label={`${t('ui3.layout.nav.pinLabel')}: ${t(s.label)}`}
+                  aria-pressed={prefs.pinned.includes(id)}
+                  title={t('ui3.layout.nav.pin')}
+                  onClick={() => prefs.setPinned(id, !prefs.pinned.includes(id))}
+                  className={cn(
+                    'grid size-6 place-items-center rounded-sm hover:bg-accent',
+                    prefs.pinned.includes(id) ? 'text-primary' : 'text-muted-foreground',
+                  )}
+                >
+                  <Pin size={16} />
+                </button>
+              )}
+              {fixed && <span aria-hidden className="size-6" />}
               <button
                 type="button"
                 aria-label={`${t('customize.up')}: ${t(s.label)}`}
