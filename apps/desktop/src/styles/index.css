@@ -613,3 +613,18 @@ input[type='number'] {
   -moz-appearance: textfield;
   appearance: textfield;
 }
+
+/* Плашка в плашке (раздел в боковой колонке гибридного режима, ADR-0035 §8): внешняя
+   плашка уже даёт рамку и поля — внутренняя раскладка без полей, внутренние плашки
+   плоские, их разделяют только линии. */
+[data-slot='panel'] [data-slot='panel-layout'] {
+  padding: 0;
+  gap: 0;
+}
+[data-slot='panel'] [data-slot='panel'] {
+  border-radius: 0;
+  box-shadow: none;
+}
+[data-slot='panel'] [data-slot='panel-layout'] > [data-slot='panel'] + [data-slot='panel'] {
+  border-top: 1px solid var(--border);
+}
