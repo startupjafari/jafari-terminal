@@ -22,21 +22,25 @@ function group() {
 describe('settings groups', () => {
   afterEach(() => setOsForTesting(null));
 
-  it('one card with rows divided by hairlines, on every OS', () => {
+  it('one panel with rows divided by hairlines, on every OS', () => {
     for (const os of ['macos', 'linux', 'windows'] as const) {
       setOsForTesting(os);
       const region = group();
+      // The group is a panel (ADR-0035 §8): the card is the region itself.
+      expect(region.dataset.slot, os).toBe('panel');
       const body = region.querySelector('[data-group-body]')!;
       expect(body.className, os).toContain('divide-y');
-      expect(body.className, os).toContain('rounded-xl');
       expect(body.children).toHaveLength(2);
     }
   });
 
-  it('the title and purpose sit above the rows', () => {
+  it('the title and purpose sit in the panel header, above the rows', () => {
     const region = group();
-    expect(region.firstElementChild?.tagName).toBe('HEADER');
-    expect(region).toHaveTextContent('Шрифт и прокрутка');
+    const header = region.querySelector('header')!;
+    expect(header.dataset.slot).toBe('panel-header');
+    expect(header).toHaveTextContent('Шрифт и прокрутка');
+    const body = region.querySelector('[data-group-body]')!;
+    expect(header.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
