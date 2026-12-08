@@ -293,20 +293,23 @@ function ListDialog({
   return (
     <Dialog open width={760} title={t('arc.listTitle')} description={path} onClose={onClose}>
       <div className="flex h-[min(60vh,26rem)] flex-col gap-2">
-        {error && <ErrorLine text={error} />}
+        {error && <ErrorLine text={error} className="rounded-lg border" />}
         {!listing && !error && <LoadingState variant="rows" rows={8} />}
         {listing && (
           <>
             <ListingNotes listing={listing} />
-            <DataTable
-              label={t('arc.listTitle')}
-              tableId="server.archive.list"
-              rows={listing.entries}
-              columns={columns}
-              getRowId={(e) => e.path}
-              className="min-h-0 flex-1"
-              empty={<EmptyState title={t('arc.empty')} fill={false} />}
-            />
+            {/* The listing as a framed area of the dialog (no card in a card). */}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg ring-1 ring-border">
+              <DataTable
+                label={t('arc.listTitle')}
+                tableId="server.archive.list"
+                rows={listing.entries}
+                columns={columns}
+                getRowId={(e) => e.path}
+                className="min-h-0 flex-1"
+                empty={<EmptyState title={t('arc.empty')} fill={false} />}
+              />
+            </div>
           </>
         )}
       </div>
@@ -320,7 +323,7 @@ function ListingNotes({ listing }: { listing: ArchiveListing }) {
       <p className="text-caption text-muted-foreground tabular-nums">
         {t('arc.summary', { n: listing.entriesTotal, size: bytes(listing.totalBytes) })}
       </p>
-      {listing.error && <ErrorLine text={listing.error} />}
+      {listing.error && <ErrorLine text={listing.error} className="rounded-lg border" />}
       {listing.unsafePaths.length > 0 && (
         <Note tone="warn">
           {t('arc.unsafe', { paths: listing.unsafePaths.slice(0, 5).join(', ') })}
@@ -395,7 +398,7 @@ function ExtractDialog({
     >
       <div className="flex flex-col gap-3">
         {missingTool && <Note tone="warn">{zip ? t('arc.noUnzip') : t('arc.noTar')}</Note>}
-        {error && <ErrorLine text={error} />}
+        {error && <ErrorLine text={error} className="rounded-lg border" />}
         {!listing && !error && <LoadingState variant="inline" />}
         {listing && <ListingNotes listing={listing} />}
         <Field label={t('arc.dest')} error={valid ? null : t('stor.badPath')}>
