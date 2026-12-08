@@ -20,7 +20,7 @@ import { Input } from '../../../shared/ui/input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
 import { Textarea } from '../../../shared/ui/textarea';
 import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
-import { readQuery, writeQuery, type QueryParam } from './model';
+import { isSecretName, readQuery, writeQuery, type QueryParam } from './model';
 
 type EditorTab = 'headers' | 'query' | 'body' | 'auth' | 'settings';
 
@@ -72,7 +72,9 @@ export function HttpRequestEditor({
           stored={hasStoredSecrets}
         />
       )}
-      {tab === 'body' && <BodyEditor spec={spec} onChange={set} source={source} />}
+      {tab === 'body' && (
+        <BodyEditor spec={spec} onChange={set} source={source} stored={hasStoredSecrets} />
+      )}
       {tab === 'auth' && <AuthEditor spec={spec} onChange={set} stored={hasStoredSecrets} />}
       {tab === 'settings' && (
         <SettingsEditor spec={spec} onChange={set} source={source} stored={hasStoredSecrets} />
@@ -188,13 +190,15 @@ function HeadersEditor({
           />
           <IconButton
             label={h.secret ? t('http.secretOn') : t('http.secretOff')}
-            icon={h.secret ? <Lock size={16} /> : <LockOpen size={16} />}
+            icon={
+              h.secret ? <Lock className="size-(--icon)" /> : <LockOpen className="size-(--icon)" />
+            }
             aria-pressed={h.secret}
             onClick={() => put(i, { secret: !h.secret })}
           />
           <IconButton
             label={t('http.remove')}
-            icon={<X size={16} />}
+            icon={<X className="size-(--icon)" />}
             onClick={() => onChange(headers.filter((_, j) => j !== i))}
           />
         </div>
@@ -203,7 +207,7 @@ function HeadersEditor({
         <Button
           size="sm"
           variant="ghost"
-          icon={<Plus size={16} />}
+          icon={<Plus className="size-(--icon)" />}
           onClick={() =>
             onChange([...headers, { name: '', value: '', enabled: true, secret: false }])
           }
@@ -228,10 +232,12 @@ function BodyEditor({
   spec,
   onChange,
   source,
+  stored,
 }: {
   spec: HttpSpec;
   onChange: (p: Partial<HttpSpec>) => void;
   source: NetSource;
+  stored: boolean;
 }) {
   const body = spec.body;
   const setBody = (p: Partial<HttpSpec['body']>) => onChange({ body: { ...body, ...p } });
@@ -302,6 +308,11 @@ function BodyEditor({
             aria-label={t('http.tab.body')}
             onChange={(e) => setBody({ text: e.target.value })}
           />
+          {(body.kind === 'json' || body.kind === 'xml') && (
+            <p className="text-caption text-muted-foreground">
+              {t('ui3.net.http.bodySecretsHint')}
+            </p>
+          )}
           {jsonError && (
             <p className="text-caption text-warning">
               {t('http.body.jsonInvalid', { error: jsonError })}
@@ -329,8 +340,18 @@ function BodyEditor({
               <Input
                 size="md"
                 className="min-w-0 flex-1 font-mono"
+                // A credential-like field is masked like a password and kept out of
+                // the history (the core strips it).
+                type={!f.file && isSecretName(f.name) ? 'password' : 'text'}
+                autoComplete="off"
                 value={f.value}
-                placeholder={f.file ? t('http.filePath') : t('http.fieldValue')}
+                placeholder={
+                  f.file
+                    ? t('http.filePath')
+                    : isSecretName(f.name)
+                      ? (storedHint(stored) ?? t('http.fieldValue'))
+                      : t('http.fieldValue')
+                }
                 aria-label={f.file ? t('http.filePath') : t('http.fieldValue')}
                 onChange={(e) => put(i, { value: e.target.value })}
               />
@@ -346,7 +367,7 @@ function BodyEditor({
                   {f.file && source === 'local' && (
                     <IconButton
                       label={t('http.pickFile')}
-                      icon={<FolderOpen size={16} />}
+                      icon={<FolderOpen className="size-(--icon)" />}
                       onClick={() =>
                         void openFile({ title: t('http.pickFile') }).then(
                           (p) => p && put(i, { value: p }),
@@ -358,7 +379,7 @@ function BodyEditor({
               )}
               <IconButton
                 label={t('http.remove')}
-                icon={<X size={16} />}
+                icon={<X className="size-(--icon)" />}
                 onClick={() => setBody({ fields: fields.filter((_, j) => j !== i) })}
               />
             </div>
@@ -367,7 +388,7 @@ function BodyEditor({
             <Button
               size="sm"
               variant="ghost"
-              icon={<Plus size={16} />}
+              icon={<Plus className="size-(--icon)" />}
               onClick={() =>
                 setBody({
                   fields: [...fields, { name: '', value: '', file: false, enabled: true }],
@@ -535,7 +556,7 @@ function SettingsEditor({
                 {source === 'local' && (
                   <IconButton
                     label={t('http.pickFile')}
-                    icon={<FolderOpen size={16} />}
+                    icon={<FolderOpen className="size-(--icon)" />}
                     onClick={() => pick(key)}
                   />
                 )}

@@ -333,4 +333,39 @@ export function formatBody(body: string, contentType: string | null): string {
   if (f === 'xml') return prettyXml(body);
   return body;
 }
+
+const SECRET_NAMES = new Set([
+  'password',
+  'passwd',
+  'pass',
+  'pwd',
+  'passphrase',
+  'secret',
+  'client_secret',
+  'token',
+  'access_token',
+  'refresh_token',
+  'id_token',
+  'auth_token',
+  'api_key',
+  'apikey',
+  'private_key',
+]);
+
+/**
+ * A form field / JSON key that holds a credential — the same rule as the core's
+ * `is_secret_name` (crates/jafari-core/src/remote/net/store.rs), which strips them
+ * from the history and keeps them in the secret store for saved requests.
+ */
+export function isSecretName(name: string): boolean {
+  const n = name.trim().toLowerCase().replace(/-/g, '_');
+  return (
+    SECRET_NAMES.has(n) ||
+    n.endsWith('password') ||
+    n.endsWith('passwd') ||
+    n.endsWith('_token') ||
+    n.endsWith('_secret') ||
+    n.endsWith('_api_key')
+  );
+}
 // ── end ui3-net ──

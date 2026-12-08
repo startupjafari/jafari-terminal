@@ -98,4 +98,6 @@ export const ui3NetRu = {
   'ui3.net.http.delete': 'Удалить',
   'ui3.net.http.clearHistoryQ': 'Очистить историю запросов?',
   'ui3.net.http.clearHistoryMsg': 'Будут удалены все записи истории ({n}).',
+  'ui3.net.http.bodySecretsHint':
+    'Значения полей password, token, api_key и похожих не попадают в историю; у сохранённого запроса они хранятся в хранилище секретов.',
 } as const;

@@ -8,6 +8,7 @@ import {
   daysTone,
   filterByKind,
   formatBody,
+  isSecretName,
   prettyXml,
   readQuery,
   responseCookies,
@@ -222,5 +223,22 @@ describe('network model', () => {
     expect(prettyXml('<a><b>')).toBe('<a><b>');
     expect(formatBody('plain', 'text/plain')).toBe('plain');
     expect(formatBody('{"a":1}', 'application/json')).toBe('{\n  "a": 1\n}');
+  });
+
+  it('recognizes credential-like field names like the core does', () => {
+    for (const n of [
+      'password',
+      'Password',
+      'new-password',
+      'client_secret',
+      'access_token',
+      'apiKey',
+      'api_key',
+    ]) {
+      expect(isSecretName(n)).toBe(true);
+    }
+    expect(isSecretName('apikey')).toBe(true);
+    expect(isSecretName('username')).toBe(false);
+    expect(isSecretName('q')).toBe(false);
   });
 });

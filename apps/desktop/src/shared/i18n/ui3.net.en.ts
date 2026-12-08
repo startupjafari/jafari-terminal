@@ -96,4 +96,6 @@ export const ui3NetEn: Record<keyof typeof ui3NetRu, string> = {
   'ui3.net.http.delete': 'Delete',
   'ui3.net.http.clearHistoryQ': 'Clear the request history?',
   'ui3.net.http.clearHistoryMsg': 'All history entries ({n}) will be removed.',
+  'ui3.net.http.bodySecretsHint':
+    'Values of password, token, api_key and similar fields never go to the history; a saved request keeps them in the secret store.',
 };

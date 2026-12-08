@@ -157,12 +157,12 @@ export function TlsView({ report }: { report: TlsReport }) {
       <div className="flex flex-wrap items-center gap-2">
         {report.verified ? (
           <Badge variant="success">
-            <ShieldCheck size={14} />
+            <ShieldCheck className="size-(--icon-sm)" />
             {t('net.tls.verified')}
           </Badge>
         ) : (
           <Badge variant="destructive">
-            <ShieldAlert size={14} />
+            <ShieldAlert className="size-(--icon-sm)" />
             {t('net.tls.notVerified')}
           </Badge>
         )}
