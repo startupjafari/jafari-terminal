@@ -7,7 +7,10 @@ import { confirmDestructive } from '../../../app/confirm';
 import { t } from '../../../shared/i18n';
 import { Badge } from '../../../shared/ui/badge';
 import { EmptyState } from '../../../shared/ui/empty-state';
+import { ErrorState } from '../../../shared/ui/error-state';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { SplitPane } from '../../../shared/ui/split-pane';
+import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
 import { cn } from '../../../shared/lib/utils';
 import { toast } from '../../../stores/toasts';
 import { useCapabilities } from '../capabilities';
@@ -101,90 +104,119 @@ export default function DbSection({ sessionId, tabId, compact }: SectionViewProp
 
   const conn = list?.connections.find((c) => c.id === selected) ?? null;
 
-  return (
-    <div className={cn('flex h-full min-h-0 bg-background', compact ? 'flex-col' : 'flex-row')}>
-      <aside
-        className={cn(
-          'flex shrink-0 flex-col border-border',
-          compact ? 'max-h-40 border-b' : 'w-60 border-r',
-        )}
-        aria-label={t('db.connections')}
-      >
-        <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
-          <span className="flex-1 text-sm font-medium">{t('db.connections')}</span>
-          <IconButton
-            label={t('db.newConnection')}
-            icon={<Plus className="size-(--icon)" />}
-            onClick={() => setForm({ existing: null })}
-          />
-        </div>
-        {error && (
-          <p role="alert" className="p-2 text-sm text-destructive whitespace-pre-wrap">
-            {error}
-          </p>
-        )}
-        <ul className="min-h-0 flex-1 overflow-auto py-1">
-          {list?.connections.map((c) => (
-            <li key={c.id}>
-              <div
-                className={cn(
-                  'group flex items-center gap-1 px-2 py-1 text-sm',
-                  c.id === selected ? 'bg-primary/10 text-primary' : 'hover:bg-muted',
-                )}
+  const aside = (
+    <aside
+      className={cn(
+        'flex min-h-0 flex-col',
+        compact ? 'max-h-40 shrink-0 border-b border-border' : 'flex-1',
+      )}
+      aria-label={t('db.connections')}
+    >
+      <div className="flex h-(--h-toolbar) shrink-0 items-center gap-1 border-b border-border px-2">
+        <span className="min-w-0 flex-1 truncate text-body font-medium">{t('db.connections')}</span>
+        <IconButton
+          label={t('db.newConnection')}
+          icon={<Plus className="size-(--icon)" />}
+          onClick={() => setForm({ existing: null })}
+        />
+      </div>
+      {error && (
+        <ErrorState
+          variant="inline"
+          title={t('ui3.modules.db.listFailed')}
+          message={<span className="whitespace-pre-wrap">{error}</span>}
+          onRetry={() => void load()}
+          className="m-2"
+        />
+      )}
+      <ul className="min-h-0 flex-1 overflow-auto py-1">
+        {list?.connections.map((c) => (
+          <li key={c.id}>
+            <div
+              className={cn(
+                'group flex min-h-(--h-md) items-center gap-1 px-2 py-1 text-body',
+                c.id === selected ? 'bg-selection' : 'hover:bg-accent',
+              )}
+            >
+              <button
+                type="button"
+                className="flex min-w-0 flex-1 flex-col text-left"
+                aria-current={c.id === selected}
+                onClick={() => pick(c.id)}
               >
-                <button
-                  type="button"
-                  className="flex min-w-0 flex-1 flex-col text-left"
-                  aria-current={c.id === selected}
-                  onClick={() => pick(c.id)}
-                >
-                  <span className="truncate font-medium">{c.name}</span>
-                  <span className="truncate text-caption text-muted-foreground">
-                    {engineLabel(c.engine)}
-                    {c.readOnly && ` · ${t('db.ro')}`}
-                  </span>
-                </button>
-                <IconButton
-                  label={t('db.editConnection')}
-                  icon={<Pencil className="size-(--icon)" />}
-                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                  onClick={() => setForm({ existing: c })}
-                />
-                <IconButton
-                  label={t('db.delete')}
-                  icon={<Trash2 className="size-(--icon)" />}
-                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                  onClick={() => void remove(c)}
-                />
-              </div>
-            </li>
-          ))}
-        </ul>
-      </aside>
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {conn ? (
-          <ConnectionView key={conn.id} sessionId={sessionId} conn={conn} />
-        ) : (
-          <div className="flex flex-1 items-center justify-center p-6">
-            <EmptyState
-              icon={<Database />}
-              title={list ? t('db.noConnections') : t('git.loading')}
-              description={list ? t('db.noConnectionsHint') : undefined}
-              action={
-                list ? (
-                  <Button
-                    size="sm"
-                    icon={<Plus className="size-(--icon)" />}
-                    onClick={() => setForm({ existing: null })}
-                  >
-                    {t('db.newConnection')}
-                  </Button>
-                ) : undefined
-              }
-            />
-          </div>
-        )}
-      </main>
+                <span className="truncate font-medium">{c.name}</span>
+                <span className="truncate text-caption text-muted-foreground">
+                  {engineLabel(c.engine)}
+                  {c.readOnly && ` · ${t('db.ro')}`}
+                </span>
+              </button>
+              <IconButton
+                label={t('db.editConnection')}
+                icon={<Pencil className="size-(--icon)" />}
+                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                onClick={() => setForm({ existing: c })}
+              />
+              <IconButton
+                label={t('db.delete')}
+                icon={<Trash2 className="size-(--icon)" />}
+                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                onClick={() => void remove(c)}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </aside>
+  );
+  const main = (
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {conn ? (
+        <ConnectionView key={conn.id} sessionId={sessionId} conn={conn} />
+      ) : (
+        <EmptyState
+          icon={<Database />}
+          title={list ? t('db.noConnections') : t('git.loading')}
+          description={list ? t('db.noConnectionsHint') : undefined}
+          action={
+            list ? (
+              <Button
+                size="sm"
+                icon={<Plus className="size-(--icon)" />}
+                onClick={() => setForm({ existing: null })}
+              >
+                {t('db.newConnection')}
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
+    </main>
+  );
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      {compact ? (
+        <>
+          {aside}
+          {main}
+        </>
+      ) : (
+        <SplitPane
+          direction="horizontal"
+          id="db.connections"
+          defaultSize={240}
+          minSize={180}
+          maxSize={420}
+          minOtherSize={360}
+          label={t('ui3.modules.db.resizeList')}
+          className="min-h-0 flex-1"
+          firstClassName="flex flex-col border-r border-border"
+          secondClassName="flex flex-col"
+        >
+          {aside}
+          {main}
+        </SplitPane>
+      )}
       {form && (
         <ConnectionForm
           sessionId={sessionId}
@@ -267,44 +299,47 @@ function ConnectionView({ sessionId, conn }: { sessionId: string; conn: DbConnec
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1.5 text-sm">
-        <Database aria-hidden className="size-(--icon) text-muted-foreground" />
-        <span className="font-medium">{conn.name}</span>
+      <Toolbar label={t('ui3.modules.db.connToolbar', { name: conn.name })} className="text-body">
+        <Database aria-hidden className="size-(--icon) shrink-0 text-muted-foreground" />
+        <span className="min-w-0 shrink truncate font-medium">{conn.name}</span>
         <span className="min-w-0 truncate text-muted-foreground">
           {engineLabel(conn.engine)} · {where}
         </span>
         {conn.readOnly ? (
-          <Badge variant="info" title={t('db.readOnlyHint')}>
+          <Badge variant="info" title={t('db.readOnlyHint')} className="shrink-0">
             {t('db.ro')}
           </Badge>
         ) : (
-          <Badge variant="warning" title={t('db.writableHint')}>
+          <Badge variant="warning" title={t('db.writableHint')} className="shrink-0">
             {t('db.rw')}
           </Badge>
         )}
-        <span className="ml-auto flex items-center gap-2">
-          {ping && (
-            <span className="truncate text-caption text-muted-foreground" title={ping.version}>
-              <Zap className="size-(--icon-sm) inline text-success" aria-hidden />{' '}
-              {ping.version.slice(0, 60)} · {ping.ms} мс
-            </span>
-          )}
-          <IconButton
-            label={t('db.test')}
-            icon={<RefreshCw className={cn("size-(--icon)", pinging && 'animate-spin')} />}
-            onClick={() => void test()}
-          />
-        </span>
-      </div>
+        <ToolbarSpacer />
+        {ping && (
+          <span
+            className="min-w-0 truncate text-caption text-muted-foreground tabular-nums"
+            title={ping.version}
+          >
+            <Zap className="inline size-(--icon-sm) text-success" aria-hidden />{' '}
+            {ping.version.slice(0, 60)} · {ping.ms} мс
+          </span>
+        )}
+        <IconButton
+          label={t('db.test')}
+          icon={<RefreshCw className={cn('size-(--icon)', pinging && 'animate-spin')} />}
+          onClick={() => void test()}
+        />
+      </Toolbar>
       {pingError && (
-        <p
-          role="alert"
-          className="border-b border-border bg-destructive/10 px-3 py-1 text-sm whitespace-pre-wrap"
-        >
-          {pingError}
-        </p>
+        <ErrorState
+          variant="inline"
+          title={t('ui3.modules.db.pingFailed')}
+          message={<span className="whitespace-pre-wrap">{pingError}</span>}
+          onRetry={() => void test()}
+          className="m-2"
+        />
       )}
-      <div className="shrink-0 border-b border-border px-2 py-1">
+      <div className="flex h-(--h-toolbar) shrink-0 items-center border-b border-border px-2">
         <SegmentedTabs
           compact
           items={tabs}

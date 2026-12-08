@@ -45,4 +45,13 @@ export const ui3ModulesRu = {
   'ui3.modules.git.refreshFailed': 'Не удалось обновить состояние репозитория',
   'ui3.modules.git.diffFailed': 'Не удалось получить изменения',
   'ui3.modules.git.ciFailed': 'Не удалось загрузить данные CI',
+  'ui3.modules.db.listFailed': 'Не удалось загрузить подключения',
+  'ui3.modules.db.pingFailed': 'База данных не отвечает',
+  'ui3.modules.db.schemaFailed': 'Не удалось загрузить структуру',
+  'ui3.modules.db.statusFailed': 'Не удалось получить данные сервера БД',
+  'ui3.modules.db.resizeList': 'Ширина списка подключений',
+  'ui3.modules.db.resizeObjects': 'Ширина списка объектов',
+  'ui3.modules.db.resizeKeys': 'Ширина списка ключей',
+  'ui3.modules.db.resizeCollections': 'Ширина списка коллекций',
+  'ui3.modules.db.connToolbar': 'Подключение «{name}»',
 } as const;

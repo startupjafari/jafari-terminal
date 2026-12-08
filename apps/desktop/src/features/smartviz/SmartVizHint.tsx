@@ -76,7 +76,7 @@ export function SmartVizHint({ tabId, sessionId }: { tabId: string; sessionId: s
         onMouseDown={keepFocus}
         onClick={open}
         title={t('smartviz.openHint')}
-        className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left text-body transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+        className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left text-body transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
       >
         <Icon className="size-(--icon) shrink-0 text-primary" aria-hidden />
         <span className="shrink-0 font-medium">{t('smartviz.open', { target })}</span>

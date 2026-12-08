@@ -45,4 +45,13 @@ export const ui3ModulesEn: Record<keyof typeof ui3ModulesRu, string> = {
   'ui3.modules.git.refreshFailed': 'Could not refresh the repository state',
   'ui3.modules.git.diffFailed': 'Could not get the diff',
   'ui3.modules.git.ciFailed': 'Could not load CI data',
+  'ui3.modules.db.listFailed': 'Could not load the connections',
+  'ui3.modules.db.pingFailed': 'The database does not answer',
+  'ui3.modules.db.schemaFailed': 'Could not load the structure',
+  'ui3.modules.db.statusFailed': 'Could not get the database server data',
+  'ui3.modules.db.resizeList': 'Connection list width',
+  'ui3.modules.db.resizeObjects': 'Object list width',
+  'ui3.modules.db.resizeKeys': 'Key list width',
+  'ui3.modules.db.resizeCollections': 'Collection list width',
+  'ui3.modules.db.connToolbar': 'Connection «{name}»',
 };

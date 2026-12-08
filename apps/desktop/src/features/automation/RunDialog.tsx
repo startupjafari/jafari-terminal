@@ -427,7 +427,7 @@ function PlanStep({ s, label }: { s: AutoStepPlan; label: string }) {
         )}
       </div>
       {s.preview && (
-        <pre className="ml-7 max-h-24 overflow-auto rounded-md bg-muted p-2 font-mono text-xs break-all whitespace-pre-wrap">
+        <pre className="ml-7 max-h-24 overflow-auto rounded-lg bg-muted p-2 font-mono text-mono break-all whitespace-pre-wrap">
           {s.resolved ? s.preview : `${fieldLabel('seconds')}: ${s.preview}`}
         </pre>
       )}
