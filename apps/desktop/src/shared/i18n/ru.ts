@@ -38,6 +38,9 @@ import { firewallRu } from './ru.firewall';
 import { sudoRu } from './ru.sudo';
 import { tunnelsRu } from './ru.tunnels';
 // ── end st4b ──
+// ── ui3-layout ──
+import { ui3LayoutRu } from './ui3.layout.ru';
+// ── end ui3-layout ──
 
 // ── ui3-settings ──
 import { ui3SettingsRu } from './ui3.settings.ru';
@@ -596,6 +599,9 @@ export const ru = {
   // ── ui3-settings ──
   ...ui3SettingsRu,
   // ── end ui3-settings ──
+  // ── ui3-layout ──
+  ...ui3LayoutRu,
+  // ── end ui3-layout ──
 } as const;
 
 export type MessageKey = keyof typeof ru;

@@ -132,7 +132,7 @@ function RowIcon({ row }: { row: SidebarRow }) {
  * «+» shows on hover — the context menus have the same commands for the
  * keyboard.
  *
- * Rows are `--h-md` high and run edge to edge: 12 px (`--pad-x`) on both
+ * Rows are `--h-sidebar-row` high (34/36 px) and run edge to edge: 12 px (`--pad-x`) on both
  * sides, 16 px (`--indent`) more on the left per level; the disclosure
  * triangle and the icon sit side by side, so a child's triangle lines up
  * under its parent's icon. Counts end at the right edge; zero is not shown.
@@ -392,7 +392,7 @@ export function SidebarTree({
             onDrop={(e) => onDrop(e, row)}
             onDragEnd={() => setDrop(null)}
             className={cn(
-              'group/row flex h-(--h-md) shrink-0 cursor-default items-center gap-2 pr-(--pad-x) text-sm select-none',
+              'group/row flex h-(--h-sidebar-row) shrink-0 cursor-default items-center gap-2 pr-(--pad-x) text-sm select-none',
               isSection
                 ? 'text-xs font-semibold tracking-wide text-muted-foreground uppercase'
                 : n.kind === 'add'
@@ -402,8 +402,8 @@ export function SidebarTree({
               // place); hover is grey and the keyboard focus is a ring, so
               // neither reads as a second current row.
               isActive
-                ? cn('bg-primary/10 text-primary', !isSection && 'font-medium')
-                : 'hover:bg-muted',
+                ? cn('bg-selection text-primary', !isSection && 'font-medium')
+                : 'hover:bg-accent',
               isActive &&
                 'group-focus-visible/tree:outline group-focus-visible/tree:outline-2 group-focus-visible/tree:-outline-offset-2 group-focus-visible/tree:outline-ring',
               target === 'into' && 'bg-primary/15 ring-1 ring-primary ring-inset',
@@ -467,7 +467,7 @@ export function SidebarTree({
                 }}
                 onDoubleClick={(e) => e.stopPropagation()}
                 className={cn(
-                  'grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 transition-[opacity,color,background-color] hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100',
+                  'grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 transition-[opacity,color,background-color] hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100',
                   'group-focus-within/row:opacity-100 group-hover/row:opacity-100',
                   isActive && 'opacity-100',
                 )}

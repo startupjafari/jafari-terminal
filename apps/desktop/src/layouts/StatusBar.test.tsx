@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { SessionInfo, TransferInfo, TunnelStatus } from '@jafari-terminal/shared-types';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Sample } from '../features/metrics/parse';
 import { useMetrics } from '../features/metrics/store';
@@ -172,7 +172,7 @@ describe('status bar', () => {
     expect(useBroadcast.getState().picking).toBe(true);
   });
 
-  it('shows the connected SSH tab’s chips; numbers past STALE_MS are dimmed with their age', () => {
+  it('shows the connected SSH tab’s chips; numbers going past STALE_MS are dimmed with their age', () => {
     const metricsAt = (at: number) => {
       const sample: Sample = {
         at,
@@ -220,13 +220,29 @@ describe('status bar', () => {
     );
     unmount();
 
+    // Already old when the tab comes forward (ТЗ §9): not shown — «—» until
+    // this server's next sample.
     metricsAt(Date.now() - 60_000);
-    render(<StatusBar />);
-    const old = screen.getByRole('group', { name: 'Показатели сервера, данные 1 мин назад' });
-    expect(old).toHaveAttribute('data-stale', 'true');
-    expect(
-      within(old).getByRole('button', { name: /^CPU: 70% · данные 1 мин назад/ }),
-    ).toBeTruthy();
+    const second = render(<StatusBar />);
+    const blank = screen.getByRole('group', { name: 'Показатели сервера' });
+    expect(blank).not.toHaveAttribute('data-stale');
+    expect(within(blank).getByRole('button', { name: /^CPU: —/ })).toBeTruthy();
+    second.unmount();
+
+    // Shown live, then the probe stops answering: they stay, dimmed, with their age.
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      metricsAt(Date.now());
+      render(<StatusBar />);
+      act(() => vi.advanceTimersByTime(60_000));
+      const old = screen.getByRole('group', { name: 'Показатели сервера, данные 1 мин назад' });
+      expect(old).toHaveAttribute('data-stale', 'true');
+      expect(
+        within(old).getByRole('button', { name: /^CPU: 70% · данные 1 мин назад/ }),
+      ).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('colours the chips by the thresholds of Настройки → Мониторинг', () => {

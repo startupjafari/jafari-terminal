@@ -122,7 +122,7 @@ describe('integrated title bar', () => {
         .map((b) => b.getAttribute('aria-label')),
     ).toEqual(['Свернуть', 'Развернуть', 'Закрыть']);
     expect(bar.lastElementChild).toBe(group);
-    expect(bar.style.height).toBe('var(--h-lg)');
+    expect(bar.style.height).toBe('var(--h-header)');
   });
 
   it('right click on empty title space opens the window menu (Windows, Linux)', async () => {
@@ -143,7 +143,7 @@ describe('integrated title bar', () => {
 
   it('macOS: the row beside the sidebar, no buttons or menu of ours', async () => {
     const { bar } = setup('macos');
-    expect(bar.style.height).toBe('var(--h-lg)');
+    expect(bar.style.height).toBe('var(--h-header)');
     expect(within(bar).queryByRole('group', { name: 'Кнопки окна' })).toBeNull();
     fireEvent.contextMenu(screen.getByRole('tablist'));
     await act(() => new Promise((r) => setTimeout(r, 0)));

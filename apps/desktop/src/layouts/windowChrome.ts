@@ -23,12 +23,12 @@ export const WINDOW_CHROME_EVENT = 'jafari-terminal://window-chrome';
 /** Set by the shell before the page runs, so the first frame has the right layout. */
 const CHROME_GLOBAL = '__JAFARI_TERMINAL_WINDOW_CHROME__';
 /**
- * The title row on macOS, px: `--h-lg`, the same at every density (the
+ * The title row on macOS, px: `--h-header`, the same at every density (the
  * tokens bump only the smaller heights), so the traffic lights the shell
  * placed at build time stay centred on it. Must match `MAC_TITLE_BAR_HEIGHT`
  * in chrome.rs.
  */
-export const MAC_TITLE_BAR_HEIGHT = 40;
+export const MAC_TITLE_BAR_HEIGHT = 44;
 /**
  * How far the traffic lights reach from the window's left edge, px (they span
  * ~14–68). The sidebar header's own 12 px padding follows them, so its logo
@@ -335,7 +335,7 @@ export function titleBarPlan(opts: {
  * px the window buttons in the corner take from the sidebar header (Linux
  * buttons on the left). The sidebar's minimum width grows by it, so the
  * app's name beside them never truncates; the traffic lights' room is
- * already counted in the 220 px minimum (see the sidebar header).
+ * not added: the app's name in the header gives way to them (truncates).
  */
 export function cornerButtonsWidth(corner: TitleBarPlan['corner']): number {
   const n = corner?.controls.length ?? 0;
@@ -343,11 +343,11 @@ export function cornerButtonsWidth(corner: TitleBarPlan['corner']): number {
 }
 
 /**
- * The title row's height: `--h-lg` (40 px) on every OS — the tab row, and the
- * sidebar header beside it, so their bottom edges are one line.
+ * The title row's height: `--h-header` (44 px) on every OS — the tab row, and
+ * the sidebar header beside it, so their bottom edges are one line.
  */
 export function titleBarHeight(): string {
-  return 'var(--h-lg)';
+  return 'var(--h-header)';
 }
 
 // ---- drag regions -------------------------------------------------------------

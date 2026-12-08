@@ -29,9 +29,9 @@ export function SidebarFooter() {
           const def = actionById('settings');
           if (def) void runAction(def.action);
         }}
-        className="-ml-1.5 flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="-ml-1.5 flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <Settings className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
+        <Settings className="size-(--icon) shrink-0" strokeWidth={1.75} aria-hidden />
         <span className="truncate">Настройки</span>
       </button>
       {version && (

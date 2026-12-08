@@ -166,6 +166,20 @@ describe('ServerWorkspace', () => {
     );
   });
 
+  it('pins a section from the bar settings; hiding it unpins (ТЗ §8)', async () => {
+    setup();
+    const bar = screen.getByRole('tablist', { name: 'Разделы сервера' });
+    fireEvent.pointerDown(within(bar).getByRole('button', { name: 'Ещё' }), { button: 0 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Настроить разделы…' }));
+    const pin = await screen.findByRole('button', { name: 'Закрепить: Docker' });
+    expect(pin).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(pin);
+    expect(useSectionPrefs.getState().pinned).toEqual(['docker']);
+    expect(pin).toHaveAttribute('aria-pressed', 'true');
+    act(() => useSectionPrefs.getState().setHidden('docker', true));
+    expect(useSectionPrefs.getState().pinned).toEqual([]);
+  });
+
   it('Overview shows the live load: tiles, disks, services, processes', async () => {
     setup();
     fireEvent.click(screen.getByRole('tab', { name: 'Обзор' }));

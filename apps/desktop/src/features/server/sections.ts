@@ -281,6 +281,11 @@ const PREFS_KEY = 'jafari-terminal.server.sections';
 export interface SectionPrefs {
   order: string[];
   hidden: string[];
+  /**
+   * Pinned sections (ТЗ §8): kept on the bar however narrow it gets, right
+   * after the terminal and the open section. Never hidden at the same time.
+   */
+  pinned: string[];
 }
 
 /** Stored prefs merged with the registry: unknown ids dropped, new ones appended. */
@@ -296,7 +301,18 @@ export function normalizePrefs(raw: unknown): SectionPrefs {
   const hidden = Array.isArray(p.hidden)
     ? p.hidden.filter((id): id is string => known.includes(id as string) && id !== 'terminal')
     : [];
-  return { order: ['terminal', ...withoutTerminal], hidden: [...new Set(hidden)] };
+  // The terminal needs no pin (always first); a hidden section is not pinned.
+  const pinned = Array.isArray(p.pinned)
+    ? p.pinned.filter(
+        (id): id is string =>
+          known.includes(id as string) && id !== 'terminal' && !hidden.includes(id as string),
+      )
+    : [];
+  return {
+    order: ['terminal', ...withoutTerminal],
+    hidden: [...new Set(hidden)],
+    pinned: [...new Set(pinned)],
+  };
 }
 
 function readPrefs(): SectionPrefs {
@@ -310,6 +326,7 @@ function readPrefs(): SectionPrefs {
 interface PrefsStore extends SectionPrefs {
   move: (id: string, delta: -1 | 1) => void;
   setHidden: (id: string, hidden: boolean) => void;
+  setPinned: (id: string, pinned: boolean) => void;
   reset: () => void;
 }
 
@@ -332,20 +349,67 @@ export const useSectionPrefs = create<PrefsStore>((set, get) => {
       // Nothing moves above the terminal.
       if (i < 1 || j < 1 || j >= order.length) return;
       [order[i], order[j]] = [order[j]!, order[i]!];
-      save({ order, hidden: get().hidden });
+      save({ order, hidden: get().hidden, pinned: get().pinned });
     },
     setHidden: (id, hidden) => {
       const set = new Set(get().hidden);
       if (hidden) set.add(id);
       else set.delete(id);
-      save({ order: get().order, hidden: [...set] });
+      // Hiding unpins (normalizePrefs drops the pin).
+      save({ order: get().order, hidden: [...set], pinned: get().pinned });
+    },
+    setPinned: (id, pinned) => {
+      const set = new Set(get().pinned);
+      if (pinned) set.add(id);
+      else set.delete(id);
+      // Pinning a hidden section brings it back to the bar.
+      const hidden = pinned ? get().hidden.filter((h) => h !== id) : get().hidden;
+      save({ order: get().order, hidden, pinned: [...set] });
     },
     reset: () => save(normalizePrefs(null)),
   };
 });
 
+/**
+ * Which of the bar's sections fit into `room` px (ТЗ §8): measured widths
+ * (`widths`, by id), `gap` px between them. They are taken by priority — the
+ * terminal (when the bar starts with it), the open section, the pinned ones,
+ * then the rest in the bar's order — until the next one does not fit; the
+ * caller shows the taken ones in the bar's order and lists the others in
+ * «Ещё». At least one is always taken. Labels are never cut: a section is
+ * either whole on the bar or in the menu.
+ */
+export function fitSections(
+  bar: readonly string[],
+  widths: Readonly<Record<string, number>>,
+  room: number,
+  gap: number,
+  keep: { active: string | null; pinned: readonly string[] },
+): Set<string> {
+  const order = [
+    ...new Set([
+      ...(bar[0] === 'terminal' ? ['terminal'] : []),
+      ...(keep.active && bar.includes(keep.active) ? [keep.active] : []),
+      ...bar.filter((id) => keep.pinned.includes(id)),
+      ...bar,
+    ]),
+  ];
+  const shown = new Set<string>();
+  let used = 0;
+  for (const id of order) {
+    const next = used + (shown.size > 0 ? gap : 0) + (widths[id] ?? 0);
+    if (next > room && shown.size > 0) break;
+    shown.add(id);
+    used = next;
+  }
+  return shown;
+}
+
 /** Sections in the user's order, split into the bar and the «Ещё» menu. */
-export function arrange(prefs: SectionPrefs): { bar: SectionDef[]; more: SectionDef[] } {
+export function arrange(prefs: Pick<SectionPrefs, 'order' | 'hidden'>): {
+  bar: SectionDef[];
+  more: SectionDef[];
+} {
   const ordered = prefs.order.map((id) => sectionById(id));
   return {
     bar: ordered.filter((s) => !prefs.hidden.includes(s.id)),
