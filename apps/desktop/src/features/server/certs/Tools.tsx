@@ -16,17 +16,19 @@ import { Field, TextInput } from '../../../components/Field';
 import { saveFile } from '../../../ipc/dialog';
 import { describeError } from '../../../ipc/errors';
 import { t, type MessageKey } from '../../../shared/i18n';
+import { ErrorState } from '../../../shared/ui/error-state';
 import { Input } from '../../../shared/ui/input';
 import { toast } from '../../../stores/toasts';
 import { runConfirmed } from '../ConfirmOperation';
 import { certsApi } from './api';
 import type { CertsCtx } from './context';
+import { verifyCodeKey } from './explain';
 import { conversionNeeds, conversionsFor, isAbsPath, suggestOutput } from './model';
 import { useLatest } from './useLatest';
 
 function Tool({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5 border-t border-border pt-2">
+    <div className="flex flex-col gap-2 border-t border-border pt-3">
       <p className="text-label">{title}</p>
       {children}
     </div>
@@ -37,12 +39,12 @@ function Verdict({ ok, children }: { ok: boolean; children: ReactNode }) {
   return (
     <p
       role="status"
-      className={`flex items-start gap-1.5 text-caption ${ok ? 'text-success' : 'text-destructive'}`}
+      className={`flex items-start gap-1.5 text-body ${ok ? 'text-success' : 'text-destructive'}`}
     >
       {ok ? (
-        <CheckCircle2 size={14} className="mt-0.5 shrink-0" />
+        <CheckCircle2 aria-hidden className="mt-0.5 size-(--icon) shrink-0" />
       ) : (
-        <XCircle size={14} className="mt-0.5 shrink-0" />
+        <XCircle aria-hidden className="mt-0.5 size-(--icon) shrink-0" />
       )}
       <span className="min-w-0 break-words">{children}</span>
     </p>
@@ -50,7 +52,16 @@ function Verdict({ ok, children }: { ok: boolean; children: ReactNode }) {
 }
 
 /** Chain of trust against the server's trust store (or a CA file). */
-function VerifyTool({ ctx, path }: { ctx: CertsCtx; path: string }) {
+function VerifyTool({
+  ctx,
+  path,
+  onVerified,
+}: {
+  ctx: CertsCtx;
+  path: string;
+  /** The report, for the details' «состояние проверки». */
+  onVerified?: (r: VerifyReport) => void;
+}) {
   const [ca, setCa] = useState('');
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<VerifyReport | null>(null);
@@ -60,7 +71,10 @@ function VerifyTool({ ctx, path }: { ctx: CertsCtx; path: string }) {
     setBusy(true);
     try {
       const r = await certsApi.verify(ctx.sessionId, path, ca.trim() || null, ctx.sudo);
-      if (latest.isCurrent(id)) setReport(r);
+      if (latest.isCurrent(id)) {
+        setReport(r);
+        onVerified?.(r);
+      }
     } catch (e) {
       if (latest.isCurrent(id)) toast.error(describeError(e));
     } finally {
@@ -92,19 +106,30 @@ function VerifyTool({ ctx, path }: { ctx: CertsCtx; path: string }) {
       )}
       {report?.state === 'ok' && <Verdict ok>{t('certs.verify.ok')}</Verdict>}
       {report?.state === 'failed' && (
-        <>
-          <Verdict ok={false}>{t('certs.verify.failed')}</Verdict>
-          <ul className="flex flex-col gap-0.5 pl-5 text-caption">
-            {report.issues.map((i, n) => (
-              <li key={n}>
-                <span className="font-mono">#{i.code}</span> ·{' '}
-                {t('certs.verify.depth', { n: i.depth })}: {i.message}
-                {i.subject && <span className="text-muted-foreground"> ({i.subject})</span>}
-              </li>
-            ))}
-            {report.message && <li>{report.message}</li>}
-          </ul>
-        </>
+        <ErrorState
+          variant="inline"
+          title={t('certs.verify.failed')}
+          message={
+            report.issues.length > 0 ? (
+              <ul className="flex flex-col gap-0.5">
+                {report.issues.map((i, n) => (
+                  <li key={n}>
+                    {t('certs.verify.depth', { n: i.depth })}: {t(verifyCodeKey(i.code))}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              report.message
+            )
+          }
+          details={[
+            ...report.issues.map(
+              (i) =>
+                `#${i.code} · depth ${i.depth}: ${i.message}${i.subject ? ` (${i.subject})` : ''}`,
+            ),
+            ...(report.message ? [report.message] : []),
+          ].join('\n')}
+        />
       )}
     </Tool>
   );
@@ -379,9 +404,7 @@ export function ConvertDialog({
           </Field>
         )}
         {error && (
-          <p role="alert" className="text-caption text-destructive">
-            {error}
-          </p>
+          <ErrorState variant="inline" title={t('ui3.security.certs.opFailed')} message={error} />
         )}
       </div>
     </Dialog>
@@ -420,17 +443,19 @@ export function CertTools({
   file,
   cert,
   certs,
+  onVerified,
 }: {
   ctx: CertsCtx;
   file: CertFile;
   cert: CertInfo | null;
   certs: readonly CertInfo[];
+  onVerified?: (r: VerifyReport) => void;
 }) {
   const [converting, setConverting] = useState(false);
   const kinds = conversionsFor(file.kind);
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-2 border-t border-border pt-2">
+      <div className="flex flex-wrap gap-2 border-t border-border pt-3">
         <Button
           size="sm"
           icon={<Download size={16} />}
@@ -453,7 +478,7 @@ export function CertTools({
           </Button>
         )}
       </div>
-      <VerifyTool key={`v-${file.path}`} ctx={ctx} path={file.path} />
+      <VerifyTool key={`v-${file.path}`} ctx={ctx} path={file.path} onVerified={onVerified} />
       {cert && <HostnameTool key={`h-${cert.sha256}`} cert={cert} />}
       <KeyMatchTool key={`k-${file.path}`} ctx={ctx} path={file.path} />
       {converting && kinds.length > 0 && (

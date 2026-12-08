@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { CircleSlash, RefreshCw } from 'lucide-react';
+import { Info, TriangleAlert } from 'lucide-react';
 
-import { Button } from '../../../components/Button';
 import { describeError, toIpcError, type IpcError } from '../../../ipc/errors';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
-import { EmptyState } from '../../../shared/ui/empty-state';
+import { ErrorState } from '../../../shared/ui/error-state';
+import { Toolbar as KitToolbar } from '../../../shared/ui/toolbar';
 import { toast } from '../../../stores/toasts';
 import { useCapabilities } from '../capabilities';
 import { runConfirmed } from '../ConfirmOperation';
@@ -101,24 +101,41 @@ export function describeSysError(e: unknown): string {
   return said && err.code.startsWith('sysadmin.') ? `${t(hint)}\n${said}` : t(hint);
 }
 
-export function ErrorPanel({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+/**
+ * The error split for `ErrorState`: what to do (when the code is known) as the
+ * message, the server's own words as the technical details.
+ */
+export function sysErrorParts(e: unknown): { message: string; details?: string } {
+  const err = toIpcError(e);
+  const hint = HINTS[err.code];
+  const said = err.message.trim();
+  if (!hint) return { message: describeError(err) };
+  return { message: t(hint), details: said && said !== t(hint) ? said : undefined };
+}
+
+/** A failed load of a whole view (or an inline one over a list): the kit `ErrorState`. */
+export function ErrorPanel({
+  error,
+  onRetry,
+  variant = 'block',
+  title = t('sa.loadFailed'),
+}: {
+  error: unknown;
+  onRetry?: () => void;
+  variant?: 'block' | 'inline';
+  title?: string;
+}) {
+  const { message, details } = sysErrorParts(error);
   return (
-    <div className="flex p-4">
-      <EmptyState
-        // whitespace is inherited: the code hint and the server's words on separate lines
-        className="whitespace-pre-wrap"
-        icon={<CircleSlash size={24} />}
-        title={t('sa.loadFailed')}
-        description={describeSysError(error)}
-        action={
-          onRetry && (
-            <Button icon={<RefreshCw size={16} />} onClick={onRetry}>
-              {t('sa.retry')}
-            </Button>
-          )
-        }
-      />
-    </div>
+    <ErrorState
+      variant={variant}
+      title={title}
+      message={message}
+      details={details}
+      onRetry={onRetry}
+      retryLabel={t('sa.retry')}
+      className={variant === 'inline' ? 'mx-(--pad-x) my-2' : undefined}
+    />
   );
 }
 
@@ -142,43 +159,62 @@ export async function runAction<T>(
 
 // ---- layout bits ---------------------------------------------------------------------------
 
-export function Toolbar({ children, className }: { children: ReactNode; className?: string }) {
+/** The section's secondary bar: the kit `Toolbar` (one height and padding everywhere). */
+export function Toolbar({
+  label,
+  children,
+  className,
+}: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <div
-      className={cn(
-        'flex flex-wrap items-center gap-2 border-b border-border px-4 py-2',
-        className,
-      )}
-    >
+    <KitToolbar label={label} className={className}>
       {children}
-    </div>
+    </KitToolbar>
   );
 }
 
 export function Detail({ k, children }: { k: string; children: ReactNode }) {
   return (
-    <div className="flex gap-2 text-sm">
-      <dt className="w-36 shrink-0 text-muted-foreground">{k}</dt>
-      <dd className="min-w-0 flex-1 break-words">{children}</dd>
+    <div className="flex gap-2 text-body">
+      <dt className="w-32 shrink-0 text-muted-foreground">{k}</dt>
+      <dd className="min-w-0 flex-1 break-words select-text">{children}</dd>
     </div>
   );
 }
 
+/** A one-line note over a view: why something is missing, or a warning (icon + text). */
 export function Notice({
   children,
   tone = 'muted',
+  className,
 }: {
   children: ReactNode;
   tone?: 'muted' | 'warn';
+  className?: string;
 }) {
+  const Icon = tone === 'warn' ? TriangleAlert : Info;
   return (
     <p
+      role={tone === 'warn' ? 'note' : undefined}
       className={cn(
-        'rounded-md p-2 text-sm',
-        tone === 'warn' ? 'bg-warning/15' : 'bg-muted text-muted-foreground',
+        'flex items-start gap-2 rounded-lg border px-3 py-2 text-body',
+        tone === 'warn'
+          ? 'border-warning/30 bg-warning/10'
+          : 'border-border bg-card text-muted-foreground',
+        className,
       )}
     >
-      {children}
+      <Icon
+        aria-hidden
+        className={cn(
+          'mt-0.5 size-(--icon) shrink-0',
+          tone === 'warn' ? 'text-warning' : 'text-muted-foreground',
+        )}
+      />
+      <span className="min-w-0 flex-1 break-words">{children}</span>
     </p>
   );
 }
@@ -186,6 +222,15 @@ export function Notice({
 export function formatTime(ms: number | null | undefined): string {
   if (!ms) return '—';
   return new Date(ms).toLocaleString();
+}
+
+/** Groups whose members may usually administer the system (sudo/wheel/admin). */
+export const ADMIN_GROUPS: readonly string[] = ['sudo', 'wheel', 'admin'];
+
+/** The admin groups a user is in (primary or supplementary) — a fact, not a verdict on rights. */
+export function adminGroupsOf(u: { group: string | null; groups: readonly string[] }): string[] {
+  const all = new Set([...(u.group ? [u.group] : []), ...u.groups]);
+  return ADMIN_GROUPS.filter((g) => all.has(g));
 }
 
 /** KiB → «1.2 МБ». */

@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react';
-import { CheckCircle2, Globe, XCircle } from 'lucide-react';
+import { Globe } from 'lucide-react';
 import type { TlsReport, TlsState } from '@jafari-terminal/shared-types';
 
 import { Button } from '../../../components/Button';
@@ -7,10 +7,13 @@ import { Field, TextInput } from '../../../components/Field';
 import { describeError } from '../../../ipc/errors';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { EmptyState } from '../../../shared/ui/empty-state';
+import { ErrorState } from '../../../shared/ui/error-state';
+import { StatusIndicator } from '../../../shared/ui/status-indicator';
 import { certsApi } from './api';
-import { CertDetails } from './CertDetails';
-import { CertTable, type CertRow } from './CertTable';
+import { CertDetails, type Verification } from './CertDetails';
+import { CertTable, fitTableHeight, type CertRow } from './CertTable';
 import type { CertsCtx } from './context';
+import { TLS_EXPLAIN, verifyCodeKey } from './explain';
 import { chainOrdered, formatDate } from './model';
 import { useLatest } from './useLatest';
 // ── s7a: links ──
@@ -41,13 +44,18 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Ok({ ok, children }: { ok: boolean; children: ReactNode }) {
-  return (
-    <span className={`inline-flex items-center gap-1 ${ok ? 'text-success' : 'text-destructive'}`}>
-      {ok ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
-      {children}
-    </span>
-  );
+function Ok({ ok, children }: { ok: boolean; children: string }) {
+  return <StatusIndicator status={ok ? 'ok' : 'error'} label={children} title={children} tone />;
+}
+
+/** What the server-side trust check says about the certificate at `index` of the chain. */
+function tlsVerification(r: TlsReport, index: number): Verification {
+  if (r.verifyCode === null)
+    return { status: 'unknown', text: t('ui3.security.certs.notVerified') };
+  if (r.verifyCode === 0) return { status: 'ok', text: t('ui3.security.tls.trustedByServer') };
+  return index === 0
+    ? { status: 'error', text: t(verifyCodeKey(r.verifyCode)) }
+    : { status: 'warning', text: t('ui3.security.certs.chainFailed') };
 }
 
 function Report({ ctx, r }: { ctx: CertsCtx; r: TlsReport }) {
@@ -62,8 +70,34 @@ function Report({ ctx, r }: { ctx: CertsCtx; r: TlsReport }) {
   const [selected, setSelected] = useState<string | null>(rows.length ? '0' : null);
   const cert = selected !== null ? ordered[Number(selected)] : undefined;
   const connected = r.state === 'connected';
+  const untrusted = connected && r.verifyCode !== null && r.verifyCode !== 0;
+  const mismatch = connected && r.hostname !== null && !r.hostname.matches;
   return (
     <div className="flex flex-col gap-3">
+      {r.state !== 'connected' && (
+        <ErrorState
+          variant="inline"
+          title={t(TLS_STATE[r.state])}
+          message={t(TLS_EXPLAIN[r.state], { target: r.target })}
+          details={[r.target, r.message].filter(Boolean).join('\n') || undefined}
+        />
+      )}
+      {untrusted && (
+        <ErrorState
+          variant="inline"
+          title={t('ui3.security.tls.untrustedTitle')}
+          message={t(verifyCodeKey(r.verifyCode))}
+          details={`verify ${r.verifyCode}: ${r.verifyMessage ?? t('certs.tls.untrusted')}`}
+        />
+      )}
+      {mismatch && r.hostname && (
+        <ErrorState
+          variant="inline"
+          title={t('certs.hostname.noMatch', { host: r.hostname.host })}
+          message={t('ui3.security.tls.why.hostname', { host: r.hostname.host })}
+          details={r.certificates[0]?.subjectAltNames.join(', ') || undefined}
+        />
+      )}
       <dl className="grid grid-cols-[minmax(8rem,max-content)_1fr] gap-x-3 gap-y-1">
         <Line label={t('certs.tls.target')}>
           <span className="font-mono">{r.target}</span>
@@ -71,35 +105,41 @@ function Report({ ctx, r }: { ctx: CertsCtx; r: TlsReport }) {
             <span className="text-muted-foreground"> · SNI {r.serverName}</span>
           )}
         </Line>
-        <Line label={t('certs.tls.state')}>
-          <Ok ok={connected}>{t(TLS_STATE[r.state])}</Ok>
-          {r.message && <span className="text-muted-foreground"> — {r.message}</span>}
-        </Line>
         {connected && (
           <>
+            <Line label={t('certs.tls.state')}>
+              <Ok ok>{t(TLS_STATE[r.state])}</Ok>
+            </Line>
             <Line label={t('certs.tls.protocol')}>{r.protocol ?? '—'}</Line>
             <Line label={t('certs.tls.cipher')}>{r.cipher ?? '—'}</Line>
             {r.tempKey && <Line label={t('certs.tls.tempKey')}>{r.tempKey}</Line>}
             {r.peerSignature && <Line label={t('certs.tls.peerSig')}>{r.peerSignature}</Line>}
             <Line label={t('certs.tls.trust')}>
-              <Ok ok={r.verifyCode === 0}>
-                {r.verifyCode === 0
-                  ? t('certs.tls.trusted')
-                  : `${r.verifyCode ?? '?'}: ${r.verifyMessage ?? t('certs.tls.untrusted')}`}
-              </Ok>
+              {r.verifyCode === null ? (
+                <StatusIndicator status="unknown" label={t('ui3.security.certs.notVerified')} />
+              ) : (
+                <Ok ok={r.verifyCode === 0}>
+                  {r.verifyCode === 0
+                    ? t('certs.tls.trusted')
+                    : `${r.verifyCode}: ${r.verifyMessage ?? t('certs.tls.untrusted')}`}
+                </Ok>
+              )}
             </Line>
             {r.hostname && (
               <Line label={t('certs.tls.hostname')}>
                 <Ok ok={r.hostname.matches}>
-                  {r.hostname.matches
+                  {(r.hostname.matches
                     ? t('certs.hostname.matches', { name: r.hostname.matchedBy ?? '' })
-                    : t('certs.hostname.noMatch', { host: r.hostname.host })}
+                    : t('certs.hostname.noMatch', { host: r.hostname.host })) +
+                    (r.hostname.legacyCommonName ? ` ${t('certs.hostname.legacy')}` : '')}
                 </Ok>
-                {r.hostname.legacyCommonName && ` ${t('certs.hostname.legacy')}`}
               </Line>
             )}
             <Line label={t('certs.tls.chain')}>
-              {r.chain.complete ? t('certs.chain.complete') : t('certs.chain.incomplete')}
+              <StatusIndicator
+                status={r.chain.complete ? 'ok' : 'warning'}
+                label={r.chain.complete ? t('certs.chain.complete') : t('certs.chain.incomplete')}
+              />
             </Line>
           </>
         )}
@@ -107,8 +147,8 @@ function Report({ ctx, r }: { ctx: CertsCtx; r: TlsReport }) {
       </dl>
       {rows.length > 0 && (
         <div
-          className="flex min-h-0 flex-col overflow-hidden rounded-md ring-1 ring-border"
-          style={{ height: Math.min(40 + rows.length * 24, 220) }}
+          className="flex min-h-0 shrink-0 flex-col overflow-hidden rounded-lg border border-border [--dt-bg:var(--card)]"
+          style={fitTableHeight(rows.length, 6)}
         >
           <CertTable
             label={t('certs.tls.chain')}
@@ -119,7 +159,13 @@ function Report({ ctx, r }: { ctx: CertsCtx; r: TlsReport }) {
           />
         </div>
       )}
-      {cert && <CertDetails cert={cert} gostAvailable={ctx.env?.gost} />}
+      {cert && (
+        <CertDetails
+          cert={cert}
+          gostAvailable={ctx.env?.gost}
+          verification={tlsVerification(r, Number(selected))}
+        />
+      )}
     </div>
   );
 }
@@ -171,7 +217,7 @@ export function TlsTab({
   }, []);
   // ── end s7a ──
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
       <form
         className="flex flex-wrap items-end gap-2"
         onSubmit={(e) => {
@@ -217,9 +263,13 @@ export function TlsTab({
         </Button>
       </form>
       {error && (
-        <p role="alert" className="text-caption text-destructive">
-          {error}
-        </p>
+        <ErrorState
+          variant="inline"
+          title={t('ui3.security.tls.failed')}
+          message={t('ui3.security.tls.failedHint')}
+          details={error}
+          onRetry={() => void run()}
+        />
       )}
       {/* ── s7a: links ── the same check from «Сеть» (from this computer too) */}
       {report && ctx.tabId && p && host.trim() && (

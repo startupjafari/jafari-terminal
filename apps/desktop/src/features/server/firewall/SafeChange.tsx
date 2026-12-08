@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, CircleAlert, CircleCheck, CircleHelp, Clock, RotateCcw } from 'lucide-react';
+import { Check, Clock, RotateCcw } from 'lucide-react';
 import type { ChangeOutcome, ReachState, SudoChoice } from '@jafari-terminal/shared-types';
 
-import { Button, Spinner } from '../../../components/Button';
+import { Button } from '../../../components/Button';
 import { describeError } from '../../../ipc/errors';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
+import { StatusIndicator } from '../../../shared/ui/status-indicator';
 import { toast } from '../../../stores/toasts';
 import { firewallApi } from './api';
 import { OUTCOME_KEY, secondsLeft } from './model';
@@ -90,54 +91,44 @@ export function SafeChange({
     }
   };
 
-  const reachLine = (() => {
-    switch (reach) {
-      case 'probing':
-        return (
-          <span className="flex items-center gap-1">
-            <Spinner />
-            {t('fw.pending.probing')}
-          </span>
-        );
-      case 'reachable':
-        return (
-          <span className="flex items-center gap-1 text-success">
-            <CircleCheck size={16} aria-hidden />
-            {t('fw.pending.reachable')}
-          </span>
-        );
-      case 'unreachable':
-        return (
-          <span className="flex items-center gap-1 text-destructive">
-            <CircleAlert size={16} aria-hidden />
-            {t('fw.pending.unreachable')}
-          </span>
-        );
-      case 'notTestable':
-        return (
-          <span className="flex items-center gap-1">
-            <CircleHelp size={16} aria-hidden />
-            {t('fw.pending.notTestable')}
-          </span>
-        );
-      default:
-        return null;
-    }
-  })();
+  const reachLine =
+    reach === null ? null : (
+      <StatusIndicator
+        status={
+          reach === 'probing'
+            ? 'connecting'
+            : reach === 'reachable'
+              ? 'ok'
+              : reach === 'unreachable'
+                ? 'error'
+                : 'unknown'
+        }
+        label={t(
+          reach === 'probing'
+            ? 'fw.pending.probing'
+            : reach === 'reachable'
+              ? 'fw.pending.reachable'
+              : reach === 'unreachable'
+                ? 'fw.pending.unreachable'
+                : 'fw.pending.notTestable',
+        )}
+        tone
+      />
+    );
 
   return (
     <section
       role="alert"
       aria-label={t('fw.pending.title')}
       className={cn(
-        'flex flex-col gap-2 rounded-lg px-3 py-2 ring-1',
+        'flex flex-col gap-2 rounded-lg border px-3 py-2',
         reach === 'unreachable'
-          ? 'bg-destructive/10 ring-destructive/40'
-          : 'bg-warning/10 ring-warning/40',
+          ? 'border-destructive/60 bg-destructive/10'
+          : 'border-warning/60 bg-warning/10',
       )}
     >
       <div className="flex flex-wrap items-center gap-3">
-        <Clock size={16} className="shrink-0" aria-hidden />
+        <Clock className="size-(--icon) shrink-0" aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="text-label">{t('fw.pending.title')}</p>
           <p className="text-caption text-muted-foreground tabular-nums">

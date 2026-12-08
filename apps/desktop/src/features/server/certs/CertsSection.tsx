@@ -3,6 +3,7 @@ import type { SudoChoice } from '@jafari-terminal/shared-types';
 
 import { t } from '../../../shared/i18n';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
 import type { SectionViewProps } from '../sections';
 import { SudoControl } from '../sudo/SudoControl';
 import { useSudo } from '../sudo/sudo';
@@ -54,8 +55,8 @@ export default function CertsSection({ sessionId, tabId, compact }: SectionViewP
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Toolbar label={t('section.certs')}>
         <SegmentedTabs<Tab>
           aria-label={t('section.certs')}
           compact
@@ -67,9 +68,9 @@ export default function CertsSection({ sessionId, tabId, compact }: SectionViewP
             { value: 'env', label: t('certs.tab.env') },
           ]}
         />
-        <span className="flex-1" />
+        <ToolbarSpacer />
         {tab === 'files' && <SudoControl sudo={sudo} />}
-      </div>
+      </Toolbar>
       {tab === 'files' && (
         <FilesTab key={seed.n} ctx={ctx} compact={compact} initialPath={seed.path} />
       )}

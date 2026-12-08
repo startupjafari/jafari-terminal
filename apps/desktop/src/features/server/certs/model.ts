@@ -185,3 +185,15 @@ export function conversionNeeds(kind: ConvertKind): {
 export function isAbsPath(p: string): boolean {
   return p.startsWith('/') && !/[\n\r\0]/.test(p);
 }
+
+/**
+ * A system-wide trust store (OS CA bundle directories, the JDK `cacerts`):
+ * changing it affects every program on the server, so the UI says so.
+ */
+export function isSystemTrustStore(path: string): boolean {
+  return (
+    /^\/etc\/(ssl|pki|ca-certificates)\//.test(path) ||
+    /^\/usr\/(share|local\/share)\/ca-certificates\//.test(path) ||
+    /\/cacerts$/.test(path)
+  );
+}

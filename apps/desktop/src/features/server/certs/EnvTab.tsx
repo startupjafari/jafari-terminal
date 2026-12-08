@@ -2,9 +2,11 @@ import type { ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { CryptoEnvironment } from '@jafari-terminal/shared-types';
 
-import { Button, Spinner } from '../../../components/Button';
+import { Button } from '../../../components/Button';
 import { t } from '../../../shared/i18n';
 import { Badge } from '../../../shared/ui/badge';
+import { ErrorState } from '../../../shared/ui/error-state';
+import { LoadingState } from '../../../shared/ui/loading-state';
 
 function Line({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -32,26 +34,20 @@ export function EnvTab({
 }) {
   if (error) {
     return (
-      <div className="flex flex-col items-start gap-2">
-        <p role="alert" className="text-caption text-destructive">
-          {error}
-        </p>
-        <Button size="sm" icon={<RefreshCw size={16} />} busy={loading} onClick={onRefresh}>
-          {t('certs.env.retry')}
-        </Button>
-      </div>
+      <ErrorState
+        title={t('ui3.security.certs.envFailed')}
+        details={error}
+        onRetry={onRefresh}
+        retrying={loading}
+        retryLabel={t('certs.env.retry')}
+      />
     );
   }
   if (!env) {
-    return (
-      <p className="flex items-center gap-2 text-caption text-muted-foreground">
-        <Spinner />
-        {t('certs.env.loading')}
-      </p>
-    );
+    return <LoadingState variant="block" label={t('certs.env.loading')} />;
   }
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
       <dl className="grid grid-cols-[minmax(8rem,max-content)_1fr] gap-x-3 gap-y-1.5">
         <Line label="OpenSSL">{env.openssl ?? t('certs.env.none')}</Line>
         <Line label={t('certs.env.providers')}>

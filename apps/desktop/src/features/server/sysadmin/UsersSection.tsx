@@ -1,5 +1,17 @@
 import { useMemo, useState } from 'react';
-import { KeyRound, Lock, Pencil, Plus, RefreshCw, Trash2, Unlock, UserPlus, X } from 'lucide-react';
+import {
+  KeyRound,
+  Lock,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  Unlock,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
 import type {
   GroupEntry,
   LastLogin,
@@ -15,20 +27,27 @@ import { Choice } from '../../../components/Choice';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { Dialog, DialogActions } from '../../../components/Dialog';
 import { Field, TextInput } from '../../../components/Field';
-import { ListSkeleton } from '../../../components/ListSkeleton';
 import { t } from '../../../shared/i18n';
 import { Badge } from '../../../shared/ui/badge';
 import { Checkbox } from '../../../shared/ui/checkbox';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { LoadingState } from '../../../shared/ui/loading-state';
+import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { SplitPane } from '../../../shared/ui/split-pane';
+import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
 import { Textarea } from '../../../shared/ui/textarea';
+import { ToolbarSpacer } from '../../../shared/ui/toolbar';
 import type { SectionViewProps } from '../sections';
 import { sysadminApi } from './api';
 import {
+  ADMIN_GROUPS,
   Detail,
   ErrorPanel,
   Notice,
   SudoControl,
   Toolbar,
+  adminGroupsOf,
   runAction,
   useRemote,
   useServer,
@@ -39,11 +58,14 @@ import { useIntent } from '../links/links';
 // ── end s7a ──
 
 type Tab = 'users' | 'groups' | 'sessions' | 'perms';
+/** Which accounts the list shows (system: UID below `UID_MIN`). */
+type Kind = 'regular' | 'system' | 'all';
 
 /**
- * Users & permissions (ТЗ §16): accounts and groups with their ids, homes,
+ * Users & permissions (ТЗ §16, §31): accounts and groups with their ids, homes,
  * shells and memberships, who is logged in, SSH authorized keys, and file
- * permissions with the RWX matrix and the ACL editor.
+ * permissions with the RWX matrix and the ACL editor. Changes need root (the
+ * login user or sudo) and go through the engine's confirmation.
  */
 export default function UsersSection({ sessionId, tabId }: SectionViewProps) {
   const [tab, setTab] = useState<Tab>('users');
@@ -59,7 +81,7 @@ export default function UsersSection({ sessionId, tabId }: SectionViewProps) {
     }
   });
   // ── end s7a ──
-  const { caps, sudo, sudoKey } = useServer(sessionId);
+  const { caps, sudo, sudoKey, asRoot } = useServer(sessionId);
   const data = useRemote(caps ? `${sessionId}|${sudoKey}` : null, () =>
     sysadminApi.users(sessionId, sudo),
   );
@@ -70,8 +92,8 @@ export default function UsersSection({ sessionId, tabId }: SectionViewProps) {
     return r !== null;
   };
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <Toolbar>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Toolbar label={t('section.users')}>
         <SegmentedTabs<Tab>
           compact
           aria-label={t('section.users')}
@@ -84,17 +106,15 @@ export default function UsersSection({ sessionId, tabId }: SectionViewProps) {
             { value: 'perms', label: t('users.tab.perms') },
           ]}
         />
-        <div className="flex-1" />
+        <ToolbarSpacer />
         <SudoControl sessionId={sessionId} />
         {tab !== 'perms' && (
-          <Button
-            size="sm"
-            icon={<RefreshCw size={16} />}
+          <IconButton
+            label={t('sa.refresh')}
+            icon={<RefreshCw />}
             busy={data.status === 'loading'}
             onClick={() => void data.reload()}
-          >
-            {t('sa.refresh')}
-          </Button>
+          />
         )}
       </Toolbar>
       {tab === 'perms' ? (
@@ -102,13 +122,19 @@ export default function UsersSection({ sessionId, tabId }: SectionViewProps) {
       ) : data.status === 'error' && !ov ? (
         <ErrorPanel error={data.error} onRetry={() => void data.reload()} />
       ) : !ov ? (
-        <ListSkeleton rows={8} className="p-4" />
+        <LoadingState variant="rows" rows={8} />
       ) : (
         <>
+          {data.status === 'error' && (
+            <ErrorPanel variant="inline" error={data.error} onRetry={() => void data.reload()} />
+          )}
           {ov.truncated && (
-            <div className="px-4 pt-2">
-              <Notice tone="warn">{t('sa.truncated')}</Notice>
-            </div>
+            <Notice tone="warn" className="mx-(--pad-x) mt-2">
+              {t('sa.truncated')}
+            </Notice>
+          )}
+          {!asRoot && tab !== 'sessions' && (
+            <Notice className="mx-(--pad-x) mt-2">{t('ui3.security.users.needRoot')}</Notice>
           )}
           {tab === 'users' && (
             <UsersTab
@@ -116,10 +142,11 @@ export default function UsersSection({ sessionId, tabId }: SectionViewProps) {
               sessionId={sessionId}
               ov={ov}
               act={act}
+              canAdmin={asRoot}
               initialUser={seed.user}
             />
           )}
-          {tab === 'groups' && <GroupsTab ov={ov} act={act} />}
+          {tab === 'groups' && <GroupsTab ov={ov} act={act} canAdmin={asRoot} />}
           {tab === 'sessions' && <SessionsTab ov={ov} />}
         </>
       )}
@@ -131,10 +158,59 @@ type Act = (action: UserAction, done: string) => Promise<boolean>;
 
 // ---- users -----------------------------------------------------------------------------
 
+/** Account state as a status with words: login allowed, password locked, no login shell. */
+export function userStatus(u: UserAccount): { status: Status; text: string } {
+  const parts = [u.canLogin ? t('users.canLogin') : t('users.noLogin')];
+  if (u.password) parts.push(t(`users.pw.${u.password}`));
+  const text = parts.join(' · ');
+  if (!u.canLogin) return { status: 'stopped', text };
+  if (u.password === 'locked') return { status: 'warning', text };
+  if (u.password === 'empty') return { status: 'error', text };
+  return { status: 'ok', text };
+}
+
+/** Supplementary groups as chips; admin groups first, marked (the full list in the tooltip). */
+function GroupChips({
+  groups,
+  markAdmin = true,
+}: {
+  groups: readonly string[];
+  /** Groups: admin ones first and marked. Off for lists of user names. */
+  markAdmin?: boolean;
+}) {
+  if (groups.length === 0) return <span className="text-subtle-foreground">—</span>;
+  const admin = markAdmin ? groups.filter((g) => ADMIN_GROUPS.includes(g)) : [];
+  const rest = markAdmin ? groups.filter((g) => !ADMIN_GROUPS.includes(g)) : groups;
+  return (
+    <span className="flex min-w-0 items-center gap-1 overflow-hidden">
+      {admin.map((g) => (
+        <Badge key={g} variant="info" className="shrink-0">
+          <ShieldCheck aria-hidden className="size-(--icon-sm)" />
+          {g}
+        </Badge>
+      ))}
+      {rest.map((g) => (
+        <Badge key={g} variant="secondary" className="shrink-0">
+          {g}
+        </Badge>
+      ))}
+    </span>
+  );
+}
+
+function KindBadge({ system }: { system: boolean }) {
+  return (
+    <Badge variant={system ? 'secondary' : 'outline'}>
+      {system ? t('ui3.security.users.kind.system') : t('ui3.security.users.kind.regular')}
+    </Badge>
+  );
+}
+
 function UsersTab({
   sessionId,
   ov,
   act,
+  canAdmin,
   // ── s7a: links ──
   initialUser,
   // ── end s7a ──
@@ -142,35 +218,52 @@ function UsersTab({
   sessionId: string;
   ov: UsersOverview;
   act: Act;
+  /** Root or sudo: account changes are possible at all. */
+  canAdmin: boolean;
   // ── s7a: links ──
   /** A user a link asked for (a system account is shown too). */
   initialUser?: string;
   // ── end s7a ──
 }) {
   const [filter, setFilter] = useState('');
-  const [system, setSystem] = useState(
-    !!initialUser && !!ov.users.find((u) => u.name === initialUser)?.system,
+  const [kind, setKind] = useState<Kind>(
+    initialUser && ov.users.find((u) => u.name === initialUser)?.system ? 'all' : 'regular',
   );
   const [selected, setSelected] = useState<string | null>(
     initialUser && ov.users.some((u) => u.name === initialUser) ? initialUser : null,
   );
   const [dialog, setDialog] = useState<null | 'create' | 'edit' | 'password' | 'delete'>(null);
+  const uidMin = ov.uidMin;
   const columns = useMemo<DataTableColumn<UserAccount>[]>(
     () => [
       {
         id: 'name',
         header: t('users.col.name'),
-        width: 160,
+        width: 150,
+        grow: true,
+        maxWidth: 280,
+        pinned: true,
+        selectable: true,
         cell: (u) => u.name,
         sortValue: (u) => u.name,
+        filterValue: (u) => `${u.name} ${u.gecos}`,
+        cellTitle: (u) => (u.gecos ? `${u.name} — ${u.gecos}` : u.name),
       },
       {
         id: 'uid',
         header: 'UID',
-        width: 70,
+        width: 72,
         align: 'end',
         cell: (u) => u.uid,
         sortValue: (u) => u.uid,
+      },
+      {
+        id: 'kind',
+        header: t('ui3.security.users.col.kind'),
+        width: 104,
+        cell: (u) => <KindBadge system={u.system} />,
+        cellTitle: () => t('ui3.security.users.kindHint', { min: uidMin }),
+        sortValue: (u) => (u.system ? 0 : 1),
       },
       {
         id: 'group',
@@ -179,57 +272,113 @@ function UsersTab({
         cell: (u) => u.group ?? u.gid,
         sortValue: (u) => u.group ?? String(u.gid),
       },
-      { id: 'home', header: t('users.col.home'), width: 180, grow: true, cell: (u) => u.home },
-      { id: 'shell', header: t('users.col.shell'), width: 150, cell: (u) => u.shell },
       {
         id: 'groups',
         header: t('users.col.groups'),
+        width: 200,
+        grow: 0.5,
+        maxWidth: 360,
+        cell: (u) => <GroupChips groups={u.groups} />,
+        cellTitle: (u) => u.groups.join(', ') || undefined,
+        sortValue: (u) => u.groups.length,
+        filterValue: (u) => u.groups.join(' '),
+      },
+      {
+        id: 'home',
+        header: t('users.col.home'),
         width: 180,
+        grow: 0.5,
+        maxWidth: 280,
+        className: 'font-mono text-mono',
+        selectable: true,
+        cell: (u) => u.home,
+        sortValue: (u) => u.home,
+      },
+      {
+        id: 'shell',
+        header: t('users.col.shell'),
+        width: 140,
+        maxWidth: 220,
         optional: true,
-        cell: (u) => u.groups.join(', '),
+        className: 'font-mono text-mono',
+        cell: (u) => u.shell,
+        sortValue: (u) => u.shell,
       },
       {
         id: 'state',
         header: t('users.col.state'),
-        width: 120,
+        width: 180,
         optional: true,
-        cell: (u) => userState(u),
+        cell: (u) => {
+          const s = userStatus(u);
+          return <StatusIndicator status={s.status} label={s.text} />;
+        },
+        sortValue: (u) => userStatus(u).text,
       },
     ],
-    [],
+    [uidMin],
   );
-  const q = filter.trim().toLowerCase();
-  const rows = ov.users.filter(
-    (u) =>
-      (system || !u.system) &&
-      (!q || u.name.toLowerCase().includes(q) || u.gecos.toLowerCase().includes(q)),
+  const counts = useMemo(() => {
+    const system = ov.users.filter((u) => u.system).length;
+    return { system, regular: ov.users.length - system, all: ov.users.length };
+  }, [ov.users]);
+  const rows = useMemo(
+    () => ov.users.filter((u) => kind === 'all' || (kind === 'system' ? u.system : !u.system)),
+    [ov.users, kind],
   );
   const user = ov.users.find((u) => u.name === selected) ?? null;
   return (
-    <div className="flex min-h-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-2 px-4 py-2">
-          <TextInput
-            className="max-w-xs"
-            placeholder={t('sa.filter')}
-            aria-label={t('sa.filter')}
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={system} onCheckedChange={(v) => setSystem(v === true)} />
-            {t('users.showSystem')}
-          </label>
-          <div className="flex-1" />
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<UserPlus size={16} />}
-            onClick={() => setDialog('create')}
-          >
-            {t('users.create')}
-          </Button>
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Toolbar label={t('users.tab.users')}>
+        <SearchInput
+          value={filter}
+          onValueChange={setFilter}
+          placeholder={t('sa.filter')}
+          className="w-56 shrink-0"
+        />
+        <SegmentedTabs<Kind>
+          compact
+          aria-label={t('ui3.security.users.kindFilter')}
+          value={kind}
+          onChange={setKind}
+          items={[
+            {
+              value: 'regular',
+              label: t('ui3.security.users.kind.regularMany'),
+              count: counts.regular,
+            },
+            {
+              value: 'system',
+              label: t('ui3.security.users.kind.systemMany'),
+              count: counts.system,
+            },
+            { value: 'all', label: t('ui3.security.users.kind.all'), count: counts.all },
+          ]}
+        />
+        <ToolbarSpacer />
+        <Button
+          size="sm"
+          variant="primary"
+          icon={<UserPlus size={16} />}
+          disabled={!canAdmin}
+          title={canAdmin ? undefined : t('ui3.security.users.needRoot')}
+          onClick={() => setDialog('create')}
+        >
+          {t('users.create')}
+        </Button>
+      </Toolbar>
+      <SplitPane
+        direction="horizontal"
+        primary="second"
+        id="sysadmin-users-details"
+        defaultSize={360}
+        minSize={280}
+        maxSize={560}
+        minOtherSize={360}
+        className="min-h-0 flex-1"
+        firstClassName="flex flex-col"
+        secondClassName="flex flex-col"
+      >
         <DataTable
           className="min-h-0 flex-1"
           label={t('users.tab.users')}
@@ -237,67 +386,30 @@ function UsersTab({
           rows={rows}
           columns={columns}
           getRowId={(u) => u.name}
+          filterText={filter}
           selected={selected ? [selected] : []}
           onSelectionChange={(s) => setSelected(s[0] ?? null)}
           typeahead={(u) => u.name}
-          empty={<p className="p-4 text-sm text-muted-foreground">{t('sa.nothing')}</p>}
+          empty={<EmptyState icon={<Users />} title={t('sa.nothing')} />}
         />
-      </div>
-      {user && (
-        <aside className="flex w-96 shrink-0 flex-col gap-3 overflow-auto border-l border-border p-4">
-          <div className="flex items-center gap-2">
-            <h3 className="min-w-0 flex-1 truncate font-semibold">{user.name}</h3>
-            <IconButton
-              label={t('sa.close')}
-              icon={<X size={16} />}
-              onClick={() => setSelected(null)}
-            />
-          </div>
-          <dl className="flex flex-col gap-1">
-            <Detail k={t('users.col.fullName')}>{user.gecos || '—'}</Detail>
-            <Detail k="UID / GID">{`${user.uid} / ${user.gid}`}</Detail>
-            <Detail k={t('users.col.group')}>{user.group ?? '—'}</Detail>
-            <Detail k={t('users.col.home')}>{user.home}</Detail>
-            <Detail k={t('users.col.shell')}>{user.shell}</Detail>
-            <Detail k={t('users.col.groups')}>{user.groups.join(', ') || '—'}</Detail>
-            <Detail k={t('users.col.state')}>{userState(user)}</Detail>
-          </dl>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" icon={<Pencil size={16} />} onClick={() => setDialog('edit')}>
-              {t('users.edit')}
-            </Button>
-            <Button size="sm" icon={<KeyRound size={16} />} onClick={() => setDialog('password')}>
-              {t('users.password')}
-            </Button>
-            {user.password === 'locked' ? (
-              <Button
-                size="sm"
-                icon={<Unlock size={16} />}
-                onClick={() => void act({ op: 'unlock', name: user.name }, t('users.unlocked'))}
-              >
-                {t('users.unlock')}
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                icon={<Lock size={16} />}
-                onClick={() => void act({ op: 'lock', name: user.name }, t('users.locked'))}
-              >
-                {t('users.lock')}
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="danger"
-              icon={<Trash2 size={16} />}
-              onClick={() => setDialog('delete')}
-            >
-              {t('users.delete')}
-            </Button>
-          </div>
-          <KeysPanel sessionId={sessionId} user={user} />
-        </aside>
-      )}
+        {user ? (
+          <UserDetails
+            sessionId={sessionId}
+            user={user}
+            uidMin={uidMin}
+            canAdmin={canAdmin}
+            act={act}
+            onDialog={setDialog}
+            onClose={() => setSelected(null)}
+          />
+        ) : (
+          <EmptyState
+            icon={<Users />}
+            title={t('ui3.security.users.pickTitle')}
+            description={t('ui3.security.users.pickHint')}
+          />
+        )}
+      </SplitPane>
       {dialog === 'create' && <UserForm ov={ov} onClose={() => setDialog(null)} act={act} />}
       {dialog === 'edit' && user && (
         <UserForm ov={ov} user={user} onClose={() => setDialog(null)} act={act} />
@@ -320,11 +432,146 @@ function UsersTab({
   );
 }
 
-function userState(u: UserAccount): string {
-  const parts = [u.canLogin ? t('users.canLogin') : t('users.noLogin')];
-  if (u.password) parts.push(t(`users.pw.${u.password}`));
-  if (u.system) parts.push(t('users.system'));
-  return parts.join(' · ');
+/**
+ * Admin-group membership as a fact (ТЗ §31): «входит в группу sudo», with a
+ * note that real rights come from sudoers — no verdict on what the user can do.
+ */
+function AdminFacts({ user }: { user: UserAccount }) {
+  const admin = adminGroupsOf(user);
+  if (admin.length === 0 && user.uid !== 0) return null;
+  return (
+    <section aria-label={t('ui3.security.users.adminTitle')} className="flex flex-col gap-1">
+      <h4 className="text-label text-muted-foreground">{t('ui3.security.users.adminTitle')}</h4>
+      <ul className="flex flex-col gap-1 text-body">
+        {user.uid === 0 && (
+          <li className="flex items-center gap-2">
+            <ShieldCheck aria-hidden className="size-(--icon) shrink-0 text-info" />
+            {t('ui3.security.users.uidZero')}
+          </li>
+        )}
+        {admin.map((g) => (
+          <li key={g} className="flex items-center gap-2">
+            <ShieldCheck aria-hidden className="size-(--icon) shrink-0 text-info" />
+            {t('ui3.security.users.inGroup', { group: g })}
+          </li>
+        ))}
+      </ul>
+      <p className="text-caption text-muted-foreground">{t('ui3.security.users.adminNote')}</p>
+    </section>
+  );
+}
+
+function UserDetails({
+  sessionId,
+  user,
+  uidMin,
+  canAdmin,
+  act,
+  onDialog,
+  onClose,
+}: {
+  sessionId: string;
+  user: UserAccount;
+  uidMin: number;
+  canAdmin: boolean;
+  act: Act;
+  onDialog: (d: 'edit' | 'password' | 'delete') => void;
+  onClose: () => void;
+}) {
+  const s = userStatus(user);
+  const denied = canAdmin ? undefined : t('ui3.security.users.needRoot');
+  return (
+    <aside aria-label={user.name} className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
+      <div className="flex items-center gap-2">
+        <h3 className="min-w-0 flex-1 truncate text-heading">{user.name}</h3>
+        <KindBadge system={user.system} />
+        <IconButton label={t('sa.close')} icon={<X />} onClick={onClose} />
+      </div>
+      <StatusIndicator status={s.status} label={s.text} />
+      <dl className="flex flex-col gap-1">
+        <Detail k={t('users.col.fullName')}>{user.gecos || '—'}</Detail>
+        <Detail k="UID / GID">
+          <span className="tabular-nums">{`${user.uid} / ${user.gid}`}</span>
+          <span className="ml-2 text-caption text-muted-foreground">
+            {t('ui3.security.users.kindHint', { min: uidMin })}
+          </span>
+        </Detail>
+        <Detail k={t('users.col.group')}>{user.group ?? '—'}</Detail>
+        <Detail k={t('users.col.home')}>
+          <span className="font-mono text-mono">{user.home}</span>
+        </Detail>
+        <Detail k={t('users.col.shell')}>
+          <span className="font-mono text-mono">{user.shell}</span>
+        </Detail>
+        <Detail k={t('users.col.groups')}>
+          {user.groups.length ? (
+            <span className="flex flex-wrap gap-1">
+              {user.groups.map((g) => (
+                <Badge key={g} variant={ADMIN_GROUPS.includes(g) ? 'info' : 'secondary'}>
+                  {g}
+                </Badge>
+              ))}
+            </span>
+          ) : (
+            '—'
+          )}
+        </Detail>
+      </dl>
+      <AdminFacts user={user} />
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          icon={<Pencil size={16} />}
+          disabled={!canAdmin}
+          title={denied}
+          onClick={() => onDialog('edit')}
+        >
+          {t('users.edit')}
+        </Button>
+        <Button
+          size="sm"
+          icon={<KeyRound size={16} />}
+          disabled={!canAdmin}
+          title={denied}
+          onClick={() => onDialog('password')}
+        >
+          {t('users.password')}
+        </Button>
+        {user.password === 'locked' ? (
+          <Button
+            size="sm"
+            icon={<Unlock size={16} />}
+            disabled={!canAdmin}
+            title={denied}
+            onClick={() => void act({ op: 'unlock', name: user.name }, t('users.unlocked'))}
+          >
+            {t('users.unlock')}
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            icon={<Lock size={16} />}
+            disabled={!canAdmin}
+            title={denied}
+            onClick={() => void act({ op: 'lock', name: user.name }, t('users.locked'))}
+          >
+            {t('users.lock')}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="danger"
+          icon={<Trash2 size={16} />}
+          disabled={!canAdmin}
+          title={denied}
+          onClick={() => onDialog('delete')}
+        >
+          {t('users.delete')}
+        </Button>
+      </div>
+      <KeysPanel sessionId={sessionId} user={user} />
+    </aside>
+  );
 }
 
 function splitList(v: string): string[] {
@@ -475,17 +722,17 @@ function UserForm({
           {(id) => <TextInput id={id} value={groups} onChange={(e) => setGroups(e.target.value)} />}
         </Field>
         {user ? (
-          <label className="col-span-2 flex items-center gap-2 text-sm">
+          <label className="col-span-2 flex items-center gap-2 text-body">
             <Checkbox checked={moveHome} onCheckedChange={(v) => setMoveHome(v === true)} />
             {t('users.moveHome')}
           </label>
         ) : (
           <>
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2 text-body">
               <Checkbox checked={createHome} onCheckedChange={(v) => setCreateHome(v === true)} />
               {t('users.createHome')}
             </label>
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2 text-body">
               <Checkbox checked={system} onCheckedChange={(v) => setSystem(v === true)} />
               {t('users.systemAccount')}
             </label>
@@ -560,6 +807,7 @@ function DeleteUserDialog({ name, onClose, act }: { name: string; onClose: () =>
     <Dialog
       open
       title={t('users.deleteTitle', { name })}
+      description={t('ui3.security.users.deleteNote', { name })}
       onClose={onClose}
       footer={
         <DialogActions
@@ -579,10 +827,13 @@ function DeleteUserDialog({ name, onClose, act }: { name: string; onClose: () =>
         />
       }
     >
-      <label className="flex items-center gap-2 text-sm">
-        <Checkbox checked={removeHome} onCheckedChange={(v) => setRemoveHome(v === true)} />
-        {t('users.removeHome')}
-      </label>
+      <div className="flex flex-col gap-2">
+        <label className="flex items-center gap-2 text-body">
+          <Checkbox checked={removeHome} onCheckedChange={(v) => setRemoveHome(v === true)} />
+          {t('users.removeHome')}
+        </label>
+        {removeHome && <Notice tone="warn">{t('ui3.security.users.removeHomeWarn')}</Notice>}
+      </div>
     </Dialog>
   );
 }
@@ -619,9 +870,7 @@ function KeysPanel({ sessionId, user }: { sessionId: string; user: UserAccount }
       className="flex flex-col gap-2 border-t border-border pt-3"
     >
       <div className="flex items-center gap-2">
-        <h4 className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-          {t('users.keys')}
-        </h4>
+        <h4 className="flex-1 text-label text-muted-foreground">{t('users.keys')}</h4>
         <IconButton
           label={t('users.addKey')}
           icon={<Plus size={16} />}
@@ -629,16 +878,16 @@ function KeysPanel({ sessionId, user }: { sessionId: string; user: UserAccount }
         />
       </div>
       {keys.status === 'error' ? (
-        <ErrorPanel error={keys.error} onRetry={() => void keys.reload()} />
+        <ErrorPanel variant="inline" error={keys.error} onRetry={() => void keys.reload()} />
       ) : !keys.data ? (
-        <ListSkeleton rows={2} />
+        <LoadingState variant="inline" />
       ) : (
         <>
-          <p className="truncate font-mono text-xs text-muted-foreground" title={keys.data.path}>
+          <p className="truncate font-mono text-mono text-muted-foreground" title={keys.data.path}>
             {keys.data.path}
           </p>
           {keys.data.keys.length === 0 && (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-body text-muted-foreground">
               {keys.data.exists ? t('users.noKeys') : t('users.noKeysFile')}
             </p>
           )}
@@ -646,7 +895,7 @@ function KeysPanel({ sessionId, user }: { sessionId: string; user: UserAccount }
             {keys.data.keys.map((k) => (
               <li
                 key={k.line}
-                className="flex items-start gap-2 rounded-md border border-border p-2 text-xs"
+                className="flex items-start gap-2 rounded-lg border border-border p-2 text-caption"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1">
@@ -654,13 +903,16 @@ function KeysPanel({ sessionId, user }: { sessionId: string; user: UserAccount }
                     <span className="truncate">{k.comment || '—'}</span>
                   </div>
                   <div
-                    className="truncate font-mono text-muted-foreground"
+                    className="truncate font-mono text-mono text-muted-foreground select-text"
                     title={k.fingerprint ?? ''}
                   >
                     {k.fingerprint ?? t('users.badKey')}
                   </div>
                   {k.options && (
-                    <div className="truncate font-mono text-muted-foreground" title={k.options}>
+                    <div
+                      className="truncate font-mono text-mono text-muted-foreground"
+                      title={k.options}
+                    >
                       {k.options}
                     </div>
                   )}
@@ -683,7 +935,7 @@ function KeysPanel({ sessionId, user }: { sessionId: string; user: UserAccount }
           <Textarea
             aria-label={t('users.pasteKey')}
             placeholder="ssh-ed25519 AAAA… user@host"
-            className="font-mono text-xs"
+            className="font-mono text-mono"
             rows={3}
             value={line}
             onChange={(e) => setLine(e.target.value)}
@@ -704,76 +956,133 @@ function KeysPanel({ sessionId, user }: { sessionId: string; user: UserAccount }
 
 // ---- groups ---------------------------------------------------------------------------------
 
-function GroupsTab({ ov, act }: { ov: UsersOverview; act: Act }) {
+function GroupsTab({ ov, act, canAdmin }: { ov: UsersOverview; act: Act; canAdmin: boolean }) {
   const [filter, setFilter] = useState('');
-  const [system, setSystem] = useState(false);
+  const [kind, setKind] = useState<Kind>('regular');
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [member, setMember] = useState('');
+  const denied = canAdmin ? undefined : t('ui3.security.users.needRoot');
   const columns = useMemo<DataTableColumn<GroupEntry>[]>(
     () => [
       {
         id: 'name',
         header: t('users.col.name'),
-        width: 180,
-        cell: (g) => g.name,
+        width: 160,
+        grow: true,
+        maxWidth: 280,
+        pinned: true,
+        selectable: true,
+        cell: (g) =>
+          ADMIN_GROUPS.includes(g.name) ? (
+            <span className="flex min-w-0 items-center gap-1">
+              <ShieldCheck
+                aria-label={t('ui3.security.groups.admin')}
+                className="size-(--icon) shrink-0 text-info"
+              />
+              <span className="truncate">{g.name}</span>
+            </span>
+          ) : (
+            g.name
+          ),
         sortValue: (g) => g.name,
       },
       {
         id: 'gid',
         header: 'GID',
-        width: 80,
+        width: 72,
         align: 'end',
         cell: (g) => g.gid,
         sortValue: (g) => g.gid,
       },
       {
+        id: 'kind',
+        header: t('ui3.security.users.col.kind'),
+        width: 104,
+        cell: (g) => <KindBadge system={g.system} />,
+        sortValue: (g) => (g.system ? 0 : 1),
+      },
+      {
         id: 'members',
         header: t('users.col.members'),
-        width: 260,
-        grow: true,
-        cell: (g) => g.members.join(', '),
+        width: 240,
+        grow: 1,
+        maxWidth: 480,
+        cell: (g) => <GroupChips groups={g.members} markAdmin={false} />,
+        cellTitle: (g) => g.members.join(', ') || undefined,
+        sortValue: (g) => g.members.length,
+        filterValue: (g) => g.members.join(' '),
       },
       {
         id: 'primary',
         header: t('users.col.primaryOf'),
         width: 180,
+        maxWidth: 320,
         optional: true,
-        cell: (g) => g.primaryOf.join(', '),
+        cell: (g) => g.primaryOf.join(', ') || '—',
+        sortValue: (g) => g.primaryOf.length,
+        filterValue: (g) => g.primaryOf.join(' '),
       },
     ],
     [],
   );
-  const q = filter.trim().toLowerCase();
-  const rows = ov.groups.filter(
-    (g) => (system || !g.system) && (!q || g.name.toLowerCase().includes(q)),
+  const counts = useMemo(() => {
+    const system = ov.groups.filter((g) => g.system).length;
+    return { system, regular: ov.groups.length - system, all: ov.groups.length };
+  }, [ov.groups]);
+  const rows = useMemo(
+    () => ov.groups.filter((g) => kind === 'all' || (kind === 'system' ? g.system : !g.system)),
+    [ov.groups, kind],
   );
   const group = ov.groups.find((g) => g.name === selected) ?? null;
   return (
-    <div className="flex min-h-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-2 px-4 py-2">
-          <TextInput
-            className="max-w-xs"
-            placeholder={t('sa.filter')}
-            aria-label={t('sa.filter')}
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={system} onCheckedChange={(v) => setSystem(v === true)} />
-            {t('users.showSystemGroups')}
-          </label>
-          <div className="flex-1" />
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<Plus size={16} />}
-            onClick={() => setCreating(true)}
-          >
-            {t('users.createGroup')}
-          </Button>
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Toolbar label={t('users.tab.groups')}>
+        <SearchInput
+          value={filter}
+          onValueChange={setFilter}
+          placeholder={t('sa.filter')}
+          className="w-56 shrink-0"
+        />
+        <SegmentedTabs<Kind>
+          compact
+          aria-label={t('ui3.security.users.kindFilter')}
+          value={kind}
+          onChange={setKind}
+          items={[
+            {
+              value: 'regular',
+              label: t('ui3.security.groups.kind.regular'),
+              count: counts.regular,
+            },
+            { value: 'system', label: t('ui3.security.groups.kind.system'), count: counts.system },
+            { value: 'all', label: t('ui3.security.users.kind.all'), count: counts.all },
+          ]}
+        />
+        <ToolbarSpacer />
+        <Button
+          size="sm"
+          variant="primary"
+          icon={<Plus size={16} />}
+          disabled={!canAdmin}
+          title={denied}
+          onClick={() => setCreating(true)}
+        >
+          {t('users.createGroup')}
+        </Button>
+      </Toolbar>
+      <SplitPane
+        direction="horizontal"
+        primary="second"
+        id="sysadmin-groups-details"
+        defaultSize={320}
+        minSize={260}
+        maxSize={520}
+        minOtherSize={360}
+        className="min-h-0 flex-1"
+        firstClassName="flex flex-col"
+        secondClassName="flex flex-col"
+      >
         <DataTable
           className="min-h-0 flex-1"
           label={t('users.tab.groups')}
@@ -781,86 +1090,104 @@ function GroupsTab({ ov, act }: { ov: UsersOverview; act: Act }) {
           rows={rows}
           columns={columns}
           getRowId={(g) => g.name}
+          filterText={filter}
           selected={selected ? [selected] : []}
           onSelectionChange={(s) => setSelected(s[0] ?? null)}
           typeahead={(g) => g.name}
-          empty={<p className="p-4 text-sm text-muted-foreground">{t('sa.nothing')}</p>}
+          empty={<EmptyState icon={<Users />} title={t('sa.nothing')} />}
         />
-      </div>
-      {group && (
-        <aside className="flex w-80 shrink-0 flex-col gap-3 overflow-auto border-l border-border p-4">
-          <div className="flex items-center gap-2">
-            <h3 className="min-w-0 flex-1 truncate font-semibold">{group.name}</h3>
-            <IconButton
-              label={t('sa.close')}
-              icon={<X size={16} />}
-              onClick={() => setSelected(null)}
-            />
-          </div>
-          <dl className="flex flex-col gap-1">
-            <Detail k="GID">{group.gid}</Detail>
-            <Detail k={t('users.col.primaryOf')}>{group.primaryOf.join(', ') || '—'}</Detail>
-          </dl>
-          <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            {t('users.col.members')}
-          </h4>
-          <ul className="flex flex-col gap-1">
-            {group.members.map((m) => (
-              <li key={m} className="flex items-center gap-2 text-sm">
-                <span className="flex-1">{m}</span>
-                <IconButton
-                  label={t('users.removeMember', { user: m })}
-                  icon={<X size={16} />}
-                  onClick={() =>
-                    void act(
-                      { op: 'groupMember', user: m, group: group.name, add: false },
-                      t('users.memberRemoved'),
-                    )
-                  }
-                />
-              </li>
-            ))}
-            {group.members.length === 0 && <li className="text-sm text-muted-foreground">—</li>}
-          </ul>
-          <div className="flex items-end gap-2">
-            <Choice
-              label={t('users.addMember')}
-              value={member}
-              onChange={setMember}
-              placeholder={t('users.addMember')}
-              options={ov.users
-                .filter((u) => !group.members.includes(u.name))
-                .map((u) => ({ value: u.name, label: u.name }))}
-            />
-            <Button
-              size="lg"
-              disabled={!member}
-              onClick={() =>
-                void act(
-                  { op: 'groupMember', user: member, group: group.name, add: true },
-                  t('users.memberAdded'),
-                ).then(() => setMember(''))
-              }
-            >
-              {t('users.add')}
-            </Button>
-          </div>
-          <Button
-            size="sm"
-            variant="danger"
-            icon={<Trash2 size={16} />}
-            onClick={() =>
-              void act({ op: 'groupDelete', name: group.name }, t('users.groupDeleted')).then(
-                (ok) => {
-                  if (ok) setSelected(null);
-                },
-              )
-            }
+        {group ? (
+          <aside
+            aria-label={group.name}
+            className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3"
           >
-            {t('users.deleteGroup')}
-          </Button>
-        </aside>
-      )}
+            <div className="flex items-center gap-2">
+              <h3 className="min-w-0 flex-1 truncate text-heading">{group.name}</h3>
+              <KindBadge system={group.system} />
+              <IconButton label={t('sa.close')} icon={<X />} onClick={() => setSelected(null)} />
+            </div>
+            <dl className="flex flex-col gap-1">
+              <Detail k="GID">{group.gid}</Detail>
+              <Detail k={t('users.col.primaryOf')}>{group.primaryOf.join(', ') || '—'}</Detail>
+            </dl>
+            {ADMIN_GROUPS.includes(group.name) && (
+              <Notice>{t('ui3.security.groups.adminNote', { group: group.name })}</Notice>
+            )}
+            <h4 className="text-label text-muted-foreground">
+              {t('users.col.members')} ({group.members.length})
+            </h4>
+            <ul className="flex flex-col gap-1">
+              {group.members.map((m) => (
+                <li key={m} className="flex h-(--h-md) items-center gap-2 text-body">
+                  <span className="min-w-0 flex-1 truncate">{m}</span>
+                  <IconButton
+                    label={t('users.removeMember', { user: m })}
+                    icon={<X />}
+                    disabled={!canAdmin}
+                    onClick={() =>
+                      void act(
+                        { op: 'groupMember', user: m, group: group.name, add: false },
+                        t('users.memberRemoved'),
+                      )
+                    }
+                  />
+                </li>
+              ))}
+              {group.members.length === 0 && (
+                <li className="text-body text-subtle-foreground">—</li>
+              )}
+            </ul>
+            <div className="flex items-end gap-2">
+              <Choice
+                label={t('users.addMember')}
+                value={member}
+                onChange={setMember}
+                placeholder={t('users.addMember')}
+                disabled={!canAdmin}
+                options={ov.users
+                  .filter((u) => !group.members.includes(u.name))
+                  .map((u) => ({ value: u.name, label: u.name }))}
+              />
+              <Button
+                disabled={!member || !canAdmin}
+                title={denied}
+                onClick={() =>
+                  void act(
+                    { op: 'groupMember', user: member, group: group.name, add: true },
+                    t('users.memberAdded'),
+                  ).then(() => setMember(''))
+                }
+              >
+                {t('users.add')}
+              </Button>
+            </div>
+            <div>
+              <Button
+                size="sm"
+                variant="danger"
+                icon={<Trash2 size={16} />}
+                disabled={!canAdmin}
+                title={denied}
+                onClick={() =>
+                  void act({ op: 'groupDelete', name: group.name }, t('users.groupDeleted')).then(
+                    (ok) => {
+                      if (ok) setSelected(null);
+                    },
+                  )
+                }
+              >
+                {t('users.deleteGroup')}
+              </Button>
+            </div>
+          </aside>
+        ) : (
+          <EmptyState
+            icon={<Users />}
+            title={t('ui3.security.groups.pickTitle')}
+            description={t('ui3.security.groups.pickHint')}
+          />
+        )}
+      </SplitPane>
       {creating && <GroupDialog onClose={() => setCreating(false)} act={act} />}
     </div>
   );
@@ -911,7 +1238,7 @@ function GroupDialog({ onClose, act }: { onClose: () => void; act: Act }) {
             />
           )}
         </Field>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex items-center gap-2 text-body">
           <Checkbox checked={system} onCheckedChange={(v) => setSystem(v === true)} />
           {t('users.systemGroup')}
         </label>
@@ -929,56 +1256,122 @@ function SessionsTab({ ov }: { ov: UsersOverview }) {
         id: 'user',
         header: t('users.col.user'),
         width: 140,
+        maxWidth: 240,
+        pinned: true,
         cell: (s) => s.user,
         sortValue: (s) => s.user,
       },
-      { id: 'tty', header: 'TTY', width: 100, cell: (s) => s.tty },
+      {
+        id: 'tty',
+        header: 'TTY',
+        width: 100,
+        className: 'font-mono text-mono',
+        cell: (s) => s.tty,
+        sortValue: (s) => s.tty,
+      },
       {
         id: 'from',
         header: t('users.col.from'),
         width: 200,
         grow: true,
+        maxWidth: 360,
+        className: 'font-mono text-mono',
+        selectable: true,
         cell: (s) => s.from ?? '—',
+        sortValue: (s) => s.from ?? '',
       },
-      { id: 'since', header: t('users.col.since'), width: 180, cell: (s) => s.since },
+      {
+        id: 'since',
+        header: t('users.col.since'),
+        width: 180,
+        cell: (s) => s.since,
+        sortValue: (s) => s.since,
+      },
     ],
     [],
   );
   const last = useMemo<DataTableColumn<LastLogin>[]>(
     () => [
-      { id: 'user', header: t('users.col.user'), width: 140, cell: (s) => s.user },
-      { id: 'tty', header: 'TTY', width: 100, cell: (s) => s.tty },
-      { id: 'from', header: t('users.col.from'), width: 200, cell: (s) => s.from ?? '—' },
-      { id: 'when', header: t('users.col.when'), width: 300, grow: true, cell: (s) => s.when },
+      {
+        id: 'user',
+        header: t('users.col.user'),
+        width: 140,
+        maxWidth: 240,
+        pinned: true,
+        cell: (s) => s.user,
+        sortValue: (s) => s.user,
+      },
+      {
+        id: 'tty',
+        header: 'TTY',
+        width: 100,
+        className: 'font-mono text-mono',
+        cell: (s) => s.tty,
+        sortValue: (s) => s.tty,
+      },
+      {
+        id: 'from',
+        header: t('users.col.from'),
+        width: 200,
+        maxWidth: 360,
+        grow: 0.5,
+        className: 'font-mono text-mono',
+        selectable: true,
+        cell: (s) => s.from ?? '—',
+        sortValue: (s) => s.from ?? '',
+      },
+      {
+        id: 'when',
+        header: t('users.col.when'),
+        width: 300,
+        grow: 1,
+        maxWidth: 480,
+        className: 'font-mono text-mono',
+        cell: (s) => s.when,
+      },
+      {
+        id: 'active',
+        header: t('users.col.state'),
+        width: 140,
+        cell: (s) =>
+          s.active ? (
+            <StatusIndicator status="ok" label={t('ui3.security.sessions.active')} />
+          ) : (
+            <StatusIndicator status="stopped" label={t('ui3.security.sessions.ended')} />
+          ),
+        sortValue: (s) => (s.active ? 0 : 1),
+      },
     ],
     [],
   );
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 p-4">
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        {t('users.activeSessions')}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <h3 className="flex h-(--h-md) shrink-0 items-center px-(--pad-x) text-label text-muted-foreground">
+        {t('users.activeSessions')} ({ov.sessions.length})
       </h3>
       <DataTable
-        className="max-h-64 min-h-24"
+        className="max-h-64 min-h-24 shrink-0"
         label={t('users.activeSessions')}
+        tableId="sysadmin-sessions"
         rows={ov.sessions}
         columns={now}
         getRowId={(s) => `${s.user}|${s.tty}|${s.since}`}
-        empty={<p className="p-2 text-sm text-muted-foreground">{t('users.noSessions')}</p>}
+        empty={<EmptyState fill={false} title={t('users.noSessions')} />}
       />
-      <h3 className="pt-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+      <h3 className="flex h-(--h-md) shrink-0 items-center border-t border-border px-(--pad-x) text-label text-muted-foreground">
         {t('users.lastLogins')}
       </h3>
       {!ov.lastAvailable ? (
-        <Notice>{t('users.noLast')}</Notice>
+        <Notice className="mx-(--pad-x)">{t('users.noLast')}</Notice>
       ) : (
         <DataTable
           className="min-h-0 flex-1"
           label={t('users.lastLogins')}
+          tableId="sysadmin-last-logins"
           rows={ov.lastLogins}
           columns={last}
           getRowId={(s) => `${s.user}|${s.tty}|${s.when}`}
-          empty={<p className="p-2 text-sm text-muted-foreground">{t('users.noLogins')}</p>}
+          empty={<EmptyState fill={false} title={t('users.noLogins')} />}
         />
       )}
     </div>
