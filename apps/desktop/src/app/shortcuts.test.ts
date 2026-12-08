@@ -219,10 +219,10 @@ describe('appShortcut', () => {
     expect(cmd('KeyS', { altKey: true })).toEqual({ type: 'saveWorkspace' });
     expect(cmd('Digit2', { altKey: true })).toEqual({ type: 'nav', view: 'servers' });
     expect(cmd('Digit4', { altKey: true })).toEqual({ type: 'nav', view: 'history' });
-    // ⌥⌘I: the inspector (as in Apple's apps). The sidebar is always shown
-    // (ADR-0020): ⌃⌘S does nothing of ours.
+    // The sidebar is always shown and the inspector follows the selection
+    // (ADR-0035): neither ⌃⌘S nor ⌥⌘I does anything of ours.
     expect(cmd('KeyS', { ctrlKey: true })).toBeNull();
-    expect(cmd('KeyI', { altKey: true })).toEqual({ type: 'toggleInspector' });
+    expect(cmd('KeyI', { altKey: true })).toBeNull();
     expect(cmd('Comma')).toEqual({ type: 'settings' });
     expect(cmd('Equal')).toEqual({ type: 'fontZoom', delta: 1 });
     expect(cmd('Minus')).toEqual({ type: 'fontZoom', delta: -1 });
@@ -271,22 +271,14 @@ describe('appShortcut', () => {
     }
   });
 
-  it('leaves the inspector and the sidebar toggle unbound on Windows/Linux (ADR-0021)', () => {
-    // The sidebar collapses again (ТЗ §3), with no default chord: Ctrl+B stays the terminal's.
-    expect(actionById('toggleSidebar')?.action).toEqual({ type: 'toggleSidebar' });
-    expect(chordFor('toggleSidebar')).toBeNull();
+  it('has no sidebar or inspector toggle: the sidebar always shows, the inspector follows the selection (ADR-0035)', () => {
+    expect(actionById('toggleSidebar')).toBeUndefined();
+    expect(actionById('toggleInspector')).toBeUndefined();
     for (const os of ['windows', 'linux'] as const) {
       setOsForTesting(os);
-      expect(chordFor('toggleInspector'), os).toBeNull();
       expect(key('KeyB')).toEqual({ type: 'broadcast' });
-      // A chord of the user's own works.
-      setCustomBindings({ toggleInspector: 'Ctrl+Alt+I', toggleSidebar: 'Ctrl+Alt+B' });
-      expect(key('KeyI', { shiftKey: false, altKey: true })).toEqual({ type: 'toggleInspector' });
-      expect(key('KeyB', { shiftKey: false, altKey: true })).toEqual({ type: 'toggleSidebar' });
-      setCustomBindings({});
     }
     setOsForTesting('macos');
-    expect(chordLabel('toggleInspector')).toBe('⌥⌘I');
   });
 
   it('matches the ADR-0020 hotkey table on every OS', () => {

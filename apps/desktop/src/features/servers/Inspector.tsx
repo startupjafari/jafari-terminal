@@ -66,7 +66,7 @@ export function Inspector({
   return (
     <aside
       aria-label="Инспектор"
-      className="relative flex shrink-0 flex-col border-l border-border bg-sidebar"
+      className="relative flex shrink-0 flex-col rounded-xl bg-card ring-1 ring-border"
       style={{ width }}
     >
       <Splitter
@@ -78,10 +78,9 @@ export function Inspector({
         grow={-1}
         onChange={setWidth}
         onCommit={(w) => writeWidth(WIDTH_KEY, w)}
-        className="-left-1"
+        className="-left-(--panel-gap)"
       />
-      {/* 16 px like the table beside it: both start on the same line. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-(--content-pad)">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-(--panel-inset)">
         {selected.length > 1 ? (
           <Many list={selected} />
         ) : current ? (

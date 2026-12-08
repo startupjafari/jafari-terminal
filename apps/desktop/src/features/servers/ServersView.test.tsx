@@ -85,7 +85,6 @@ describe('ServersView', () => {
       serversScope: ALL_SERVERS,
       serverSelection: [],
       focusedServer: null,
-      inspector: true,
     });
   });
   afterEach(() => {
@@ -120,11 +119,11 @@ describe('ServersView', () => {
   it('shows the focused server in the inspector, with its commands', async () => {
     useSessions.setState({ sessions: { s1: sshSession('s1', 'db', 'connected') } });
     const { rowOf } = renderView();
-    const inspector = screen.getByRole('complementary', { name: 'Инспектор' });
-    expect(inspector).toHaveTextContent('Выберите сервер');
+    expect(screen.queryByRole('complementary', { name: 'Инспектор' })).toBeNull();
 
     fireEvent.mouseDown(rowOf('db'));
     fireEvent.click(rowOf('db'));
+    const inspector = screen.getByRole('complementary', { name: 'Инспектор' });
     expect(useUi.getState()).toMatchObject({ serverSelection: ['db'], focusedServer: 'db' });
     expect(within(inspector).getByRole('heading', { name: 'db' })).toBeInTheDocument();
     expect(inspector).toHaveTextContent('deploy@db.example.com:2222');
@@ -211,13 +210,13 @@ describe('ServersView', () => {
     expect(JSON.parse(data.get('application/x-jafari-terminal-servers') ?? '[]')).toEqual(['db']);
   });
 
-  it('hides, shows and resizes the inspector', async () => {
-    renderView();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Скрыть инспектор' }));
+  it('shows the inspector only while a server is selected, and resizes it', async () => {
+    const { rowOf } = renderView();
     expect(screen.queryByRole('complementary', { name: 'Инспектор' })).toBeNull();
-    expect(useUi.getState().inspector).toBe(false);
-    await user.click(screen.getByRole('button', { name: 'Показать инспектор' }));
+    expect(screen.queryByRole('button', { name: /инспектор/i })).toBeNull();
+    fireEvent.mouseDown(rowOf('db'));
+    fireEvent.click(rowOf('db'));
+    expect(screen.getByRole('complementary', { name: 'Инспектор' })).toBeInTheDocument();
     const edge = screen.getByRole('separator', { name: 'Ширина инспектора' });
     expect(edge).toHaveAttribute('aria-valuenow', '300');
     fireEvent.keyDown(edge, { key: 'ArrowLeft' });

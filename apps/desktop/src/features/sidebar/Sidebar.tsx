@@ -7,7 +7,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { PanelLeftClose, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import type { TunnelState } from '@jafari-terminal/shared-types';
 
 import { runAction } from '../../app/actions';
@@ -16,7 +16,6 @@ import { ariaChord, formatChord, isMac } from '../../app/platform';
 import { actionById, chordFor, useBindings } from '../../app/shortcuts';
 import { MainMenu } from '../../components/MainMenu';
 import { describeError } from '../../ipc/errors';
-import { useSidebar } from '../../layouts/sidebarStore';
 import { dragRegion } from '../../layouts/windowChrome';
 import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
@@ -476,15 +475,6 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
           >
             Jafari Terminal
           </span>
-          <button
-            type="button"
-            aria-label={t('sidebar.collapse')}
-            title={t('sidebar.collapse')}
-            onClick={() => useSidebar.getState().toggle()}
-            className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <PanelLeftClose className="size-(--icon)" />
-          </button>
           {/* Windows/Linux have no menu bar: «≡» opens the same menus. */}
           {!isMac && <MainMenu className="size-7 rounded-md" />}
         </div>

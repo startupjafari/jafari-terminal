@@ -50,10 +50,6 @@ interface UiState {
   /** The 4 px debug grid over the window (Ctrl+Shift+G). */
   debugGrid: boolean;
   toggleDebugGrid: () => void;
-  /** The servers view's inspector pane (kept between runs). */
-  inspector: boolean;
-  /** Hide/show the inspector; from another view, show the servers with it. */
-  toggleInspector: () => void;
   /** Bumped to ask the tab bar to start renaming the active tab. */
   renameRequest: number;
   requestRename: () => void;
@@ -80,26 +76,8 @@ interface UiState {
 
 export type CreateKind = 'server' | 'tunnel' | 'snippet' | 'group';
 
-const INSPECTOR_KEY = 'jafari-terminal.inspector';
 
-function readFlag(key: string, fallback: boolean): boolean {
-  try {
-    const v = localStorage.getItem(key);
-    return v === null ? fallback : v === '1';
-  } catch {
-    return fallback;
-  }
-}
-
-function writeFlag(key: string, value: boolean) {
-  try {
-    localStorage.setItem(key, value ? '1' : '0');
-  } catch {
-    // Storage unavailable: the choice lasts for this run only.
-  }
-}
-
-export const useUi = create<UiState>((set, get) => ({
+export const useUi = create<UiState>((set) => ({
   view: 'home',
   setView: (view) => set({ view: view === 'connections' ? 'servers' : view }),
   serversScope: ALL_SERVERS,
@@ -113,13 +91,6 @@ export const useUi = create<UiState>((set, get) => ({
   requestFilter: () => set((s) => ({ filterRequest: s.filterRequest + 1 })),
   debugGrid: false,
   toggleDebugGrid: () => set((s) => ({ debugGrid: !s.debugGrid })),
-  inspector: readFlag(INSPECTOR_KEY, true),
-  toggleInspector: () => {
-    const s = get();
-    const inspector = s.view === 'servers' ? !s.inspector : true;
-    writeFlag(INSPECTOR_KEY, inspector);
-    set({ inspector, view: 'servers' });
-  },
   renameRequest: 0,
   requestRename: () => set((s) => ({ renameRequest: s.renameRequest + 1 })),
   saveWorkspaceRequest: 0,

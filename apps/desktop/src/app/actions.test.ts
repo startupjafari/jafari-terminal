@@ -166,15 +166,6 @@ describe('actions', () => {
     expect(useUi.getState().view).toBe('servers');
   });
 
-  it('toggles the inspector; from another view it shows the servers with it', async () => {
-    useUi.setState({ view: 'servers', inspector: true });
-    await runAction({ type: 'toggleInspector' });
-    expect(useUi.getState().inspector).toBe(false);
-    useUi.setState({ view: 'terminals' });
-    await runAction({ type: 'toggleInspector' });
-    expect(useUi.getState()).toMatchObject({ view: 'servers', inspector: true });
-  });
-
   it('asks for the server, tunnel and group dialogs without leaving the view', async () => {
     useUi.setState({ view: 'terminals', pendingCreate: null });
     await runAction({ type: 'create', what: 'server' });

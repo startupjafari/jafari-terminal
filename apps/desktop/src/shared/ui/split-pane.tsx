@@ -64,6 +64,11 @@ export interface SplitPaneProps {
   /** Called with the committed size (drag end, key, reset). */
   onSizeChange?: (size: number) => void;
   className?: string;
+  /**
+   * Panels mode (ADR-0035 §8): the divider is a `--panel-gap` gutter between two
+   * `Panel` cards instead of a 1 px line; a thin grip shows on hover and focus.
+   */
+  gap?: boolean;
   firstClassName?: string;
   secondClassName?: string;
 }
@@ -87,6 +92,7 @@ export function SplitPane({
   label = t('ui.split.resize'),
   onSizeChange,
   className,
+  gap = false,
   firstClassName,
   secondClassName,
 }: SplitPaneProps) {
@@ -196,12 +202,24 @@ export function SplitPane({
         onDoubleClick={reset}
         onKeyDown={onKeyDown}
         className={cn(
-          // A 1 px line with an 8 px grip (::after) centred on it.
-          'relative z-10 shrink-0 bg-border outline-none hover:bg-primary/60 focus-visible:bg-primary',
-          "after:absolute after:content-['']",
-          horizontal
-            ? 'w-px cursor-col-resize after:inset-y-0 after:-inset-x-1 focus-visible:w-0.5'
-            : 'h-px cursor-row-resize after:inset-x-0 after:-inset-y-1 focus-visible:h-0.5',
+          gap
+            ? // A transparent gutter between two cards; a 2 px grip in its middle on hover/focus.
+              cn(
+                'relative z-10 shrink-0 outline-none',
+                "after:absolute after:rounded-full after:bg-transparent after:transition-colors after:content-['']",
+                'hover:after:bg-primary/60 focus-visible:after:bg-primary',
+                horizontal
+                  ? 'w-(--panel-gap) cursor-col-resize after:inset-y-2 after:left-1/2 after:w-0.5 after:-translate-x-1/2'
+                  : 'h-(--panel-gap) cursor-row-resize after:inset-x-2 after:top-1/2 after:h-0.5 after:-translate-y-1/2',
+              )
+            : cn(
+                // A 1 px line with an 8 px grip (::after) centred on it.
+                'relative z-10 shrink-0 bg-border outline-none hover:bg-primary/60 focus-visible:bg-primary',
+                "after:absolute after:content-['']",
+                horizontal
+                  ? 'w-px cursor-col-resize after:inset-y-0 after:-inset-x-1 focus-visible:w-0.5'
+                  : 'h-px cursor-row-resize after:inset-x-0 after:-inset-y-1 focus-visible:h-0.5',
+              ),
         )}
       />
       <div

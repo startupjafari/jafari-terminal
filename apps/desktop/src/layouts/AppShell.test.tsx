@@ -78,20 +78,12 @@ describe('AppShell', () => {
     expect(localStorage.getItem('jafari-terminal.sidebar.width')).toBe('240');
   });
 
-  it('collapses to a rail and back, remembered (ТЗ §3)', () => {
+  it('has no way to hide the sidebar; an old «collapsed» flag is ignored (ADR-0035)', () => {
+    localStorage.setItem('jafari-terminal.sidebar.collapsed', '1');
     shell();
-    fireEvent.click(screen.getByRole('button', { name: 'Свернуть боковую панель' }));
-    const rail = screen.getByRole('complementary', { name: 'Боковая панель' });
-    expect(rail).toHaveAttribute('data-collapsed');
-    expect(within(rail).queryByRole('tree')).toBeNull();
-    expect(localStorage.getItem('jafari-terminal.sidebar.collapsed')).toBe('1');
-    // The content keeps going.
-    expect(screen.getByRole('main')).toHaveTextContent('Содержимое');
-    fireEvent.click(within(rail).getByRole('button', { name: 'Показать боковую панель' }));
-    expect(
-      within(screen.getByRole('complementary', { name: 'Боковая панель' })).getByRole('tree'),
-    ).toBeInTheDocument();
-    expect(localStorage.getItem('jafari-terminal.sidebar.collapsed')).toBe('0');
+    const sidebar = screen.getByRole('complementary', { name: 'Боковая панель' });
+    expect(within(sidebar).getByRole('tree')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /боковую панель/ })).toBeNull();
   });
 
   it('a stored width outside the range comes back inside it', () => {
@@ -145,12 +137,8 @@ describe('AppShell with the integrated title bar (ADR-0019)', () => {
     expect(header.firstElementChild).toBe(corner);
     expect(corner.style.width).toBe('68px');
     expect(header).toHaveAttribute('data-tauri-drag-region', 'true');
-    // macOS keeps its menus in the menu bar: no «≡», only the collapse button.
-    expect(
-      within(header)
-        .getAllByRole('button')
-        .map((b) => b.getAttribute('aria-label')),
-    ).toEqual(['Свернуть боковую панель']);
+    // macOS keeps its menus in the menu bar: no «≡»; the sidebar never hides.
+    expect(within(header).queryAllByRole('button')).toEqual([]);
     const bar = slot(container, 'title-bar')!;
     expect(bar.parentElement).toBe(slot(container, 'main-column'));
     expect(bar.style.height).toBe('var(--h-header)');

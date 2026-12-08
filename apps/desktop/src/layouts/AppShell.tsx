@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { PanelLeftOpen } from 'lucide-react';
 
 import { applyDensity, applyScale } from '../app/appearance';
 import { OS } from '../app/platform';
@@ -9,14 +8,10 @@ import { TabBar } from '../features/workspace/TabBar';
 import { TooltipProvider } from '../shared/ui/tooltip';
 import { useSettings } from '../stores/settings';
 import { useUi } from '../stores/ui';
-import { t } from '../shared/i18n';
-import { cn } from '../shared/lib/utils';
-import { useSidebar } from './sidebarStore';
 import { StatusBar } from './StatusBar';
 import { titleMenuHandler, TitleBar, WindowCorner } from './TitleBar';
 import {
   cornerButtonsWidth,
-  dragRegion,
   startWindowChrome,
   titleBarPlan,
   useIntegratedChrome,
@@ -75,7 +70,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const integrated = useIntegratedChrome();
   const controls = useWindowChrome((s) => s.controls);
   const frame = useWindowFrame(integrated);
-  const collapsed = useSidebar((s) => s.collapsed);
   useEffect(() => startWindowChrome(), []);
 
   // Until the settings arrive <html> keeps the density of the last run (main.tsx).
@@ -116,10 +110,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <TooltipProvider delayDuration={300}>
       <div data-slot="window" className="flex h-full min-h-0 overflow-hidden bg-background">
-        {collapsed ? (
-          <SidebarRail corner={chrome?.corner} drag={plan.drag} />
-        ) : (
-          <aside
+        <aside
             aria-label="Боковая панель"
             data-slot="sidebar"
             className="relative flex min-h-0 shrink-0 flex-col border-r border-border bg-sidebar"
@@ -138,7 +129,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               className="-right-1"
             />
           </aside>
-        )}
         <div data-slot="main-column" className="flex min-h-0 min-w-0 flex-1 flex-col">
           {plan.shown ? (
             <TitleBar os={OS} plan={plan} frame={frame}>
@@ -170,37 +160,3 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-/**
- * The collapsed sidebar: a rail as wide as the window's corner buttons need
- * (macOS traffic lights, left-side Linux buttons), with the way back.
- */
-function SidebarRail({ corner, drag }: { corner: ReactNode; drag: boolean }) {
-  const toggle = useSidebar((s) => s.toggle);
-  return (
-    <aside
-      aria-label="Боковая панель"
-      data-collapsed=""
-      className="flex shrink-0 flex-col border-r border-border bg-sidebar"
-    >
-      {/* The same band as the sidebar header and the tab row: their lines meet. */}
-      <div
-        className="flex h-(--h-header) shrink-0 items-center gap-1 border-b border-border pr-1"
-        {...dragRegion(drag)}
-      >
-        {corner}
-        <button
-          type="button"
-          aria-label={t('sidebar.expand')}
-          title={t('sidebar.expand')}
-          onClick={toggle}
-          className={cn(
-            'grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
-            !corner && 'ml-1',
-          )}
-        >
-          <PanelLeftOpen size={16} />
-        </button>
-      </div>
-    </aside>
-  );
-}

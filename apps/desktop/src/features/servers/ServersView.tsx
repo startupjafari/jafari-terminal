@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FileInput, PanelRight, Plus, SearchX, Server, Star } from 'lucide-react';
+import { FileInput, Plus, SearchX, Server, Star } from 'lucide-react';
 import type { ConnectionGroup, SessionState, SshProfile } from '@jafari-terminal/shared-types';
 
 import type { CtxItem } from '../../app/contextMenu';
-import { chordLabel, useBindings } from '../../app/shortcuts';
-import { Button, IconButton } from '../../components/Button';
+import { useBindings } from '../../app/shortcuts';
+import { Button } from '../../components/Button';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import { GroupIcon } from '../../components/GroupIcon';
 import { PageHeader } from '../../components/PageHeader';
@@ -142,7 +142,6 @@ export function ServersView() {
   const scope = useUi((s) => s.serversScope);
   const selection = useUi((s) => s.serverSelection);
   const focused = useUi((s) => s.focusedServer);
-  const inspector = useUi((s) => s.inspector);
   const states = useServerSessionStates();
   const [filter, setFilter] = useState('');
   const [importing, setImporting] = useState(false);
@@ -162,7 +161,6 @@ export function ServersView() {
   const title = scopeTitle(scope, groups);
   const groupId = scope.type === 'group' ? scope.id : null;
   const selectedRows = (ids: readonly string[]) => profiles.filter((p) => ids.includes(p.id));
-  const inspectorChord = chordLabel('toggleInspector');
 
   const spaceMenu = (): CtxItem[] => [
     { label: 'Добавить сервер…', action: () => editProfile('new', groupId) },
@@ -198,19 +196,11 @@ export function ServersView() {
             >
               Сервер
             </Button>
-            <IconButton
-              size="md"
-              label={inspector ? 'Скрыть инспектор' : 'Показать инспектор'}
-              title={`${inspector ? 'Скрыть инспектор' : 'Показать инспектор'}${inspectorChord ? ` (${inspectorChord})` : ''}`}
-              aria-pressed={inspector}
-              icon={<PanelRight className="size-(--icon)" />}
-              onClick={() => useUi.getState().toggleInspector()}
-            />
           </>
         }
       />
-      <div className="flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col p-(--content-pad)">
+      <div className="flex min-h-0 flex-1 gap-(--panel-gap) p-(--panel-inset)">
+        <div className="flex min-w-0 flex-1 flex-col">
           {!loaded ? (
             <LoadingState variant="rows" />
           ) : profiles.length === 0 ? (
@@ -303,7 +293,10 @@ export function ServersView() {
             </div>
           )}
         </div>
-        {inspector && <Inspector selected={selectedRows(selection)} focused={focused} />}
+        {/* The inspector is there while something is selected, and only then. */}
+        {selection.length > 0 && (
+          <Inspector selected={selectedRows(selection)} focused={focused} />
+        )}
       </div>
     </>
   );
