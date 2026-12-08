@@ -7,7 +7,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { PanelLeftClose, Search, Settings } from 'lucide-react';
+import { PanelLeftClose, Search } from 'lucide-react';
 import type { TunnelState } from '@jafari-terminal/shared-types';
 
 import { runAction } from '../../app/actions';
@@ -15,7 +15,6 @@ import type { CtxItem } from '../../app/contextMenu';
 import { ariaChord, formatChord, isMac } from '../../app/platform';
 import { actionById, chordFor, useBindings } from '../../app/shortcuts';
 import { MainMenu } from '../../components/MainMenu';
-import { api } from '../../ipc/api';
 import { describeError } from '../../ipc/errors';
 import { useSidebar } from '../../layouts/sidebarStore';
 import { dragRegion } from '../../layouts/windowChrome';
@@ -46,6 +45,7 @@ import { editGroup, editProfile, editTunnel } from '../connections/editors';
 import { recentConnections, useHistory } from '../connections/history';
 import { clearHistory } from '../connections/HistoryPanel';
 import { serversIn } from '../servers/scope';
+import { SidebarFooter } from './SidebarFooter';
 import { SidebarTree, type RowAdd, type SelectHow } from './SidebarTree';
 import { buildTree, groupKey, rowProfile, sectionKey, type SidebarRow } from './tree';
 
@@ -65,31 +65,6 @@ function run(id: string) {
 function chordText(id: string): string | null {
   const c = chordFor(id);
   return c ? formatChord(c) : null;
-}
-
-/** The app's version, asked once per run (the footer shows it). */
-let knownVersion: string | null = null;
-
-function useAppVersion(): string | null {
-  const [version, setVersion] = useState(knownVersion);
-  useEffect(() => {
-    if (knownVersion) return;
-    let live = true;
-    api.appInfo().then(
-      (info) => {
-        if (typeof info?.version !== 'string') return;
-        knownVersion = info.version;
-        if (live) setVersion(info.version);
-      },
-      () => {
-        // No version line then; About has the details.
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
-  return version;
 }
 
 function readClosed(): Set<string> {
@@ -188,8 +163,9 @@ export interface SidebarChrome {
  * name and the «≡» menu on Windows/Linux (macOS keeps the menus in its menu
  * bar); with the integrated title bar it starts with the window's corner and
  * drags the window. Then a filter for servers and tunnels (Ctrl+K / ⌘K focuses
- * it), the tree, and a footer (`--h-sm`, in line with the status bar):
- * Настройки and the version. A click opens what a row stands for (a group
+ * it), the tree (the only part that scrolls) and the footer pinned at the
+ * bottom (`SidebarFooter`: Настройки and the version, `--h-status`, in line
+ * with the connection's status bar). A click opens what a row stands for (a group
  * lists its servers, Туннели the tunnels…); a server is only selected — the
  * inspector shows it when the servers view is open — and connects on Enter
  * or a double click. Folders and sections stay open or closed between runs.
@@ -218,7 +194,6 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
   const filterField = useRef<HTMLInputElement>(null);
   // Where Ctrl+K came from: Esc in the filter goes back there.
   const returnTo = useRef<HTMLElement | null>(null);
-  const version = useAppVersion();
   // Integrated title bar (ADR-0019): the header's empty parts drag the window too.
   const drag = dragRegion(chrome?.drag ?? false);
   // The chords in the hints follow the bindings.
@@ -472,7 +447,6 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
   const selected = pick && pick.at === current ? pick.key : null;
 
   const filterChord = chordFor('focusFilter');
-  const settingsChord = chordText('settings');
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -558,25 +532,7 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
           }
         />
       </div>
-      <div
-        data-slot="sidebar-footer"
-        className="flex h-(--h-sm) shrink-0 items-center justify-between gap-2 border-t border-border px-(--pad-x) text-xs text-muted-foreground"
-      >
-        <button
-          type="button"
-          title={settingsChord ? `Настройки (${settingsChord})` : 'Настройки'}
-          onClick={() => run('settings')}
-          className="flex h-full items-center gap-2 rounded-sm transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <Settings className="size-4 shrink-0" aria-hidden />
-          Настройки
-        </button>
-        {version && (
-          <span className="tabular-nums" title={`Версия ${version}`}>
-            v{version}
-          </span>
-        )}
-      </div>
+      <SidebarFooter />
     </div>
   );
 }

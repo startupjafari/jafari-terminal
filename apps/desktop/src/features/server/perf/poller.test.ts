@@ -19,7 +19,7 @@ import { pollerStats, resetPollerStats, startPoller } from './poller';
 
 const settings = (intervals: Record<string, number>): Settings => ({
   ...defaultSettings(),
-  monitoring: { intervals },
+  monitoring: { intervals, thresholds: {} },
 });
 
 beforeEach(() => {
@@ -171,9 +171,10 @@ describe('monitoring intervals', () => {
     const s = settings({ overview: 30 });
     expect(withInterval(s, 'dockerStats', 10)).toEqual({
       intervals: { overview: 30, dockerStats: 10 },
+      thresholds: {},
     });
-    expect(withInterval(s, 'overview', 5)).toEqual({ intervals: {} });
-    expect(withInterval(s, 'overview', null)).toEqual({ intervals: {} });
+    expect(withInterval(s, 'overview', 5)).toEqual({ intervals: {}, thresholds: {} });
+    expect(withInterval(s, 'overview', null)).toEqual({ intervals: {}, thresholds: {} });
   });
 
   it('moves the Overview interval of before out of localStorage once', async () => {
@@ -183,7 +184,9 @@ describe('monitoring intervals', () => {
     const save = vi.fn(async () => {});
     useSettings.setState({ settings: settings({}), save });
     migrateLegacyInterval(useSettings.getState().settings);
-    expect(save).toHaveBeenCalledWith({ monitoring: { intervals: { overview: 10 } } });
+    expect(save).toHaveBeenCalledWith({
+      monitoring: { intervals: { overview: 10 }, thresholds: {} },
+    });
     await vi.waitFor(() => expect(localStorage.getItem(LEGACY_OVERVIEW_KEY)).toBeNull());
     // Only once.
     migrateLegacyInterval(useSettings.getState().settings);

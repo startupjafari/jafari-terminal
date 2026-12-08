@@ -17,13 +17,17 @@ const finite = (n: number | null | undefined): n is number =>
 
 /**
  * The level of a percentage, judged on the value as shown (`pct` rounds):
- * a chip reading «70%» is never green, one reading «90%» never red.
+ * a chip reading «70%» is never green, one reading «90%» never red. The
+ * status bar passes the user's thresholds (`thresholds.ts`); elsewhere 70 / 90.
  */
-export function level(value: number | null | undefined): Level {
+export function level(
+  value: number | null | undefined,
+  { warn, crit }: { warn: number; crit: number } = { warn: WARN_PCT, crit: CRIT_PCT },
+): Level {
   if (!finite(value)) return 'none';
   const shown = Math.round(value);
-  if (shown > CRIT_PCT) return 'crit';
-  if (shown >= WARN_PCT) return 'warn';
+  if (shown > crit) return 'crit';
+  if (shown >= warn) return 'warn';
   return 'ok';
 }
 

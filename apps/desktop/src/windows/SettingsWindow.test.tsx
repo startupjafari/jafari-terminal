@@ -36,7 +36,7 @@ const SETTINGS: Settings = {
   sessionLogging: { autoLog: false, stripAnsi: true, maxFileMib: 10, keepFiles: 5 },
   keybindings: {},
   // ── s7d ──
-  monitoring: { intervals: {} },
+  monitoring: { intervals: {}, thresholds: {} },
   // ── s7b ──
   smartViz: { enabled: true, muted: [] },
   // ── end s7b ──

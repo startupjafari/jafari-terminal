@@ -113,9 +113,15 @@ describe('AppShell', () => {
     const tablist = within(column).getByRole('tablist');
     expect(main.contains(tablist)).toBe(false);
     expect(tablist.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Lines across the window: header ↔ tab row (--h-lg), footer ↔ status bar (--h-sm).
+    // Lines across the window: header ↔ tab row (--h-lg), footer ↔ status bar (--h-status).
     expect(slot(container, 'sidebar-header')!.className).toContain('h-(--h-lg)');
-    expect(slot(container, 'sidebar-footer')!.className).toContain('h-(--h-sm)');
+    const footer = slot(container, 'sidebar-footer')!;
+    expect(footer.className).toContain('h-(--h-status)');
+    // Its own: Настройки and the version at the bottom of the sidebar, no
+    // connection needed — and no status bar without one.
+    expect(sidebar.contains(footer)).toBe(true);
+    expect(within(footer).getByRole('button', { name: 'Настройки' })).toBeInTheDocument();
+    expect(screen.queryByRole('contentinfo', { name: 'Строка состояния' })).toBeNull();
     expect(container.querySelectorAll('[data-tauri-drag-region]')).toHaveLength(0);
   });
 });

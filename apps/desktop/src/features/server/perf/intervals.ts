@@ -150,7 +150,8 @@ export function withInterval(
   const def = monitorDef(id);
   if (secs === null || secs === def.defaultSecs) delete intervals[id];
   else intervals[id] = Math.min(def.maxSecs, Math.max(def.minSecs, Math.round(secs)));
-  return { intervals };
+  // The load thresholds live in the same group: an interval change keeps them.
+  return { intervals, thresholds: settings.monitoring?.thresholds ?? {} };
 }
 
 /** Saves the interval of `id` (null: back to the default). */

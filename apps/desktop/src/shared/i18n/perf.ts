@@ -39,6 +39,17 @@ export const perfRu = {
   'perf.proc.kind': 'Тип',
   'perf.proc.target': 'Куда указывает',
   'perf.net.routes': 'Маршруты',
+  'perf.th.title': 'Пороги нагрузки',
+  'perf.th.subtitle':
+    'Когда показатели в строке состояния становятся жёлтыми и красными. Значение округляется так же, как показано',
+  'perf.th.warn': 'Внимание от, %',
+  'perf.th.crit': 'Критично выше, %',
+  'perf.th.cpu': 'CPU',
+  'perf.th.ram': 'Память (RAM)',
+  'perf.th.disk': 'Диск',
+  'perf.th.load': 'Load 1m',
+  'perf.th.loadHint': 'В процентах от числа CPU: 100% — по одной задаче на ядро.',
+  'perf.th.invalid': 'Нужно 1–99 и 2–100, «внимание» меньше «критично»',
 } as const;
 
 export const perfEn: Record<keyof typeof perfRu, string> = {
@@ -81,4 +92,15 @@ export const perfEn: Record<keyof typeof perfRu, string> = {
   'perf.proc.kind': 'Type',
   'perf.proc.target': 'Points to',
   'perf.net.routes': 'Routes',
+  'perf.th.title': 'Load thresholds',
+  'perf.th.subtitle':
+    'When the status bar metrics turn amber and red. The value is rounded as it is shown',
+  'perf.th.warn': 'Warning from, %',
+  'perf.th.crit': 'Critical above, %',
+  'perf.th.cpu': 'CPU',
+  'perf.th.ram': 'Memory (RAM)',
+  'perf.th.disk': 'Disk',
+  'perf.th.load': 'Load 1m',
+  'perf.th.loadHint': 'As a share of the CPU count: 100% is one task per core.',
+  'perf.th.invalid': 'Use 1–99 and 2–100, warning below critical',
 };

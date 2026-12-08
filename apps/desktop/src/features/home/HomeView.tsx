@@ -45,7 +45,7 @@ export function HomeView() {
 
 /**
  * Four equal cards; 2×2 when the page is narrower than 720 px. The numbers
- * are `useFleetSummary` — the status bar's «N онлайн · N сессий · N туннелей».
+ * are `useFleetSummary` (the status bar counts tunnels from it too).
  */
 function Kpis() {
   const { servers, online, sessions, ssh, local, tunnels, tunnelsTotal } = useFleetSummary();

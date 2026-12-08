@@ -38,13 +38,16 @@ export const SIDEBAR_MAX = 320;
  * The window: two columns. The sidebar (a source list of servers, groups,
  * tunnels and recent connections — features/sidebar) is always shown; its
  * right edge drags between 220 and 320 px (remembered), a double click puts
- * 240 back. The main column has the tab row on top, the content, and the
- * status bar under the content only. The shell also applies the interface
- * density setting (`data-density` on <html>).
+ * 240 back. The main column has the tab row on top, the content, and — only
+ * while the active tab holds a server connection — that connection's status
+ * bar under the content, from the sidebar's edge to the window's; it follows
+ * the sidebar's width. The sidebar's footer (Настройки, version) is its own
+ * and stays whatever the main column shows. The shell also applies the
+ * interface density setting (`data-density` on <html>).
  *
  * Lines across the window: the sidebar header and the tab row are both
  * `--h-lg` with a bottom border, the sidebar footer and the status bar both
- * `--h-sm` with a top border, so their edges meet.
+ * `--h-status` (36 px) with a top border, so their edges meet.
  *
  * With the integrated title bar (ADR-0019, `windowChrome.ts`) the tab row is
  * the window's title row, beside the sidebar; the window's top-left corner —

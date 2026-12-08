@@ -109,6 +109,18 @@ pub struct Settings {
 pub struct MonitoringSettings {
     #[ts(type = "Record<string, number>")]
     pub intervals: std::collections::BTreeMap<String, u32>,
+    /// Load thresholds of the status bar's metrics, percent, by metric id
+    /// (`cpu`, `ram`, `disk`, `load`). Only what the user changed is stored,
+    /// as with `intervals`; a metric without an entry uses the UI's 70 / 90.
+    pub thresholds: std::collections::BTreeMap<String, MetricThreshold>,
+}
+
+/// Where a metric turns amber (`warn`, at or above) and red (`crit`, above), percent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MetricThreshold {
+    pub warn: u8,
+    pub crit: u8,
 }
 
 /// Bounds every stored interval must keep (each monitor has tighter ones in the UI).
@@ -322,6 +334,22 @@ impl Settings {
             return Err(StorageError::invalid(
                 "monitoring.intervals",
                 "monitor ids of letters and digits, 1..=3600 seconds",
+            ));
+        }
+        let th = &self.monitoring.thresholds;
+        if th.len() > 16
+            || th.iter().any(|(k, v)| {
+                k.is_empty()
+                    || k.len() > 32
+                    || !k.chars().all(|c| c.is_ascii_alphanumeric())
+                    || v.warn == 0
+                    || v.warn >= v.crit
+                    || v.crit > 100
+            })
+        {
+            return Err(StorageError::invalid(
+                "monitoring.thresholds",
+                "metric ids of letters and digits, 1 <= warn < crit <= 100",
             ));
         }
         // ── end s7d ──
@@ -809,6 +837,47 @@ mod tests {
         let loaded = s.load_settings().unwrap();
         assert_eq!(loaded.theme, Theme::Light);
         assert!(loaded.monitoring.intervals.is_empty());
+    }
+
+    #[test]
+    fn monitoring_thresholds_round_trip_are_bounded_and_salvaged_alone() {
+        let s = Storage::open_in_memory().unwrap();
+        assert!(s.load_settings().unwrap().monitoring.thresholds.is_empty());
+        let mut v = Settings::default();
+        v.monitoring.intervals.insert("statusBar".into(), 10);
+        v.monitoring
+            .thresholds
+            .insert("cpu".into(), MetricThreshold { warn: 60, crit: 85 });
+        let saved = s.save_settings(&v).unwrap().monitoring;
+        assert_eq!(
+            saved.thresholds["cpu"],
+            MetricThreshold { warn: 60, crit: 85 }
+        );
+        for (k, warn, crit) in [
+            ("cpu", 0, 50),
+            ("cpu", 90, 90),
+            ("cpu", 50, 101),
+            ("a b", 50, 90),
+        ] {
+            let mut bad = v.clone();
+            bad.monitoring
+                .thresholds
+                .insert(k.into(), MetricThreshold { warn, crit });
+            assert!(s.save_settings(&bad).is_err(), "{k:?} = {warn}/{crit}");
+        }
+        // A damaged threshold costs only the thresholds: the intervals stay.
+        s.conn()
+            .execute(
+                "UPDATE settings SET value = ?1 WHERE key = ?2",
+                params![
+                    r#"{"monitoring":{"intervals":{"statusBar":10},"thresholds":{"cpu":{"warn":95,"crit":10}}}}"#,
+                    KEY
+                ],
+            )
+            .unwrap();
+        let loaded = s.load_settings().unwrap().monitoring;
+        assert_eq!(loaded.intervals["statusBar"], 10);
+        assert!(loaded.thresholds.is_empty());
     }
     // ── end s7d ──
 
