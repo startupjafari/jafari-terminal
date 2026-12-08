@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { RotateCcw, TriangleAlert } from 'lucide-react';
+import { Eraser, RotateCcw, TriangleAlert } from 'lucide-react';
 
 import { Button, IconButton } from '../../components/Button';
 import { Choice } from '../../components/Choice';
@@ -13,6 +13,7 @@ import {
   validateChord,
   type ActionDef,
 } from '../../app/shortcuts';
+import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { takeHotkeysReveal, useShortcuts } from '../shortcuts/store';
 import { normSearch, SearchField } from './controls';
@@ -288,18 +289,17 @@ function HotkeyRow({
             ))}
           </span>
         )}
+        {/* Hierarchy (ADR-0035 §8): «Изменить» secondary with text, the rare ones as icons. */}
         <span className="flex items-center gap-1">
-          <Button size="sm" variant="ghost" data-rebind={a.id} onClick={onCapture}>
+          <Button size="sm" data-rebind={a.id} onClick={onCapture}>
             Изменить
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
+          <IconButton
+            label={t('settings.hotkeys.unbind', { action: a.label })}
+            icon={<Eraser size={16} />}
             disabled={chords.length === 0}
             onClick={() => onAssign(null)}
-          >
-            Убрать
-          </Button>
+          />
           <IconButton
             label={`Вернуть по умолчанию: ${a.label}`}
             icon={<RotateCcw size={16} />}

@@ -29,13 +29,13 @@ export function RecentServers({ servers, now }: { servers: SshProfile[]; now: nu
   return (
     <section aria-labelledby="home-recent" className="col-span-12 flex flex-col gap-2">
       <div className="flex min-h-(--h-md) items-center justify-between gap-2">
-        <h2 id="home-recent" className="text-sm font-semibold">
+        <h2 id="home-recent" className="text-heading">
           Недавние
         </h2>
+        {/* Secondary (outline, text): each card below is a panel of its own. */}
         <Button
-          size="md"
-          variant="ghost"
-          className="gap-2 text-muted-foreground"
+          size="sm"
+          variant="outline"
           onClick={() => useUi.getState().openServers(ALL_SERVERS)}
         >
           Все серверы
@@ -43,7 +43,7 @@ export function RecentServers({ servers, now }: { servers: SshProfile[]; now: nu
         </Button>
       </div>
       {/* Rows of equal height (`auto-rows-fr`): every card is the same size. */}
-      <div className="grid auto-rows-fr grid-cols-1 gap-(--gap) @min-[560px]:grid-cols-2 @min-[880px]:grid-cols-3">
+      <div className="grid auto-rows-fr grid-cols-1 gap-(--panel-gap) @min-[560px]:grid-cols-2 @min-[880px]:grid-cols-3">
         {servers.map((p) => (
           <ServerCard
             key={p.id}

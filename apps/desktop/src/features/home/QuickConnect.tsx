@@ -4,6 +4,7 @@ import { FileInput, Plus } from 'lucide-react';
 import { cn } from '../../shared/lib/utils';
 import { Button } from '../../shared/ui/button';
 import { Input } from '../../shared/ui/input';
+import { Panel } from '../../shared/ui/panel';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../shared/ui/tooltip';
 import { useProfiles } from '../../stores/profiles';
 import { connectServer } from '../connections/commands';
@@ -56,77 +57,80 @@ export function QuickConnect() {
   }
 
   return (
-    <form
-      noValidate
-      aria-label="Быстрое подключение"
-      className="col-span-12 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1"
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit();
-      }}
-    >
-      <Input
-        size="md"
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          setError(null);
+    // A form on its own panel (ADR-0035 §8): «Подключить» is the page's one primary action.
+    <Panel padded className="col-span-12">
+      <form
+        noValidate
+        aria-label="Быстрое подключение"
+        className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
         }}
-        placeholder="user@host:port"
-        aria-label="Адрес сервера: user@host:port"
-        aria-invalid={error ? true : undefined}
-        aria-describedby={hintId}
-        autoComplete="off"
-        spellCheck={false}
-        className="px-3 font-mono"
-      />
-      <div className="flex items-center gap-2">
-        <Button type="submit" size="md" className="gap-2">
-          Подключить
-        </Button>
-        <Button
-          type="button"
-          size="md"
-          variant="outline"
-          className="gap-2"
-          onClick={() => editProfile('new')}
-        >
-          <Plus size={16} aria-hidden />
-          Сервер
-        </Button>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              size="md"
-              variant="ghost"
-              icon
-              loading={importing}
-              aria-label="Импорт из ~/.ssh/config"
-              className="text-muted-foreground"
-              onClick={async () => {
-                setImporting(true);
-                await importSshConfig();
-                setImporting(false);
-              }}
-            >
-              <FileInput size={16} aria-hidden />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">Импорт из ~/.ssh/config</TooltipContent>
-        </Tooltip>
-      </div>
-      {/* One line kept for the hint, so nothing moves when it changes. */}
-      <p
-        id={hintId}
-        role={error ? 'alert' : undefined}
-        className={cn(
-          'col-span-2 min-h-4 truncate text-xs',
-          error ? 'text-destructive' : 'text-muted-foreground',
-        )}
       >
-        {hint}
-      </p>
-    </form>
+        <Input
+          size="md"
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setError(null);
+          }}
+          placeholder="user@host:port"
+          aria-label="Адрес сервера: user@host:port"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={hintId}
+          autoComplete="off"
+          spellCheck={false}
+          className="px-3 font-mono"
+        />
+        <div className="flex items-center gap-2">
+          <Button type="submit" size="md" className="gap-2">
+            Подключить
+          </Button>
+          <Button
+            type="button"
+            size="md"
+            variant="outline"
+            className="gap-2"
+            onClick={() => editProfile('new')}
+          >
+            <Plus size={16} aria-hidden />
+            Сервер
+          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                size="md"
+                variant="ghost"
+                icon
+                loading={importing}
+                aria-label="Импорт из ~/.ssh/config"
+                className="text-muted-foreground"
+                onClick={async () => {
+                  setImporting(true);
+                  await importSshConfig();
+                  setImporting(false);
+                }}
+              >
+                <FileInput size={16} aria-hidden />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Импорт из ~/.ssh/config</TooltipContent>
+          </Tooltip>
+        </div>
+        {/* One line kept for the hint, so nothing moves when it changes. */}
+        <p
+          id={hintId}
+          role={error ? 'alert' : undefined}
+          className={cn(
+            'col-span-2 min-h-4 truncate text-xs',
+            error ? 'text-destructive' : 'text-muted-foreground',
+          )}
+        >
+          {hint}
+        </p>
+      </form>
+    </Panel>
   );
 }

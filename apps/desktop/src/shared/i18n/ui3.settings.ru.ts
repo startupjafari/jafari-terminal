@@ -29,4 +29,6 @@ export const ui3SettingsRu = {
   'settings.preview.terminal': 'Предпросмотр',
   'settings.preview.terminalNote':
     'Образец, а не настоящая сессия: шрифт, размер, курсор и палитра терминала в текущей теме',
+  // ── wave C: button hierarchy ──
+  'settings.hotkeys.unbind': 'Убрать сочетание: {action}',
 } as const;

@@ -41,7 +41,11 @@ export function DiagnosticsContent({ benchmarks = import.meta.env.DEV }: { bench
   }, []);
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-5 px-4 py-4">
+    // Each group is a panel (ADR-0035 §8): the panel inset around, the panel gap between.
+    <div
+      data-slot="panel-layout"
+      className="mx-auto flex w-full max-w-3xl flex-col gap-(--panel-gap) p-(--panel-inset)"
+    >
       <Section title="Приложение" subtitle="Сборка, платформа и где лежат данные">
         {info ? (
           <dl className="grid grid-cols-[--spacing(35)_minmax(0,1fr)] gap-x-4 gap-y-2 px-4 py-3 text-body">

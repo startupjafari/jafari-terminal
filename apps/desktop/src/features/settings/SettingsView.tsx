@@ -2,6 +2,7 @@ import { useEffect, useId } from 'react';
 
 import { openAuxWindow } from '../../app/auxWindows';
 import { cn } from '../../shared/lib/utils';
+import { Panel } from '../../shared/ui/panel';
 import { describeError } from '../../ipc/errors';
 import { toast } from '../../stores/toasts';
 import { useUi } from '../../stores/ui';
@@ -60,9 +61,12 @@ export function Segments<T extends string>({
 }
 
 /**
- * A settings group: its title (+ one-line purpose) above, the rows in one
- * card below, divided by hairlines — the same on every OS, in the app's own
- * style (the window is part of Jafari Terminal, not a system panel).
+ * A settings group: a panel (`Panel`, ADR-0035 §8) — its title (+ one-line
+ * purpose, which wraps instead of being cut) in the panel's header, the rows
+ * below, divided by hairlines — the same on every OS, in the app's own style
+ * (the window is part of Jafari Terminal, not a system panel). The header is
+ * drawn here rather than by `Panel`'s `title`: a group's purpose may need two
+ * lines, and the panel's own description is one truncated line.
  */
 export function Section({
   title,
@@ -77,8 +81,12 @@ export function Section({
 }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3">
-      <header className="flex min-h-7 flex-wrap items-end gap-x-3 gap-y-1">
+    // shrink-0: groups stack in a scrolling column and never squeeze each other.
+    <Panel aria-labelledby={id} className="shrink-0">
+      <header
+        data-slot="panel-header"
+        className="flex min-h-(--h-toolbar) flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-2"
+      >
         <div className="min-w-48 flex-1">
           <h2 id={id} className="text-heading text-foreground">
             {title}
@@ -87,13 +95,10 @@ export function Section({
         </div>
         {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
       </header>
-      <div
-        data-group-body
-        className="flex min-w-0 flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
-      >
+      <div data-group-body className="flex min-w-0 flex-col divide-y divide-border">
         {children}
       </div>
-    </section>
+    </Panel>
   );
 }
 

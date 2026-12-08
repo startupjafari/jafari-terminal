@@ -4,6 +4,7 @@ import { Cable, FileInput, Plug, Plus, Server, SquareTerminal } from 'lucide-rea
 import { Button } from '../../shared/ui/button';
 import { Card } from '../../shared/ui/card';
 import { EmptyState } from '../../shared/ui/empty-state';
+import { PanelLayout } from '../../shared/ui/panel';
 import { useGroups } from '../../stores/groups';
 import { useProfiles } from '../../stores/profiles';
 import { editProfile } from '../connections/editors';
@@ -19,7 +20,8 @@ import { RecentServers } from './RecentServers';
  * servers and what needs attention; with no servers yet, how to add them.
  * Card spans follow the page's own width (container queries), not the window's.
  * A working page, not a dashboard (ТЗ §3, §6): small cards, left-aligned
- * numbers in the title size, the same 12/16 px rhythm as the server pages.
+ * numbers in the title size; every block is a card with the panel inset
+ * around and the panel gap between (ADR-0035 §8), as on the server pages.
  */
 export function HomeView() {
   const profiles = useProfiles((s) => s.profiles);
@@ -27,19 +29,19 @@ export function HomeView() {
   const now = useNow();
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-(--content-pad)">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <h1 className="sr-only">Домой</h1>
       {!loaded ? null : profiles.length === 0 ? (
-        <div className="mx-auto flex w-full max-w-(--page-max) flex-1 flex-col">
+        <PanelLayout className="mx-auto w-full max-w-(--page-max)">
           <NoServers />
-        </div>
+        </PanelLayout>
       ) : (
-        <div className="@container mx-auto grid w-full max-w-(--page-max) grid-cols-12 content-start gap-(--gap)">
+        <PanelLayout className="@container mx-auto grid w-full max-w-(--page-max) flex-none grid-cols-12 content-start">
           <QuickConnect />
           <Kpis />
           <RecentServers servers={recentServers(profiles)} now={now} />
           <Attention servers={profiles} now={now} />
-        </div>
+        </PanelLayout>
       )}
     </div>
   );

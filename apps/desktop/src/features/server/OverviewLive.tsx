@@ -161,8 +161,11 @@ const TONE: Record<Level, MetricTone> = {
 };
 
 /** Grid of equal cards that reflows with the width (ТЗ §11, §36). */
-const CARD_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-2';
-const CHART_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,24rem),1fr))] gap-3';
+/** Every gap on the page is the panel gap (ADR-0035 §8). */
+const CARD_GRID =
+  'grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-(--panel-gap)';
+const CHART_GRID =
+  'grid grid-cols-[repeat(auto-fill,minmax(min(100%,24rem),1fr))] gap-(--panel-gap)';
 
 // ── s7d ──
 /** The Overview's interval choices, ms: the configured one among them. */
@@ -240,7 +243,7 @@ export function OverviewLive({
   };
 
   return (
-    <section aria-label={t('ui3.monitoring.title')} className="flex flex-col gap-3">
+    <section aria-label={t('ui3.monitoring.title')} className="flex flex-col gap-(--panel-gap)">
       <div className="flex min-h-(--h-md) flex-wrap items-center gap-x-3 gap-y-1">
         <h3 className="text-heading">{t('ui3.monitoring.title')}</h3>
         <Updated at={m.last?.at ?? null} />
@@ -288,7 +291,7 @@ export function OverviewLive({
         <MountsCard sessionId={sessionId} tabId={tabId} />
       </div>
 
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-(--panel-gap) xl:grid-cols-3">
         <ProcessesCard sessionId={sessionId} tabId={tabId} />
         <InventoryCard sessionId={sessionId} tabId={tabId} />
       </div>

@@ -8,6 +8,7 @@ import { cn } from '../../shared/lib/utils';
 import { ChartCard } from '../../shared/ui/chart-card';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { LoadingState } from '../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../shared/ui/panel';
 import { Skeleton } from '../../shared/ui/skeleton';
 import { StatusIndicator, type Status } from '../../shared/ui/status-indicator';
 import { Toolbar, ToolbarSpacer } from '../../shared/ui/toolbar';
@@ -22,7 +23,9 @@ import { useIntent } from './links/links';
 /**
  * Overview (ТЗ §4): the server's live load with an hour of history
  * (OverviewLive), what the server is and what it allows (Capability
- * Detection) and the operations run on it.
+ * Detection) and the operations run on it. Every block is a card (ChartCard
+ * — the charts' and the facts' alike) laid out with the panel inset and gap
+ * (ADR-0035 §8); the toolbar above stays a full-width bar.
  */
 export default function OverviewSection({ sessionId, tabId }: SectionViewProps) {
   // ── s7a: links ── (the overview has nothing to select: a link just shows it)
@@ -40,34 +43,36 @@ export default function OverviewSection({ sessionId, tabId }: SectionViewProps) 
   const caps = entry && 'caps' in entry ? entry.caps : undefined;
   if (entry?.status === 'error') {
     return (
-      <div className="flex min-h-0 flex-1 flex-col p-(--content-pad)">
-        <EmptyState
-          icon={<CircleSlash />}
-          title={t('caps.failed')}
-          description={entry.message}
-          action={
-            <Button icon={<RefreshCw size={16} />} onClick={() => void refresh(sessionId)}>
-              {t('caps.retry')}
-            </Button>
-          }
-        />
-      </div>
+      <PanelLayout>
+        <Panel className="flex-1">
+          <EmptyState
+            icon={<CircleSlash />}
+            title={t('caps.failed')}
+            description={entry.message}
+            action={
+              <Button
+                variant="primary"
+                icon={<RefreshCw size={16} />}
+                onClick={() => void refresh(sessionId)}
+              >
+                {t('caps.retry')}
+              </Button>
+            }
+          />
+        </Panel>
+      </PanelLayout>
     );
   }
   if (!caps) {
     return (
-      <div
-        className="flex min-h-0 flex-1 flex-col gap-3 p-(--content-pad)"
-        aria-busy="true"
-        aria-label={t('caps.detecting')}
-      >
+      <PanelLayout aria-busy="true" aria-label={t('caps.detecting')}>
         <LoadingState label={t('caps.detecting')} />
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-2">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-(--panel-gap)">
           {Array.from({ length: 8 }, (_, i) => (
             <Skeleton key={i} className="h-20" />
           ))}
         </div>
-      </div>
+      </PanelLayout>
     );
   }
   return (
@@ -110,25 +115,30 @@ function Overview({
           {t('caps.refresh')}
         </Button>
       </Toolbar>
-      <div className="min-h-0 flex-1 overflow-auto">
-        {!caps.posix ? (
-          <EmptyState
-            icon={<AlertTriangle />}
-            title={t('section.unavailable')}
-            description={t('reason.notPosix')}
-          />
-        ) : (
-          <div className="flex flex-col gap-4 p-(--content-pad)">
+      {!caps.posix ? (
+        <PanelLayout>
+          <Panel className="flex-1">
+            <EmptyState
+              icon={<AlertTriangle />}
+              title={t('section.unavailable')}
+              description={t('reason.notPosix')}
+            />
+          </Panel>
+        </PanelLayout>
+      ) : (
+        // One scroll for the page; the cards keep their height (no squeezing).
+        <div className="min-h-0 flex-1 overflow-auto">
+          <PanelLayout className="min-h-full flex-none">
             <OverviewLive sessionId={sessionId} caps={caps} tabId={tabId} />
             <div className={INFO_GRID}>
-              <Panel title={t('overview.system')}>
+              <FactsCard title={t('overview.system')}>
                 <Row k="overview.hostname" v={caps.hostname} />
                 <Row k="overview.os" v={caps.distroName || caps.os} />
                 <Row k="overview.kernel" v={caps.kernel} mono />
                 <Row k="overview.arch" v={caps.arch} />
                 <Row k="overview.cpus" v={caps.cpus?.toString() ?? ''} />
-              </Panel>
-              <Panel title={t('overview.access')}>
+              </FactsCard>
+              <FactsCard title={t('overview.access')}>
                 <Row
                   k="overview.user"
                   v={caps.uid !== null ? `${caps.user} (uid ${caps.uid})` : caps.user}
@@ -136,13 +146,13 @@ function Overview({
                 <Row k="overview.groups" v={caps.groups.join(', ')} />
                 <Row k="overview.sudo" v={t(`sudo.${caps.sudo}` as MessageKey)} />
                 <Row k="overview.shell" v={caps.shell} mono />
-              </Panel>
-              <Panel title={t('overview.services')}>
+              </FactsCard>
+              <FactsCard title={t('overview.services')}>
                 <Row k="overview.init" v={t(`init.${caps.init}` as MessageKey)} />
                 <Row k="overview.packages" v={caps.packageManager ?? t('overview.no')} />
                 <Row k="overview.sftp" v={caps.sftp ? t('overview.yes') : t('overview.no')} />
-              </Panel>
-              <Panel title={t('overview.tools')}>
+              </FactsCard>
+              <FactsCard title={t('overview.tools')}>
                 <ToolRow label="overview.docker" ok={caps.docker.daemon} text={dockerText(caps)} />
                 <ToolRow
                   label="overview.kubectl"
@@ -168,18 +178,19 @@ function Overview({
                     {caps.tools.join(' · ')}
                   </p>
                 )}
-              </Panel>
+              </FactsCard>
               <OperationsPanel sessionId={sessionId} />
             </div>
-          </div>
-        )}
-      </div>
+          </PanelLayout>
+        </div>
+      )}
     </div>
   );
 }
 
 /** The server facts: as many equal columns as fit, one when narrow. */
-const INFO_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3';
+const INFO_GRID =
+  'grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-(--panel-gap)';
 
 function dockerText(caps: ServerCapabilities): string {
   const d = caps.docker;
@@ -189,7 +200,7 @@ function dockerText(caps: ServerCapabilities): string {
 }
 
 /** A card of facts: the same card as the charts above (ChartCard), a definition list inside. */
-function Panel({ title, children }: { title: string; children: ReactNode }) {
+function FactsCard({ title, children }: { title: string; children: ReactNode }) {
   return (
     <ChartCard title={title} bodyClassName="min-h-0">
       <dl className="flex flex-col gap-1 text-body">{children}</dl>
@@ -248,7 +259,7 @@ function OperationsPanel({ sessionId }: { sessionId: string }) {
   const cancel = useOperations((s) => s.cancel);
   const ops = forSession(byId, sessionId).slice(0, 8);
   return (
-    <Panel title={t('overview.operations')}>
+    <FactsCard title={t('overview.operations')}>
       {ops.length === 0 ? (
         <p className="text-muted-foreground">{t('overview.noOperations')}</p>
       ) : (
@@ -274,6 +285,6 @@ function OperationsPanel({ sessionId }: { sessionId: string }) {
           </div>
         ))
       )}
-    </Panel>
+    </FactsCard>
   );
 }

@@ -101,7 +101,9 @@ export function ConnectionCheck() {
               label: `${p.name} — ${p.username}@${p.host}:${p.port}`,
             }))}
           />
+          {/* The panel's one main action (ADR-0035 §8). */}
           <Button
+            variant="primary"
             icon={<Stethoscope size={16} />}
             busy={busy}
             disabled={!selected || busy}

@@ -44,7 +44,7 @@ describe('hotkeys settings', () => {
       within(row).getByRole('button', { name: 'Вернуть по умолчанию: Новый терминал' }),
     );
     expect(saved.at(-1)).toEqual({});
-    await user.click(within(row).getByRole('button', { name: 'Убрать' }));
+    await user.click(within(row).getByRole('button', { name: 'Убрать сочетание: Новый терминал' }));
     expect(saved.at(-1)).toEqual({ newTerminal: 'none' });
     expect(row).toHaveTextContent('не назначено');
   });

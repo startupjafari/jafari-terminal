@@ -26,9 +26,9 @@ const FOUND_MS = 1600;
 /**
  * The Settings window's content: the one scroll container (vertical only;
  * nothing in a pane is wider than it), the pane's header — its title (the
- * `title` role), what it is for, «Сбросить раздел» — and its groups, the
- * window's full width with the same margin on both sides (24 px; 16 px in a
- * narrow window).
+ * `title` role), what it is for, «Сбросить раздел» — and its groups, each a
+ * panel (ADR-0035 §8) with the panel inset around them and the panel gap
+ * between them, the window's full width.
  */
 export const SettingsContent = forwardRef<
   HTMLDivElement,
@@ -45,7 +45,10 @@ export const SettingsContent = forwardRef<
       tabIndex={-1}
       className="@container/content min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto focus:outline-none"
     >
-      <div className="flex w-full min-w-0 flex-col gap-6 px-6 pt-6 pb-10 @max-[640px]/content:px-4">
+      <div
+        data-slot="panel-layout"
+        className="flex w-full min-w-0 flex-col gap-(--panel-gap) p-(--panel-inset) pb-10"
+      >
         <PageHeader
           title={meta.label}
           description={meta.description}
@@ -69,7 +72,8 @@ function PageHeader({
   action: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+    // The page's own header, not a panel: lined up with the panels' text, a step above them.
+    <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-1 pt-2 pb-1">
       <div className="min-w-0 flex-1 basis-72">
         <h1 className="text-title text-foreground">{title}</h1>
         <p className="mt-1 text-body text-muted-foreground">{description}</p>

@@ -231,7 +231,7 @@ export function LogsSection({
         actions={
           <Button
             size="sm"
-            icon={<RefreshCw className="size-3.5" />}
+            icon={<RefreshCw className="size-(--icon)" />}
             busy={loading}
             onClick={reload}
           >

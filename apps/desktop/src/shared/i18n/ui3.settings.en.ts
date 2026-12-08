@@ -30,4 +30,6 @@ export const ui3SettingsEn: Record<keyof typeof ui3SettingsRu, string> = {
   'settings.preview.terminal': 'Preview',
   'settings.preview.terminalNote':
     'A sample, not a real session: the terminal’s font, size, cursor and palette in the current theme',
+  // ── wave C: button hierarchy ──
+  'settings.hotkeys.unbind': 'Remove shortcut: {action}',
 };
