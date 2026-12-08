@@ -13,9 +13,10 @@ import { netApi } from './api';
 import { trafficRates } from './model';
 import { LoadError, errorText } from './parts';
 import { useLoader } from './useLoader';
-
-/** Traffic counters are read this often while the overview is shown. */
-export const TRAFFIC_MS = 3000;
+// ── s7d ──
+import { useMonitorInterval } from '../perf/intervals';
+import { startPoller } from '../perf/poller';
+// ── end s7d ──
 
 const addr = (a: { address: string; prefix: number | null }) =>
   a.prefix !== null ? `${a.address}/${a.prefix}` : a.address;
@@ -34,13 +35,15 @@ export function NetOverviewView({ sessionId, compact }: { sessionId: string; com
   const [trafficError, setTrafficError] = useState<string | null>(null);
   const [showVirtual, setShowVirtual] = useState(false);
 
-  // Counters while shown; a hidden window does not poll.
+  // ── s7d: counters while shown, on the shared scheduler ──
+  // Paused while nobody can see them; interval from Settings → Мониторинг.
+  const every = useMonitorInterval('netTraffic');
   useEffect(() => {
     let stop = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = async () => {
-      if (stop) return;
-      if (document.visibilityState === 'visible') {
+    const p = startPoller({
+      key: 'netTraffic',
+      interval: () => every,
+      run: async () => {
         try {
           const cur = await netApi.traffic(sessionId);
           if (stop) return;
@@ -48,16 +51,16 @@ export function NetOverviewView({ sessionId, compact }: { sessionId: string; com
           setTrafficError(null);
         } catch (e) {
           if (!stop) setTrafficError(errorText(e));
+          throw e;
         }
-      }
-      if (!stop) timer = setTimeout(() => void tick(), TRAFFIC_MS);
-    };
-    void tick();
+      },
+    });
     return () => {
       stop = true;
-      if (timer) clearTimeout(timer);
+      p.stop();
     };
-  }, [sessionId]);
+  }, [sessionId, every]);
+  // ── end s7d ──
 
   const rates = useMemo(
     () => (traffic.cur ? trafficRates(traffic.prev, traffic.cur) : {}),
@@ -90,7 +93,7 @@ export function NetOverviewView({ sessionId, compact }: { sessionId: string; com
               {t('net.trafficFailed', { error: trafficError })}
             </span>
           ) : (
-            t('net.trafficEvery', { s: TRAFFIC_MS / 1000 })
+            t('net.trafficEvery', { s: every / 1000 })
           )}
         </p>
         {loading && <Spinner />}

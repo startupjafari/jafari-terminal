@@ -4,6 +4,10 @@ import type { MetricsSample, ServerInventory } from '@jafari-terminal/shared-typ
 import { describeError } from '../../ipc/errors';
 import { serverApi } from '../../ipc/server';
 import { useMetrics } from '../metrics/store';
+// ── s7d ──
+import { monitorIntervalMs } from './perf/intervals';
+import { startPoller } from './perf/poller';
+// ── end s7d ──
 
 /**
  * The Overview's live data (ТЗ §4): polled over the remote engine while the
@@ -12,18 +16,14 @@ import { useMetrics } from '../metrics/store';
  * module only subtracts.
  */
 
-/** Poll intervals the user can choose, ms. */
-export const INTERVALS = [2000, 5000, 10_000, 30_000] as const;
-export const DEFAULT_INTERVAL = 5000;
+// ── s7d: intervals live in Settings → Мониторинг (perf/intervals.ts) ──
 /** After a first sample (no rates yet) the next one comes this soon. */
 export const BASELINE_MS = 1000;
-/** The inventory (mounts, users, services) changes slowly. */
-export const INVENTORY_MS = 30_000;
+// ── end s7d ──
 /** History kept per connection. */
 export const HISTORY_MS = 60 * 60 * 1000;
 /** Two samples further apart than this give no rate (a pause, a sleep). */
 export const MAX_RATE_GAP_MS = 90_000;
-const INTERVAL_KEY = 'jafari-terminal.server.overviewInterval';
 
 /** One point of the charts. Null — not measured (a gap in the line). */
 export interface Point {
@@ -125,19 +125,8 @@ export function monitorOf(s: { bySession: Record<string, ServerMonitor> }, id: s
   return s.bySession[id] ?? EMPTY;
 }
 
-function readInterval(): number {
-  try {
-    const v = Number(localStorage.getItem(INTERVAL_KEY));
-    return (INTERVALS as readonly number[]).includes(v) ? v : DEFAULT_INTERVAL;
-  } catch {
-    return DEFAULT_INTERVAL;
-  }
-}
-
 interface MonitorState {
   bySession: Record<string, ServerMonitor>;
-  interval: number;
-  setInterval: (ms: number) => void;
   /** One poll of the counters. */
   poll: (sessionId: string) => Promise<void>;
   pollInventory: (sessionId: string) => Promise<void>;
@@ -170,15 +159,6 @@ export const useMonitor = create<MonitorState>((set, get) => {
     set((s) => ({ bySession: { ...s.bySession, [id]: f(monitorOf(s, id)) } }));
   return {
     bySession: {},
-    interval: readInterval(),
-    setInterval: (ms) => {
-      set({ interval: ms });
-      try {
-        localStorage.setItem(INTERVAL_KEY, String(ms));
-      } catch {
-        // Storage unavailable: the interval lasts for this run.
-      }
-    },
     poll: async (sessionId) => {
       try {
         const sample = await serverApi.metrics(sessionId);
@@ -210,35 +190,32 @@ export const useMonitor = create<MonitorState>((set, get) => {
   };
 });
 
+// ── s7d: on the shared scheduler ──
 /**
- * Polls while mounted (the Overview is shown) and the window is visible:
- * the counters every `interval`, the inventory every `INVENTORY_MS`. One
- * request at a time; nothing while the window is hidden.
+ * Polls while mounted (the Overview is shown) and someone can see it: the
+ * counters every `interval` ms, the inventory at its own (slower) interval
+ * from Settings. One request of each at a time; nothing — not even a
+ * timer — while the window is hidden or another view is in front.
  */
 export function startPolling(sessionId: string, interval: number): () => void {
-  let stopped = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let lastInventory = 0;
-  let first = true;
-  const tick = async () => {
-    if (stopped) return;
-    if (typeof document === 'undefined' || !document.hidden) {
-      const store = useMonitor.getState();
-      const jobs = [store.poll(sessionId)];
-      if (Date.now() - lastInventory >= INVENTORY_MS) {
-        lastInventory = Date.now();
-        jobs.push(store.pollInventory(sessionId));
-      }
-      await Promise.all(jobs);
-    }
-    // The first sample gives no rates: the second comes a second later.
-    const baseline = first && !!monitorOf(useMonitor.getState(), sessionId).last;
-    if (baseline) first = false;
-    if (!stopped) timer = setTimeout(() => void tick(), baseline ? BASELINE_MS : interval);
-  };
-  void tick();
+  /** Answers since start: the first gives no rates, so the second comes soon. */
+  let samples = 0;
+  const counters = startPoller({
+    key: 'overview',
+    interval: () => (samples === 1 ? BASELINE_MS : interval),
+    run: async () => {
+      await useMonitor.getState().poll(sessionId);
+      if (monitorOf(useMonitor.getState(), sessionId).last) samples += 1;
+    },
+  });
+  const inventory = startPoller({
+    key: 'inventory',
+    interval: () => monitorIntervalMs('inventory'),
+    run: () => useMonitor.getState().pollInventory(sessionId),
+  });
   return () => {
-    stopped = true;
-    clearTimeout(timer);
+    counters.stop();
+    inventory.stop();
   };
 }
+// ── end s7d ──

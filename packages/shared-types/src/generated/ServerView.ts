@@ -5,4 +5,17 @@
  * build (a section this one lacks) opens on the terminal instead of
  * failing — the UI maps what it does not know to its defaults.
  */
-export type ServerView = { section: string, mode: string, };
+export type ServerView = { section: string, mode: string, 
+/**
+ * Hybrid layout: width of the module column, px (absent: the last
+ * width used anywhere).
+ */
+sideWidth?: number, 
+/**
+ * Hybrid layout: height of the files pane under the terminal, px.
+ */
+filesHeight?: number, 
+/**
+ * Hybrid layout: the files pane under the terminal is collapsed.
+ */
+filesClosed?: boolean, };

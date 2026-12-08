@@ -35,6 +35,8 @@ const SETTINGS: Settings = {
   },
   sessionLogging: { autoLog: false, stripAnsi: true, maxFileMib: 10, keepFiles: 5 },
   keybindings: {},
+  // ── s7d ──
+  monitoring: { intervals: {} },
 };
 
 /** The core as the Settings window sees it (its capability's commands only). */
@@ -124,7 +126,17 @@ describe('settings window', () => {
       within(tablist())
         .getAllByRole('tab')
         .map((t) => t.textContent),
-    ).toEqual(['Общие', 'Вид', 'Терминал', 'Клавиши', 'Безопасность', 'Журналы']);
+    ).toEqual([
+      'Общие',
+      'Вид',
+      'Терминал',
+      'Клавиши',
+      'Безопасность',
+      // ── s7d ──
+      'Мониторинг',
+      // ── end s7d ──
+      'Журналы',
+    ]);
     expect(tab('Общие')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('heading', { level: 1, name: 'Общие' })).toBeInTheDocument();
     expect(

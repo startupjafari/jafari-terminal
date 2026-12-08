@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Copy,
   FileSearch,
@@ -31,6 +31,10 @@ import { DASH, duration, pct } from '../../metrics/format';
 import { useLayout } from '../../../stores/layout';
 import { toast } from '../../../stores/toasts';
 import { openLogs } from '../logs/store';
+// ── s7d ──
+import { useMonitorInterval } from '../perf/intervals';
+import { useServerPoll } from '../perf/useServerPoll';
+// ── end s7d ──
 import { dockerApi } from './api';
 import { EnvDialog, FilesDialog } from './ContainerDialogs';
 import { containerCan, shortId, stateTone, statsById, TONE_DOT, uptimeSecs } from './model';
@@ -44,9 +48,6 @@ import {
   type Loaded,
 } from './shared';
 
-/** How often container load is sampled while the list is shown. */
-const STATS_EVERY_MS = 5000;
-
 type Row = DockerContainer & { stats?: DockerStats };
 
 type Dialog =
@@ -55,37 +56,26 @@ type Dialog =
   | { kind: 'files'; c: DockerContainer }
   | null;
 
+// ── s7d: on the shared scheduler, interval from Settings → Мониторинг ──
 /** `docker stats` while the list is open; paused when it is off or nothing runs. */
 function useStats(sessionId: string, sudo: SudoInput, on: boolean) {
-  const [stats, setStats] = useState<DockerStats[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    if (!on) return;
-    let live = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = () => {
-      dockerApi.stats(sessionId, sudo).then(
-        (s) => {
-          if (!live) return;
-          setStats(s);
-          setError(null);
-          timer = setTimeout(poll, STATS_EVERY_MS);
-        },
-        (e: unknown) => {
-          if (!live) return;
-          setError(describeServerError(e));
-          timer = setTimeout(poll, STATS_EVERY_MS * 3);
-        },
-      );
-    };
-    poll();
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [sessionId, sudo, on]);
-  return { stats: on ? stats : [], error: on ? error : null };
+  const load = useCallback(() => dockerApi.stats(sessionId, sudo), [sessionId, sudo]);
+  const every = useMonitorInterval('dockerStats');
+  const { data, error } = useServerPoll(
+    sessionId,
+    'dockerStats',
+    load,
+    every,
+    describeServerError,
+    {
+      enabled: on,
+      // A failing `docker stats` (daemon busy) is asked three times slower.
+      backoff: 3,
+    },
+  );
+  return { stats: on ? (data ?? []) : [], error: on ? error : null };
 }
+// ── end s7d ──
 
 export function ContainersTab({
   sessionId,

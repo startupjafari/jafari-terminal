@@ -19,6 +19,9 @@ import { netRu } from './net';
 // ── st6a: kubernetes ──
 import { k8sRu } from './k8s';
 // ── end st6a ──
+// ── s7d: performance, workspace modes ──
+import { perfRu } from './perf';
+// ── end s7d ──
 
 // ── st4b: certificates, firewall, tunnels ──
 import { certsRu } from './ru.certs';
@@ -235,6 +238,9 @@ export const ru = {
   // ── st6a: kubernetes ──
   ...k8sRu,
   // ── end st6a ──
+  // ── s7d: performance, workspace modes ──
+  ...perfRu,
+  // ── end s7d ──
   // ── st6b: git/db ──
   'section.git': 'Git',
   'section.db': 'Базы данных',

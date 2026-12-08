@@ -59,9 +59,12 @@ pub static DB_BROWSE: CommandDef = CommandDef::read("db.browse", "БД: прос
 pub static DB_QUERY: CommandDef = CommandDef::read("db.query", "БД: запрос на чтение")
     .with_timeout(Duration::from_secs(150))
     .with_limit(QUERY_LIMIT);
+// ── s7d: auto-refreshed every few seconds: a background poll ──
 pub static DB_ACTIVITY: CommandDef = CommandDef::read("db.activity", "БД: активные подключения")
     .with_timeout(Duration::from_secs(30))
-    .with_limit(4 * 1024 * 1024);
+    .with_limit(4 * 1024 * 1024)
+    .polled();
+// ── end s7d ──
 pub static DB_DIAGNOSTICS: CommandDef =
     CommandDef::read("db.diagnostics", "БД: диагностика производительности")
         .with_timeout(Duration::from_secs(60))

@@ -12,6 +12,9 @@ import { startMetricsPolling } from '../features/metrics/store';
 import { useCapabilities } from '../features/server/capabilities';
 import { serverFilesView } from '../features/server/files';
 import { useMonitor } from '../features/server/monitor';
+// ── s7d ──
+import { startPageActivity } from '../features/server/perf/activity';
+// ── end s7d ──
 import { useServerEditor } from '../features/files/editor/store';
 import { ConfirmOperationHost } from '../features/server/ConfirmOperation';
 import { useOperations } from '../features/server/operations';
@@ -212,7 +215,11 @@ export function App() {
     const stopMenu = startNativeMenu();
     setNotificationGate(isPrimaryWindow);
     const stopNotifications = startNotifications();
+    // ── s7d: server monitors pause while nobody can see them ──
+    const stopActivity = startPageActivity();
+    // ── end s7d ──
     return () => {
+      stopActivity();
       stopAutosave();
       stopWindows();
       stopTitle();

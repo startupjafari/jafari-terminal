@@ -238,6 +238,7 @@ export type { LoginSession } from './generated/LoginSession';
 export type { LoginUser } from './generated/LoginUser';
 export type { MemInfo } from './generated/MemInfo';
 export type { MetricsSample } from './generated/MetricsSample';
+export type { MonitoringSettings } from './generated/MonitoringSettings';
 export type { Mount } from './generated/Mount';
 export type { NameValue } from './generated/NameValue';
 export type { NetAddress } from './generated/NetAddress';

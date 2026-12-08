@@ -18,8 +18,15 @@ export function tabSection(tab: Pick<TerminalTab, 'server'>): string {
   return sectionById(tab.server?.section ?? DEFAULT_SECTION).id;
 }
 
-/** What the hybrid layout shows beside the terminal: files unless another section was chosen. */
-export const HYBRID_DEFAULT = 'files';
+// ── s7d: hybrid = terminal + files + module + state (ТЗ §28) ──
+/** The files section: under the terminal in the hybrid layout, or in its column. */
+export const HYBRID_FILES = 'files';
+/**
+ * What the hybrid layout's column shows when no section was chosen: the
+ * Overview (the files are already under the terminal).
+ */
+export const HYBRID_DEFAULT = 'overview';
+// ── end s7d ──
 
 export function sideSection(tab: Pick<TerminalTab, 'server'>): string {
   const s = tabSection(tab);

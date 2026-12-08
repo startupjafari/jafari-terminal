@@ -17,6 +17,9 @@ import { useCapabilities } from '../capabilities';
 import { runConfirmed } from '../ConfirmOperation';
 import { useOperations, isActive } from '../operations';
 import { useSessions } from '../../../stores/sessions';
+// ── s7d ──
+import { useServerPoll } from '../perf/useServerPoll';
+// ── end s7d ──
 
 const NO_SUDO: SystemSudo = { mode: 'none' };
 
@@ -275,56 +278,21 @@ function SudoDialog({
  * after each answer (never two at a time), only while connected. `null`
  * interval — paused (manual refresh only).
  */
+// ── s7d: on the shared scheduler (paused while nobody can see it) ──
 export function usePoll<T>(
   sessionId: string,
   load: () => Promise<T>,
   intervalMs: number | null,
+  key = 'system',
 ): {
   data: T | null;
   error: string | null;
   loading: boolean;
   refresh: () => void;
 } {
-  const connected = useConnected(sessionId);
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [tick, setTick] = useState(0);
-  const loadRef = useRef(load);
-  useEffect(() => {
-    loadRef.current = load;
-  }, [load]);
-
-  useEffect(() => {
-    if (!connected) return;
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const once = async () => {
-      setLoading(true);
-      try {
-        const v = await loadRef.current();
-        if (!alive) return;
-        setData(v);
-        setError(null);
-      } catch (e) {
-        if (!alive) return;
-        setError(describeSystemError(e));
-      } finally {
-        if (alive) {
-          setLoading(false);
-          if (intervalMs !== null) timer = setTimeout(() => void once(), intervalMs);
-        }
-      }
-    };
-    void once();
-    return () => {
-      alive = false;
-      if (timer) clearTimeout(timer);
-    };
-  }, [connected, intervalMs, tick]);
-
-  return { data, error, loading, refresh: () => setTick((n) => n + 1) };
+  return useServerPoll(sessionId, key, load, intervalMs, describeSystemError);
 }
+// ── end s7d ──
 
 /** The running operation of `command` on this server, to cancel it (ТЗ §13). */
 export function useRunningOp(sessionId: string, command: string): string | null {

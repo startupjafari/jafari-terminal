@@ -8,6 +8,9 @@ import { useSessions } from '../../stores/sessions';
 import { useUi } from '../../stores/ui';
 import { activePane, activeTab, type LayoutState } from '../workspace/layout';
 import { isStale, STALE_MS } from './format';
+// ── s7d ──
+import { monitorIntervalMs } from '../server/perf/intervals';
+// ── end s7d ──
 import {
   comparable,
   MAX_RATE_GAP_MS,
@@ -368,7 +371,9 @@ export function startMetricsPolling(): () => void {
       again = false;
       void tick();
     } else {
-      timer = setTimeout(() => void tick(), soon ? BASELINE_MS : POLL_MS);
+      // ── s7d: interval from Settings → Мониторинг (POLL_MS by default) ──
+      timer = setTimeout(() => void tick(), soon ? BASELINE_MS : monitorIntervalMs('statusBar'));
+      // ── end s7d ──
     }
   };
 

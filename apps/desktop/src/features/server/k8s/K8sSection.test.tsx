@@ -15,6 +15,9 @@ import { Details } from './Details';
 import K8sSection from './K8sSection';
 import { k8sActions } from './actions';
 import { useK8sView } from './store';
+// ── s7d: the cluster overview is cached per connection ──
+import { clearCache } from '../perf/cache';
+// ── end s7d ──
 
 const SSH: SessionInfo = {
   id: 's1',
@@ -103,6 +106,9 @@ function renderSection() {
 
 describe('Kubernetes section', () => {
   beforeEach(() => {
+    // ── s7d ──
+    clearCache();
+    // ── end s7d ──
     useSessions.setState({ sessions: { s1: SSH } });
     useK8sView.setState({ bySession: {} });
     localStorage.clear();

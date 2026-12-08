@@ -35,9 +35,21 @@ import { systemApi } from './api';
 import { cpuPercents, filterRows, STATE_KEYS, toTree, usersOf, type TreeRow } from './processes';
 import { SudoSwitch, useCaps, useConnected, useLoad, usePoll, useSystemRunner } from './runner';
 import { dateTime, ErrorLine, Facts, Note, NotConnected, Toolbar } from './ui';
+// ── s7d ──
+import { useMonitorInterval } from '../perf/intervals';
+import { ConnTable, FdTable } from './procTables';
+// ── end s7d ──
 
-const INTERVALS = ['2000', '5000', '10000', 'pause'] as const;
-type Interval = (typeof INTERVALS)[number];
+// ── s7d: the default comes from Settings → Мониторинг ──
+/** Offered besides the configured interval; `pause` — manual refresh only. */
+const INTERVALS = ['2000', '5000', '10000'] as const;
+type Interval = string;
+
+function intervalChoices(configuredMs: number): string[] {
+  const all = new Set<number>([configuredMs, ...INTERVALS.map(Number)]);
+  return [...[...all].sort((a, b) => a - b).map(String), 'pause'];
+}
+// ── end s7d ──
 
 const SIGNALS: ProcessSignal[] = ['hup', 'int', 'quit', 'usr1', 'usr2', 'stop', 'cont'];
 
@@ -51,13 +63,18 @@ export default function ProcessesSection({ sessionId, compact }: SectionViewProp
   const caps = useCaps(sessionId);
   const connected = useConnected(sessionId);
   const runner = useSystemRunner(sessionId);
-  const [interval, setIntervalMs] = useState<Interval>('2000');
+  // ── s7d ──
+  const configured = useMonitorInterval('processes');
+  const [picked, setIntervalMs] = useState<Interval | null>(null);
+  const interval = picked ?? String(configured);
   const load = useCallback(() => systemApi.processes(sessionId), [sessionId]);
   const { data, error, loading, refresh } = usePoll(
     sessionId,
     load,
     interval === 'pause' ? null : Number(interval),
+    'processes',
   );
+  // ── end s7d ──
   const prev = useRef<ProcessTable | null>(null);
   const [cpu, setCpu] = useState<Map<number, number>>(new Map());
   const [query, setQuery] = useState('');
@@ -257,7 +274,7 @@ export default function ProcessesSection({ sessionId, compact }: SectionViewProp
           aria-label={t('proc.interval')}
           value={interval}
           onChange={setIntervalMs}
-          items={INTERVALS.map((v) => ({
+          items={intervalChoices(configured).map((v) => ({
             value: v,
             label: v === 'pause' ? t('proc.pause') : `${Number(v) / 1000} с`,
           }))}
@@ -573,17 +590,8 @@ function ProcessDetails({
               {d.fdCount != null && d.fdCount > d.files.length && (
                 <Note>{t('proc.filesCut', { shown: d.files.length, total: d.fdCount })}</Note>
               )}
-              <ul className="flex flex-col gap-0.5 font-mono text-xs">
-                {d.files.map((f) => (
-                  <li key={f.fd} className="flex gap-2">
-                    <span className="w-10 shrink-0 text-right text-muted-foreground">{f.fd}</span>
-                    <span className="w-16 shrink-0 text-muted-foreground">
-                      {t(`proc.fd.${f.kind}` as MessageKey)}
-                    </span>
-                    <span className="min-w-0 break-all">{f.target}</span>
-                  </li>
-                ))}
-              </ul>
+              {/* ── s7d: virtualized (up to 5000 descriptors) ── */}
+              <FdTable files={d.files} />
             </>
           )
         ) : d.connections.length === 0 ? (
@@ -591,26 +599,8 @@ function ProcessDetails({
             {d.denied ? t('proc.noAccess') : t('proc.noConnections')}
           </p>
         ) : (
-          <table className="w-full text-xs">
-            <thead className="text-left text-muted-foreground">
-              <tr>
-                <th className="py-1 pr-2 font-normal">{t('proc.proto')}</th>
-                <th className="py-1 pr-2 font-normal">{t('proc.local')}</th>
-                <th className="py-1 pr-2 font-normal">{t('proc.remote')}</th>
-                <th className="py-1 font-normal">{t('proc.connState')}</th>
-              </tr>
-            </thead>
-            <tbody className="font-mono">
-              {d.connections.map((c, i) => (
-                <tr key={i} className="border-t border-border">
-                  <td className="py-1 pr-2">{c.proto}</td>
-                  <td className="py-1 pr-2 break-all">{c.local}</td>
-                  <td className="py-1 pr-2 break-all">{c.remote}</td>
-                  <td className="py-1">{c.state}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          // ── s7d: virtualized ──
+          <ConnTable connections={d.connections} />
         )}
       </div>
     </div>

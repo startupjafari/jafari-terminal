@@ -86,7 +86,28 @@ pub struct Settings {
     /// Custom shortcuts: action id → chord (`Ctrl+Shift+T`). Missing = default.
     #[ts(type = "Record<string, string>")]
     pub keybindings: std::collections::BTreeMap<String, String>,
+    // ── s7d: monitoring intervals ──
+    /// How often the server tools refresh what they monitor (ТЗ §29).
+    pub monitoring: MonitoringSettings,
+    // ── end s7d ──
 }
+
+// ── s7d: monitoring intervals ──
+/// Refresh intervals of the server monitors, in seconds, by monitor id
+/// (`overview`, `dockerStats` …). Only what the user changed is stored: a
+/// monitor without an entry uses the default the UI defines for it, so a
+/// better default later reaches everyone who never touched it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct MonitoringSettings {
+    #[ts(type = "Record<string, number>")]
+    pub intervals: std::collections::BTreeMap<String, u32>,
+}
+
+/// Bounds every stored interval must keep (each monitor has tighter ones in the UI).
+pub const MONITOR_INTERVAL_SECS: std::ops::RangeInclusive<u32> = 1..=3600;
+// ── end s7d ──
 
 /// Session logs (spec §2 item 16): off unless the user turns them on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -128,6 +149,8 @@ impl Default for Settings {
             system_notifications: true,
             session_logging: SessionLogSettings::default(),
             keybindings: Default::default(),
+            // ── s7d ──
+            monitoring: MonitoringSettings::default(),
         }
     }
 }
@@ -227,6 +250,22 @@ impl Settings {
         {
             return Err(StorageError::invalid("keybindings", "invalid shortcut"));
         }
+        // ── s7d: monitoring intervals ──
+        let m = &self.monitoring.intervals;
+        if m.len() > 32
+            || m.iter().any(|(k, v)| {
+                k.is_empty()
+                    || k.len() > 32
+                    || !k.chars().all(|c| c.is_ascii_alphanumeric())
+                    || !MONITOR_INTERVAL_SECS.contains(v)
+            })
+        {
+            return Err(StorageError::invalid(
+                "monitoring.intervals",
+                "monitor ids of letters and digits, 1..=3600 seconds",
+            ));
+        }
+        // ── end s7d ──
         if t.default_shell.len() > 64 || t.default_shell.chars().any(char::is_control) {
             return Err(StorageError::invalid(
                 "terminal.defaultShell",
@@ -678,4 +717,36 @@ mod tests {
         assert_eq!(t.renderer, TerminalRenderer::Webgl);
         assert_eq!(t.scrollback, 5_000);
     }
+
+    // ── s7d: monitoring intervals ──
+    #[test]
+    fn monitoring_intervals_default_empty_round_trip_and_are_bounded() {
+        let s = Storage::open_in_memory().unwrap();
+        assert!(s.load_settings().unwrap().monitoring.intervals.is_empty());
+        let mut v = Settings::default();
+        v.monitoring.intervals.insert("dockerStats".into(), 15);
+        assert_eq!(
+            s.save_settings(&v).unwrap().monitoring.intervals["dockerStats"],
+            15
+        );
+        for (k, secs) in [("overview", 0), ("overview", 3601), ("a b", 5), ("", 5)] {
+            let mut bad = v.clone();
+            bad.monitoring.intervals.insert(k.into(), secs);
+            assert!(s.save_settings(&bad).is_err(), "{k:?} = {secs}");
+        }
+        // A stored value out of bounds costs only the intervals.
+        s.conn()
+            .execute(
+                "UPDATE settings SET value = ?1 WHERE key = ?2",
+                params![
+                    r#"{"theme":"light","monitoring":{"intervals":{"overview":0}}}"#,
+                    KEY
+                ],
+            )
+            .unwrap();
+        let loaded = s.load_settings().unwrap();
+        assert_eq!(loaded.theme, Theme::Light);
+        assert!(loaded.monitoring.intervals.is_empty());
+    }
+    // ── end s7d ──
 }

@@ -99,6 +99,21 @@ pub struct TabLayout {
 pub struct ServerView {
     pub section: String,
     pub mode: String,
+    // ── s7d: per-tab panel sizes (ТЗ §28) ──
+    /// Hybrid layout: width of the module column, px (absent: the last
+    /// width used anywhere).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub side_width: Option<u32>,
+    /// Hybrid layout: height of the files pane under the terminal, px.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub files_height: Option<u32>,
+    /// Hybrid layout: the files pane under the terminal is collapsed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub files_closed: Option<bool>,
+    // ── end s7d ──
 }
 
 impl TabLayout {
@@ -214,6 +229,13 @@ impl WorkspaceLayout {
                         "unexpected section or mode",
                     ));
                 }
+                // ── s7d: panel sizes ──
+                if v.side_width.is_some_and(|w| w > 10_000)
+                    || v.files_height.is_some_and(|h| h > 10_000)
+                {
+                    return Err(StorageError::invalid("server", "panel size out of range"));
+                }
+                // ── end s7d ──
             }
             if tab.kind() == TabKind::Sftp
                 && !matches!(
@@ -558,8 +580,30 @@ mod tests {
         l.tabs[0].server = Some(ServerView {
             section: "a;b".into(),
             mode: "visual".into(),
+            side_width: None,
+            files_height: None,
+            files_closed: None,
         });
         assert!(l.validate().is_err());
+        // ── s7d: panel sizes are optional, kept and bounded ──
+        let mut sized: WorkspaceLayout = serde_json::from_str(&format!(
+            r#"{{"version":1,"activeTab":0,"tabs":[{{"title":null,"color":null,"pinned":false,"root":{leaf},"activePane":0,"server":{{"section":"docker","mode":"hybrid","sideWidth":480,"filesHeight":220,"filesClosed":true}}}}]}}"#
+        ))
+        .unwrap();
+        sized.validate().unwrap();
+        let v = sized.tabs[0].server.clone().unwrap();
+        assert_eq!(
+            (v.side_width, v.files_height, v.files_closed),
+            (Some(480), Some(220), Some(true))
+        );
+        assert!(
+            serde_json::to_string(&sized)
+                .unwrap()
+                .contains("\"sideWidth\":480")
+        );
+        sized.tabs[0].server.as_mut().unwrap().side_width = Some(1_000_000);
+        assert!(sized.validate().is_err());
+        // ── end s7d ──
     }
 
     #[test]

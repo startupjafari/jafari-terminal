@@ -41,6 +41,9 @@ import { gitApi } from './api';
 import { CiPanel } from './CiPanel';
 import { DiffView } from './DiffView';
 import { describeGitError, reportAction } from './errors';
+// ── s7d ──
+import { cached } from '../perf/cache';
+// ── end s7d ──
 
 type Tab = 'changes' | 'history' | 'branches' | 'stash' | 'remotes' | 'ci';
 
@@ -53,6 +56,11 @@ function when(secs: number): string {
   if (!secs) return '';
   return new Date(secs * 1000).toLocaleString();
 }
+
+// ── s7d ──
+/** Repositories on a server change rarely: found again after this, or on «Обновить». */
+const DISCOVERY_TTL_MS = 10 * 60_000;
+// ── end s7d ──
 
 /**
  * Git & CI/CD (ТЗ §20): repositories found on the server (or added by
@@ -69,10 +77,10 @@ export default function GitSection({ sessionId, tabId, compact }: SectionViewPro
   const [addPath, setAddPath] = useState('');
 
   // State is set only in the promise callbacks: the effect below starts it.
+  // ── s7d: discovery is cached per connection; «Обновить» asks again ──
   const fetchDiscovery = useCallback(
-    () =>
-      gitApi
-        .discover(sessionId)
+    (force = false) =>
+      cached(sessionId, 'git.discover', DISCOVERY_TTL_MS, () => gitApi.discover(sessionId), force)
         .then(
           (d) => {
             setDiscovery(d);
@@ -97,8 +105,9 @@ export default function GitSection({ sessionId, tabId, compact }: SectionViewPro
   const discover = useCallback(() => {
     setSearching(true);
     setDiscoverError(null);
-    return fetchDiscovery();
+    return fetchDiscovery(true);
   }, [fetchDiscovery]);
+  // ── end s7d ──
 
   const pick = (path: string) => {
     chosen.set(sessionId, path);

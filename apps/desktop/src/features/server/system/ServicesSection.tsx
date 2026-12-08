@@ -53,8 +53,9 @@ import {
   type ServiceFilter,
 } from './services';
 import { ErrorLine, Facts, NotConnected, Note, StateText, Toolbar } from './ui';
-
-const POLL_MS = 10_000;
+// ── s7d: configurable interval ──
+import { useMonitorInterval } from '../perf/intervals';
+// ── end s7d ──
 
 /**
  * System Service Manager (ТЗ §8): every service with its state, resources
@@ -67,7 +68,10 @@ export default function ServicesSection({ sessionId, tabId, compact }: SectionVi
   const connected = useConnected(sessionId);
   const runner = useSystemRunner(sessionId);
   const load = useCallback(() => systemApi.services(sessionId), [sessionId]);
-  const { data, error, loading, refresh } = usePoll(sessionId, load, POLL_MS);
+  // ── s7d ──
+  const pollMs = useMonitorInterval('services');
+  const { data, error, loading, refresh } = usePoll(sessionId, load, pollMs, 'services');
+  // ── end s7d ──
   const prev = useRef<{ cur: ServiceList | null; prev: ServiceList | null }>({
     cur: null,
     prev: null,

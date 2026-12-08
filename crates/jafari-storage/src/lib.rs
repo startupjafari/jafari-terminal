@@ -38,6 +38,9 @@ pub use history::{HistoryEntry, HistoryStatus};
 pub use known_hosts::{HostKeyVerdict, KnownHost, PresentedKey};
 pub use profiles::{AuthMethod, Environment, SshProfile, SshProfileInput};
 pub use settings::{SessionLogSettings, Settings, TerminalRenderer, TerminalSettings, Theme};
+// ── s7d ──
+pub use settings::{MONITOR_INTERVAL_SECS, MonitoringSettings};
+// ── end s7d ──
 pub use snippets::{Snippet, SnippetInput};
 pub use tunnels::{TunnelInput, TunnelProfile, TunnelType};
 pub use workspaces::{

@@ -30,6 +30,9 @@ pub mod metrics;
 pub mod net;
 // ── end st4a ──
 pub mod ops;
+// ── s7d: performance (housekeeping on session events) ──
+pub mod housekeeping;
+// ── end s7d ──
 pub mod registry;
 pub mod shell;
 // ── st3a: Docker + Log Viewer + streaming engine ──
@@ -299,8 +302,23 @@ impl RemoteEngine {
         );
         let started = Instant::now();
         let result = async {
-            // Wait for a slot (or a cancel while queued).
+            // ── s7d: background lane ──
+            // Both limits are taken up front: a command still queued when its
+            // session closes must not bring them back for a closed session.
             let slots = self.sessions_ops.slots(session_id);
+            // A poll first waits for the background lane, so polls never
+            // hold every slot (a user command always finds one free).
+            let _lane = if def.polled && def.kind == CommandKind::Read {
+                let lane = self.sessions_ops.poll_slots(session_id);
+                Some(tokio::select! {
+                    p = lane.acquire_owned() => p.map_err(|_| CoreError::Conflict("session is closing".into()))?,
+                    () = ticket.cancelled() => return Err(cancelled()),
+                })
+            } else {
+                None
+            };
+            // ── end s7d ──
+            // Wait for a slot (or a cancel while queued).
             let _permit = tokio::select! {
                 p = slots.acquire_owned() => p.map_err(|_| CoreError::Conflict("session is closing".into()))?,
                 () = ticket.cancelled() => return Err(cancelled()),
@@ -516,6 +534,31 @@ impl RemoteEngine {
             self.forget(&id);
         }
     }
+
+    // ── s7d: session lifecycle ──
+    /// The connection dropped (it may come back): what was detected on it
+    /// is no longer trusted. The next request probes again; the UI keeps
+    /// showing the old answer meanwhile.
+    pub fn invalidate(&self, session_id: &str) {
+        self.lock_caps().remove(session_id);
+    }
+
+    /// Whether anything is still kept for `session_id`: cached capabilities,
+    /// operations, parallelism limits, live streams (ТЗ §29: nothing may
+    /// outlive a closed session).
+    pub fn holds(&self, session_id: &str) -> bool {
+        let (ops, limits) = self.sessions_ops.held(session_id);
+        self.lock_caps().contains_key(session_id)
+            || ops > 0
+            || limits
+            || self.live_streams.count(session_id) > 0
+    }
+
+    /// Whether capabilities are cached for `session_id`.
+    pub fn has_cached_capabilities(&self, session_id: &str) -> bool {
+        self.lock_caps().contains_key(session_id)
+    }
+    // ── end s7d ──
 
     /// A session closed: cancel its operations, forget its cache.
     pub fn forget(&self, session_id: &str) {

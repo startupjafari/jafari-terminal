@@ -356,4 +356,27 @@ mod tests {
         assert!(find("system.capabilities").is_some());
         assert!(find("rm -rf /").is_none());
     }
+
+    // ── s7d: background polls stay light (ТЗ §29) ──
+    #[test]
+    fn polls_are_bounded_reads() {
+        let polls: Vec<_> = all().iter().filter(|d| d.polled).collect();
+        assert!(polls.len() >= 8, "every monitor's command is a poll");
+        for d in polls {
+            assert_eq!(
+                d.kind,
+                CommandKind::Read,
+                "{} polled but changes the server",
+                d.id
+            );
+            // A poll never waits long: the next one is due.
+            assert!(
+                d.timeout > Duration::ZERO && d.timeout <= Duration::from_secs(60),
+                "{}",
+                d.id
+            );
+            assert!(d.output_limit <= 16 * 1024 * 1024, "{}", d.id);
+        }
+    }
+    // ── end s7d ──
 }

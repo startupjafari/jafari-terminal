@@ -1,5 +1,10 @@
 import { create } from 'zustand';
-import type { PaneSpec, SplitDirection, Workspace } from '@jafari-terminal/shared-types';
+import type {
+  PaneSpec,
+  ServerView,
+  SplitDirection,
+  Workspace,
+} from '@jafari-terminal/shared-types';
 
 import { confirmDestructive } from '../app/confirm';
 import * as L from '../features/workspace/layout';
@@ -48,7 +53,9 @@ interface LayoutStore {
   setTabColor: (tabId: string, color: string | null) => void;
   togglePin: (tabId: string) => void;
   /** Server Workspace: the tab's open section and/or mode. */
-  setServerView: (tabId: string, patch: { section?: string; mode?: string }) => void;
+  // ── s7d: also the hybrid layout's panel sizes ──
+  setServerView: (tabId: string, patch: Partial<ServerView>) => void;
+  // ── end s7d ──
   movePaneToNewTab: (paneId: L.PaneId) => void;
   movePaneToTab: (paneId: L.PaneId, tabId: string) => void;
   /** Adds a saved workspace's tabs; SSH panes connect only if it says so. */

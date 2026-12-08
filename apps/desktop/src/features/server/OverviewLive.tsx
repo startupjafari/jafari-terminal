@@ -19,7 +19,10 @@ import {
   WARN_PCT,
 } from '../metrics/format';
 import { readout, TimeChart } from '../metrics/TimeChart';
-import { HISTORY_MS, INTERVALS, monitorOf, startPolling, useMonitor, type Point } from './monitor';
+import { HISTORY_MS, monitorOf, startPolling, useMonitor, type Point } from './monitor';
+// ── s7d ──
+import { monitorDef, setMonitorInterval, useMonitorInterval } from './perf/intervals';
+// ── end s7d ──
 
 type ChartId = 'cpu' | 'mem' | 'load' | 'disk' | 'net';
 
@@ -109,6 +112,14 @@ const CHARTS: { id: ChartId; title: MessageKey }[] = [
   { id: 'net', title: 'live.network' },
 ];
 
+// ── s7d ──
+/** The Overview's interval choices, ms: the configured one among them. */
+function overviewChoices(currentMs: number): number[] {
+  const all = new Set([currentMs, ...monitorDef('overview').choices.map((s) => s * 1000)]);
+  return [...all].sort((a, b) => a - b);
+}
+// ── end s7d ──
+
 /**
  * Live load of the server (ТЗ §4): tiles with the current values (a click
  * shows the chart behind it), an hour of history, per-core load, disks,
@@ -116,7 +127,9 @@ const CHARTS: { id: ChartId; title: MessageKey }[] = [
  * over the remote engine while this view is shown.
  */
 export function OverviewLive({ sessionId, caps }: { sessionId: string; caps: ServerCapabilities }) {
-  const interval = useMonitor((s) => s.interval);
+  // ── s7d: the interval is a setting (Settings → Мониторинг) ──
+  const interval = useMonitorInterval('overview');
+  // ── end s7d ──
   const m = useMonitor((s) => monitorOf(s, sessionId));
   const chartRefs = useRef<Partial<Record<ChartId, HTMLElement | null>>>({});
   const [focus, setFocus] = useState<ChartId | null>(null);
@@ -148,9 +161,12 @@ export function OverviewLive({ sessionId, caps }: { sessionId: string; caps: Ser
         <SegmentedTabs
           compact
           aria-label={t('live.interval')}
-          items={INTERVALS.map((ms) => ({ value: String(ms), label: `${ms / 1000} с` }))}
+          items={overviewChoices(interval).map((ms) => ({
+            value: String(ms),
+            label: `${ms / 1000} с`,
+          }))}
           value={String(interval)}
-          onChange={(v) => useMonitor.getState().setInterval(Number(v))}
+          onChange={(v) => void setMonitorInterval('overview', Number(v) / 1000)}
         />
       </div>
 

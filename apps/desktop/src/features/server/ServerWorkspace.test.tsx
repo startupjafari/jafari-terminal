@@ -210,11 +210,26 @@ describe('ServerWorkspace', () => {
     fireEvent.keyDown(sep, { key: 'ArrowLeft' });
     expect(Number(sep.getAttribute('aria-valuenow'))).toBe(before + 24);
     expect(localStorage.getItem('jafari-terminal.server.hybridWidth')).toBe(String(before + 24));
-    // Picking «Терминал» as the section in hybrid shows files beside it.
+    // ── s7d: the width is the tab's own (kept in the workspace) ──
+    const tabView = () => (useLayout.getState().layout.tabs[0] as TerminalTab).server;
+    expect(tabView()?.sideWidth).toBe(before + 24);
+    // The files are under the terminal; collapsing them is kept per tab too.
+    const files = screen.getByRole('region', { name: 'Файлы под терминалом' });
+    fireEvent.click(within(files).getByRole('button', { name: 'Скрыть файлы под терминалом' }));
+    expect(tabView()?.filesClosed).toBe(true);
+    fireEvent.click(within(files).getByRole('button', { name: 'Показать файлы под терминалом' }));
+    const filesSep = screen.getByRole('separator', { name: 'Высота панели файлов' });
+    fireEvent.keyDown(filesSep, { key: 'ArrowUp' });
+    expect(tabView()?.filesHeight).toBe(264);
+    // Picking «Терминал» as the section in hybrid shows the Overview beside it.
     act(() => useLayout.getState().setServerView('t1', { section: 'terminal' }));
     expect(
-      screen.getByRole('tabpanel', { name: 'Раздел рядом с терминалом: Файлы' }),
+      screen.getByRole('tabpanel', { name: 'Раздел рядом с терминалом: Обзор' }),
     ).toBeInTheDocument();
+    // The files in the column: not twice.
+    act(() => useLayout.getState().setServerView('t1', { section: 'files' }));
+    expect(screen.queryByRole('region', { name: 'Файлы под терминалом' })).toBeNull();
+    // ── end s7d ──
   });
 
   it('the mode menu offers classic, visual and hybrid', async () => {
@@ -223,7 +238,9 @@ describe('ServerWorkspace', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: /Гибридный режим/ }));
     await waitFor(() =>
       expect((useLayout.getState().layout.tabs[0] as TerminalTab).server).toEqual({
-        section: 'files',
+        // ── s7d: the Overview beside, the files under the terminal ──
+        section: 'overview',
+        // ── end s7d ──
         mode: 'hybrid',
       }),
     );

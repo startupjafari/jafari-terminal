@@ -84,7 +84,9 @@ describe('server files and editor', () => {
     const core = installFakeCore();
     setup('files');
     // The server's own browser, over the tab's SSH session (no second login).
-    const remote = await screen.findByRole('region', { name: 'Сервер «web»' });
+    // ── s7d: the lazy section takes over 1 s to load when the whole suite runs ──
+    const remote = await screen.findByRole('region', { name: 'Сервер «web»' }, { timeout: 5000 });
+    // ── end s7d ──
     const row = await within(remote).findByRole('row', { name: /nginx\.conf/ });
     expect(
       core.calls.some(

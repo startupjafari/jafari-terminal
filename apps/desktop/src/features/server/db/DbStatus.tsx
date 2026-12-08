@@ -9,9 +9,10 @@ import { cn } from '../../../shared/lib/utils';
 import { dbApi } from './api';
 import { describeDbError } from './errors';
 import { ResultTable } from './ResultTable';
-
-/** Refresh period of the live activity list. */
-const LIVE_MS = 5000;
+// ── s7d ──
+import { useMonitorInterval } from '../perf/intervals';
+import { startPoller } from '../perf/poller';
+// ── end s7d ──
 
 /** Active connections / sessions / clients (ТЗ §21 «Просмотр активных подключений»). */
 export function ActivityView({ sessionId, conn }: { sessionId: string; conn: DbConnection }) {
@@ -44,11 +45,16 @@ export function ActivityView({ sessionId, conn }: { sessionId: string; conn: DbC
     return fetchActivity();
   };
 
+  // ── s7d: live refresh on the shared scheduler ──
+  // One request at a time (a slow server is not asked faster than it
+  // answers), paused while nobody can see it; interval from Settings.
+  const every = useMonitorInterval('dbActivity');
   useEffect(() => {
     if (!live) return;
-    const id = setInterval(() => void fetchActivity(), LIVE_MS);
-    return () => clearInterval(id);
-  }, [live, fetchActivity]);
+    const p = startPoller({ key: 'dbActivity', interval: () => every, run: fetchActivity });
+    return () => p.stop();
+  }, [live, fetchActivity, every]);
+  // ── end s7d ──
 
   return (
     <div className="flex h-full min-h-0 flex-col">

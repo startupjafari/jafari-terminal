@@ -26,8 +26,10 @@ import { useSessions } from '../../stores/sessions';
 import type { TerminalTab } from '../workspace/layout';
 import { useCapabilities } from './capabilities';
 import { EnvironmentBadge } from './environment';
-import { HYBRID_DEFAULT, sideSection, tabMode, tabSection } from './mode';
-import { HYBRID_MAX, HYBRID_MIN, useHybridWidth } from './hybrid';
+import { HYBRID_DEFAULT, HYBRID_FILES, sideSection, tabMode, tabSection } from './mode';
+// ── s7d ──
+import { HybridColumn, HybridFiles } from './HybridPanes';
+// ── end s7d ──
 import {
   arrange,
   sectionById,
@@ -58,14 +60,29 @@ export function ServerWorkspace({ tab, children }: { tab: TerminalTab; children:
   const mode = tabMode(tab);
   const section = tabSection(tab);
   if (!server || mode === 'classic') return <>{children}</>;
+  // ── s7d: hybrid = terminal + files + chosen module + server state (ТЗ §28) ──
   if (mode === 'hybrid') {
     const side = sectionById(sideSection(tab));
+    // The files go under the terminal unless the column already shows them.
+    const filesBelow = side.id !== HYBRID_FILES;
     return (
       <div className="flex h-full min-h-0 flex-col">
         <ServerBar tab={tab} server={server} active={side.id} hybrid />
         <div className="flex min-h-0 flex-1">
-          <div className="relative min-h-0 min-w-0 flex-1">{children}</div>
-          <HybridColumn>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="relative min-h-0 flex-1">{children}</div>
+            {filesBelow && (
+              <HybridFiles tab={tab}>
+                <SectionHost
+                  def={sectionById(HYBRID_FILES)}
+                  server={server}
+                  tabId={tab.id}
+                  compact
+                />
+              </HybridFiles>
+            )}
+          </div>
+          <HybridColumn tab={tab} sessionId={server.id}>
             <div
               role="tabpanel"
               aria-label={`${t('hybrid.side')}: ${t(side.label)}`}
@@ -78,6 +95,7 @@ export function ServerWorkspace({ tab, children }: { tab: TerminalTab; children:
       </div>
     );
   }
+  // ── end s7d ──
   const def = sectionById(section);
   const showTerminal = def.View === null;
   return (
@@ -98,50 +116,6 @@ export function ServerWorkspace({ tab, children }: { tab: TerminalTab; children:
         )}
       </div>
     </div>
-  );
-}
-
-/** The hybrid layout's side column: resizable, its width kept between runs. */
-function HybridColumn({ children }: { children: ReactNode }) {
-  const width = useHybridWidth((s) => s.width);
-  const setWidth = useHybridWidth((s) => s.setWidth);
-  const drag = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    const startX = e.clientX;
-    const startW = width;
-    const move = (ev: PointerEvent) => setWidth(startW + (startX - ev.clientX));
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
-  return (
-    <aside
-      className="relative flex min-h-0 shrink-0 flex-col border-l border-border bg-card"
-      style={{ width }}
-    >
-      <div
-        role="separator"
-        tabIndex={0}
-        aria-orientation="vertical"
-        aria-label={t('hybrid.resize')}
-        aria-valuemin={HYBRID_MIN}
-        aria-valuemax={HYBRID_MAX}
-        aria-valuenow={width}
-        className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-primary/40 focus-visible:bg-primary/40 focus-visible:outline-none"
-        onPointerDown={drag}
-        onKeyDown={(e) => {
-          const step = e.key === 'ArrowLeft' ? 24 : e.key === 'ArrowRight' ? -24 : 0;
-          if (!step) return;
-          e.preventDefault();
-          setWidth(width + step);
-        }}
-      />
-      {children}
-    </aside>
   );
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Boxes, CircleSlash, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { K8sKind, K8sOverview } from '@jafari-terminal/shared-types';
 
@@ -18,9 +18,17 @@ import { availableKinds, GROUPS, kindInfo } from './kinds';
 import { useLoad } from './load';
 import { ResourcePane } from './ResourcePane';
 import { DEFAULT_VIEW, targetOf, useK8sView } from './store';
+// ── s7d ──
+import { cached } from '../perf/cache';
+// ── end s7d ──
 
 /** «Все пространства имён» in the namespace choice. */
 const ALL = '*';
+
+// ── s7d ──
+/** Contexts and namespaces change rarely: asked again after this, or on «Обновить». */
+const OVERVIEW_TTL_MS = 5 * 60_000;
+// ── end s7d ──
 
 /**
  * Kubernetes Manager (ТЗ §19, ADR-0028): the clusters the server's own
@@ -33,7 +41,25 @@ export default function K8sSection({ sessionId, compact }: SectionViewProps) {
   const [tick, setTick] = useState(0);
   const target = useMemo(() => targetOf(view), [view]);
   const key = `${view.context ?? ''}|${view.sudo}`;
-  const overview = useLoad(() => k8sApi.overview(sessionId, target), key, tick);
+  // ── s7d: the cluster overview is cached per connection; «Обновить» asks again ──
+  const askedTick = useRef(0);
+  const overview = useLoad(
+    () => {
+      // Only the load «Обновить» started skips the cache.
+      const force = tick !== askedTick.current;
+      askedTick.current = tick;
+      return cached(
+        sessionId,
+        `k8s.overview|${key}`,
+        OVERVIEW_TTL_MS,
+        () => k8sApi.overview(sessionId, target),
+        force,
+      );
+    },
+    key,
+    tick,
+  );
+  // ── end s7d ──
   const data = overview.data;
 
   // First answer of a cluster: its default namespace (else `default`).

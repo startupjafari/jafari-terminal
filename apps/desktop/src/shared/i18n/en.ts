@@ -14,6 +14,9 @@ import { sysadminEn } from './sysadmin';
 // ── st6a: kubernetes ──
 import { k8sEn } from './k8s';
 // ── end st6a ──
+// ── s7d: performance, workspace modes ──
+import { perfEn } from './perf';
+// ── end s7d ──
 
 // ── st4b: certificates, firewall, tunnels ──
 import { certsEn } from './en.certs';
@@ -231,6 +234,9 @@ export const en: Record<MessageKey, string> = {
   // ── st6a: kubernetes ──
   ...k8sEn,
   // ── end st6a ──
+  // ── s7d: performance, workspace modes ──
+  ...perfEn,
+  // ── end s7d ──
   // ── st6b: git/db ──
   'section.git': 'Git',
   'section.db': 'Databases',

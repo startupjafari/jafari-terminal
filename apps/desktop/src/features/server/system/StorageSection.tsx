@@ -56,8 +56,10 @@ import {
 } from './storage';
 import { dateTime, ErrorLine, Meter, Note, NotConnected, Panel, Toolbar } from './ui';
 
+// ── s7d: configurable interval ──
+import { useMonitorInterval } from '../perf/intervals';
+// ── end s7d ──
 type Tab = 'overview' | 'analyze' | 'find' | 'docker';
-const POLL_MS = 5000;
 /** Chart colours of the theme (tokens.css), in order. */
 const COLORS = [
   'var(--chart-1)',
@@ -119,7 +121,10 @@ export default function StorageSection({ sessionId, compact }: SectionViewProps)
 
 function Overview({ sessionId, compact }: { sessionId: string; compact: boolean }) {
   const load = useCallback(() => systemApi.storage(sessionId), [sessionId]);
-  const { data, error, loading, refresh } = usePoll(sessionId, load, POLL_MS);
+  // ── s7d ──
+  const pollMs = useMonitorInterval('storage');
+  const { data, error, loading, refresh } = usePoll(sessionId, load, pollMs, 'storage');
+  // ── end s7d ──
   const prev = useRef<StorageOverview | null>(null);
   const [io, setIo] = useState<IoRate[]>([]);
   const [pseudo, setPseudo] = useState(false);

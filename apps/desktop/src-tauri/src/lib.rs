@@ -462,6 +462,10 @@ pub fn build<R: Runtime>(builder: tauri::Builder<R>, core: Arc<Core>) -> tauri::
             // Tunnels the user marked "start with the app".
             let core = app.state::<Arc<Core>>().inner().clone();
             tauri::async_runtime::spawn(async move { core.tunnels().autostart().await });
+            // ── s7d: engine housekeeping (closed sessions, reconnects) ──
+            let core = app.state::<Arc<Core>>().inner().clone();
+            tauri::async_runtime::spawn(core.housekeeping());
+            // ── end s7d ──
             Ok(())
         })
         .invoke_handler(invoke_handler())

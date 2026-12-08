@@ -16,6 +16,13 @@ use crate::{CoreError, CoreResult};
 /// Commands running at once on one SSH connection (OpenSSH's default
 /// `MaxSessions` is 10; the shell, SFTP and metrics use some of them).
 pub const MAX_PARALLEL_PER_SESSION: usize = 3;
+// ── s7d: background lane ──
+/// Of those, at most this many may be background polls (metrics, stats,
+/// lists refreshed every few seconds): a slot always stays free for what
+/// the user just asked for, however many monitors are open (ТЗ §29
+/// «разделение интерактивных и фоновых каналов»).
+pub const MAX_POLLS_PER_SESSION: usize = 2;
+// ── end s7d ──
 /// Finished operations kept for the list.
 const KEEP_FINISHED: usize = 50;
 
@@ -69,6 +76,9 @@ struct Inner {
     active: HashMap<String, Entry>,
     finished: VecDeque<OperationInfo>,
     slots: HashMap<String, Arc<Semaphore>>,
+    // ── s7d: background lane ──
+    poll_slots: HashMap<String, Arc<Semaphore>>,
+    // ── end s7d ──
 }
 
 #[derive(Clone, Debug)]
@@ -164,6 +174,30 @@ impl OperationQueue {
             .clone()
     }
 
+    // ── s7d: background lane ──
+    /// The background-poll limit of one connection (taken before a slot).
+    pub fn poll_slots(&self, session_id: &str) -> Arc<Semaphore> {
+        self.lock()
+            .poll_slots
+            .entry(session_id.to_owned())
+            .or_insert_with(|| Arc::new(Semaphore::new(MAX_POLLS_PER_SESSION)))
+            .clone()
+    }
+
+    /// What the queue still holds for a connection (tests, diagnostics).
+    pub fn held(&self, session_id: &str) -> (usize, bool) {
+        let inner = self.lock();
+        let active = inner
+            .active
+            .values()
+            .filter(|e| e.info.session_id == session_id)
+            .count();
+        let limits =
+            inner.slots.contains_key(session_id) || inner.poll_slots.contains_key(session_id);
+        (active, limits)
+    }
+    // ── end s7d ──
+
     fn publish(&self, info: OperationInfo) {
         self.events.publish(CoreEvent::OperationChanged {
             operation: Box::new(info),
@@ -227,6 +261,8 @@ impl OperationQueue {
             let _ = e.cancel.send(true);
         }
         inner.slots.remove(session_id);
+        // ── s7d ──
+        inner.poll_slots.remove(session_id);
     }
 }
 
@@ -351,6 +387,25 @@ mod tests {
         drop(held);
         assert!(s.try_acquire_owned().is_ok());
     }
+
+    // ── s7d: background lane ──
+    #[tokio::test]
+    async fn polls_never_take_the_last_slot() {
+        let q = OperationQueue::new(EventBus::new());
+        let polls = q.poll_slots("s1");
+        let slots = q.slots("s1");
+        // Every poll a monitor could start holds its lane, then a slot.
+        let mut held = Vec::new();
+        while let Ok(p) = polls.clone().try_acquire_owned() {
+            held.push((p, slots.clone().try_acquire_owned().unwrap()));
+        }
+        assert_eq!(held.len(), MAX_POLLS_PER_SESSION);
+        // A user command still gets a slot at once.
+        assert!(slots.clone().try_acquire_owned().is_ok());
+        q.forget_session("s1");
+        assert_eq!(q.held("s1"), (0, false));
+    }
+    // ── end s7d ──
 
     #[test]
     fn finished_list_is_bounded() {
