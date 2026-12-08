@@ -12,8 +12,8 @@ use serde::Deserialize;
 use tauri::plugin::TauriPlugin;
 use tauri::webview::Color;
 use tauri::{
-    AppHandle, CloseRequestApi, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime,
-    WebviewUrl, WebviewWindowBuilder,
+    AppHandle, CloseRequestApi, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
+    Runtime, WebviewUrl, WebviewWindowBuilder,
 };
 use tauri_plugin_window_state::StateFlags;
 
@@ -159,6 +159,80 @@ pub(crate) fn placement_fix(
     })
 }
 
+/// Where to put a window so all of it lies on `area` (a work area), or
+/// `None` when it already fits: larger than the area → shrunk to it, then
+/// moved in so no edge sticks out. Unlike [`placement_fix`] there is no
+/// slack: an auxiliary window under the task bar has its buttons out of reach.
+pub(crate) fn fit_into(win: Rect, area: Rect) -> Option<Rect> {
+    if win.w <= area.w && win.h <= area.h {
+        return None;
+    }
+    let (w, h) = (win.w.min(area.w), win.h.min(area.h));
+    let clamp = |pos: i32, start: i32, room: u32, size: u32| {
+        let last = i64::from(start) + i64::from(room - size);
+        i32::try_from(i64::from(pos).clamp(i64::from(start), last)).unwrap_or(start)
+    };
+    Some(Rect {
+        x: clamp(win.x, area.x, area.w, w),
+        y: clamp(win.y, area.y, area.h, h),
+        w,
+        h,
+    })
+}
+
+/// An auxiliary window on a screen smaller than its default or minimum size
+/// (1024×768 at 125 %, a small laptop at 150 %): its minimum becomes the
+/// monitor's work area where that is smaller, and the window itself is
+/// shrunk into the work area — its title row and edges stay reachable.
+fn fit_to_work_area<R: Runtime>(
+    window: &tauri::WebviewWindow<R>,
+    (min_w, min_h): (f64, f64),
+) -> tauri::Result<()> {
+    if window.is_maximized()? || window.is_fullscreen()? {
+        return Ok(());
+    }
+    let Some(monitor) = window.current_monitor()?.or(window.primary_monitor()?) else {
+        return Ok(());
+    };
+    let work = monitor.work_area();
+    let area = Rect {
+        x: work.position.x,
+        y: work.position.y,
+        w: work.size.width,
+        h: work.size.height,
+    };
+    let outer = window.outer_size()?;
+    let inner = window.inner_size()?;
+    let frame_w = outer.width.saturating_sub(inner.width);
+    let frame_h = outer.height.saturating_sub(inner.height);
+    let scale = monitor.scale_factor().max(1.0);
+    let room_w = f64::from(area.w.saturating_sub(frame_w)) / scale;
+    let room_h = f64::from(area.h.saturating_sub(frame_h)) / scale;
+    if room_w < min_w || room_h < min_h {
+        window.set_min_size(Some(LogicalSize::new(min_w.min(room_w), min_h.min(room_h))))?;
+    }
+    let pos = window.outer_position()?;
+    let current = Rect {
+        x: pos.x,
+        y: pos.y,
+        w: outer.width,
+        h: outer.height,
+    };
+    if let Some(fix) = fit_into(current, area) {
+        tracing::info!(
+            ?current,
+            ?fix,
+            "auxiliary window larger than the work area; shrunk"
+        );
+        window.set_size(PhysicalSize::new(
+            fix.w.saturating_sub(frame_w),
+            fix.h.saturating_sub(frame_h),
+        ))?;
+        window.set_position(PhysicalPosition::new(fix.x, fix.y))?;
+    }
+    Ok(())
+}
+
 fn grips(win: Rect, area: Rect) -> bool {
     let (x, y, w) = (i64::from(win.x), i64::from(win.y), i64::from(win.w));
     let (ax, ay) = (i64::from(area.x), i64::from(area.y));
@@ -229,8 +303,9 @@ impl AuxWindow {
         }
     }
 
-    /// Default and minimum inner size, logical pixels. A screen smaller than
-    /// the default gets the window shrunk to its work area ([`show_restored`]).
+    /// Default and minimum inner size, logical pixels (Settings: ТЗ §33). A
+    /// screen smaller than either gets both shrunk to its work area
+    /// ([`fit_to_work_area`]).
     fn size(self) -> ((f64, f64), (f64, f64)) {
         match self {
             Self::Settings => ((1100.0, 740.0), (800.0, 560.0)),
@@ -328,7 +403,11 @@ pub fn open_aux<R: Runtime>(
         let literal = serde_json::to_string(pane).map_err(tauri::Error::Json)?;
         builder = builder.initialization_script(format!("window.{AUX_PANE_GLOBAL} = {literal};"));
     }
-    show_restored(&builder.build()?)
+    let window = builder.build()?;
+    if let Err(e) = fit_to_work_area(&window, (min_width, min_height)) {
+        tracing::warn!(error = %e, "cannot fit the window to the screen");
+    }
+    show_restored(&window)
 }
 
 /// The last main window is gone: the app is quitting (or going to the
@@ -501,6 +580,29 @@ mod tests {
         assert_eq!(
             placement_fix(r(2000, 10, 1900, 1400), &two, None),
             Some(r(1930, 0, 1900, 1040))
+        );
+    }
+
+    #[test]
+    fn an_aux_window_is_fitted_into_the_work_area() {
+        let work = r(0, 0, 1366, 728);
+        // Fits: left alone (keep_on_screen handles a lost one).
+        assert_eq!(fit_into(r(100, 0, 1100, 728), work), None);
+        // Taller than the work area (1100×740 over a task bar): shrunk, kept in.
+        assert_eq!(
+            fit_into(r(133, 14, 1100, 740), work),
+            Some(r(133, 0, 1100, 728))
+        );
+        // Wider and off the right edge: shrunk and moved in.
+        assert_eq!(
+            fit_into(r(900, 10, 1400, 700), work),
+            Some(r(0, 10, 1366, 700))
+        );
+        // A work area that does not start at 0 (task bar on top, second monitor).
+        let top = r(1920, 40, 1024, 728);
+        assert_eq!(
+            fit_into(r(1900, 0, 1100, 760), top),
+            Some(r(1920, 40, 1024, 728))
         );
     }
 
