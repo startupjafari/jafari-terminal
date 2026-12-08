@@ -267,17 +267,17 @@ function forgetSession(sessionId: string) {
 }
 
 /**
- * Probes `sessionId` once. Returns true when the sample had no usable
- * predecessor, so CPU/network rates need another probe soon (`BASELINE_MS`).
+ * Asks the session's `info` once (OS, CPU count, host name); a failure is
+ * retried after `INFO_RETRY_MS`. Returns what is known now.
  */
-async function probeOnce(sessionId: string): Promise<boolean> {
+async function askInfo(sessionId: string): Promise<HostInfo | null> {
   let info = entry(sessionId).info;
   const failedAt = infoFailedAt.get(sessionId);
-  const askInfo =
+  const ask =
     !info &&
     (!infoAsked.has(sessionId) ||
       (failedAt !== undefined && Date.now() - failedAt >= INFO_RETRY_MS));
-  if (askInfo) {
+  if (ask) {
     infoAsked.add(sessionId);
     try {
       info = parseInfo((await api.sessionHostProbe(sessionId, 'info')).output);
@@ -287,6 +287,54 @@ async function probeOnce(sessionId: string): Promise<boolean> {
       if (alive(sessionId)) infoFailedAt.set(sessionId, Date.now());
     }
   }
+  return info;
+}
+
+/**
+ * Appends a measured sample to the session's history (and the server's
+ * remembered snapshot for the Домой page). `patch` carries what else the
+ * measurement brought (counters, info, round trip).
+ */
+function record(sessionId: string, sample: Sample, patch: Partial<HostMetrics>) {
+  const cur = entry(sessionId);
+  const from = sample.at - HISTORY_MS;
+  const samples = [...cur.samples.filter((s) => s.at >= from), sample];
+  const next: HostMetrics = {
+    ...cur,
+    ...patch,
+    samples,
+    failed: false,
+    checkedAt: sample.at,
+  };
+  const bySession = { ...useMetrics.getState().bySession, [sessionId]: next };
+  const profileId = profileOf(sessionId);
+  if (profileId && profileKept(profileId)) {
+    // A probe without a rate (the first one) keeps the server's previous
+    // CPU/network — but only from moments ago (another tab on the same
+    // server, a quick reconnect), never last week's value as «now».
+    const prev = useMetrics.getState().byProfile[profileId]?.sample;
+    const recent = prev && sample.at - prev.at <= MAX_RATE_GAP_MS;
+    const merged: Sample =
+      sample.cpu === null && recent
+        ? { ...sample, cpu: prev.cpu, rx: prev.rx, tx: prev.tx }
+        : sample;
+    const byProfile = {
+      ...useMetrics.getState().byProfile,
+      [profileId]: { at: sample.at, sample: merged, info: next.info },
+    };
+    useMetrics.setState({ bySession, byProfile });
+    saveKnown(byProfile);
+  } else {
+    useMetrics.setState({ bySession });
+  }
+}
+
+/**
+ * Probes `sessionId` once. Returns true when the sample had no usable
+ * predecessor, so CPU/network rates need another probe soon (`BASELINE_MS`).
+ */
+async function probeOnce(sessionId: string): Promise<boolean> {
+  const info = await askInfo(sessionId);
   try {
     const probe = await api.sessionHostProbe(sessionId, 'metrics');
     // The session ended while the probe ran: nothing to keep.
@@ -294,38 +342,7 @@ async function probeOnce(sessionId: string): Promise<boolean> {
     const cur = entry(sessionId);
     const raw = parseMetrics(probe.output, Date.now());
     const sample = toSample(raw, cur.raw);
-    const from = raw.at - HISTORY_MS;
-    const samples = [...cur.samples.filter((s) => s.at >= from), sample];
-    const next: HostMetrics = {
-      ...cur,
-      samples,
-      raw,
-      info: info ?? cur.info,
-      rttMs: probe.rttMs,
-      failed: false,
-      checkedAt: raw.at,
-    };
-    const bySession = { ...useMetrics.getState().bySession, [sessionId]: next };
-    const profileId = profileOf(sessionId);
-    if (profileId && profileKept(profileId)) {
-      // A probe without a rate (the first one) keeps the server's previous
-      // CPU/network — but only from moments ago (another tab on the same
-      // server, a quick reconnect), never last week's value as «now».
-      const prev = useMetrics.getState().byProfile[profileId]?.sample;
-      const recent = prev && raw.at - prev.at <= MAX_RATE_GAP_MS;
-      const merged: Sample =
-        sample.cpu === null && recent
-          ? { ...sample, cpu: prev.cpu, rx: prev.rx, tx: prev.tx }
-          : sample;
-      const byProfile = {
-        ...useMetrics.getState().byProfile,
-        [profileId]: { at: raw.at, sample: merged, info: next.info },
-      };
-      useMetrics.setState({ bySession, byProfile });
-      saveKnown(byProfile);
-    } else {
-      useMetrics.setState({ bySession });
-    }
+    record(sessionId, sample, { raw, info: info ?? cur.info, rttMs: probe.rttMs });
     return raw.cpu !== null && !comparable(raw, cur.raw);
   } catch {
     // Busy host, refused channel, session gone: chips show «—», nothing logged.
@@ -338,6 +355,83 @@ async function probeOnce(sessionId: string): Promise<boolean> {
     return false;
   }
 }
+
+/** `info` only (a feed brings the numbers): stored when it is new. */
+async function askInfoInto(sessionId: string): Promise<void> {
+  const had = entry(sessionId).info;
+  const info = await askInfo(sessionId);
+  if (!info || had || !alive(sessionId)) return;
+  const bySession = {
+    ...useMetrics.getState().bySession,
+    [sessionId]: { ...entry(sessionId), info },
+  };
+  useMetrics.setState({ bySession });
+}
+
+// ── ui3-monitoring: one collection per session (ТЗ §11, §37) ──
+/**
+ * Another collector of the same host: the Overview polls the session's
+ * counters over the remote engine anyway. While one is attached and
+ * answering, the status bar takes its samples from it (`ingestSample`)
+ * instead of opening its own exec channel — one collection per session, not
+ * two. Ref-counted; a failing feed hands the work back to the status bar's
+ * own probe until it answers again.
+ */
+const feeds = new Map<string, { refs: number; failed: boolean }>();
+const feedListeners = new Set<() => void>();
+const feedChanged = () => feedListeners.forEach((f) => f());
+
+/** Attaches a feed of `sessionId`; returns the detach function (idempotent). */
+export function attachFeed(sessionId: string): () => void {
+  const f = feeds.get(sessionId) ?? { refs: 0, failed: false };
+  f.refs += 1;
+  feeds.set(sessionId, f);
+  feedChanged();
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    const cur = feeds.get(sessionId);
+    if (!cur) return;
+    cur.refs -= 1;
+    if (cur.refs <= 0) feeds.delete(sessionId);
+    feedChanged();
+  };
+}
+
+/** The feed of `sessionId` failed (or answered again). */
+export function setFeedFailed(sessionId: string, failed: boolean): void {
+  const f = feeds.get(sessionId);
+  if (!f || f.failed === failed) return;
+  f.failed = failed;
+  feedChanged();
+}
+
+/** Whether `sessionId` is measured by a working feed (the status bar does not probe it). */
+export function feeding(sessionId: string): boolean {
+  const f = feeds.get(sessionId);
+  return !!f && !f.failed;
+}
+
+/**
+ * A sample measured by a feed. Ignored when no working feed is attached
+ * (a late answer after the view closed) or the session is gone. A first
+ * sample without rates is skipped while a fresh one is on screen: the chips
+ * would blink «—» for a second.
+ */
+export function ingestSample(sessionId: string, sample: Sample): void {
+  if (!alive(sessionId) || !feeding(sessionId)) return;
+  const cur = entry(sessionId);
+  const prev = cur.samples[cur.samples.length - 1];
+  if (sample.cpu === null && prev && !cur.failed && !isStale(prev.at, sample.at)) return;
+  record(sessionId, sample, {});
+}
+
+/** For tests. */
+export function resetFeeds(): void {
+  feeds.clear();
+}
+// ── end ui3-monitoring ──
 
 /**
  * Starts probing the active tab's SSH session; returns the stop function.
@@ -362,7 +456,12 @@ export function startMetricsPolling(): () => void {
     try {
       const target = wantedTarget();
       if (useMetrics.getState().target !== target) useMetrics.setState({ target });
-      if (target && !(await minimised())) soon = await probeOnce(target);
+      if (target && !(await minimised())) {
+        // ── ui3-monitoring: the Overview measures this session already ──
+        if (feeding(target)) await askInfoInto(target);
+        else soon = await probeOnce(target);
+        // ── end ui3-monitoring ──
+      }
     } finally {
       running = false;
     }
@@ -421,6 +520,9 @@ export function startMetricsPolling(): () => void {
     if (s.view !== prev.view) retarget();
   });
   document.addEventListener('visibilitychange', onVisible);
+  // ── ui3-monitoring: a feed came or went — probe (or stop probing) now ──
+  feedListeners.add(kick);
+  // ── end ui3-monitoring ──
   void tick();
 
   return () => {
@@ -431,5 +533,6 @@ export function startMetricsPolling(): () => void {
     unLayout();
     unUi();
     document.removeEventListener('visibilitychange', onVisible);
+    feedListeners.delete(kick);
   };
 }

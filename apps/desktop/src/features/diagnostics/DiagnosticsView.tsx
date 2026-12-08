@@ -8,6 +8,7 @@ import { api } from '../../ipc/api';
 import { describeError } from '../../ipc/errors';
 import { toast } from '../../stores/toasts';
 import { useUi } from '../../stores/ui';
+import { LoadingState } from '../../shared/ui/loading-state';
 import { Row, Section } from '../settings/SettingsView';
 import { ConnectionCheck } from './ConnectionCheck';
 import { ReportSection } from './ReportSection';
@@ -43,7 +44,7 @@ export function DiagnosticsContent({ benchmarks = import.meta.env.DEV }: { bench
     <div className="mx-auto flex max-w-3xl flex-col gap-5 px-4 py-4">
       <Section title="Приложение" subtitle="Сборка, платформа и где лежат данные">
         {info ? (
-          <dl className="grid grid-cols-[--spacing(35)_1fr] gap-x-4 gap-y-2 px-4 py-3 text-sm">
+          <dl className="grid grid-cols-[--spacing(35)_minmax(0,1fr)] gap-x-4 gap-y-2 px-4 py-3 text-body">
             <Item k="Версия" v={`${info.version}${info.debugBuild ? ' (debug)' : ''}`} />
             <Item k="Платформа" v={`${info.os} / ${info.arch}`} />
             <Item k="SQLite" v={`${info.sqliteVersion}, схема v${info.schemaVersion}`} />
@@ -60,7 +61,7 @@ export function DiagnosticsContent({ benchmarks = import.meta.env.DEV }: { bench
             <Item k="Журналы" v={info.logDir} mono />
           </dl>
         ) : (
-          <p className="px-4 py-3 text-sm text-muted-foreground">Загрузка…</p>
+          <LoadingState className="px-4 py-3" />
         )}
       </Section>
 
@@ -107,7 +108,7 @@ function IpcBenchmarks() {
           </Button>
         </Row>
         {latency && (
-          <p className="px-4 py-3 font-mono text-xs" data-testid="latency-result" data-selectable>
+          <p className="px-4 py-3 font-mono text-mono" data-testid="latency-result" data-selectable>
             среднее {latency.avgMs.toFixed(3)} мс · p50 {latency.p50Ms.toFixed(3)} мс · p95{' '}
             {latency.p95Ms.toFixed(3)} мс · макс {latency.maxMs.toFixed(3)} мс
           </p>
@@ -135,7 +136,7 @@ function IpcBenchmarks() {
         </Row>
         {throughput && (
           <p
-            className="px-4 py-3 font-mono text-xs"
+            className="px-4 py-3 font-mono text-mono"
             data-testid="throughput-result"
             data-selectable
           >
@@ -155,7 +156,7 @@ function Item({ k, v, mono = false }: { k: string; v: string; mono?: boolean }) 
   return (
     <>
       <dt className="text-muted-foreground">{k}</dt>
-      <dd className={`truncate ${mono ? 'font-mono text-xs' : ''}`} title={v} data-selectable>
+      <dd className={`truncate ${mono ? 'font-mono text-mono' : ''}`} title={v} data-selectable>
         {v}
       </dd>
     </>

@@ -1,12 +1,16 @@
 import { useEffect, type ReactNode } from 'react';
-import { Check, CircleSlash, RefreshCw, Square } from 'lucide-react';
+import { AlertTriangle, CircleSlash, RefreshCw, Square } from 'lucide-react';
 import type { OperationInfo, ServerCapabilities } from '@jafari-terminal/shared-types';
 
-import { Button, IconButton, Spinner } from '../../components/Button';
+import { Button, IconButton } from '../../components/Button';
 import { t, type MessageKey } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
+import { ChartCard } from '../../shared/ui/chart-card';
 import { EmptyState } from '../../shared/ui/empty-state';
+import { LoadingState } from '../../shared/ui/loading-state';
 import { Skeleton } from '../../shared/ui/skeleton';
+import { StatusIndicator, type Status } from '../../shared/ui/status-indicator';
+import { Toolbar, ToolbarSpacer } from '../../shared/ui/toolbar';
 import { useCapabilities } from './capabilities';
 import { forSession, isActive, useOperations } from './operations';
 import { OverviewLive } from './OverviewLive';
@@ -36,9 +40,9 @@ export default function OverviewSection({ sessionId, tabId }: SectionViewProps) 
   const caps = entry && 'caps' in entry ? entry.caps : undefined;
   if (entry?.status === 'error') {
     return (
-      <div className="flex h-full p-4">
+      <div className="flex min-h-0 flex-1 flex-col p-(--content-pad)">
         <EmptyState
-          icon={<CircleSlash size={24} />}
+          icon={<CircleSlash />}
           title={t('caps.failed')}
           description={entry.message}
           action={
@@ -52,15 +56,16 @@ export default function OverviewSection({ sessionId, tabId }: SectionViewProps) 
   }
   if (!caps) {
     return (
-      <div className="flex flex-col gap-3 p-4" aria-busy="true" aria-label={t('caps.detecting')}>
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner />
-          {t('caps.detecting')}
-        </p>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <Skeleton className="h-36" />
-          <Skeleton className="h-36" />
-          <Skeleton className="h-36" />
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-3 p-(--content-pad)"
+        aria-busy="true"
+        aria-label={t('caps.detecting')}
+      >
+        <LoadingState label={t('caps.detecting')} />
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-2">
+          {Array.from({ length: 8 }, (_, i) => (
+            <Skeleton key={i} className="h-20" />
+          ))}
         </div>
       </div>
     );
@@ -90,78 +95,91 @@ function Overview({
   onRefresh: () => void;
 }) {
   const time = new Date(caps.detectedAt).toLocaleTimeString();
+  const title = caps.hostname || caps.distroName || t('section.overview');
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-auto">
-      <div className="flex items-center gap-2 border-b border-border px-4 py-2">
-        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
-          {caps.hostname || caps.distroName || t('section.overview')}
+    <div className="flex h-full min-h-0 flex-1 flex-col">
+      <Toolbar label={t('section.overview')}>
+        <h2 className="min-w-0 truncate text-heading" title={title}>
+          {title}
         </h2>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {t('caps.detectedAt', { time, ms: caps.durationMs })}
+        <ToolbarSpacer />
+        <span className="hidden truncate text-caption text-muted-foreground tabular-nums sm:inline">
+          {t('ui3.monitoring.info.detected', { time, ms: caps.durationMs })}
         </span>
         <Button size="sm" busy={refreshing} icon={<RefreshCw size={16} />} onClick={onRefresh}>
           {t('caps.refresh')}
         </Button>
-      </div>
-      {!caps.posix ? (
-        <div className="p-4">
-          <p className="rounded-md bg-warning/15 p-3 text-sm">{t('reason.notPosix')}</p>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-4 p-4">
-          <OverviewLive sessionId={sessionId} caps={caps} tabId={tabId} />
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-            <Panel title={t('overview.system')}>
-              <Row k="overview.hostname" v={caps.hostname} />
-              <Row k="overview.os" v={caps.distroName || caps.os} />
-              <Row k="overview.kernel" v={caps.kernel} mono />
-              <Row k="overview.arch" v={caps.arch} />
-              <Row k="overview.cpus" v={caps.cpus?.toString() ?? ''} />
-            </Panel>
-            <Panel title={t('overview.access')}>
-              <Row
-                k="overview.user"
-                v={caps.uid !== null ? `${caps.user} (uid ${caps.uid})` : caps.user}
-              />
-              <Row k="overview.groups" v={caps.groups.join(', ')} />
-              <Row k="overview.sudo" v={t(`sudo.${caps.sudo}` as MessageKey)} />
-              <Row k="overview.shell" v={caps.shell} mono />
-            </Panel>
-            <Panel title={t('overview.services')}>
-              <Row k="overview.init" v={t(`init.${caps.init}` as MessageKey)} />
-              <Row k="overview.packages" v={caps.packageManager ?? t('overview.no')} />
-              <Row k="overview.sftp" v={caps.sftp ? t('overview.yes') : t('overview.no')} />
-            </Panel>
-            <Panel title={t('overview.tools')} className="lg:col-span-2">
-              <ToolRow label="overview.docker" ok={caps.docker.daemon} text={dockerText(caps)} />
-              <ToolRow
-                label="overview.kubectl"
-                ok={caps.tools.includes('kubectl')}
-                text={
-                  caps.tools.includes('kubectl')
-                    ? (caps.kubectlContext ?? t('overview.yes'))
-                    : t('overview.no')
-                }
-              />
-              <ToolRow
-                label="overview.git"
-                ok={caps.gitVersion !== null}
-                text={caps.gitVersion ?? t('overview.no')}
-              />
-              <ToolRow
-                label="overview.openssl"
-                ok={caps.opensslVersion !== null}
-                text={caps.opensslVersion ?? t('overview.no')}
-              />
-              <p className="pt-2 text-xs text-muted-foreground">{caps.tools.join(' · ')}</p>
-            </Panel>
-            <OperationsPanel sessionId={sessionId} />
+      </Toolbar>
+      <div className="min-h-0 flex-1 overflow-auto">
+        {!caps.posix ? (
+          <EmptyState
+            icon={<AlertTriangle />}
+            title={t('section.unavailable')}
+            description={t('reason.notPosix')}
+          />
+        ) : (
+          <div className="flex flex-col gap-4 p-(--content-pad)">
+            <OverviewLive sessionId={sessionId} caps={caps} tabId={tabId} />
+            <div className={INFO_GRID}>
+              <Panel title={t('overview.system')}>
+                <Row k="overview.hostname" v={caps.hostname} />
+                <Row k="overview.os" v={caps.distroName || caps.os} />
+                <Row k="overview.kernel" v={caps.kernel} mono />
+                <Row k="overview.arch" v={caps.arch} />
+                <Row k="overview.cpus" v={caps.cpus?.toString() ?? ''} />
+              </Panel>
+              <Panel title={t('overview.access')}>
+                <Row
+                  k="overview.user"
+                  v={caps.uid !== null ? `${caps.user} (uid ${caps.uid})` : caps.user}
+                />
+                <Row k="overview.groups" v={caps.groups.join(', ')} />
+                <Row k="overview.sudo" v={t(`sudo.${caps.sudo}` as MessageKey)} />
+                <Row k="overview.shell" v={caps.shell} mono />
+              </Panel>
+              <Panel title={t('overview.services')}>
+                <Row k="overview.init" v={t(`init.${caps.init}` as MessageKey)} />
+                <Row k="overview.packages" v={caps.packageManager ?? t('overview.no')} />
+                <Row k="overview.sftp" v={caps.sftp ? t('overview.yes') : t('overview.no')} />
+              </Panel>
+              <Panel title={t('overview.tools')}>
+                <ToolRow label="overview.docker" ok={caps.docker.daemon} text={dockerText(caps)} />
+                <ToolRow
+                  label="overview.kubectl"
+                  ok={caps.tools.includes('kubectl')}
+                  text={
+                    caps.tools.includes('kubectl')
+                      ? (caps.kubectlContext ?? t('overview.yes'))
+                      : t('overview.no')
+                  }
+                />
+                <ToolRow
+                  label="overview.git"
+                  ok={caps.gitVersion !== null}
+                  text={caps.gitVersion ?? t('overview.no')}
+                />
+                <ToolRow
+                  label="overview.openssl"
+                  ok={caps.opensslVersion !== null}
+                  text={caps.opensslVersion ?? t('overview.no')}
+                />
+                {caps.tools.length > 0 && (
+                  <p className="pt-1 text-caption break-words text-muted-foreground">
+                    {caps.tools.join(' · ')}
+                  </p>
+                )}
+              </Panel>
+              <OperationsPanel sessionId={sessionId} />
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
+
+/** The server facts: as many equal columns as fit, one when narrow. */
+const INFO_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3';
 
 function dockerText(caps: ServerCapabilities): string {
   const d = caps.docker;
@@ -170,37 +188,23 @@ function dockerText(caps: ServerCapabilities): string {
   return t(`docker.${d.problem ?? 'unknown'}` as MessageKey);
 }
 
-function Panel({
-  title,
-  className,
-  children,
-}: {
-  title: string;
-  className?: string;
-  children: ReactNode;
-}) {
+/** A card of facts: the same card as the charts above (ChartCard), a definition list inside. */
+function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section
-      aria-label={title}
-      className={cn('rounded-lg border border-border bg-card p-3', className)}
-    >
-      <h3 className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        {title}
-      </h3>
-      <dl className="flex flex-col gap-1 text-sm">{children}</dl>
-    </section>
+    <ChartCard title={title} bodyClassName="min-h-0">
+      <dl className="flex flex-col gap-1 text-body">{children}</dl>
+    </ChartCard>
   );
 }
 
+const ROW = 'grid grid-cols-[minmax(7rem,2fr)_minmax(0,3fr)] items-center gap-3';
+
 function Row({ k, v, mono }: { k: MessageKey; v: string; mono?: boolean }) {
   return (
-    <div className="flex gap-2">
-      <dt className="w-44 shrink-0 text-muted-foreground">{t(k)}</dt>
-      <dd
-        className={cn('min-w-0 flex-1 truncate', mono && 'font-mono text-xs leading-5')}
-        title={v}
-      >
-        {v || <span className="text-muted-foreground">{t('overview.unknown')}</span>}
+    <div className={ROW}>
+      <dt className="truncate text-muted-foreground">{t(k)}</dt>
+      <dd className={cn('min-w-0 truncate', mono && 'font-mono text-mono')} title={v}>
+        {v || <span className="text-subtle-foreground">{t('overview.unknown')}</span>}
       </dd>
     </div>
   );
@@ -208,21 +212,28 @@ function Row({ k, v, mono }: { k: MessageKey; v: string; mono?: boolean }) {
 
 function ToolRow({ label, ok, text }: { label: MessageKey; ok: boolean; text: string }) {
   return (
-    <div className="flex items-center gap-2">
-      <dt className="flex w-44 shrink-0 items-center gap-2 text-muted-foreground">
-        {ok ? (
-          <Check size={16} className="text-success" aria-label={t('overview.yes')} />
-        ) : (
-          <CircleSlash size={16} aria-label={t('overview.no')} />
-        )}
-        {t(label)}
+    <div className={ROW}>
+      <dt className="flex min-w-0 items-center gap-2 text-muted-foreground">
+        <StatusIndicator
+          status={ok ? 'ok' : 'stopped'}
+          title={ok ? t('overview.yes') : t('overview.no')}
+        />
+        <span className="truncate">{t(label)}</span>
       </dt>
-      <dd className="min-w-0 flex-1 truncate" title={text}>
+      <dd className="min-w-0 truncate" title={text}>
         {text}
       </dd>
     </div>
   );
 }
+
+const STATE_STATUS: Record<OperationInfo['state'], Status> = {
+  queued: 'unknown',
+  running: 'connecting',
+  succeeded: 'ok',
+  failed: 'error',
+  cancelled: 'stopped',
+};
 
 const STATE_KEY: Record<OperationInfo['state'], MessageKey> = {
   queued: 'ops.queued',
@@ -242,18 +253,16 @@ function OperationsPanel({ sessionId }: { sessionId: string }) {
         <p className="text-muted-foreground">{t('overview.noOperations')}</p>
       ) : (
         ops.map((op) => (
-          <div key={op.id} className="flex items-center gap-2">
+          <div key={op.id} className="flex min-h-(--h-xs) items-center gap-2">
             <dt className="min-w-0 flex-1 truncate" title={op.command}>
               {op.label}
             </dt>
-            <dd
-              className={cn(
-                'shrink-0 text-xs',
-                op.state === 'failed' ? 'text-destructive' : 'text-muted-foreground',
-              )}
-              title={op.error ?? undefined}
-            >
-              {t(STATE_KEY[op.state])}
+            <dd className="shrink-0 text-caption" title={op.error ?? undefined}>
+              <StatusIndicator
+                status={STATE_STATUS[op.state]}
+                label={t(STATE_KEY[op.state])}
+                tone={op.state === 'failed'}
+              />
             </dd>
             {isActive(op) && (
               <IconButton
