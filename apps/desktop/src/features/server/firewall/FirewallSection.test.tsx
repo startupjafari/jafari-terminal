@@ -109,6 +109,19 @@ describe('FirewallSection', () => {
     expect(screen.getByText('incoming: deny')).toBeInTheDocument();
   });
 
+  it('shows the rule details only while a rule is selected', async () => {
+    show();
+    const grid = await screen.findByRole('grid', { name: 'Межсетевой экран' });
+    const cell = await within(grid).findByText('ssh');
+    expect(screen.queryByRole('region', { name: 'Правило' })).toBeNull();
+    fireEvent.mouseDown(cell, { button: 0 });
+    fireEvent.click(cell, { button: 0 });
+    const details = await screen.findByRole('region', { name: 'Правило' });
+    expect(within(details).getByText('[ 1] 22/tcp ALLOW IN Anywhere # ssh')).toBeInTheDocument();
+    fireEvent.click(within(details).getByRole('button', { name: 'Закрыть' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Правило' })).toBeNull());
+  });
+
   it('says so when no firewall tool is installed', async () => {
     api.overview.mockResolvedValue({ ...overview, backends: [], managing: null });
     show();
