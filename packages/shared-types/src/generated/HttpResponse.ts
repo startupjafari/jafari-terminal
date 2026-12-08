@@ -2,7 +2,7 @@
 import type { HttpTimings } from "./HttpTimings";
 import type { NameValue } from "./NameValue";
 import type { NetFailure } from "./NetFailure";
-import type { TlsReport } from "./TlsReport";
+import type { NetTlsReport } from "./NetTlsReport";
 
 export type HttpResponse = { 
 /**
@@ -20,7 +20,7 @@ bodyBinary: boolean, bodyTruncated: boolean,
 /**
  * Bytes received.
  */
-bodyBytes: number, contentType: string | null, timings: HttpTimings, remoteAddress: string | null, tls: TlsReport | null, 
+bodyBytes: number, contentType: string | null, timings: HttpTimings, remoteAddress: string | null, tls: NetTlsReport | null, 
 /**
  * Addresses redirected through, in order.
  */

@@ -3,9 +3,9 @@ export const sudoRu = {
   'sudo.label': 'Права',
   'sudo.none': 'Без sudo',
   'sudo.nonInteractive': 'sudo без пароля',
-  'sudo.password': 'sudo с паролем',
+  'sudo.ctl.password': 'sudo с паролем',
   'sudo.passwordField': 'Пароль sudo',
   'sudo.passwordHint': 'Хранится только пока открыт раздел; не сохраняется и не пишется в журнал.',
-  'sudo.root': 'Вход под root',
-  'sudo.unavailable': 'sudo на сервере нет',
+  'sudo.ctl.root': 'Вход под root',
+  'sudo.ctl.unavailable': 'sudo на сервере нет',
 } as const;

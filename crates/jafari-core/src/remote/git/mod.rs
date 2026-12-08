@@ -753,6 +753,7 @@ fn run_opts(confirmed: bool, sudo: Sudo, input: Option<SecretString>) -> RunOpti
         sudo,
         confirmed,
         input,
+        ..RunOptions::default()
     }
 }
 

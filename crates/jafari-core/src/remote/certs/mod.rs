@@ -417,6 +417,7 @@ fn opts(sudo: SudoChoice, confirmed: bool) -> RunOptions {
     RunOptions {
         sudo: sudo.into_sudo(),
         confirmed,
+        ..RunOptions::default()
     }
 }
 

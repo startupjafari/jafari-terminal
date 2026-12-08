@@ -487,6 +487,7 @@ fn opts(t: &K8sTarget, confirmed: bool) -> RunOptions {
             Sudo::No
         },
         confirmed,
+        ..RunOptions::default()
     }
 }
 

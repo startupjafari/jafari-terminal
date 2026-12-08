@@ -3,10 +3,10 @@ import type { DiagRequest } from "./DiagRequest";
 import type { DnsResult } from "./DnsResult";
 import type { NetFailure } from "./NetFailure";
 import type { NetSource } from "./NetSource";
+import type { NetTlsReport } from "./NetTlsReport";
 import type { PingResult } from "./PingResult";
 import type { PortsResult } from "./PortsResult";
 import type { RouteResult } from "./RouteResult";
-import type { TlsReport } from "./TlsReport";
 import type { TraceResult } from "./TraceResult";
 
 export type DiagResult = { id: string, request: DiagRequest, source: NetSource, 
@@ -22,7 +22,7 @@ toolUsed: string | null,
 /**
  * The check could not give an answer, and why.
  */
-failure: NetFailure | null, ping: PingResult | null, trace: TraceResult | null, dns: DnsResult | null, ports: PortsResult | null, route: RouteResult | null, tls: TlsReport | null, 
+failure: NetFailure | null, ping: PingResult | null, trace: TraceResult | null, dns: DnsResult | null, ports: PortsResult | null, route: RouteResult | null, tls: NetTlsReport | null, 
 /**
  * The tool's own output (capped at [`RAW_LIMIT`]).
  */

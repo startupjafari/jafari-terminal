@@ -1062,6 +1062,7 @@ fn opts(sudo: Option<SudoInput>, confirmed: bool) -> RunOptions {
     RunOptions {
         sudo: sudo.unwrap_or_default().into_sudo(),
         confirmed,
+        ..RunOptions::default()
     }
 }
 

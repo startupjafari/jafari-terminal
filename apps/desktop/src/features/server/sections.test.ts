@@ -12,17 +12,41 @@ const NEEDS_DOCKER: SectionDef = {
   unavailable: (c) => (c.docker.daemon ? null : 'reason.failed'),
 };
 
-const ALL = SECTIONS.map((s) => s.id);
+const ALL = [
+  'terminal',
+  'overview',
+  'files',
+  'editor',
+  'docker',
+  'logs',
+  'services',
+  'processes',
+  'storage',
+  'network',
+  'http',
+  'certs',
+  'firewall',
+  'users',
+  'scheduler',
+  'packages',
+  'k8s',
+  'git',
+  'db',
+];
 
 describe('section registry', () => {
   it('lists only sections that work: the terminal first', () => {
-    expect(SECTIONS.map((s) => s.id).slice(0, 4)).toEqual([
-      'terminal',
-      'overview',
-      'files',
-      'editor',
-    ]);
+    expect(SECTIONS.map((s) => s.id)).toEqual(ALL);
     expect(SECTIONS[0]!.View).toBeNull();
+    // ── st6a: kubernetes ── greyed without kubectl on the server.
+    const k8s = SECTIONS.find((s) => s.id === 'k8s')!;
+    expect(sectionState(k8s, { status: 'ready', caps: fakeCapabilities() })).toEqual({
+      ok: false,
+      reason: 'reason.noKubectl',
+    });
+    const withKubectl = fakeCapabilities({ tools: ['kubectl'] });
+    expect(sectionState(k8s, { status: 'ready', caps: withKubectl })).toEqual({ ok: true });
+    // ── end st6a ──
   });
 
   it('normalizes stored prefs: terminal first and never hidden, unknown ids dropped', () => {
@@ -101,4 +125,53 @@ describe('section registry', () => {
     });
   });
   // ── end st3a ──
+
+  // ── st6b: git/db ──
+  it('greys Git and Databases without their tools', () => {
+    const git = SECTIONS.find((x) => x.id === 'git')!;
+    const db = SECTIONS.find((x) => x.id === 'db')!;
+    const none = fakeCapabilities({ tools: [], gitVersion: null });
+    expect(sectionState(git, { status: 'ready', caps: none })).toEqual({
+      ok: false,
+      reason: 'reason.noGit',
+    });
+    expect(sectionState(db, { status: 'ready', caps: none })).toEqual({
+      ok: false,
+      reason: 'reason.noDbClient',
+    });
+    const some = fakeCapabilities({
+      tools: ['git', 'redis-cli'],
+      gitVersion: 'git version 2.43.0',
+    });
+    expect(sectionState(git, { status: 'ready', caps: some })).toEqual({ ok: true });
+    expect(sectionState(db, { status: 'ready', caps: some })).toEqual({ ok: true });
+  });
+  // ── end st6b ──
 });
+
+// ── st5: sysadmin sections explain what the server lacks ──
+describe('sysadmin sections', () => {
+  const byId = (id: string) => SECTIONS.find((s) => s.id === id)!;
+  const ready = (over: Parameters<typeof fakeCapabilities>[0]) =>
+    ({ status: 'ready', caps: fakeCapabilities(over) }) as const;
+
+  it('needs cron or systemd for the scheduler', () => {
+    expect(sectionState(byId('scheduler'), ready({}))).toEqual({ ok: true });
+    expect(sectionState(byId('scheduler'), ready({ init: 'openrc', tools: ['crontab'] }))).toEqual({
+      ok: true,
+    });
+    expect(sectionState(byId('scheduler'), ready({ init: 'openrc', tools: [] }))).toEqual({
+      ok: false,
+      reason: 'reason.noScheduler',
+    });
+  });
+
+  it('needs a known package manager for packages', () => {
+    expect(sectionState(byId('packages'), ready({}))).toEqual({ ok: true });
+    expect(sectionState(byId('packages'), ready({ packageManager: null }))).toEqual({
+      ok: false,
+      reason: 'reason.noPackageManager',
+    });
+  });
+});
+// ── end st5 ──

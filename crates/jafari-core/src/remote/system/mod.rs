@@ -146,6 +146,7 @@ pub(crate) async fn read(
             RunOptions {
                 sudo: sudo.into_sudo(),
                 confirmed: false,
+                ..RunOptions::default()
             },
         )
         .await
@@ -170,6 +171,7 @@ pub(crate) async fn act(
             RunOptions {
                 sudo: sudo.into_sudo(),
                 confirmed,
+                ..RunOptions::default()
             },
         )
         .await?;

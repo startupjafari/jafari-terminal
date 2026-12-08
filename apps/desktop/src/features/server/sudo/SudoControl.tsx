@@ -11,12 +11,12 @@ import type { SudoMode, SudoState } from './sudo';
  */
 export function SudoControl({ sudo, disabled }: { sudo: SudoState; disabled?: boolean }) {
   if (sudo.access === 'root') {
-    return <span className="text-caption text-muted-foreground">{t('sudo.root')}</span>;
+    return <span className="text-caption text-muted-foreground">{t('sudo.ctl.root')}</span>;
   }
   const options: { value: SudoMode; label: string }[] = [
     { value: 'none', label: t('sudo.none') },
     { value: 'nonInteractive', label: t('sudo.nonInteractive') },
-    { value: 'password', label: t('sudo.password') },
+    { value: 'password', label: t('sudo.ctl.password') },
   ];
   return (
     <div className="flex items-center gap-2">
