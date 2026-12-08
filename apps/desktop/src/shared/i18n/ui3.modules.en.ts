@@ -38,7 +38,6 @@ export const ui3ModulesEn: Record<keyof typeof ui3ModulesRu, string> = {
   'ui3.modules.git.historyToolbar': 'History: branch filter',
   'ui3.modules.git.branchesToolbar': 'Branch actions',
   'ui3.modules.git.stashToolbar': 'Stash changes',
-  'ui3.modules.git.ciToolbar': 'CI: provider and actions',
   'ui3.modules.git.resizeChanges': 'Changes list width',
   'ui3.modules.git.resizeHistory': 'Commit list width',
   'ui3.modules.git.searchFailed': 'Could not find repositories',

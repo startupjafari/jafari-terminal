@@ -5,7 +5,7 @@ import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
-import { SplitPane } from '../../../shared/ui/split-pane';
+import { DetailsSplit as SharedDetailsSplit } from '../../../shared/ui/details-split';
 import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
 
 /**
@@ -142,22 +142,17 @@ export function DetailsSplit({
   children: [ReactNode, ReactNode];
 }) {
   return (
-    <SplitPane
+    <SharedDetailsSplit
       direction="horizontal"
-      gap
       id={id}
-      primary="second"
       defaultSize={defaultSize}
       minSize={320}
       minOtherSize={360}
       label={label}
-      className={cn('min-h-0 flex-1', !open && '[&>[data-slot=split-pane-divider]]:hidden')}
-      firstClassName="flex flex-col"
-      secondClassName={cn('flex flex-col', !open && 'hidden')}
+      details={open ? children[1] : null}
     >
       {children[0]}
-      {open ? children[1] : null}
-    </SplitPane>
+    </SharedDetailsSplit>
   );
 }
 

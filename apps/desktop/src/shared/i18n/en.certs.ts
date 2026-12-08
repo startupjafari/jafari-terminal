@@ -21,8 +21,6 @@ export const certsEn: Record<keyof typeof certsRu, string> = {
   'certs.scanTruncated': 'Too many files found — only some are shown. Narrow the path.',
   'certs.noFiles': 'No certificate files found in the usual places',
   'certs.noMatch': 'Nothing matches the filter',
-  'certs.pickTitle': 'Pick a file',
-  'certs.pickHint': 'Pick a file from the list or open a path by hand.',
   'certs.reading': 'Reading the file…',
   'certs.readFailed': 'Could not read the file',
   'certs.useSudo': 'Turn on sudo to read it.',

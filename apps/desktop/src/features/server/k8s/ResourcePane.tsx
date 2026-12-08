@@ -35,7 +35,7 @@ import { Details, detailTabs, type DetailTab } from './Details';
 import { kindInfo, objectRef } from './kinds';
 import { useLoad } from './load';
 import { DEFAULT_VIEW, targetOf, useK8sView } from './store';
-import { DetailsSplit } from '../../servers/DetailsSplit';
+import { DetailsSplit } from '../../../shared/ui/details-split';
 // ── s7a: links ──
 import { toast } from '../../../stores/toasts';
 import { linkItem, useWhenFound } from '../links/links';

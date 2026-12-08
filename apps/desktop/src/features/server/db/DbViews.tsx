@@ -39,7 +39,7 @@ import { toast } from '../../../stores/toasts';
 import { runConfirmed } from '../ConfirmOperation';
 import { dbApi } from './api';
 import { describeDbError } from './errors';
-import { DetailsSplit } from '../../servers/DetailsSplit';
+import { DetailsSplit } from '../../../shared/ui/details-split';
 import { ResultTable } from './ResultTable';
 
 const PAGE = 200;

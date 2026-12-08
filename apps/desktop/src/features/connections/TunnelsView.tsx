@@ -32,7 +32,7 @@ import {
 } from './commands';
 import { editTunnel } from './editors';
 import { privilegedPortHint } from './TunnelDialog';
-import { DetailsSplit } from '../servers/DetailsSplit';
+import { DetailsSplit } from '../../shared/ui/details-split';
 // ── st4b: tunnel manager (ТЗ §22) ──
 import { t as tr } from '../../shared/i18n';
 import { TunnelRoute } from './TunnelRoute';

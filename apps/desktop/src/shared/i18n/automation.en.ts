@@ -22,8 +22,6 @@ export const automationEn: Record<keyof typeof automationRu, string> = {
   'auto.emptyTitle': 'Build your first runbook',
   'auto.emptyText':
     'A runbook is a list of module actions (services, Docker, packages, Git…) and checks. No command lines are typed: every step is a typed action with a preview.',
-  'auto.pickRunbook': 'Pick a runbook on the left',
-  'auto.pickRun': 'Pick a run on the left',
   'auto.runbookGone': 'The runbook of this run was deleted',
   'auto.notConnected': 'Not connected: {names}. The run is offered on the other servers.',
   'auto.deleteTitle': 'Delete the runbook «{name}»?',

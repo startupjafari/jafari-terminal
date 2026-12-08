@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
-import { cn } from '../../shared/lib/utils';
-import { SplitPane, type SplitPaneProps } from '../../shared/ui/split-pane';
+import { cn } from '../lib/utils';
+import { SplitPane, type SplitPaneProps } from './split-pane';
 
 /**
  * A work area and the details of what is selected in it (ADR-0035 §8): two

@@ -8,7 +8,7 @@ import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
-import { SplitPane } from '../../../shared/ui/split-pane';
+import { DetailsSplit as SharedDetailsSplit } from '../../../shared/ui/details-split';
 import { useSessions } from '../../../stores/sessions';
 import { toast } from '../../../stores/toasts';
 import { runConfirmed } from '../ConfirmOperation';
@@ -215,24 +215,18 @@ export function DetailsSplit({
   details: ReactNode;
   children: ReactNode;
 }) {
-  const open = details !== null && details !== undefined && details !== false;
   return (
-    <SplitPane
+    <SharedDetailsSplit
       direction="horizontal"
-      gap
       id={id}
-      primary="second"
       defaultSize={320}
       minSize={240}
       minOtherSize={360}
       label={t('ui3.docker.detailsWidth')}
-      className={cn('min-h-0 flex-1', !open && '[&>[data-slot=split-pane-divider]]:hidden')}
-      firstClassName="flex flex-col"
-      secondClassName={cn('flex flex-col', !open && 'hidden')}
+      details={details}
     >
       {children}
-      {open ? details : null}
-    </SplitPane>
+    </SharedDetailsSplit>
   );
 }
 

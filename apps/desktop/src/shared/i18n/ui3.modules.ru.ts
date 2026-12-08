@@ -38,7 +38,6 @@ export const ui3ModulesRu = {
   'ui3.modules.git.historyToolbar': 'История: фильтр веток',
   'ui3.modules.git.branchesToolbar': 'Действия с ветками',
   'ui3.modules.git.stashToolbar': 'Отложить изменения',
-  'ui3.modules.git.ciToolbar': 'CI: провайдер и действия',
   'ui3.modules.git.resizeChanges': 'Ширина списка изменений',
   'ui3.modules.git.resizeHistory': 'Ширина списка коммитов',
   'ui3.modules.git.searchFailed': 'Не удалось найти репозитории',

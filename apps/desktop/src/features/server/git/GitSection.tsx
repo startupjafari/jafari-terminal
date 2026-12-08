@@ -44,7 +44,7 @@ import { gitApi } from './api';
 import { CiPanel } from './CiPanel';
 import { DiffView } from './DiffView';
 import { describeGitError, reportAction } from './errors';
-import { DetailsSplit } from '../../servers/DetailsSplit';
+import { DetailsSplit } from '../../../shared/ui/details-split';
 // ── s7d ──
 import { cached } from '../perf/cache';
 // ── end s7d ──

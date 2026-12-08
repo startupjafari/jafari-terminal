@@ -173,7 +173,9 @@ let secondaryHeld = false;
 let pendingOpen: (() => void) | null = null;
 
 /** Called by the host (capture phase, before focus moves). */
-export function notePointerDown(e: Pick<PointerEvent, 'clientX' | 'clientY'> & { button?: number }) {
+export function notePointerDown(
+  e: Pick<PointerEvent, 'clientX' | 'clientY'> & { button?: number },
+) {
   lastPointer = { x: e.clientX, y: e.clientY };
   focusBeforePointer = document.activeElement;
   pendingOpen = null;
