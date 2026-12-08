@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CircleX,
+  Cpu,
   Gauge,
+  List,
   ListTree,
   OctagonX,
   RefreshCw,
-  Search,
   Send,
   ShieldCheck,
 } from 'lucide-react';
@@ -23,18 +24,38 @@ import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { Dialog, DialogActions } from '../../../components/Dialog';
 import { Field, TextInput } from '../../../components/Field';
 import { MenuButton, type MenuEntry } from '../../../components/Menu';
+import type { CtxItem } from '../../../app/contextMenu';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
-import { Input } from '../../../shared/ui/input';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { LoadingState } from '../../../shared/ui/loading-state';
+import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
-import { Skeleton } from '../../../shared/ui/skeleton';
-import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
-import { bytes, DASH } from '../../metrics/format';
+import { SplitPane } from '../../../shared/ui/split-pane';
+import {
+  Toolbar,
+  ToolbarActions,
+  ToolbarGroup,
+  ToolbarSpacer,
+  type ToolbarAction,
+} from '../../../shared/ui/toolbar';
+import { bytes, DASH, duration } from '../../metrics/format';
 import type { SectionViewProps } from '../sections';
 import { systemApi } from './api';
-import { cpuPercents, filterRows, STATE_KEYS, toTree, usersOf, type TreeRow } from './processes';
+import {
+  cpuPercents,
+  cpuTime,
+  cpuTimeSecs,
+  elapsedSecs,
+  filterRows,
+  STATE_FILTERS,
+  STATE_KEYS,
+  toTree,
+  usersOf,
+  type TreeRow,
+} from './processes';
 import { SudoSwitch, useCaps, useConnected, useLoad, usePoll, useSystemRunner } from './runner';
-import { dateTime, ErrorLine, Facts, Note, NotConnected, Toolbar } from './ui';
+import { dateTime, ErrorLine, Facts, Note, NotConnected, SummaryBar } from './ui';
 // ── s7d ──
 import { useMonitorInterval } from '../perf/intervals';
 import { ConnTable, FdTable } from './procTables';
@@ -59,11 +80,15 @@ function intervalChoices(configuredMs: number): string[] {
 
 const SIGNALS: ProcessSignal[] = ['hup', 'int', 'quit', 'usr1', 'usr2', 'stop', 'cont'];
 
+/** Default width of the details pane, px (the user's size is remembered). */
+const DETAILS_W = 420;
+
 /**
- * Process Manager (ТЗ §9), like htop: the whole table with CPU and memory
- * refreshed live, search, user and kernel-thread filters, sorting, a tree,
- * details (working directory, open files, connections), renice and
- * signals — every one through the engine with its confirmation.
+ * Process Manager (ТЗ §9, UI v3 §23), like htop: the whole table with CPU and memory
+ * refreshed live (selection and scroll survive a refresh: rows keep their PID ids),
+ * search, user / state / kernel-thread filters, sorting, a flat list or a tree by PPID,
+ * details beside it (working directory, open files, connections), renice and signals —
+ * every one through the engine with its confirmation.
  */
 export default function ProcessesSection({ sessionId, tabId, compact }: SectionViewProps) {
   const caps = useCaps(sessionId);
@@ -85,6 +110,7 @@ export default function ProcessesSection({ sessionId, tabId, compact }: SectionV
   const [cpu, setCpu] = useState<Map<number, number>>(new Map());
   const [query, setQuery] = useState('');
   const [user, setUser] = useState('');
+  const [state, setState] = useState('');
   const [kernel, setKernel] = useState(false);
   const [tree, setTree] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -100,14 +126,21 @@ export default function ProcessesSection({ sessionId, tabId, compact }: SectionV
   const all = useMemo(() => data?.processes ?? [], [data]);
   const users = useMemo(() => usersOf(all), [all]);
   const filtered = useMemo(
-    () => filterRows(all, { query, user, kernel }),
-    [all, query, user, kernel],
+    () => filterRows(all, { query, user, kernel, state }),
+    [all, query, user, kernel, state],
   );
   const rows: TreeRow[] = useMemo(
     () => (tree ? toTree(filtered) : filtered.map((row) => ({ row, depth: 0 }))),
     [filtered, tree],
   );
-  const columns = useColumns(tree, cpu, data?.memTotal ?? null, compact ?? false);
+  const columns = useColumns(
+    tree,
+    cpu,
+    data?.memTotal ?? null,
+    data?.at ?? null,
+    data?.hz ?? null,
+    compact ?? false,
+  );
   const byPid = useMemo(() => new Map(all.map((p) => [String(p.pid), p])), [all]);
   const targets = selected.map((id) => byPid.get(id)).filter((p): p is ProcessRow => !!p);
   const one = targets.length === 1 ? targets[0]! : null;
@@ -149,6 +182,7 @@ export default function ProcessesSection({ sessionId, tabId, compact }: SectionV
     if (i.pid === undefined && !i.sort) return;
     setQuery('');
     setUser('');
+    setState('');
     if (i.pid !== undefined) {
       setKernel(true);
       pickPid(i.pid);
@@ -177,13 +211,38 @@ export default function ProcessesSection({ sessionId, tabId, compact }: SectionV
       .then((ok) => ok && refresh());
   };
 
+  const signalLabel = (s: ProcessSignal) =>
+    `${s.toUpperCase()} — ${t(`proc.sig.${s}` as MessageKey)}`;
   const signalMenu = (): MenuEntry[] => [
     { heading: t('proc.signals') },
-    ...SIGNALS.map((s) => ({
-      label: `${s.toUpperCase()} — ${t(`proc.sig.${s}` as MessageKey)}`,
-      onSelect: () => send(s, targets),
-    })),
+    ...SIGNALS.map((s) => ({ label: signalLabel(s), onSelect: () => send(s, targets) })),
   ];
+
+  /** The row menu: the same actions as the bar, for the rows right-clicked. */
+  const menu = (sel: TreeRow[]): CtxItem[] => {
+    const rs = sel.map((r) => r.row);
+    if (rs.length === 0) return [];
+    const single = rs.length === 1 ? rs[0]! : null;
+    return [
+      { label: t('proc.term'), action: () => send('term', rs) },
+      { label: t('proc.kill'), action: () => send('kill', rs) },
+      {
+        label: t('proc.signals'),
+        items: SIGNALS.map((s) => ({ label: signalLabel(s), action: () => send(s, rs) })),
+      },
+      single && { label: t('proc.renice'), action: () => setRenice(single) },
+      'separator',
+      single && {
+        label: t('ui3.system.proc.copyPid'),
+        action: () => navigator.clipboard.writeText(String(single.pid)),
+      },
+      single &&
+        !!single.command && {
+          label: t('ui3.system.proc.copyCommand'),
+          action: () => navigator.clipboard.writeText(single.command),
+        },
+    ];
+  };
 
   const totals = {
     procs: all.length,
@@ -192,56 +251,26 @@ export default function ProcessesSection({ sessionId, tabId, compact }: SectionV
     cpu: [...cpu.values()].reduce((a, b) => a + b, 0),
   };
 
-  const actions = (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <Button
-        size="sm"
-        icon={<CircleX size={16} />}
-        disabled={targets.length === 0}
-        onClick={() => send('term', targets)}
-        title={t('proc.termHint')}
-      >
-        {t('proc.term')}
-      </Button>
-      <Button
-        size="sm"
-        variant="danger"
-        icon={<OctagonX size={16} />}
-        disabled={targets.length === 0}
-        onClick={() => send('kill', targets)}
-        title={t('proc.killHint')}
-      >
-        {t('proc.kill')}
-      </Button>
-      <MenuButton
-        label={t('proc.sendSignal')}
-        items={signalMenu}
-        className={cn(
-          'inline-flex h-(--h-sm) items-center gap-1 rounded-md border border-border px-2 text-xs hover:bg-muted',
-          targets.length === 0 && 'pointer-events-none opacity-50',
-        )}
-      >
-        <Send size={14} aria-hidden />
-        {t('proc.sendSignal')}
-      </MenuButton>
-      <Button
-        size="sm"
-        icon={<Gauge size={16} />}
-        disabled={!one}
-        onClick={() => one && setRenice(one)}
-      >
-        {t('proc.renice')}
-      </Button>
-    </div>
-  );
+  const viewActions: ToolbarAction[] = [
+    {
+      id: 'kernel',
+      label: t('proc.kernel'),
+      icon: <Cpu />,
+      pressed: kernel,
+      onSelect: () => setKernel((v) => !v),
+    },
+    {
+      id: 'refresh',
+      label: t('caps.refresh'),
+      icon: <RefreshCw className={cn(loading && 'animate-spin')} />,
+      iconOnly: true,
+      pinned: true,
+      onSelect: refresh,
+    },
+  ];
 
-  const table = !data ? (
-    <div className="flex flex-col gap-2 p-3" aria-busy="true" aria-label={t('proc.loading')}>
-      <Skeleton className="h-6" />
-      <Skeleton className="h-6" />
-      <Skeleton className="h-6" />
-    </div>
-  ) : (
+  const none = targets.length === 0;
+  const table = (
     <DataTable
       label={t('proc.title')}
       tableId={tree ? 'server.processes.tree' : 'server.processes'}
@@ -260,12 +289,14 @@ export default function ProcessesSection({ sessionId, tabId, compact }: SectionV
           rs.map((r) => r.row),
         )
       }
+      contextMenu={menu}
       typeahead={(r) => r.row.name}
       defaultSort={tree ? null : { column: 'cpu', direction: 'desc' }}
+      loading={loading && !data}
+      error={data ? null : error}
+      onRetry={refresh}
       empty={
-        <p className="p-4 text-sm text-muted-foreground">
-          {all.length === 0 ? t('proc.none') : t('proc.noMatch')}
-        </p>
+        <EmptyState icon={<Cpu />} title={all.length === 0 ? t('proc.none') : t('proc.noMatch')} />
       }
       className="min-h-0 flex-1"
     />
@@ -284,23 +315,14 @@ export default function ProcessesSection({ sessionId, tabId, compact }: SectionV
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
-      <Toolbar>
-        <div className="relative min-w-40 flex-1">
-          <Search
-            size={16}
-            className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <Input
-            size="md"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t('proc.search')}
-            aria-label={t('proc.search')}
-            className="pl-8"
-          />
-        </div>
+    <div className="flex h-full min-h-0 flex-1 flex-col bg-background">
+      <Toolbar label={t('proc.title')}>
+        <SearchInput
+          value={query}
+          onValueChange={setQuery}
+          placeholder={t('proc.search')}
+          className="w-56 min-w-32 shrink"
+        />
         <Choice
           size="md"
           label={t('proc.user')}
@@ -310,56 +332,136 @@ export default function ProcessesSection({ sessionId, tabId, compact }: SectionV
             { value: '*', label: t('proc.allUsers') },
             ...users.map((u) => ({ value: u, label: u })),
           ]}
-          className="w-40"
+          className="w-36 shrink-0"
         />
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          <ToggleSwitch checked={tree} onChange={setTree} label={t('proc.tree')} />
-          <ListTree size={14} aria-hidden />
-          {t('proc.tree')}
-        </label>
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          <ToggleSwitch checked={kernel} onChange={setKernel} label={t('proc.kernel')} />
-          {t('proc.kernel')}
-        </label>
+        <Choice
+          size="md"
+          label={t('ui3.system.proc.state')}
+          value={state || '*'}
+          onChange={(v) => setState(v === '*' ? '' : v)}
+          options={[
+            { value: '*', label: t('ui3.system.proc.anyState') },
+            ...STATE_FILTERS.map((s) => ({ value: s, label: `${s} — ${t(STATE_KEYS[s]!)}` })),
+          ]}
+          className="w-40 shrink-0"
+        />
         <SegmentedTabs
           compact
-          aria-label={t('proc.interval')}
+          aria-label={t('ui3.system.proc.view')}
+          value={tree ? 'tree' : 'flat'}
+          onChange={(v) => setTree(v === 'tree')}
+          className="shrink-0"
+          items={[
+            { value: 'flat', label: t('ui3.system.proc.flat'), icon: List },
+            { value: 'tree', label: t('proc.tree'), icon: ListTree },
+          ]}
+        />
+        <ToolbarActions align="end" actions={viewActions} />
+      </Toolbar>
+      <Toolbar label={t('ui3.system.proc.actions')}>
+        <ToolbarGroup className="shrink-0">
+          <Button
+            size="sm"
+            icon={<CircleX size={16} />}
+            disabled={none}
+            onClick={() => send('term', targets)}
+            title={t('proc.termHint')}
+          >
+            {t('proc.term')}
+          </Button>
+          <Button
+            size="sm"
+            variant="danger"
+            icon={<OctagonX size={16} />}
+            disabled={none}
+            onClick={() => send('kill', targets)}
+            title={t('proc.killHint')}
+          >
+            {t('proc.kill')}
+          </Button>
+          <MenuButton
+            label={t('proc.sendSignal')}
+            items={signalMenu}
+            className={cn(
+              'inline-flex h-(--control-sm) items-center gap-1 rounded-lg border border-border px-2 text-caption hover:bg-accent',
+              none && 'pointer-events-none opacity-50',
+            )}
+          >
+            <Send className="size-(--icon-sm)" aria-hidden />
+            {t('proc.sendSignal')}
+          </MenuButton>
+          <Button
+            size="sm"
+            icon={<Gauge size={16} />}
+            disabled={!one}
+            onClick={() => one && setRenice(one)}
+          >
+            {t('proc.renice')}
+          </Button>
+        </ToolbarGroup>
+        {selected.length > 0 && (
+          <span className="truncate text-caption text-muted-foreground">
+            {t('proc.selected', { n: selected.length })}
+          </span>
+        )}
+        <ToolbarSpacer />
+        <Choice
+          size="sm"
+          label={t('proc.interval')}
           value={interval}
           onChange={setIntervalMs}
-          items={intervalChoices(configured).map((v) => ({
+          options={intervalChoices(configured).map((v) => ({
             value: v,
-            label: v === 'pause' ? t('proc.pause') : `${Number(v) / 1000} с`,
+            label:
+              v === 'pause' ? t('proc.pause') : t('ui3.system.proc.every', { s: Number(v) / 1000 }),
           }))}
+          className="w-32 shrink-0"
         />
-        <SudoSwitch sessionId={sessionId} caps={caps} />
-        <IconButton
-          label={t('caps.refresh')}
-          icon={<RefreshCw size={16} className={cn(loading && 'animate-spin')} />}
-          onClick={refresh}
-        />
+        <div className="shrink-0">
+          <SudoSwitch sessionId={sessionId} caps={caps} />
+        </div>
       </Toolbar>
-      {error && <ErrorLine text={error} />}
-      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-3 py-1.5 text-xs text-muted-foreground tabular-nums">
-        <span>{t('proc.total', { n: totals.procs })}</span>
-        <span>{t('proc.runningN', { n: totals.running })}</span>
-        <span>{t('proc.threadsN', { n: totals.threads })}</span>
-        {cpu.size > 0 && <span>CPU Σ {totals.cpu.toFixed(0)}%</span>}
-        {data && !data.procFs && <span className="text-warning">{t('proc.noProcFs')}</span>}
-        <span className="flex-1" />
-        {selected.length > 0 && <span>{t('proc.selected', { n: selected.length })}</span>}
-        {actions}
-      </div>
+      {error && data && <ErrorLine text={error} />}
       {compact ? (
         <div className="flex min-h-0 flex-1 flex-col">{detail || table}</div>
       ) : (
-        <div className="flex min-h-0 flex-1">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">{table}</div>
-          {detail && (
-            <aside className="flex w-[38%] max-w-[560px] min-w-[340px] shrink-0 flex-col border-l border-border">
-              {detail}
-            </aside>
+        <SplitPane
+          direction="horizontal"
+          id="server.processes.details"
+          primary="second"
+          defaultSize={DETAILS_W}
+          minSize={320}
+          minOtherSize={360}
+          label={t('proc.details')}
+          className="min-h-0 flex-1"
+          firstClassName="flex flex-col"
+          secondClassName="flex flex-col"
+        >
+          {table}
+          {detail || (
+            <EmptyState
+              icon={<Cpu />}
+              title={
+                targets.length > 1
+                  ? t('proc.selected', { n: targets.length })
+                  : t('ui3.system.proc.pick')
+              }
+              description={t('ui3.system.proc.pickHint')}
+            />
           )}
-        </div>
+        </SplitPane>
+      )}
+      {data && (
+        <SummaryBar>
+          <span>{t('proc.total', { n: totals.procs })}</span>
+          <span>{t('proc.runningN', { n: totals.running })}</span>
+          <span>{t('proc.threadsN', { n: totals.threads })}</span>
+          {cpu.size > 0 && <span>CPU Σ {totals.cpu.toFixed(0)}%</span>}
+          {!data.procFs && <span className="text-warning">{t('proc.noProcFs')}</span>}
+          <span className="ml-auto">
+            {t('ui3.system.svc.shown', { shown: rows.length, total: all.length })}
+          </span>
+        </SummaryBar>
       )}
       {renice && (
         <ReniceDialog
@@ -387,9 +489,12 @@ function useColumns(
   tree: boolean,
   cpu: Map<number, number>,
   memTotal: number | null,
+  at: number | null,
+  hz: number | null,
   compact: boolean,
 ): DataTableColumn<TreeRow>[] {
   return useMemo(() => {
+    // The tree has its own order (parents above children): no sorting there.
     const sort = <T,>(f: (r: TreeRow) => T) => (tree ? undefined : f);
     const cols: DataTableColumn<TreeRow>[] = [
       {
@@ -397,6 +502,7 @@ function useColumns(
         header: 'PID',
         width: 80,
         align: 'end',
+        pinned: true,
         cell: (r) => r.row.pid,
         sortValue: sort((r) => r.row.pid),
       },
@@ -404,12 +510,24 @@ function useColumns(
         id: 'name',
         header: t('proc.col.name'),
         width: 180,
+        grow: 0.6,
+        maxWidth: 320,
+        pinned: true,
         cell: (r) => (
           <span
             className={cn('truncate', r.row.kernel && 'text-muted-foreground')}
-            style={{ paddingLeft: r.depth * 12 }}
+            // Tree indent: one `--indent` step per level.
+            style={
+              r.depth > 0
+                ? { paddingInlineStart: `calc(var(--indent) * ${Math.min(r.depth, 24)})` }
+                : undefined
+            }
           >
-            {r.depth > 0 && <span className="text-muted-foreground">└ </span>}
+            {r.depth > 0 && (
+              <span aria-hidden className="text-subtle-foreground">
+                └{' '}
+              </span>
+            )}
             {r.row.name}
           </span>
         ),
@@ -445,6 +563,31 @@ function useColumns(
     if (compact) return cols;
     cols.push(
       {
+        id: 'elapsed',
+        header: t('ui3.system.proc.elapsed'),
+        width: 96,
+        align: 'end',
+        optional: true,
+        cell: (r) => {
+          const s = at == null ? null : elapsedSecs(r.row.startedAt, at);
+          return s == null ? DASH : duration(s);
+        },
+        cellTitle: (r) => (r.row.startedAt == null ? undefined : dateTime(r.row.startedAt)),
+        sortValue: sort((r) => -(r.row.startedAt ?? Number.MAX_SAFE_INTEGER)),
+        descFirst: true,
+      },
+      {
+        id: 'cputime',
+        header: t('ui3.system.proc.cpuTime'),
+        width: 90,
+        align: 'end',
+        optional: true,
+        defaultHidden: true,
+        cell: (r) => cpuTime(cpuTimeSecs(r.row.cpuTicks, hz)),
+        sortValue: sort((r) => r.row.cpuTicks ?? -1),
+        descFirst: true,
+      },
+      {
         id: 'user',
         header: t('proc.col.user'),
         width: 100,
@@ -467,6 +610,7 @@ function useColumns(
         width: 70,
         align: 'end',
         optional: true,
+        defaultHidden: true,
         cell: (r) => r.row.threads ?? DASH,
         sortValue: sort((r) => r.row.threads ?? -1),
         descFirst: true,
@@ -474,7 +618,7 @@ function useColumns(
       {
         id: 'state',
         header: t('proc.col.state'),
-        width: 60,
+        width: 64,
         optional: true,
         cell: (r) => r.row.state || DASH,
         cellTitle: (r) => (STATE_KEYS[r.row.state] ? t(STATE_KEYS[r.row.state]!) : undefined),
@@ -486,6 +630,7 @@ function useColumns(
         width: 50,
         align: 'end',
         optional: true,
+        defaultHidden: true,
         cell: (r) => r.row.nice ?? DASH,
         sortValue: sort((r) => r.row.nice ?? 0),
       },
@@ -504,6 +649,7 @@ function useColumns(
         header: t('proc.col.started'),
         width: 150,
         optional: true,
+        defaultHidden: true,
         cell: (r) => dateTime(r.row.startedAt),
         sortValue: sort((r) => r.row.startedAt ?? 0),
         descFirst: true,
@@ -512,16 +658,16 @@ function useColumns(
         id: 'command',
         header: t('proc.col.command'),
         width: 320,
-        grow: true,
+        grow: 1,
         optional: true,
         cell: (r) => <span className="font-mono">{r.row.command || `[${r.row.name}]`}</span>,
-        cellTitle: (r) => r.row.command,
+        cellTitle: (r) => r.row.command || undefined,
         sortValue: sort((r) => r.row.command),
         selectable: true,
       },
     );
     return cols;
-  }, [tree, cpu, memTotal, compact]);
+  }, [tree, cpu, memTotal, at, hz, compact]);
 }
 
 function ProcessDetails({
@@ -563,7 +709,7 @@ function ProcessDetails({
         {onBack && (
           <IconButton label={t('sys.back')} icon={<ArrowLeft size={16} />} onClick={onBack} />
         )}
-        <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">
+        <h3 className="min-w-0 flex-1 truncate text-heading">
           {row.name} <span className="text-muted-foreground">· {row.pid}</span>
         </h3>
         <IconButton
@@ -586,7 +732,7 @@ function ProcessDetails({
         />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
-        {error && <ErrorLine text={error} />}
+        {error && <ErrorLine text={error} className="rounded-lg border" />}
         {d?.denied && (
           <Note tone="warn">
             <span className="flex flex-wrap items-center gap-2">
@@ -599,7 +745,7 @@ function ProcessDetails({
         )}
         {d?.gone && <Note>{t('proc.gone')}</Note>}
         {!d ? (
-          !error && <Skeleton className="h-32" />
+          !error && <LoadingState variant="rows" rows={6} />
         ) : tab === 'info' ? (
           <>
             {d.unit && <Note>{t('proc.ofUnit', { unit: d.unit })}</Note>}
@@ -639,7 +785,7 @@ function ProcessDetails({
           </>
         ) : tab === 'files' ? (
           d.files.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-caption text-muted-foreground">
               {d.denied ? t('proc.noAccess') : t('proc.noFiles')}
             </p>
           ) : (
@@ -652,7 +798,7 @@ function ProcessDetails({
             </>
           )
         ) : d.connections.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             {d.denied ? t('proc.noAccess') : t('proc.noConnections')}
           </p>
         ) : (

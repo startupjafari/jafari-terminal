@@ -54,6 +54,88 @@ export function ioRates(prev: StorageOverview | null, cur: StorageOverview): IoR
 export interface DeviceNode {
   dev: StorageBlockDevice;
   depth: number;
+  /** The disk (or loop, zram …) at the top of this device's branch. */
+  root: StorageBlockDevice;
+}
+
+/**
+ * What a block device is, from evidence only (lsblk's TYPE, the kernel's name, the
+ * model string) — never guessed from size or `ROTA`:
+ * - `disk` — a physical whole disk; `virtualDisk` — a whole disk a hypervisor or the
+ *   network gives (virtio `vd*`, Xen `xvd*`, `nbd*`, `rbd*`, a QEMU/VMware/VirtualBox/
+ *   Hyper-V model);
+ * - `partition`, `lvm` (logical volume), `crypt` (LUKS / dm-crypt), `raid` (md), `mapper`
+ *   (other device-mapper targets: multipath, dm);
+ * - `loop`, `zram`, `ram` — auxiliary devices (snap images, compressed swap, RAM disks);
+ *   `rom` — an optical drive; `other` — anything else.
+ */
+export type DeviceClass =
+  | 'disk'
+  | 'virtualDisk'
+  | 'partition'
+  | 'lvm'
+  | 'crypt'
+  | 'raid'
+  | 'mapper'
+  | 'loop'
+  | 'zram'
+  | 'ram'
+  | 'rom'
+  | 'other';
+
+const VIRTUAL_NAME = /^(vd[a-z]+|xvd[a-z]+|nbd\d+|rbd\d+)$/;
+const VIRTUAL_MODEL = /\b(qemu|vbox|virtualbox|vmware|virtual|hyper-v|xen)\b/i;
+
+export function deviceClass(d: StorageBlockDevice): DeviceClass {
+  const kind = d.kind.trim().toLowerCase();
+  const name = d.name;
+  // By name first: zram and RAM disks call themselves `disk` in lsblk.
+  if (kind === 'loop' || /^loop\d+/.test(name)) return 'loop';
+  if (/^zram\d+$/.test(name)) return 'zram';
+  if (/^ram\d+$/.test(name)) return 'ram';
+  if (kind === 'rom') return 'rom';
+  if (kind === 'part') return 'partition';
+  if (kind === 'lvm') return 'lvm';
+  if (kind === 'crypt') return 'crypt';
+  if (kind === 'md' || kind.startsWith('raid')) return 'raid';
+  if (kind === 'dm' || kind === 'mpath' || kind === 'multipath') return 'mapper';
+  if (kind === 'disk') {
+    return VIRTUAL_NAME.test(name) || (d.model != null && VIRTUAL_MODEL.test(d.model))
+      ? 'virtualDisk'
+      : 'disk';
+  }
+  return 'other';
+}
+
+/**
+ * HDD or SSD — only for a physical whole disk whose `ROTA` the kernel reported; a loop,
+ * zram, virtual disk or partition gets null (their `ROTA` says nothing about media).
+ */
+export function diskMedia(d: StorageBlockDevice): 'hdd' | 'ssd' | null {
+  if (deviceClass(d) !== 'disk' || d.rotational === null) return null;
+  return d.rotational ? 'hdd' : 'ssd';
+}
+
+/** Auxiliary devices hidden by default: loop (snap images), zram, RAM disks. */
+export function isAuxDevice(d: StorageBlockDevice): boolean {
+  const c = deviceClass(d);
+  return (
+    c === 'loop' ||
+    c === 'zram' ||
+    c === 'ram' ||
+    (d.mountpoint != null && (d.mountpoint === '/snap' || d.mountpoint.startsWith('/snap/')))
+  );
+}
+
+/** Which group a device tree branch lists under (by its root device). */
+export type DeviceGroup = 'physical' | 'virtual' | 'aux' | 'other';
+
+export function deviceGroup(root: StorageBlockDevice): DeviceGroup {
+  if (isAuxDevice(root)) return 'aux';
+  const c = deviceClass(root);
+  if (c === 'disk' || c === 'raid') return 'physical';
+  if (c === 'virtualDisk' || c === 'mapper') return 'virtual';
+  return 'other';
 }
 
 /** Disks with their partitions (and LVM/crypt on them) below, lsblk-like. */
@@ -70,13 +152,13 @@ export function deviceTree(devices: readonly StorageBlockDevice[]): DeviceNode[]
   }
   const out: DeviceNode[] = [];
   const seen = new Set<StorageBlockDevice>();
-  const walk = (d: StorageBlockDevice, depth: number) => {
+  const walk = (d: StorageBlockDevice, depth: number, root: StorageBlockDevice) => {
     if (seen.has(d)) return;
     seen.add(d);
-    out.push({ dev: d, depth });
-    for (const c of children.get(d.name) ?? []) walk(c, depth + 1);
+    out.push({ dev: d, depth, root });
+    for (const c of children.get(d.name) ?? []) walk(c, depth + 1, root);
   };
-  for (const r of roots) walk(r, 0);
+  for (const r of roots) walk(r, 0, r);
   return out;
 }
 

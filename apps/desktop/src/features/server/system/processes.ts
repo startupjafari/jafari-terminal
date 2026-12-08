@@ -39,13 +39,30 @@ export interface ProcFilter {
   /** Only this user's processes; '' — everyone's. */
   user: string;
   kernel: boolean;
+  /** Only processes in this state (`stateGroup`); '' or absent — any. */
+  state?: string;
 }
+
+/**
+ * The state a filter groups a process under: ps(1)'s first letter, with the aliases
+ * folded (`t` traced → `T` stopped, `X` dead → `Z`). '' when unknown.
+ */
+export function stateGroup(state: string): string {
+  const c = state.trim().charAt(0);
+  if (c === 't') return 'T';
+  if (c === 'X') return 'Z';
+  return c;
+}
+
+/** The states the filter offers, in ps(1) order. */
+export const STATE_FILTERS = ['R', 'S', 'D', 'Z', 'T', 'I'] as const;
 
 export function filterRows(rows: readonly ProcessRow[], f: ProcFilter): ProcessRow[] {
   const q = f.query.trim().toLowerCase();
   return rows.filter((p) => {
     if (!f.kernel && p.kernel) return false;
     if (f.user && p.user !== f.user) return false;
+    if (f.state && stateGroup(p.state) !== f.state) return false;
     if (!q) return true;
     return (
       String(p.pid) === q ||
@@ -110,4 +127,27 @@ export function usersOf(rows: readonly ProcessRow[]): string[] {
   const n = new Map<string, number>();
   for (const r of rows) n.set(r.user, (n.get(r.user) ?? 0) + 1);
   return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([u]) => u);
+}
+
+/** Seconds a process has run at `now` (ms, the table's time); null when unknown. */
+export function elapsedSecs(startedAt: number | null, now: number): number | null {
+  if (startedAt == null || !Number.isFinite(startedAt)) return null;
+  const s = (now - startedAt) / 1000;
+  return s >= 0 ? s : null;
+}
+
+/** CPU time used (user + system), seconds; null without ticks or the clock rate. */
+export function cpuTimeSecs(ticks: number | null, hz: number | null | undefined): number | null {
+  if (ticks == null || !hz) return null;
+  return ticks / hz;
+}
+
+/** `ps`-style CPU time: `1:02:03`, `12:34` (minutes:seconds) under an hour. */
+export function cpuTime(secs: number | null): string {
+  if (secs == null) return '—';
+  const s = Math.floor(secs);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 }

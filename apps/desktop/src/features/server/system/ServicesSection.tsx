@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CircleAlert,
+  Cog,
   FilePen,
   Play,
   RefreshCw,
   RotateCcw,
   RotateCw,
-  Search,
   Square,
   ToggleLeft,
   ToggleRight,
@@ -23,11 +23,15 @@ import type {
 
 import { Button, IconButton } from '../../../components/Button';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
+import type { CtxItem } from '../../../app/contextMenu';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
-import { Input } from '../../../shared/ui/input';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { LoadingState } from '../../../shared/ui/loading-state';
+import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
-import { Skeleton } from '../../../shared/ui/skeleton';
+import { SplitPane } from '../../../shared/ui/split-pane';
+import { Toolbar, ToolbarActions, type ToolbarAction } from '../../../shared/ui/toolbar';
 import { toast } from '../../../stores/toasts';
 import { useFiles, viewOf } from '../../../stores/files';
 import { bytes, duration, DASH } from '../../metrics/format';
@@ -52,14 +56,14 @@ import {
   stateTone,
   type ServiceFilter,
 } from './services';
-import { ErrorLine, Facts, NotConnected, Note, StateText, Toolbar } from './ui';
+import { ErrorLine, Facts, NotConnected, Note, StateText, SummaryBar } from './ui';
 // ── s7d: configurable interval ──
 import { useMonitorInterval } from '../perf/intervals';
 // ── end s7d ──
 // ── s7a: links ──
 import { ScrollText } from 'lucide-react';
 import { LinkButton } from '../links/LinkButton';
-import { useIntent, usePending } from '../links/links';
+import { linkItem, useIntent, usePending } from '../links/links';
 import { unitMatches } from '../links/model';
 // ── end s7a ──
 // ── s7c: «save as runbook» ──
@@ -67,11 +71,15 @@ import { offerRunbookStep } from '../../automation/offer';
 import { useSudoStore } from '../sudo';
 // ── end s7c ──
 
+/** Default width of the details pane, px (the user's size is remembered). */
+const DETAILS_W = 440;
+
 /**
- * System Service Manager (ТЗ §8): every service with its state, resources
- * and boot setting; problems apart; actions through the engine with
- * confirmation and sudo; details with dependencies, the unit file (open it
- * in the editor) and the last journal lines.
+ * System Service Manager (ТЗ §8, UI v3 §22): toolbar (search, all/running/stopped/failed,
+ * privilege mode, refresh, Daemon Reload), every service in a `DataTable` with its state,
+ * resources and boot setting; problems apart; a details pane beside it (`SplitPane`)
+ * with dependencies, the unit file and the last journal lines; actions in the pane and
+ * in the row's context menu — always through the engine with its confirmation and sudo.
  */
 export default function ServicesSection({ sessionId, tabId, compact }: SectionViewProps) {
   const caps = useCaps(sessionId);
@@ -99,10 +107,15 @@ export default function ServicesSection({ sessionId, tabId, compact }: SectionVi
 
   const units = useMemo(() => data?.units ?? [], [data]);
   const problems = useMemo(() => units.filter(hasProblem), [units]);
-  const rows = useMemo(
-    () => units.filter((u) => matches(u, filter, query)),
-    [units, filter, query],
+  const counts = useMemo(
+    () => ({
+      running: units.filter((u) => matches(u, 'running', '')).length,
+      stopped: units.filter((u) => matches(u, 'stopped', '')).length,
+    }),
+    [units],
   );
+  // The state filter here; the text one is the table's own (`filterText`).
+  const rows = useMemo(() => units.filter((u) => matches(u, filter, '')), [units, filter]);
   const columns = useColumns(data?.support.resources ?? false, rates, compact ?? false);
   const unit = units.find((u) => u.name === selected) ?? null;
   // ── s7a: links ── (a unit asked for by a link: shown whatever the filter)
@@ -130,47 +143,125 @@ export default function ServicesSection({ sessionId, tabId, compact }: SectionVi
       )
       .then((ok) => ok && refresh());
 
+  /** One action on a unit (details pane, context menu): engine confirmation, sudo, toast. */
+  const act = async (u: ServiceUnit, action: ServiceAction): Promise<boolean> => {
+    const ok = await runner.act(
+      (sudo, confirmed) => systemApi.serviceAction(sessionId, u.name, action, sudo, confirmed),
+      t('svc.done', { action: t(`svc.action.${action}` as MessageKey), unit: u.name }),
+    );
+    if (ok) {
+      refresh();
+      // ── s7c: «save as runbook» ──
+      offerRunbookStep({
+        command: `services.${action === 'resetFailed' ? 'reset_failed' : action}`,
+        fields: { unit: u.name },
+        sudo: (useSudoStore.getState().bySession[sessionId]?.mode ?? 'none') !== 'none',
+      });
+      // ── end s7c ──
+    }
+    return ok;
+  };
+
+  const menu = (sel: ServiceUnit[]): CtxItem[] => {
+    const u = sel.length === 1 ? sel[0]! : null;
+    if (!u || !data) return [];
+    const support = data.support;
+    const on = isActive(u);
+    const enabled = isEnabled(u);
+    const item = (action: ServiceAction, show: boolean): CtxItem =>
+      show && {
+        label: t(`svc.action.${action}` as MessageKey),
+        action: () => void act(u, action),
+      };
+    return [
+      item('start', !on),
+      item('stop', on),
+      item('restart', true),
+      item('reload', on && support.reload),
+      'separator',
+      item('enable', support.enable && !enabled && canToggleBoot(u)),
+      item('disable', support.enable && enabled && canToggleBoot(u)),
+      item('resetFailed', support.resetFailed && u.activeState === 'failed'),
+      'separator',
+      data.manager === 'systemd' &&
+        linkItem(
+          tabId,
+          sessionId,
+          { section: 'logs', source: { type: 'journal', unit: u.name }, title: u.name },
+          t('links.liveJournal'),
+        ),
+      !!u.fragmentPath && {
+        label: t('svc.editConfig'),
+        action: () => void editUnitFile(tabId, sessionId, u.name, u.fragmentPath!),
+      },
+      {
+        label: t('ui3.system.copyName'),
+        action: () => navigator.clipboard.writeText(u.name),
+      },
+    ];
+  };
+
+  const actions: ToolbarAction[] = [
+    ...(data?.support.daemonReload
+      ? [
+          {
+            id: 'reload',
+            label: t('svc.daemonReload'),
+            icon: <FileCog />,
+            onSelect: daemonReload,
+          },
+        ]
+      : []),
+    {
+      id: 'refresh',
+      label: t('caps.refresh'),
+      icon: <RefreshCw className={cn(loading && 'animate-spin')} />,
+      iconOnly: true,
+      pinned: true,
+      onSelect: refresh,
+    },
+  ];
+
+  const table = (
+    <DataTable
+      label={t('svc.title')}
+      tableId="server.services"
+      rows={rows}
+      columns={columns}
+      getRowId={(u) => u.name}
+      filterText={query}
+      selected={selected ? [selected] : []}
+      focused={selected}
+      onSelectionChange={(sel, focused) => setSelected(focused ?? sel[0] ?? null)}
+      typeahead={(u) => u.name}
+      contextMenu={menu}
+      defaultSort={{ column: 'name', direction: 'asc' }}
+      loading={loading && !data}
+      error={data ? null : error}
+      onRetry={refresh}
+      empty={
+        <EmptyState icon={<Cog />} title={units.length === 0 ? t('svc.none') : t('svc.noMatch')} />
+      }
+      className="min-h-0 flex-1"
+    />
+  );
+
   const list = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {problems.length > 0 && filter !== 'problems' && (
         <button
           type="button"
           onClick={() => setFilter('problems')}
-          className="flex shrink-0 items-center gap-2 border-b border-destructive/30 bg-destructive/10 px-3 py-1.5 text-left text-sm text-destructive hover:bg-destructive/15"
+          className="flex h-(--h-md) shrink-0 items-center gap-2 border-b border-destructive/30 bg-destructive/5 px-(--pad-x) text-left text-body text-destructive hover:bg-destructive/10"
         >
-          <CircleAlert size={16} aria-hidden />
+          <CircleAlert className="size-(--icon) shrink-0" aria-hidden />
           <span className="min-w-0 flex-1 truncate">
             {t('svc.problemsBanner', { n: problems.length })}:{' '}
             <span className="font-mono">{problems.map((u) => u.name).join(', ')}</span>
           </span>
         </button>
       )}
-      {!data ? (
-        <div className="flex flex-col gap-2 p-3" aria-busy="true" aria-label={t('svc.loading')}>
-          <Skeleton className="h-6" />
-          <Skeleton className="h-6" />
-          <Skeleton className="h-6" />
-        </div>
-      ) : (
-        <DataTable
-          label={t('svc.title')}
-          tableId="server.services"
-          rows={rows}
-          columns={columns}
-          getRowId={(u) => u.name}
-          selected={selected ? [selected] : []}
-          focused={selected}
-          onSelectionChange={(sel, focused) => setSelected(focused ?? sel[0] ?? null)}
-          typeahead={(u) => u.name}
-          defaultSort={{ column: 'name', direction: 'asc' }}
-          empty={
-            <p className="p-4 text-sm text-muted-foreground">
-              {units.length === 0 ? t('svc.none') : t('svc.noMatch')}
-            </p>
-          }
-          className="min-h-0 flex-1"
-        />
-      )}
+      {table}
     </div>
   );
 
@@ -182,86 +273,114 @@ export default function ServicesSection({ sessionId, tabId, compact }: SectionVi
       unit={unit}
       list={data}
       cpu={rates.get(unit.name) ?? null}
-      runner={runner}
-      onChanged={refresh}
+      onAction={(action) => act(unit, action)}
       onBack={compact ? () => setSelected(null) : undefined}
     />
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
-      <Toolbar>
-        <div className="relative min-w-40 flex-1">
-          <Search
-            size={16}
-            className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <Input
-            size="md"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t('svc.search')}
-            aria-label={t('svc.search')}
-            className="pl-8"
-          />
-        </div>
+    <div className="flex h-full min-h-0 flex-1 flex-col bg-background">
+      <Toolbar label={t('svc.title')}>
+        <SearchInput
+          value={query}
+          onValueChange={setQuery}
+          placeholder={t('svc.search')}
+          className="w-56 min-w-32 shrink"
+        />
         <SegmentedTabs
           compact
           aria-label={t('svc.filter')}
           value={filter}
           onChange={setFilter}
+          className="shrink-0"
           items={[
-            { value: 'all', label: t('svc.filterAll'), count: units.length },
-            { value: 'running', label: t('svc.filterRunning') },
-            { value: 'stopped', label: t('svc.filterStopped') },
+            { value: 'all', label: t('svc.filterAll'), count: data ? units.length : undefined },
+            {
+              value: 'running',
+              label: t('svc.filterRunning'),
+              count: data ? counts.running : undefined,
+            },
+            {
+              value: 'stopped',
+              label: t('svc.filterStopped'),
+              count: data ? counts.stopped : undefined,
+            },
             {
               value: 'problems',
               label: t('svc.filterProblems'),
-              count: problems.length,
+              count: data ? problems.length : undefined,
               countTone: problems.length ? 'accent' : undefined,
             },
           ]}
         />
-        <SudoSwitch sessionId={sessionId} caps={caps} />
-        {data?.support.daemonReload && (
-          <Button
-            size="sm"
-            icon={<FileCog size={16} />}
-            onClick={daemonReload}
-            title={t('svc.daemonReloadHint')}
-          >
-            {t('svc.daemonReload')}
-          </Button>
-        )}
-        <IconButton
-          label={t('caps.refresh')}
-          icon={<RefreshCw size={16} className={cn(loading && 'animate-spin')} />}
-          onClick={refresh}
-        />
-        {data && (
-          <span className="text-xs text-muted-foreground">
-            {t(`svc.manager.${data.manager}` as MessageKey)}
-            {data.version ? ` · ${data.version}` : ''}
-          </span>
-        )}
+        <ToolbarActions align="end" actions={actions} />
+        <div className="shrink-0">
+          <SudoSwitch sessionId={sessionId} caps={caps} />
+        </div>
       </Toolbar>
-      {error && <ErrorLine text={error} />}
+      {error && data && <ErrorLine text={error} />}
       {compact ? (
         <div className="flex min-h-0 flex-1 flex-col">{detail || list}</div>
       ) : (
-        <div className="flex min-h-0 flex-1">
+        <SplitPane
+          direction="horizontal"
+          id="server.services.details"
+          primary="second"
+          defaultSize={DETAILS_W}
+          minSize={320}
+          minOtherSize={360}
+          label={t('svc.details')}
+          className="min-h-0 flex-1"
+          firstClassName="flex flex-col"
+          secondClassName="flex flex-col"
+        >
           {list}
-          {detail && (
-            <aside className="flex w-[44%] max-w-[640px] min-w-[360px] shrink-0 flex-col border-l border-border">
-              {detail}
-            </aside>
+          {detail || (
+            <EmptyState
+              icon={<Cog />}
+              title={t('ui3.system.svc.pick')}
+              description={t('ui3.system.svc.pickHint')}
+            />
           )}
-        </div>
+        </SplitPane>
+      )}
+      {data && (
+        <SummaryBar>
+          <span>
+            {t(`svc.manager.${data.manager}` as MessageKey)}
+            {data.version ? ` ${data.version}` : ''}
+          </span>
+          <span>{t('ui3.system.svc.shown', { shown: rows.length, total: units.length })}</span>
+        </SummaryBar>
       )}
       {runner.dialog}
     </div>
   );
+}
+
+const isActive = (u: ServiceUnit) => u.activeState === 'active' || u.activeState === 'reloading';
+
+/** Opens the unit file in the built-in editor over SFTP (starts the files view if needed). */
+async function editUnitFile(tabId: string, sessionId: string, unitName: string, path: string) {
+  const viewId = serverFilesView(sessionId);
+  const files = useFiles.getState();
+  try {
+    if (!viewOf(files, viewId).browser) {
+      await files.initLocal(viewId);
+      await useFiles.getState().open(viewId, sessionId);
+    }
+    const browser = viewOf(useFiles.getState(), viewId).browser;
+    if (!browser) throw new Error(viewOf(useFiles.getState(), viewId).error ?? t('svc.noSftp'));
+    editInServer(tabId, sessionId, {
+      side: 'remote',
+      browserId: browser.id,
+      path,
+      name: path.split('/').pop() ?? path,
+      where: unitName,
+    });
+  } catch (e) {
+    toast.error(describeSystemError(e));
+  }
 }
 
 function useColumns(
@@ -276,8 +395,11 @@ function useColumns(
         header: t('svc.col.name'),
         width: 220,
         grow: true,
+        maxWidth: 360,
+        pinned: true,
         cell: (u) => <span className="font-mono">{u.name}</span>,
         sortValue: (u) => u.name,
+        filterValue: (u) => `${u.name} ${u.description}`,
         cellTitle: (u) => u.description || u.name,
       },
       {
@@ -286,6 +408,7 @@ function useColumns(
         width: 120,
         cell: (u) => <StateText tone={stateTone(u)}>{u.activeState || DASH}</StateText>,
         sortValue: (u) => u.activeState,
+        filterValue: () => '',
       },
     ];
     if (compact) return cols;
@@ -293,10 +416,13 @@ function useColumns(
       {
         id: 'description',
         header: t('svc.col.description'),
-        width: 240,
+        width: 220,
+        grow: 0.6,
+        maxWidth: 480,
         optional: true,
         cell: (u) => u.description,
         sortValue: (u) => u.description,
+        filterValue: () => '',
         cellTitle: (u) => u.description,
       },
       {
@@ -304,8 +430,9 @@ function useColumns(
         header: t('svc.col.sub'),
         width: 100,
         optional: true,
-        cell: (u) => u.subState,
+        cell: (u) => u.subState || DASH,
         sortValue: (u) => u.subState,
+        filterValue: () => '',
       },
       {
         id: 'boot',
@@ -314,6 +441,7 @@ function useColumns(
         optional: true,
         cell: (u) => u.unitFileState || DASH,
         sortValue: (u) => u.unitFileState,
+        filterValue: () => '',
       },
     );
     if (resources) {
@@ -326,14 +454,17 @@ function useColumns(
           optional: true,
           cell: (u) => u.mainPid ?? DASH,
           sortValue: (u) => u.mainPid ?? -1,
+          filterValue: () => '',
         },
         {
           id: 'uptime',
           header: t('svc.col.uptime'),
           width: 110,
+          align: 'end',
           optional: true,
           cell: (u) => (u.activeForSecs == null ? DASH : duration(u.activeForSecs)),
           sortValue: (u) => u.activeForSecs ?? -1,
+          filterValue: () => '',
           descFirst: true,
         },
         {
@@ -347,6 +478,7 @@ function useColumns(
             return r == null ? DASH : `${r.toFixed(1)}%`;
           },
           sortValue: (u) => rates.get(u.name) ?? -1,
+          filterValue: () => '',
           descFirst: true,
         },
         {
@@ -357,6 +489,7 @@ function useColumns(
           optional: true,
           cell: (u) => bytes(u.memoryBytes),
           sortValue: (u) => u.memoryBytes ?? -1,
+          filterValue: () => '',
           descFirst: true,
         },
         {
@@ -368,6 +501,7 @@ function useColumns(
           defaultHidden: true,
           cell: (u) => u.restarts ?? DASH,
           sortValue: (u) => u.restarts ?? -1,
+          filterValue: () => '',
           descFirst: true,
         },
       );
@@ -384,8 +518,7 @@ function ServiceDetails({
   unit,
   list,
   cpu,
-  runner,
-  onChanged,
+  onAction,
   onBack,
 }: {
   sessionId: string;
@@ -393,8 +526,7 @@ function ServiceDetails({
   unit: ServiceUnit;
   list: ServiceList;
   cpu: number | null;
-  runner: ReturnType<typeof useSystemRunner>;
-  onChanged: () => void;
+  onAction: (action: ServiceAction) => Promise<boolean>;
   onBack?: () => void;
 }) {
   const fetchDetail = useCallback(
@@ -413,50 +545,16 @@ function ServiceDetails({
 
   const run = async (action: ServiceAction) => {
     setBusy(action);
-    const ok = await runner.act(
-      (sudo, confirmed) => systemApi.serviceAction(sessionId, unit.name, action, sudo, confirmed),
-      t('svc.done', { action: t(`svc.action.${action}` as MessageKey), unit: unit.name }),
-    );
+    const ok = await onAction(action);
     setBusy(null);
-    if (ok) {
-      onChanged();
-      load();
-      // ── s7c: «save as runbook» ──
-      offerRunbookStep({
-        command: `services.${action === 'resetFailed' ? 'reset_failed' : action}`,
-        fields: { unit: unit.name },
-        sudo: (useSudoStore.getState().bySession[sessionId]?.mode ?? 'none') !== 'none',
-      });
-      // ── end s7c ──
-    }
+    if (ok) load();
   };
 
-  const active = unit.activeState === 'active' || unit.activeState === 'reloading';
+  const active = isActive(unit);
   const enabled = isEnabled(unit);
   const path = detail?.unit.fragmentPath ?? unit.fragmentPath;
 
-  const editConfig = async () => {
-    if (!path) return;
-    const viewId = serverFilesView(sessionId);
-    const files = useFiles.getState();
-    try {
-      if (!viewOf(files, viewId).browser) {
-        await files.initLocal(viewId);
-        await useFiles.getState().open(viewId, sessionId);
-      }
-      const browser = viewOf(useFiles.getState(), viewId).browser;
-      if (!browser) throw new Error(viewOf(useFiles.getState(), viewId).error ?? t('svc.noSftp'));
-      editInServer(tabId, sessionId, {
-        side: 'remote',
-        browserId: browser.id,
-        path,
-        name: path.split('/').pop() ?? path,
-        where: unit.name,
-      });
-    } catch (e) {
-      toast.error(describeSystemError(e));
-    }
-  };
+  const editConfig = () => path && editUnitFile(tabId, sessionId, unit.name, path);
 
   const btn = (
     action: ServiceAction,
@@ -481,13 +579,13 @@ function ServiceDetails({
 
   const d = detail;
   return (
-    <div className="flex min-h-0 flex-1 flex-col" aria-label={unit.name}>
+    <section className="flex min-h-0 flex-1 flex-col" aria-label={unit.name}>
       <div className="flex shrink-0 flex-col gap-2 border-b border-border p-3">
         <div className="flex items-center gap-2">
           {onBack && (
             <IconButton label={t('sys.back')} icon={<ArrowLeft size={16} />} onClick={onBack} />
           )}
-          <h3 className="min-w-0 flex-1 truncate font-mono text-sm font-semibold" title={unit.name}>
+          <h3 className="min-w-0 flex-1 truncate font-mono text-heading" title={unit.name}>
             {unit.name}
           </h3>
           <StateText tone={stateTone(unit)}>
@@ -495,7 +593,9 @@ function ServiceDetails({
             {unit.subState ? ` (${unit.subState})` : ''}
           </StateText>
         </div>
-        {unit.description && <p className="text-xs text-muted-foreground">{unit.description}</p>}
+        {unit.description && (
+          <p className="text-caption text-muted-foreground">{unit.description}</p>
+        )}
         <div className="flex flex-wrap gap-1.5">
           {btn('start', 'svc.action.start', <Play size={16} />, !active)}
           {btn('stop', 'svc.action.stop', <Square size={16} />, active, unit.accessCritical)}
@@ -580,10 +680,10 @@ function ServiceDetails({
           onClick={() => load()}
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-auto p-3">
-        {error && <ErrorLine text={error} />}
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
+        {error && <ErrorLine text={error} className="rounded-lg border" />}
         {!d ? (
-          !error && <Skeleton className="h-32" />
+          !error && <LoadingState variant="rows" rows={6} />
         ) : tab === 'info' ? (
           <Facts
             rows={[
@@ -643,11 +743,11 @@ function ServiceDetails({
         ) : tab === 'file' ? (
           <div className="flex flex-col gap-2">
             {d.statusOutput && (
-              <pre className="rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
+              <pre className="rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap">
                 {d.statusOutput}
               </pre>
             )}
-            <pre className="rounded-md bg-muted p-2 font-mono text-xs whitespace-pre">
+            <pre className="rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre">
               {d.unitFile || t('svc.noFile')}
             </pre>
             {d.unitFileTruncated && <Note>{t('svc.fileTruncated')}</Note>}
@@ -656,16 +756,16 @@ function ServiceDetails({
           <div className="flex flex-col gap-2">
             <Note>{t('svc.journalNote')}</Note>
             {d.journal.length === 0 ? (
-              <p className="text-xs text-muted-foreground">{t('svc.journalEmpty')}</p>
+              <p className="text-caption text-muted-foreground">{t('svc.journalEmpty')}</p>
             ) : (
-              <pre className="rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
+              <pre className="rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap">
                 {d.journal.join('\n')}
               </pre>
             )}
           </div>
         )}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -685,17 +785,17 @@ const DEP_GROUPS: [keyof ServiceDetail['deps'], MessageKey][] = [
 function Deps({ detail }: { detail: ServiceDetail }) {
   const groups = DEP_GROUPS.filter(([k]) => detail.deps[k].length > 0);
   if (groups.length === 0)
-    return <p className="text-xs text-muted-foreground">{t('svc.noDeps')}</p>;
+    return <p className="text-caption text-muted-foreground">{t('svc.noDeps')}</p>;
   return (
     <div className="flex flex-col gap-3">
       {groups.map(([k, label]) => (
         <div key={k}>
-          <div className="mb-1 text-xs font-medium text-muted-foreground">
+          <div className="mb-1 text-caption font-medium text-muted-foreground">
             {t(label)} · {detail.deps[k].length}
           </div>
           <ul className="flex flex-wrap gap-1">
             {detail.deps[k].map((n) => (
-              <li key={n} className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-xs">
+              <li key={n} className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-mono">
                 {n}
               </li>
             ))}
