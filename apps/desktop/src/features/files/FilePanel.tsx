@@ -1,19 +1,20 @@
 import { useMemo, useState } from 'react';
 import type { FileEntry } from '@jafari-terminal/shared-types';
 import {
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   CornerLeftUp,
   Download,
   Eye,
-  EyeOff,
   File,
   FilePen,
+  FilePlus,
   FileText,
   Folder,
   FolderOpen,
   FolderPlus,
   Link2,
-  Loader2,
   Monitor,
   Plug,
   RefreshCw,
@@ -26,14 +27,20 @@ import {
 
 import { confirmDestructive } from '../../app/confirm';
 import type { CtxItem } from '../../app/contextMenu';
-import { Button, IconButton } from '../../components/Button';
+import { IconButton } from '../../components/Button';
 import {
   DataTable,
   type DataTableColumn,
   type DataTableRowProps,
 } from '../../components/DataTable';
+import { api } from '../../ipc/api';
+import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
+import { EmptyState } from '../../shared/ui/empty-state';
+import { ErrorState } from '../../shared/ui/error-state';
 import { Input } from '../../shared/ui/input';
+import { LoadingState } from '../../shared/ui/loading-state';
+import { Toolbar, ToolbarActions, type ToolbarAction } from '../../shared/ui/toolbar';
 import { describeError } from '../../ipc/errors';
 import {
   isHiddenName,
@@ -46,6 +53,14 @@ import {
 import { toast } from '../../stores/toasts';
 import { useEditor, type EditTarget } from './editor/store';
 import { ChmodDialog, NameDialog } from './FileDialogs';
+import {
+  childPath,
+  emptyHistory,
+  stepBack,
+  stepForward,
+  visit,
+  type PathHistory,
+} from './history';
 import { SearchDialog } from './SearchDialog';
 import { formatMode, formatSize, formatTime } from './format';
 
@@ -85,13 +100,23 @@ function EntryIcon({ entry }: { entry: FileEntry }) {
   return <File size={16} className="shrink-0 text-muted-foreground" />;
 }
 
+/** A value the listing did not report: «—», but nothing on the `..` row. */
+const orDash = (e: FileEntry, text: string) => (isUp(e) ? '' : text || '—');
+
+/**
+ * Name grows (up to 480 px) and stays pinned; the numbers sit right; dates and
+ * modes keep their natural width. The owner is not shown: neither side's
+ * listing reports it (FileEntry has no owner).
+ */
 const COLUMNS: DataTableColumn<FileEntry>[] = [
   {
     id: 'name',
     header: 'Имя',
-    width: 200,
-    minWidth: 100,
+    width: 220,
+    minWidth: 120,
+    maxWidth: 480,
     grow: true,
+    pinned: true,
     selectable: true,
     sortValue: nameOf,
     cellTitle: (e) =>
@@ -101,7 +126,7 @@ const COLUMNS: DataTableColumn<FileEntry>[] = [
         <EntryIcon entry={e} />
         <span className="truncate">
           {e.name}
-          {e.linkTarget && <span className="text-muted-foreground/70"> → {e.linkTarget}</span>}
+          {e.linkTarget && <span className="text-muted-foreground"> → {e.linkTarget}</span>}
         </span>
       </span>
     ),
@@ -109,30 +134,30 @@ const COLUMNS: DataTableColumn<FileEntry>[] = [
   {
     id: 'size',
     header: 'Размер',
-    width: 84,
+    width: 88,
     align: 'end',
     descFirst: true,
-    className: 'text-xs text-muted-foreground tabular-nums',
+    className: 'text-caption text-muted-foreground tabular-nums',
     sortValue: (e) => (e.kind === 'file' ? e.size : null),
     cell: (e) => (e.kind === 'file' ? formatSize(e.size) : ''),
   },
   {
     id: 'modified',
     header: 'Изменён',
-    width: 128,
+    width: 136,
     descFirst: true,
-    className: 'text-xs text-muted-foreground tabular-nums',
+    className: 'text-caption text-muted-foreground tabular-nums',
     sortValue: (e) => e.modified,
-    cell: (e) => formatTime(e.modified),
+    cell: (e) => orDash(e, formatTime(e.modified)),
   },
   {
     id: 'perms',
     header: 'Права',
-    width: 84,
+    width: 96,
     optional: true,
-    className: 'font-mono text-xs text-muted-foreground/70',
+    className: 'font-mono text-caption text-muted-foreground',
     sortValue: (e) => e.permissions,
-    cell: (e) => formatMode(e.permissions),
+    cell: (e) => orDash(e, formatMode(e.permissions)),
   },
 ];
 
@@ -145,6 +170,7 @@ export function FilePanel({
   placeholder,
   compact = false,
   headerExtra,
+  extraActions,
   onEdit,
   // ── s7a: links ──
   extraMenu,
@@ -158,12 +184,14 @@ export function FilePanel({
   /** What a disabled panel shows instead of files (why, and what to do). */
   placeholder?: React.ReactNode;
   /**
-   * The narrow panel beside a terminal: fewer buttons in the path bar (the
-   * context menu and the keys still have every command).
+   * The narrow panel beside a terminal: one row (no title row — its pane
+   * header names it); the commands fold into «…» sooner.
    */
   compact?: boolean;
-  /** Extra buttons at the end of the path bar. */
+  /** Extra controls (menus) at the end of the path bar. */
   headerExtra?: React.ReactNode;
+  /** More commands for the panel's action row (folded into «…» when narrow). */
+  extraActions?: readonly ToolbarAction[];
   /** Where a file opens for editing; the modal editor when absent. */
   onEdit?: (target: EditTarget) => void;
   // ── s7a: links ──
@@ -177,7 +205,9 @@ export function FilePanel({
   const now = () => viewOf(useFiles.getState(), tabId)[side];
   const other: Side = side === 'local' ? 'remote' : 'local';
   const [pathDraft, setPathDraft] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<'mkdir' | 'rename' | 'chmod' | 'search' | null>(null);
+  const [dialog, setDialog] = useState<
+    'mkdir' | 'mkfile' | 'rename' | 'chmod' | 'search' | null
+  >(null);
   const showHidden = useFiles((s) => s.showHidden);
   const browserId = useFiles((s) => viewOf(s, tabId).browser?.id ?? null);
   const [dropping, setDropping] = useState(false);
@@ -188,6 +218,26 @@ export function FilePanel({
 
   /** Selection and cursor straight into the store (the table keeps the order). */
   const setPanel = (patch: Partial<PanelState>) => files.setPanel(tabId, side, patch);
+
+  // Back/forward: every folder the panel shows is a visit (`history.ts`). A step
+  // waits in `pending` until the panel gets there: the path changes only when
+  // the listing arrives, and that arrival must not count as a new visit.
+  const [history, setHistory] = useState(() => emptyHistory(panel.path));
+  const [pending, setPending] = useState<PathHistory | null>(null);
+  if (panel.path && history.at !== panel.path) {
+    if (pending?.at === panel.path) {
+      setHistory(pending);
+      setPending(null);
+    } else setHistory(visit(history, panel.path));
+  }
+  const step = async (dir: 'back' | 'forward') => {
+    const next = dir === 'back' ? stepBack(history) : stepForward(history);
+    if (next === history) return;
+    setPending(next);
+    await files.navigate(tabId, side, next.at);
+    // The folder did not open (gone, no access): the history stays where it was.
+    if (now().path !== next.at) setPending(null);
+  };
 
   const goUp = async () => {
     const from = now().path;
@@ -272,6 +322,30 @@ export function FilePanel({
     if (ok) await files.remove(tabId, side, paths);
   };
 
+  /**
+   * Creates an empty file in the panel's folder. Never over an existing one: the
+   * folder is listed afresh first and a taken name is refused (the core has no
+   * «create only if absent» write, so this check is the guard).
+   */
+  const createFile = async (name: string) => {
+    const dir = now().path;
+    const browser = viewOf(useFiles.getState(), tabId).browser?.id ?? null;
+    if (!dir || (side === 'remote' && !browser)) return;
+    try {
+      const fresh = side === 'local' ? await api.localList(dir) : await api.sftpList(browser!, dir);
+      if (fresh.some((x) => x.name === name)) {
+        toast.error(t('ui3.terminal.files.exists', { name }));
+        return;
+      }
+      await api.filesWriteText(side, side === 'remote' ? browser : null, childPath(side, dir, name), '', null);
+      await files.refresh(tabId, side);
+      const made = now().entries.find((x) => x.name === name);
+      if (made) setPanel({ cursor: made.path, selected: [made.path] });
+    } catch (e) {
+      toast.error(describeError(e));
+    }
+  };
+
   /** The menu for the selection (or the row under the cursor), built when it opens. */
   const selectionMenu = (): CtxItem[] => {
     const p = now();
@@ -301,6 +375,7 @@ export function FilePanel({
       'separator',
       one && { label: 'Переименовать…', action: onOne('rename') },
       { label: 'Новая папка…', action: () => setDialog('mkdir') },
+      { label: t('ui3.terminal.files.newFileMenu'), action: () => setDialog('mkfile') },
       one?.permissions != null && { label: 'Права…', action: onOne('chmod') },
       // ── s7a: links ──
       ...(extraMenu
@@ -315,6 +390,7 @@ export function FilePanel({
   /** The menu for the folder itself (a click on empty space). */
   const folderMenu = (): CtxItem[] => [
     { label: 'Новая папка…', action: () => setDialog('mkdir') },
+    { label: t('ui3.terminal.files.newFileMenu'), action: () => setDialog('mkfile') },
     { label: 'Обновить', action: () => files.refresh(tabId, side) },
     'separator',
     { label: 'Найти файлы… (Alt+F7)', action: () => setDialog('search') },
@@ -331,13 +407,18 @@ export function FilePanel({
    * Norton keys on top of the table's own (arrows, Shift ranges, Ctrl+A,
    * Enter, Delete, Shift+F10): F5 copy to the other side, F7 new folder,
    * F2 rename, F8 delete, Backspace up a level; F4 edits the file, Alt+F7
-   * searches, Ctrl+H shows or hides dot files.
+   * searches, Ctrl+H shows or hides dot files, Alt+←/→ go back and forward.
    */
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (disabled) return;
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'F7') {
       e.preventDefault();
       setDialog('search');
+      return;
+    }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      void step(e.key === 'ArrowLeft' ? 'back' : 'forward');
       return;
     }
     if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'h') {
@@ -376,6 +457,96 @@ export function FilePanel({
           },
         };
 
+  const editable = !!current && (current.kind === 'file' || current.kind === 'symlink');
+  const actions: ToolbarAction[] = [
+    {
+      id: 'transfer',
+      label: side === 'local' ? 'Загрузить' : 'Скачать',
+      icon: side === 'local' ? <Upload size={16} /> : <Download size={16} />,
+      shortcut: 'F5',
+      variant: 'primary',
+      pinned: true,
+      iconOnly: compact,
+      disabled: !canCopy,
+      onSelect: () => void files.copy(tabId, side, target),
+    },
+    {
+      id: 'search',
+      label: 'Найти файлы',
+      icon: <Search size={16} />,
+      shortcut: 'Alt+F7',
+      iconOnly: true,
+      separatorBefore: true,
+      disabled: disabled || !panel.path,
+      onSelect: () => setDialog('search'),
+    },
+    {
+      id: 'hidden',
+      label: 'Показывать скрытые файлы',
+      icon: <Eye size={16} />,
+      shortcut: 'Ctrl+H',
+      iconOnly: true,
+      pressed: showHidden,
+      disabled,
+      onSelect: () => files.setShowHidden(!showHidden),
+    },
+    {
+      id: 'mkfile',
+      label: t('ui3.terminal.files.newFile'),
+      icon: <FilePlus size={16} />,
+      iconOnly: true,
+      separatorBefore: true,
+      disabled: disabled || !panel.path,
+      onSelect: () => setDialog('mkfile'),
+    },
+    {
+      id: 'mkdir',
+      label: 'Новая папка',
+      icon: <FolderPlus size={16} />,
+      shortcut: 'F7',
+      iconOnly: true,
+      disabled: disabled || !panel.path,
+      onSelect: () => setDialog('mkdir'),
+    },
+    {
+      id: 'edit',
+      label: 'Редактировать',
+      icon: <FileText size={16} />,
+      shortcut: 'F4',
+      iconOnly: true,
+      disabled: disabled || !editable,
+      onSelect: () => current && edit(current),
+    },
+    {
+      id: 'rename',
+      label: 'Переименовать',
+      icon: <FilePen size={16} />,
+      shortcut: 'F2',
+      iconOnly: true,
+      disabled: disabled || !current || isUp(current),
+      onSelect: () => setDialog('rename'),
+    },
+    {
+      id: 'chmod',
+      label: 'Права',
+      icon: <Shield size={16} />,
+      iconOnly: true,
+      disabled: disabled || !current || current.permissions == null,
+      onSelect: () => setDialog('chmod'),
+    },
+    ...(extraActions ?? []),
+    {
+      id: 'delete',
+      label: 'Удалить',
+      icon: <Trash2 size={16} />,
+      shortcut: 'Del',
+      iconOnly: true,
+      separatorBefore: true,
+      disabled: disabled || target.length === 0,
+      onSelect: () => void removeEntries(target),
+    },
+  ];
+
   return (
     <section
       aria-label={title}
@@ -402,23 +573,48 @@ export function FilePanel({
           void files.copy(tabId, drag.from, drag.paths);
       }}
     >
-      {/* The path bar: one row, aligned with the other panel's. */}
-      <header className="flex h-(--bar-height) shrink-0 items-center gap-1 border-b border-border px-2">
-        <span
-          className="flex size-(--control-sm) shrink-0 items-center justify-center text-primary"
-          title={title}
-          aria-hidden
-        >
-          {side === 'local' ? <Monitor size={16} /> : <Server size={16} />}
-        </span>
+      {/* Two rows, the same on both sides: what this panel is and its commands;
+          then where it is. The narrow panel beside a terminal has one row: its
+          pane header already names it. Commands that do not fit fold into «…»;
+          the transfer to the other side never does. */}
+      {!compact && (
+        <Toolbar label={t('ui3.terminal.files.actions', { title })}>
+          <h2
+            className="flex max-w-[45%] min-w-0 shrink-0 items-center gap-2 text-label font-medium"
+            title={title}
+          >
+            <span className="shrink-0 text-primary" aria-hidden>
+              {side === 'local' ? <Monitor size={16} /> : <Server size={16} />}
+            </span>
+            <span className="truncate">{title}</span>
+          </h2>
+          <ToolbarActions align="end" actions={actions} />
+        </Toolbar>
+      )}
+      <Toolbar label={t('ui3.terminal.files.nav', { title })} className="gap-1">
         <IconButton
-          label="Вверх (Backspace)"
+          label={t('ui3.terminal.files.back')}
+          shortcut="Alt+←"
+          icon={<ArrowLeft size={16} />}
+          disabled={disabled || history.back.length === 0}
+          onClick={() => void step('back')}
+        />
+        <IconButton
+          label={t('ui3.terminal.files.forward')}
+          shortcut="Alt+→"
+          icon={<ArrowRight size={16} />}
+          disabled={disabled || history.forward.length === 0}
+          onClick={() => void step('forward')}
+        />
+        <IconButton
+          label={t('ui3.terminal.files.up')}
+          shortcut="Backspace"
           icon={<ArrowUp size={16} />}
-          disabled={disabled}
+          disabled={disabled || !hasParent}
           onClick={() => void goUp()}
         />
         <form
-          className="min-w-0 flex-1"
+          className={cn('min-w-0 flex-1', compact && 'min-w-24')}
           onSubmit={(e) => {
             e.preventDefault();
             if (pathDraft !== null) void files.navigate(tabId, side, pathDraft.trim());
@@ -428,81 +624,23 @@ export function FilePanel({
           <Input
             size="sm"
             aria-label={`Путь: ${title}`}
+            title={panel.path}
             disabled={disabled}
             value={pathDraft ?? panel.path}
             onChange={(e) => setPathDraft(e.target.value)}
             onBlur={() => setPathDraft(null)}
-            className="rounded-lg font-mono text-xs"
+            className="font-mono text-caption"
           />
         </form>
         <IconButton
-          label="Обновить"
+          label={t('ui3.terminal.files.refresh')}
           icon={<RefreshCw size={16} />}
           disabled={disabled}
           onClick={() => void files.refresh(tabId, side)}
         />
-        <IconButton
-          label={showHidden ? 'Скрыть скрытые файлы (Ctrl+H)' : 'Показать скрытые файлы (Ctrl+H)'}
-          icon={showHidden ? <Eye size={16} /> : <EyeOff size={16} />}
-          aria-pressed={showHidden}
-          disabled={disabled}
-          onClick={() => files.setShowHidden(!showHidden)}
-        />
-        <IconButton
-          label="Найти файлы (Alt+F7)"
-          icon={<Search size={16} />}
-          disabled={disabled || !panel.path}
-          onClick={() => setDialog('search')}
-        />
-        {!compact && (
-          <>
-            <span className="mx-1 h-4 w-px bg-border" aria-hidden />
-            <IconButton
-              label="Редактировать (F4)"
-              icon={<FileText size={16} />}
-              disabled={disabled || !current || current.kind === 'dir' || current.kind === 'other'}
-              onClick={() => current && edit(current)}
-            />
-            <IconButton
-              label="Новая папка (F7)"
-              icon={<FolderPlus size={16} />}
-              disabled={disabled}
-              onClick={() => setDialog('mkdir')}
-            />
-            <IconButton
-              label="Переименовать (F2)"
-              icon={<FilePen size={16} />}
-              disabled={disabled || !current}
-              onClick={() => setDialog('rename')}
-            />
-            <IconButton
-              label="Права"
-              icon={<Shield size={16} />}
-              disabled={disabled || !current || current.permissions == null}
-              onClick={() => setDialog('chmod')}
-            />
-            <IconButton
-              label="Удалить (Del)"
-              icon={<Trash2 size={16} />}
-              disabled={disabled || target.length === 0}
-              className="hover:bg-destructive/10 hover:text-destructive"
-              onClick={() => void removeEntries(target)}
-            />
-          </>
-        )}
         {headerExtra}
-        <Button
-          size="sm"
-          variant="primary"
-          className={compact ? 'ml-1 px-2' : 'ml-1'}
-          disabled={!canCopy}
-          title={side === 'local' ? 'Загрузить на сервер (F5)' : 'Скачать на компьютер (F5)'}
-          icon={side === 'local' ? <Upload size={16} /> : <Download size={16} />}
-          onClick={() => void files.copy(tabId, side, target)}
-        >
-          {compact ? null : side === 'local' ? 'Загрузить' : 'Скачать'}
-        </Button>
-      </header>
+        {compact && <ToolbarActions align="end" actions={actions} className="max-w-[50%]" />}
+      </Toolbar>
       <DataTable
         label={`Файлы: ${title}`}
         tableId={`files-${side}`}
@@ -530,31 +668,30 @@ export function FilePanel({
         empty={
           disabled ? (
             (placeholder ?? (
-              <PanelHint
-                icon={<Plug size={20} />}
+              <EmptyState
+                icon={<Plug />}
                 title="Сервер не открыт"
-                text="SFTP откроется поверх SSH-сессии этой вкладки — без повторного входа."
+                description="SFTP откроется поверх SSH-сессии этой вкладки — без повторного входа."
               />
             ))
           ) : panel.error ? (
-            <div
-              role="alert"
-              className="m-3 rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive"
-            >
-              {panel.error}
-            </div>
+            <ErrorState
+              title={t('ui3.terminal.files.listFailed')}
+              message={panel.error}
+              onRetry={() => void files.refresh(tabId, side)}
+            />
           ) : panel.loading ? (
-            <PanelHint icon={<Loader2 size={20} className="animate-spin" />} title="Загрузка…" />
+            <LoadingState variant="block" />
           ) : (
-            <PanelHint
-              icon={<FolderOpen size={20} />}
+            <EmptyState
+              icon={<FolderOpen />}
               title="Папка пуста"
-              text={`Перетащите сюда файлы из соседней панели или создайте папку (F7).${hasParent ? ' Backspace — на уровень вверх.' : ''}`}
+              description={`Перетащите сюда файлы из соседней панели или создайте папку (F7).${hasParent ? ' Backspace — на уровень вверх.' : ''}`}
             />
           )
         }
       />
-      <footer className="flex h-(--control-sm) shrink-0 items-center truncate border-t border-border px-3 text-xs text-muted-foreground">
+      <footer className="flex h-(--h-xs) shrink-0 items-center truncate border-t border-border px-(--pad-x) text-caption text-muted-foreground tabular-nums">
         {shown.length} объектов
         {shown.length < panel.entries.length
           ? ` (+${panel.entries.length - shown.length} скрытых)`
@@ -571,6 +708,16 @@ export function FilePanel({
         onSubmit={(n) => {
           setDialog(null);
           void files.mkdir(tabId, side, n);
+        }}
+      />
+      <NameDialog
+        open={dialog === 'mkfile'}
+        title={t('ui3.terminal.files.newFile')}
+        submit="Создать"
+        onClose={() => setDialog(null)}
+        onSubmit={(n) => {
+          setDialog(null);
+          void createFile(n);
         }}
       />
       <NameDialog
@@ -608,31 +755,5 @@ export function FilePanel({
         }}
       />
     </section>
-  );
-}
-
-/** A centred icon, title, hint and action inside an empty panel. */
-export function PanelHint({
-  icon,
-  title,
-  text,
-  action,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  text?: string;
-  action?: React.ReactNode;
-}) {
-  return (
-    <div className="flex h-full min-h-48 flex-col items-center justify-center gap-3 p-4 text-center">
-      <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        {icon}
-      </span>
-      <div className="flex flex-col gap-1">
-        <p className="text-sm font-semibold">{title}</p>
-        {text && <p className="max-w-xs text-xs text-muted-foreground">{text}</p>}
-      </div>
-      {action}
-    </div>
   );
 }

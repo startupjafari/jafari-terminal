@@ -101,6 +101,7 @@ describe('file panel context menu', () => {
         '---',
         'Переименовать…',
         'Новая папка…',
+        'Новый файл…',
         'Права…',
         '---',
         'Удалить',
@@ -117,6 +118,7 @@ describe('file panel context menu', () => {
         '---',
         'Переименовать…',
         'Новая папка…',
+        'Новый файл…',
         'Права…',
         '---',
         'Удалить',
@@ -141,6 +143,7 @@ describe('file panel context menu', () => {
         'Загрузить на сервер',
         '---',
         'Новая папка…',
+        'Новый файл…',
         '---',
         'Удалить',
       ]),
@@ -175,6 +178,7 @@ describe('file panel context menu', () => {
     await waitFor(() =>
       expect(menuLabels()).toEqual([
         'Новая папка…',
+        'Новый файл…',
         'Обновить',
         '---',
         'Найти файлы… (Alt+F7)',
@@ -372,5 +376,63 @@ describe('file panel table', () => {
       />,
     );
     expect(screen.getByText('Подключение…')).toBeInTheDocument();
+  });
+});
+
+describe('file panel: new file and history', () => {
+  let calls: { cmd: string; args: Record<string, unknown> }[] = [];
+  let listing: FileEntry[] = ENTRIES;
+
+  beforeEach(() => {
+    calls = [];
+    listing = ENTRIES;
+    mockIPC((cmd, args) => {
+      calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+      if (cmd === 'local_list')
+        return (args as { path: string }).path === '/home/me/docs' ? [] : listing;
+      return null;
+    });
+    useFiles.setState({ transfers: {}, policy: 'ask' });
+    setView({ local: panel({ path: '/home/me', entries: ENTRIES }) }, true);
+  });
+
+  const newFile = async (name: string) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Новый файл' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Новый файл' });
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: name } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Создать' }));
+  };
+
+  it('creates an empty file, never over an existing one', async () => {
+    render(<FilePanel tabId={T} side="local" title="Локальный компьютер" />);
+    await newFile('a.txt');
+    await waitFor(() => expect(calls.filter((c) => c.cmd === 'local_list')).toHaveLength(1));
+    expect(calls.some((c) => c.cmd === 'files_write_text')).toBe(false);
+
+    await newFile('new.txt');
+    await waitFor(() =>
+      expect(calls.find((c) => c.cmd === 'files_write_text')?.args).toEqual({
+        side: 'local',
+        browserId: null,
+        path: '/home/me/new.txt',
+        content: '',
+        expectedVersion: null,
+      }),
+    );
+  });
+
+  it('goes back and forward through the folders it showed', async () => {
+    render(<FilePanel tabId={T} side="local" title="Локальный компьютер" />);
+    const back = () => screen.getByRole('button', { name: 'Назад' });
+    const forward = () => screen.getByRole('button', { name: 'Вперёд' });
+    expect(back()).toBeDisabled();
+    await act(() => useFiles.getState().navigate(T, 'local', '/home/me/docs'));
+    expect(back()).toBeEnabled();
+    fireEvent.click(back());
+    await waitFor(() => expect(v().local.path).toBe('/home/me'));
+    expect(forward()).toBeEnabled();
+    fireEvent.click(forward());
+    await waitFor(() => expect(v().local.path).toBe('/home/me/docs'));
+    expect(forward()).toBeDisabled();
   });
 });

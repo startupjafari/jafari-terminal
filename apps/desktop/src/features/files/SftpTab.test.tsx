@@ -92,8 +92,8 @@ describe('SFTP tab', () => {
     await waitFor(() =>
       expect(screen.getByRole('textbox', { name: 'Путь: Сервер «web»' })).toHaveValue('/srv'),
     );
-    expect(screen.getByRole('textbox', { name: 'Путь: Этот компьютер' })).toHaveValue('/home/me');
-    expect(screen.getByRole('grid', { name: 'Файлы: Этот компьютер' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Путь: Локальный компьютер' })).toHaveValue('/home/me');
+    expect(screen.getByRole('grid', { name: 'Файлы: Локальный компьютер' })).toBeInTheDocument();
     expect(core.calls.filter((c) => c.cmd === 'sftp_open')).toHaveLength(1);
   });
 
@@ -200,7 +200,7 @@ describe('SFTP tab', () => {
     const toggle = screen.getByRole('button', { name: 'Передачи (1)' });
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Обе' }));
+    await user.click(screen.getByRole('button', { name: 'Сохранить обе' }));
     expect(core.calls.find((c) => c.cmd === 'transfer_resolve')?.args).toEqual({
       id: 't9',
       policy: 'rename',
@@ -208,7 +208,7 @@ describe('SFTP tab', () => {
 
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('button', { name: 'Обе' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Сохранить обе' })).toBeNull();
     expect(localStorage.getItem('jafari-terminal.sftp.transfersOpen')).toBe('0');
   });
 
@@ -216,12 +216,13 @@ describe('SFTP tab', () => {
     installFakeCore();
     setup('s1', [ssh('s1', 'connected')]);
     render(<Shown />);
+    // jsdom has no layout: the split starts at its fallback width, 480 px.
     const sep = screen.getByRole('separator', { name: 'Граница панелей' });
-    expect(sep).toHaveAttribute('aria-valuenow', '50');
+    expect(sep).toHaveAttribute('aria-valuenow', '480');
     fireEvent.keyDown(sep, { key: 'ArrowRight' });
-    expect(sep).toHaveAttribute('aria-valuenow', '55');
-    expect(localStorage.getItem('jafari-terminal.sftp.split')).toBe('0.55');
+    expect(sep).toHaveAttribute('aria-valuenow', '496');
+    expect(localStorage.getItem('jafari-terminal.split.sftp-panels')).toBe('496');
     fireEvent.keyDown(sep, { key: 'Home' });
-    expect(sep).toHaveAttribute('aria-valuenow', '20');
+    expect(sep).toHaveAttribute('aria-valuenow', '280');
   });
 });
