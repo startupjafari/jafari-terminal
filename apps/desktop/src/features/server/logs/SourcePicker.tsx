@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import {
   Archive,
   Boxes,
+  ChevronRight,
   Container,
   FileText,
   Lock,
@@ -21,6 +22,8 @@ import { Choice } from '../../../components/Choice';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { Input } from '../../../shared/ui/input';
+import { SearchInput } from '../../../shared/ui/search-input';
+import { StatusIndicator } from '../../../shared/ui/status-indicator';
 import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
 import { bytes } from '../../metrics/format';
 import { dockerApi } from '../docker/api';
@@ -68,7 +71,7 @@ export function SourcePicker({
   const [follow, setFollow] = useState(true);
   const [since, setSince] = useState<(typeof SINCE)[number]>('');
   const [merge, setMerge] = useState(false);
-  const [fileFilter, setFileFilter] = useState('');
+  const [query, setQuery] = useState('');
   const [customPath, setCustomPath] = useState('');
   const [unit, setUnit] = useState('');
   const [priority, setPriority] = useState<(typeof PRIORITIES)[number]>('');
@@ -100,53 +103,77 @@ export function SourcePicker({
       merge && canMerge,
     );
 
+  // One search over every kind of source (files, containers, Compose projects, units).
+  const q = query.trim().toLowerCase();
+  const hit = (...texts: (string | null | undefined)[]) =>
+    !q || texts.some((x) => !!x && x.toLowerCase().includes(q));
   const files = useMemo(() => {
-    const q = fileFilter.trim().toLowerCase();
+    const qq = query.trim().toLowerCase();
     return (sources.data?.files ?? []).filter(
-      (f) => !f.binary && (!q || f.path.toLowerCase().includes(q)),
+      (f) => !f.binary && (!qq || f.path.toLowerCase().includes(qq)),
     );
-  }, [sources.data, fileFilter]);
+  }, [sources.data, query]);
+  const shownContainers = (containers.data ?? []).filter((c) => hit(c.name, c.image));
+  const shownProjects = (projects.data ?? []).filter((p) => hit(p.name));
+  const shownUnits = (units.data ?? []).filter((u) => hit(u));
 
   const journal = sources.data?.journal ?? 'none';
   const validPath = customPath.startsWith('/') && !customPath.includes('\n');
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-auto text-sm">
-      <div className="flex flex-col gap-2 border-b border-border p-3">
-        <div className="grid grid-cols-2 gap-2">
-          <label className="flex flex-col gap-1 text-caption text-muted-foreground">
-            {t('logs.tail')}
-            <Choice
-              size="sm"
-              value={tail}
-              onChange={setTail}
-              options={TAILS.map((v) => ({ value: v, label: v }))}
-            />
+    <div className="flex min-h-0 flex-1 flex-col overflow-auto text-body">
+      <div className="shrink-0 border-b border-border p-3">
+        <SearchInput
+          value={query}
+          onValueChange={setQuery}
+          placeholder={t('ui3.system.logs.findSource')}
+          className="w-full"
+        />
+      </div>
+      <details className="group shrink-0 border-b border-border" open>
+        <summary className="flex h-(--h-md) cursor-default items-center gap-1 px-3 text-caption font-semibold tracking-wide text-muted-foreground uppercase select-none hover:text-foreground">
+          <ChevronRight
+            aria-hidden
+            className="size-(--icon-sm) transition-transform group-open:rotate-90"
+          />
+          {t('ui3.system.logs.sourceOptions')}
+        </summary>
+        <div className="flex flex-col gap-2 px-3 pb-3">
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex flex-col gap-1 text-caption text-muted-foreground">
+              {t('logs.tail')}
+              <Choice
+                size="sm"
+                value={tail}
+                onChange={setTail}
+                options={TAILS.map((v) => ({ value: v, label: v }))}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-caption text-muted-foreground">
+              {t('logs.since')}
+              <Choice
+                size="sm"
+                value={since}
+                onChange={setSince}
+                options={SINCE.map((v) => ({ value: v, label: sinceLabel(v) }))}
+              />
+            </label>
+          </div>
+          <label className="flex items-center gap-2 text-caption">
+            <ToggleSwitch checked={follow} onChange={setFollow} />
+            {t('logs.follow')}
           </label>
-          <label className="flex flex-col gap-1 text-caption text-muted-foreground">
-            {t('logs.since')}
-            <Choice
-              size="sm"
-              value={since}
-              onChange={setSince}
-              options={SINCE.map((v) => ({ value: v, label: sinceLabel(v) }))}
-            />
+          <label
+            className={cn('flex items-center gap-2 text-caption', !canMerge && 'opacity-50')}
+            title={canMerge ? undefined : t('logs.mergeNoTab')}
+          >
+            <ToggleSwitch checked={merge && canMerge} onChange={setMerge} disabled={!canMerge} />
+            {t('logs.merge')}
           </label>
         </div>
-        <label className="flex items-center gap-2 text-caption">
-          <ToggleSwitch checked={follow} onChange={setFollow} />
-          {t('logs.follow')}
-        </label>
-        <label
-          className={cn('flex items-center gap-2 text-caption', !canMerge && 'opacity-50')}
-          title={canMerge ? undefined : t('logs.mergeNoTab')}
-        >
-          <ToggleSwitch checked={merge && canMerge} onChange={setMerge} disabled={!canMerge} />
-          {t('logs.merge')}
-        </label>
-      </div>
+      </details>
 
-      <Group title={t('logs.src.journal')} icon={<SquareChartGantt size={14} />}>
+      <Group title={t('logs.src.journal')} icon={<SquareChartGantt className="size-(--icon-sm)" />}>
         {sources.loading && !sources.data ? (
           <p className="text-caption text-muted-foreground">{t('live.loading')}</p>
         ) : journal === 'none' ? (
@@ -168,7 +195,8 @@ export function SourcePicker({
                     onChange={setUnit}
                     options={[
                       { value: '', label: t('logs.allUnits') },
-                      ...units.data.map((u) => ({ value: u, label: u })),
+                      ...(shownUnits.includes(unit) || !unit ? [] : [{ value: unit, label: unit }]),
+                      ...shownUnits.map((u) => ({ value: u, label: u })),
                     ]}
                   />
                 ) : (
@@ -224,11 +252,11 @@ export function SourcePicker({
 
       <Group
         title={t('logs.src.files')}
-        icon={<FileText size={14} />}
+        icon={<FileText className="size-(--icon-sm)" />}
         action={
           <IconButton
             label={t('caps.refresh')}
-            icon={<RefreshCw size={14} className={sources.loading ? 'animate-spin' : undefined} />}
+            icon={<RefreshCw className={sources.loading ? 'animate-spin' : undefined} />}
             onClick={sources.reload}
           />
         }
@@ -257,16 +285,6 @@ export function SourcePicker({
         {sources.error ? (
           <p className="text-caption text-destructive">{describeServerError(sources.error)}</p>
         ) : null}
-        {(sources.data?.files.length ?? 0) > 12 && (
-          <Input
-            size="sm"
-            type="search"
-            placeholder={t('logs.filterFiles')}
-            aria-label={t('logs.filterFiles')}
-            value={fileFilter}
-            onChange={(e) => setFileFilter(e.target.value)}
-          />
-        )}
         <ul className="flex max-h-72 flex-col overflow-auto" aria-label={t('logs.src.files')}>
           {files.map((f) => (
             <FileItem
@@ -281,7 +299,9 @@ export function SourcePicker({
             />
           ))}
           {!files.length && sources.data && (
-            <li className="text-caption text-muted-foreground">{t('logs.noFiles')}</li>
+            <li className="text-caption text-muted-foreground">
+              {q ? t('ui3.system.logs.noMatch') : t('logs.noFiles')}
+            </li>
           )}
         </ul>
         {sources.data?.filesTruncated && (
@@ -292,13 +312,11 @@ export function SourcePicker({
       {dockerOk && (
         <Group
           title={t('logs.src.docker')}
-          icon={<Container size={14} />}
+          icon={<Container className="size-(--icon-sm)" />}
           action={
             <IconButton
               label={t('caps.refresh')}
-              icon={
-                <RefreshCw size={14} className={containers.loading ? 'animate-spin' : undefined} />
-              }
+              icon={<RefreshCw className={containers.loading ? 'animate-spin' : undefined} />}
               onClick={() => {
                 containers.reload();
                 projects.reload();
@@ -310,20 +328,17 @@ export function SourcePicker({
             <p className="text-caption text-destructive">{describeServerError(containers.error)}</p>
           ) : null}
           <ul className="flex max-h-56 flex-col overflow-auto">
-            {(containers.data ?? []).map((c) => (
+            {shownContainers.map((c) => (
               <li key={c.id}>
                 <button
                   type="button"
-                  className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-muted"
+                  className="flex h-(--h-sm) w-full items-center gap-2 rounded-sm px-1 text-left hover:bg-accent"
                   onClick={() => open({ type: 'container', id: c.id }, c.name)}
                   title={`${c.image} · ${c.status}`}
                 >
-                  <span
-                    aria-hidden
-                    className={cn(
-                      'size-2 shrink-0 rounded-full',
-                      c.state === 'running' ? 'bg-success' : 'bg-muted-foreground/50',
-                    )}
+                  <StatusIndicator
+                    status={c.state === 'running' ? 'ok' : 'stopped'}
+                    title={c.status}
                   />
                   <span className="truncate">{c.name}</span>
                 </button>
@@ -332,18 +347,21 @@ export function SourcePicker({
             {containers.data?.length === 0 && (
               <li className="text-caption text-muted-foreground">{t('docker.c.none')}</li>
             )}
+            {!!containers.data?.length && shownContainers.length === 0 && (
+              <li className="text-caption text-muted-foreground">{t('ui3.system.logs.noMatch')}</li>
+            )}
           </ul>
-          {(projects.data?.length ?? 0) > 0 && (
+          {shownProjects.length > 0 && (
             <>
               <p className="mt-1 flex items-center gap-1 text-caption font-medium text-muted-foreground">
-                <Boxes size={14} aria-hidden /> {t('docker.tab.compose')}
+                <Boxes className="size-(--icon-sm)" aria-hidden /> {t('docker.tab.compose')}
               </p>
               <ul className="flex flex-col">
-                {projects.data!.map((p) => (
+                {shownProjects.map((p) => (
                   <li key={p.name}>
                     <button
                       type="button"
-                      className="w-full truncate rounded px-1 py-0.5 text-left hover:bg-muted"
+                      className="h-(--h-sm) w-full truncate rounded-sm px-1 text-left hover:bg-accent"
                       onClick={() => open({ type: 'compose', project: p.name }, p.name)}
                     >
                       {p.name}
@@ -399,20 +417,19 @@ function FileItem({
         title={[f.path, f.size !== null ? bytes(f.size) : '', needsSudo ? t('logs.needsSudo') : '']
           .filter(Boolean)
           .join(' · ')}
-        className="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left hover:bg-muted"
+        className="flex h-(--h-sm) w-full items-center gap-1.5 rounded-sm px-1 text-left hover:bg-accent"
       >
         {f.compressed ? (
-          <Archive size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+          <Archive className="size-(--icon-sm) shrink-0 text-muted-foreground" aria-hidden />
         ) : (
-          <FileText size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+          <FileText className="size-(--icon-sm) shrink-0 text-muted-foreground" aria-hidden />
         )}
         <span className={cn('min-w-0 flex-1 truncate', needsSudo && 'text-muted-foreground')}>
           {f.path.replace(/^\/var\/log\//, '')}
         </span>
         {needsSudo && (
           <Lock
-            size={12}
-            className="shrink-0 text-muted-foreground"
+            className="size-(--icon-sm) shrink-0 text-muted-foreground"
             aria-label={t('logs.needsSudo')}
           />
         )}

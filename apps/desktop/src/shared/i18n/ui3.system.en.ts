@@ -52,4 +52,12 @@ export const ui3SystemEn: Record<keyof typeof ui3SystemRu, string> = {
     'Choose what to look for and press «Find». The search can be stopped.',
   'ui3.system.stor.dockerEmpty': 'Docker reported no space data',
   'ui3.system.stor.reclaimShare': 'Reclaimable share',
+  'ui3.system.logs.newLines': 'New lines: {n}',
+  'ui3.system.logs.wrap': 'Wrap long lines',
+  'ui3.system.logs.toolbar': 'Log search and controls',
+  'ui3.system.logs.filters': 'Level and source filters',
+  'ui3.system.logs.findSource': 'Find a source',
+  'ui3.system.logs.sourceOptions': 'Source options',
+  'ui3.system.logs.noMatch': 'Nothing found',
+  'ui3.system.logs.noTabs': 'No open logs',
 };

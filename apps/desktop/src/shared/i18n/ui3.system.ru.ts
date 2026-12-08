@@ -50,4 +50,12 @@ export const ui3SystemRu = {
     'Выберите, что искать, и нажмите «Найти». Поиск можно остановить.',
   'ui3.system.stor.dockerEmpty': 'Docker не сообщил данных о месте',
   'ui3.system.stor.reclaimShare': 'Можно освободить, доля',
+  'ui3.system.logs.newLines': 'Новые строки: {n}',
+  'ui3.system.logs.wrap': 'Переносить длинные строки',
+  'ui3.system.logs.toolbar': 'Поиск и управление журналом',
+  'ui3.system.logs.filters': 'Фильтры по уровню и источнику',
+  'ui3.system.logs.findSource': 'Найти источник',
+  'ui3.system.logs.sourceOptions': 'Параметры источника',
+  'ui3.system.logs.noMatch': 'Ничего не найдено',
+  'ui3.system.logs.noTabs': 'Открытых журналов нет',
 } as const;
