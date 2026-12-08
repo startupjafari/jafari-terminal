@@ -406,9 +406,10 @@ export function fitSections(
 }
 
 /** Sections in the user's order, split into the bar and the «Ещё» menu. */
-export function arrange(
-  prefs: Pick<SectionPrefs, 'order' | 'hidden'>,
-): { bar: SectionDef[]; more: SectionDef[] } {
+export function arrange(prefs: Pick<SectionPrefs, 'order' | 'hidden'>): {
+  bar: SectionDef[];
+  more: SectionDef[];
+} {
   const ordered = prefs.order.map((id) => sectionById(id));
   return {
     bar: ordered.filter((s) => !prefs.hidden.includes(s.id)),

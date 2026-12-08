@@ -95,7 +95,8 @@ function ServerCard({
     <Card
       role="group"
       aria-label={p.name}
-      className="gap-3 px-4"
+      size="sm"
+      className="gap-3 px-3"
       onDoubleClick={() => void connectServer(p.id)}
       {...contextMenuHandlers(() => serverMenu(p))}
     >

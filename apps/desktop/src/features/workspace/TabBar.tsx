@@ -451,9 +451,7 @@ function TabStrip({ inTitleBar }: { inTitleBar: boolean }) {
         hint: current ? t('ui3.layout.tabs.current') : undefined,
         icon: (
           <span aria-hidden className="grid size-4 shrink-0 place-items-center">
-            <span
-              className={cn('size-2 rounded-full', dotClass(tab, session, viewsNow[tab.id]))}
-            />
+            <span className={cn('size-2 rounded-full', dotClass(tab, session, viewsNow[tab.id]))} />
           </span>
         ),
         onSelect: () => {

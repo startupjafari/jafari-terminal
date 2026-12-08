@@ -239,9 +239,7 @@ function ServerBar({
         });
         const room = box.clientWidth - (moreButton.current?.offsetWidth ?? 0) - NAV_GAP;
         setFit((old) =>
-          old &&
-          old.room === room &&
-          Object.keys(widths).every((k) => old.widths[k] === widths[k])
+          old && old.room === room && Object.keys(widths).every((k) => old.widths[k] === widths[k])
             ? old
             : { room, widths },
         );

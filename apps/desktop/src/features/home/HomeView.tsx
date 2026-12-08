@@ -18,6 +18,8 @@ import { RecentServers } from './RecentServers';
  * 12-column grid — quick connect, the fleet in four numbers, the recent
  * servers and what needs attention; with no servers yet, how to add them.
  * Card spans follow the page's own width (container queries), not the window's.
+ * A working page, not a dashboard (ТЗ §3, §6): small cards, left-aligned
+ * numbers in the title size, the same 12/16 px rhythm as the server pages.
  */
 export function HomeView() {
   const profiles = useProfiles((s) => s.profiles);
@@ -44,8 +46,8 @@ export function HomeView() {
 }
 
 /**
- * Four equal cards; 2×2 when the page is narrower than 720 px. The numbers
- * are `useFleetSummary` (the status bar counts tunnels from it too).
+ * Four equal compact cards; 2×2 when the page is narrower than 720 px. The
+ * numbers are `useFleetSummary` (the status bar counts tunnels from it too).
  */
 function Kpis() {
   const { servers, online, sessions, ssh, local, tunnels, tunnelsTotal } = useFleetSummary();
@@ -105,16 +107,19 @@ function Kpi({
     <Card
       role="group"
       aria-label={label}
-      className="col-span-6 items-center justify-center gap-1 px-4 text-center @min-[720px]:col-span-3"
+      size="sm"
+      className="col-span-6 gap-1 px-3 @min-[720px]:col-span-3"
     >
-      <span className="flex h-4 items-center gap-2 text-xs text-muted-foreground">
-        <span aria-hidden className="grid size-4 place-items-center">
+      <span className="flex h-4 min-w-0 items-center gap-2 text-caption text-muted-foreground">
+        <span aria-hidden className="grid size-(--icon) shrink-0 place-items-center">
           {icon}
         </span>
-        {label}
+        <span className="truncate">{label}</span>
       </span>
-      <span className="text-display tabular-nums">{value}</span>
-      <span className="text-xs text-muted-foreground">{caption}</span>
+      <span className="flex min-w-0 items-baseline gap-2">
+        <span className="text-title tabular-nums">{value}</span>
+        <span className="truncate text-caption text-muted-foreground">{caption}</span>
+      </span>
     </Card>
   );
 }

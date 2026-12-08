@@ -310,7 +310,11 @@ export function ChipBody({
   const pieces = view.parts ?? [view.value];
   return (
     <>
-      <Icon aria-hidden className="size-(--icon) shrink-0 text-muted-foreground" strokeWidth={1.75} />
+      <Icon
+        aria-hidden
+        className="size-(--icon) shrink-0 text-muted-foreground"
+        strokeWidth={1.75}
+      />
       <span className="text-muted-foreground">{CHIP_SHORT[view.id]}</span>
       {pieces.map((text, i) => {
         const key = view.parts ? `${view.id}:${i}` : view.id;
