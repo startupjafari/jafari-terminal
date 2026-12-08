@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { FileSearch, FolderOpen, RefreshCw } from 'lucide-react';
+import { FileSearch, FolderOpen, RefreshCw, X } from 'lucide-react';
 import type { CertCandidate, SudoChoice } from '@jafari-terminal/shared-types';
 
 import { Button, IconButton } from '../../../components/Button';
@@ -8,6 +8,7 @@ import { t } from '../../../shared/i18n';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { Input } from '../../../shared/ui/input';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { SplitPane } from '../../../shared/ui/split-pane';
 import { Toolbar } from '../../../shared/ui/toolbar';
@@ -111,63 +112,80 @@ export function FilesTab({
     setReloadKey((k) => k + 1);
   };
 
+  const close = () => setPath(null);
+
   const list = (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar label={t('certs.files')}>
-        <SearchInput
-          value={query}
-          onValueChange={setQuery}
-          placeholder={t('certs.filter')}
-          aria-label={t('certs.filter')}
-          className="min-w-0 flex-1"
-        />
+    <Panel
+      className="flex-1"
+      title={t('certs.files')}
+      description={current ? String(rows.length) : undefined}
+      actions={
         <IconButton
           label={t('certs.rescan')}
           icon={<RefreshCw />}
           busy={load.loading}
           onClick={load.reload}
         />
-      </Toolbar>
-      <form
-        className="flex shrink-0 items-center gap-2 border-b border-border px-(--pad-x) py-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (isAbsPath(typed.trim())) open(typed.trim());
-        }}
-      >
-        <Input
-          size="sm"
-          aria-label={t('certs.openPath')}
-          placeholder={t('certs.openPathPlaceholder')}
-          className="font-mono"
-          value={typed}
-          onChange={(e) => setTyped(e.target.value)}
-        />
-        <Button
-          size="sm"
-          type="submit"
-          icon={<FolderOpen size={16} />}
-          disabled={!isAbsPath(typed.trim())}
-        >
-          {t('certs.open')}
-        </Button>
-      </form>
-      {current?.bundles.length ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-(--pad-x) py-1 text-caption">
-          <span className="text-muted-foreground">{t('certs.bundles')}</span>
-          {current.bundles.map((b) => (
-            <Button
-              key={b}
-              size="sm"
-              variant="ghost"
-              className="font-mono text-primary"
-              onClick={() => open(b)}
+      }
+      toolbar={
+        <>
+          <Toolbar label={t('certs.files')} bordered={false}>
+            <SearchInput
+              value={query}
+              onValueChange={setQuery}
+              placeholder={t('certs.filter')}
+              aria-label={t('certs.filter')}
+              className="w-56 min-w-32 shrink"
+            />
+            <form
+              className="flex min-w-0 flex-1 items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (isAbsPath(typed.trim())) open(typed.trim());
+              }}
             >
-              {b}
-            </Button>
-          ))}
-        </div>
-      ) : null}
+              <Input
+                size="sm"
+                aria-label={t('certs.openPath')}
+                placeholder={t('certs.openPathPlaceholder')}
+                className="min-w-0 flex-1 font-mono"
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+              />
+              <Button
+                size="sm"
+                type="submit"
+                icon={<FolderOpen size={16} />}
+                disabled={!isAbsPath(typed.trim())}
+              >
+                {t('certs.open')}
+              </Button>
+            </form>
+          </Toolbar>
+          {current?.bundles.length ? (
+            <div className="flex flex-wrap items-center gap-1 border-t border-border px-(--pad-x) py-1 text-caption">
+              <span className="text-muted-foreground">{t('certs.bundles')}</span>
+              {current.bundles.map((b) => (
+                <Button
+                  key={b}
+                  size="sm"
+                  variant="ghost"
+                  className="font-mono text-primary"
+                  onClick={() => open(b)}
+                >
+                  {b}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+        </>
+      }
+      footer={
+        current?.truncated ? (
+          <span className="text-warning">{t('certs.scanTruncated')}</span>
+        ) : undefined
+      }
+    >
       {load.error ? (
         <ErrorState
           title={t('certs.scanFailed')}
@@ -188,8 +206,10 @@ export function FilesTab({
           loading={!current || load.loading}
           selected={path ? [path] : []}
           focused={path}
-          onSelectionChange={(_s, focus) => {
-            if (focus && focus !== path) open(focus);
+          onSelectionChange={(sel, focus) => {
+            // The viewer follows the selection: none selected — no viewer.
+            if (sel.length === 0) close();
+            else if (focus && focus !== path) open(focus);
           }}
           typeahead={(f) => f.path.slice(f.path.lastIndexOf('/') + 1)}
           empty={
@@ -200,54 +220,69 @@ export function FilesTab({
           }
         />
       )}
-      {current?.truncated && (
-        <p className="shrink-0 px-(--pad-x) py-1 text-caption text-warning">
-          {t('certs.scanTruncated')}
-        </p>
-      )}
-    </div>
-  );
-  const viewer = (
-    <div className="flex min-h-0 flex-1 flex-col overflow-auto p-3">
-      {/* ── s7a: links ── the file in «Файлы» */}
-      {path && ctx.tabId && (
-        <div className="flex justify-end pb-2">
-          <LinkButton
-            tabId={ctx.tabId}
-            sessionId={sessionId}
-            label={t('links.openInFiles')}
-            intent={{ section: 'files', path: dirOf(path), select: path }}
-          />
-        </div>
-      )}
-      {/* ── end s7a ── */}
-      {path ? (
-        <FileViewer key={`${reloadKey}:${path}`} ctx={ctx} path={path} />
-      ) : (
-        <EmptyState
-          icon={<FileSearch />}
-          title={t('certs.pickTitle')}
-          description={t('certs.pickHint')}
-        />
-      )}
-    </div>
+    </Panel>
   );
 
-  return (
-    <SplitPane
-      direction={compact ? 'vertical' : 'horizontal'}
-      id={compact ? 'certs-files-v' : 'certs-files'}
-      defaultSize={compact ? 288 : 440}
-      minSize={compact ? 160 : 320}
-      minOtherSize={compact ? 160 : 360}
-      className="min-h-0 flex-1"
-      firstClassName="flex flex-col"
-      secondClassName="flex flex-col"
+  // The file's details: only while a file is chosen (no «pick a file» pane).
+  const viewer = path ? (
+    <Panel
+      className="flex-1"
+      aria-label={t('certs.details')}
+      title={
+        <span className="font-mono select-text" title={path}>
+          {baseName(path)}
+        </span>
+      }
+      description={<span className="font-mono">{dirOf(path)}</span>}
+      actions={
+        <>
+          {/* ── s7a: links ── the file in «Файлы» */}
+          {ctx.tabId && (
+            <LinkButton
+              tabId={ctx.tabId}
+              sessionId={sessionId}
+              label={t('links.openInFiles')}
+              intent={{ section: 'files', path: dirOf(path), select: path }}
+            />
+          )}
+          {/* ── end s7a ── */}
+          <IconButton label={t('sa.close')} icon={<X />} onClick={close} />
+        </>
+      }
+      padded
+      scroll
     >
-      {list}
-      {viewer}
-    </SplitPane>
+      <FileViewer key={`${reloadKey}:${path}`} ctx={ctx} path={path} />
+    </Panel>
+  ) : null;
+
+  return (
+    <PanelLayout>
+      {viewer ? (
+        <SplitPane
+          gap
+          direction={compact ? 'vertical' : 'horizontal'}
+          id={compact ? 'certs-files-v' : 'certs-files'}
+          defaultSize={compact ? 288 : 440}
+          minSize={compact ? 160 : 320}
+          minOtherSize={compact ? 160 : 360}
+          className="min-h-0 flex-1"
+          firstClassName="flex flex-col"
+          secondClassName="flex flex-col"
+        >
+          {list}
+          {viewer}
+        </SplitPane>
+      ) : (
+        list
+      )}
+    </PanelLayout>
   );
+}
+
+/** `/etc/ssl/certs/web.pem` → `web.pem`. */
+function baseName(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1) || path;
 }
 
 const NO_FILES: CertCandidate[] = [];

@@ -10,6 +10,7 @@ import { cn } from '../../../shared/lib/utils';
 import { Checkbox } from '../../../shared/ui/checkbox';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { LoadingState } from '../../../shared/ui/loading-state';
+import { Panel, PanelSection } from '../../../shared/ui/panel';
 import { sysadminApi } from './api';
 import { Detail, ErrorPanel, Notice, Toolbar, runAction, useRemote, useServer } from './common';
 
@@ -66,54 +67,58 @@ export function PermissionsView({
     sysadminApi.perms(sessionId, path, sudo),
   );
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar label={t('users.tab.perms')}>
-        <form
-          className="flex w-full max-w-2xl items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (input.trim() === path) void data.reload();
-            else setPath(input.trim());
-          }}
-        >
-          <TextInput
-            aria-label={t('perms.path')}
-            placeholder="/srv/www"
-            className="font-mono"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-          />
-          <Button
-            size="sm"
-            type="submit"
-            icon={<Search size={16} />}
-            disabled={!input.trim().startsWith('/')}
-          >
-            {t('perms.show')}
-          </Button>
-        </form>
-      </Toolbar>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
-        {!path ? (
-          <EmptyState icon={<FileLock2 />} title={t('perms.path')} description={t('perms.hint')} />
-        ) : data.status === 'error' ? (
-          <ErrorPanel error={data.error} onRetry={() => void data.reload()} />
-        ) : !data.data ? (
-          <LoadingState variant="block" />
-        ) : (
-          <Editor
-            key={`${data.data.path}|${data.data.mode}|${data.data.owner}|${data.data.group}|${data.data.acl.length}`}
-            p={data.data}
-            onApply={async (run, done) => {
-              const r = await runAction(run, done);
-              if (r !== null) void data.reload();
+    <Panel
+      className="flex-1"
+      toolbar={
+        <Toolbar label={t('users.tab.perms')} bordered={false}>
+          <form
+            className="flex w-full max-w-2xl items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (input.trim() === path) void data.reload();
+              else setPath(input.trim());
             }}
-            sessionId={sessionId}
-            sudo={sudo}
-          />
-        )}
-      </div>
-    </div>
+          >
+            <TextInput
+              aria-label={t('perms.path')}
+              placeholder="/srv/www"
+              className="font-mono"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+            />
+            <Button
+              size="sm"
+              type="submit"
+              icon={<Search size={16} />}
+              disabled={!input.trim().startsWith('/')}
+            >
+              {t('perms.show')}
+            </Button>
+          </form>
+        </Toolbar>
+      }
+      padded={!!data.data && data.status !== 'error'}
+      scroll
+    >
+      {!path ? (
+        <EmptyState icon={<FileLock2 />} title={t('perms.path')} description={t('perms.hint')} />
+      ) : data.status === 'error' ? (
+        <ErrorPanel error={data.error} onRetry={() => void data.reload()} />
+      ) : !data.data ? (
+        <LoadingState variant="block" />
+      ) : (
+        <Editor
+          key={`${data.data.path}|${data.data.mode}|${data.data.owner}|${data.data.group}|${data.data.acl.length}`}
+          p={data.data}
+          onApply={async (run, done) => {
+            const r = await runAction(run, done);
+            if (r !== null) void data.reload();
+          }}
+          sessionId={sessionId}
+          sudo={sudo}
+        />
+      )}
+    </Panel>
   );
 }
 
@@ -150,8 +155,7 @@ function Editor({
         <Detail k={t('perms.owner')}>{`${p.owner} (${p.uid}) : ${p.group} (${p.gid})`}</Detail>
       </dl>
 
-      <section aria-label={t('perms.matrix')} className="flex flex-col gap-2">
-        <h3 className="text-label text-muted-foreground">{t('perms.matrix')}</h3>
+      <PanelSection title={t('perms.matrix')}>
         <div
           role="table"
           aria-label={t('perms.matrix')}
@@ -242,10 +246,9 @@ function Editor({
         {(mode & 0o002) !== 0 && (p.mode & 0o002) === 0 && (
           <Notice tone="warn">{t('ui3.security.perms.worldWritableWarn')}</Notice>
         )}
-      </section>
+      </PanelSection>
 
-      <section aria-label={t('perms.ownership')} className="flex flex-col gap-2">
-        <h3 className="text-label text-muted-foreground">{t('perms.ownership')}</h3>
+      <PanelSection title={t('perms.ownership')}>
         <div className="flex flex-wrap items-center gap-2">
           <TextInput
             className="w-40"
@@ -284,7 +287,7 @@ function Editor({
             {t('perms.applyOwner')}
           </Button>
         </div>
-      </section>
+      </PanelSection>
 
       <AclEditor p={p} onApply={onApply} sessionId={sessionId} sudo={sudo} />
     </div>
@@ -313,8 +316,7 @@ function AclEditor({
   }
   const changed = JSON.stringify(rows) !== JSON.stringify(p.acl);
   return (
-    <section aria-label={t('perms.acl')} className="flex flex-col gap-2">
-      <h3 className="text-label text-muted-foreground">{t('perms.acl')}</h3>
+    <PanelSection title={t('perms.acl')}>
       <div
         role="table"
         aria-label={t('perms.acl')}
@@ -437,9 +439,9 @@ function AclEditor({
         <Button size="sm" disabled={!changed} onClick={() => setRows(p.acl)}>
           {t('perms.aclReset')}
         </Button>
+        {/* Secondary: the panel's one primary action is «apply mode» above. */}
         <Button
           size="sm"
-          variant="primary"
           disabled={
             !changed ||
             rows.some((r) => (r.tag === 'user' || r.tag === 'group') && !base(r) && !r.qualifier)
@@ -461,6 +463,6 @@ function AclEditor({
         </Button>
       </div>
       <p className="text-caption text-muted-foreground">{t('perms.aclNote')}</p>
-    </section>
+    </PanelSection>
   );
 }

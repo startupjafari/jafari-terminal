@@ -152,10 +152,8 @@ export function FileViewer({ ctx, path }: { ctx: CertsCtx; path: string }) {
   const view = viewFor(file);
   return (
     <div className="flex flex-col gap-2" aria-busy={load.loading}>
+      {/* The path itself is in the panel's header. */}
       <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 truncate font-mono text-body select-text" title={file.path}>
-          {file.path}
-        </p>
         <Badge variant="outline">{t(KIND_LABEL[file.kind])}</Badge>
         {file.size > 0 && (
           <span className="text-caption text-muted-foreground">{formatSize(file.size)}</span>

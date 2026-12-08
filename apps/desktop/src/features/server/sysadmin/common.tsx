@@ -134,7 +134,7 @@ export function ErrorPanel({
       details={details}
       onRetry={onRetry}
       retryLabel={t('sa.retry')}
-      className={variant === 'inline' ? 'mx-(--pad-x) my-2' : undefined}
+      className={variant === 'inline' ? 'shrink-0' : undefined}
     />
   );
 }
@@ -159,18 +159,23 @@ export async function runAction<T>(
 
 // ---- layout bits ---------------------------------------------------------------------------
 
-/** The section's secondary bar: the kit `Toolbar` (one height and padding everywhere). */
+/**
+ * The section's secondary bar: the kit `Toolbar` (one height and padding everywhere).
+ * `bordered={false}` inside a `Panel`'s toolbar slot (the panel draws the rule).
+ */
 export function Toolbar({
   label,
   children,
   className,
+  bordered,
 }: {
   label: string;
   children: ReactNode;
   className?: string;
+  bordered?: boolean;
 }) {
   return (
-    <KitToolbar label={label} className={className}>
+    <KitToolbar label={label} className={className} bordered={bordered}>
       {children}
     </KitToolbar>
   );
