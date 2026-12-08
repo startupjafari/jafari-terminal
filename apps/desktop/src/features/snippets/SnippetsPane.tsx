@@ -29,6 +29,7 @@ import { Button, IconButton } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { cn } from '../../shared/lib/utils';
 import { EmptyState } from '../../shared/ui/empty-state';
+import { Panel } from '../../shared/ui/panel';
 import { SearchInput } from '../../shared/ui/search-input';
 import { useSnippets } from '../../stores/snippets';
 import { removeSnippet, reportError, setFavorite } from './manage';
@@ -331,115 +332,137 @@ function PaneBody() {
         style={{ width }}
         onKeyDown={onPaneKey}
         className={cn(
-          'relative flex min-h-0 max-w-full shrink-0 flex-col border-l border-border bg-sidebar',
-          narrow && 'absolute inset-y-0 right-0 z-20 shadow-float',
+          // A card with insets beside the terminal (ADR-0035 §8); the gutter on its
+          // left is the resize edge. Over a narrow window it floats on the terminal.
+          'relative flex min-h-0 max-w-full shrink-0 flex-col py-(--panel-inset) pr-(--panel-inset) pl-(--panel-gap)',
+          narrow ? 'absolute inset-y-0 right-0 z-20' : 'bg-background',
         )}
       >
         <ResizeHandle width={width} />
-        <div className="flex h-(--h-toolbar) shrink-0 items-center gap-1 border-b border-border pr-1 pl-(--pad-x)">
-          <h2 className="min-w-0 flex-1 truncate text-label font-semibold">Сниппеты</h2>
-          <IconButton label="Новый сниппет" icon={<Plus size={16} />} onClick={newSnippet} />
-          <IconButton
-            label="Меню сниппетов"
-            aria-haspopup="menu"
-            icon={<MoreHorizontal size={16} />}
-            onClick={(e) =>
-              void showContextMenu(moreMenu(), belowElement(e.currentTarget), e.currentTarget)
-            }
-          />
-          <IconButton
-            label={toggleChord ? `Скрыть панель (${toggleChord})` : 'Скрыть панель'}
-            icon={<X size={16} />}
-            onClick={hideSnippetsPane}
-          />
-        </div>
-        <div className="shrink-0 px-(--pad-x) py-2">
-          <SearchInput
-            inputRef={searchRef}
-            aria-label="Поиск сниппетов"
-            placeholder="Имя, команда, #тег…"
-            value={query}
-            onValueChange={setQuery}
-            onKeyDown={onSearchKey}
-          />
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col overflow-auto pb-2">
-          {rows.length === 0 ? (
-            snippets.length > 0 && (searching || onlyFavorites) ? (
-              <EmptyState
-                className="m-3 p-6"
-                icon={<SearchX size={20} />}
-                title="Ничего не найдено"
-                description={
-                  onlyFavorites && !searching
-                    ? 'В избранном пока пусто.'
-                    : 'Попробуйте другое слово или #тег.'
-                }
+        <Panel
+          className={cn('flex-1', narrow && 'shadow-float')}
+          title="Сниппеты"
+          actions={
+            <>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Plus size={16} />}
+                aria-label="Новый сниппет"
+                onClick={newSnippet}
+              >
+                Новый
+              </Button>
+              <span className="flex items-center gap-1">
+                <IconButton
+                  label="Меню сниппетов"
+                  aria-haspopup="menu"
+                  icon={<MoreHorizontal size={16} />}
+                  onClick={(e) =>
+                    void showContextMenu(moreMenu(), belowElement(e.currentTarget), e.currentTarget)
+                  }
+                />
+                <IconButton
+                  label={toggleChord ? `Скрыть панель (${toggleChord})` : 'Скрыть панель'}
+                  icon={<X size={16} />}
+                  onClick={hideSnippetsPane}
+                />
+              </span>
+            </>
+          }
+          toolbar={
+            <div className="px-(--pad-x) py-2">
+              <SearchInput
+                inputRef={searchRef}
+                aria-label="Поиск сниппетов"
+                placeholder="Имя, команда, #тег…"
+                value={query}
+                onValueChange={setQuery}
+                onKeyDown={onSearchKey}
               />
-            ) : (
-              <EmptyState
-                className="m-3 p-6"
-                icon={<TextCursorInput size={20} />}
-                title="Сниппетов пока нет"
-                description="Сохраняйте частые команды с переменными {{имя}} и вставляйте их в терминал."
-                action={
-                  <Button variant="primary" icon={<Plus size={16} />} onClick={newSnippet}>
-                    Создать сниппет
-                  </Button>
-                }
-              />
-            )
-          ) : (
-            <div
-              ref={treeRef}
-              role="tree"
-              aria-label="Сниппеты"
-              onKeyDown={onTreeKey}
-              className="flex flex-col px-2"
-            >
-              {rows.map((row) =>
-                row.kind === 'group' ? (
-                  <div
-                    key={row.key}
-                    data-row={row.key}
-                    role="treeitem"
-                    aria-label={row.group.label}
-                    aria-expanded={row.expanded}
-                    aria-level={1}
-                    aria-posinset={row.pos}
-                    aria-setsize={row.size}
-                    tabIndex={row.key === current ? 0 : -1}
-                    onFocus={() => setActive(row.key)}
-                    onClick={() => useSnippetsPane.getState().toggleCategory(row.group.key)}
-                    className="mt-1 flex h-(--control-md) items-center gap-1 rounded-md px-1 text-sm font-medium text-muted-foreground select-none -outline-offset-2 hover:bg-muted hover:text-foreground"
-                  >
-                    <ChevronRight
-                      size={16}
-                      aria-hidden
-                      className={cn(
-                        'shrink-0 transition-transform duration-(--motion-micro)',
-                        row.expanded && 'rotate-90',
-                      )}
-                    />
-                    <span className="min-w-0 flex-1 truncate">{row.group.label}</span>
-                    <span className="text-xs tabular-nums">{row.group.items.length}</span>
-                  </div>
-                ) : (
-                  <SnippetRow
-                    key={row.key}
-                    row={row}
-                    current={row.key === current}
-                    onFocus={() => setActive(row.key)}
-                    menu={() => rowMenu(row.snippet)}
-                  />
-                ),
-              )}
             </div>
-          )}
-        </div>
-        <p className="shrink-0 border-t border-border px-3 py-2 text-xs text-muted-foreground">
-          {formatChord('Enter')} — вставить · {runChord} — выполнить
-        </p>
+          }
+          footer={
+            <span className="truncate">
+              {formatChord('Enter')} — вставить · {runChord} — выполнить
+            </span>
+          }
+        >
+          <div className="flex min-h-0 flex-1 flex-col overflow-auto pb-2">
+            {rows.length === 0 ? (
+              snippets.length > 0 && (searching || onlyFavorites) ? (
+                <EmptyState
+                  className="m-3 p-6"
+                  icon={<SearchX size={20} />}
+                  title="Ничего не найдено"
+                  description={
+                    onlyFavorites && !searching
+                      ? 'В избранном пока пусто.'
+                      : 'Попробуйте другое слово или #тег.'
+                  }
+                />
+              ) : (
+                <EmptyState
+                  className="m-3 p-6"
+                  icon={<TextCursorInput size={20} />}
+                  title="Сниппетов пока нет"
+                  description="Сохраняйте частые команды с переменными {{имя}} и вставляйте их в терминал."
+                  action={
+                    <Button icon={<Plus size={16} />} onClick={newSnippet}>
+                      Создать сниппет
+                    </Button>
+                  }
+                />
+              )
+            ) : (
+              <div
+                ref={treeRef}
+                role="tree"
+                aria-label="Сниппеты"
+                onKeyDown={onTreeKey}
+                className="flex flex-col px-2"
+              >
+                {rows.map((row) =>
+                  row.kind === 'group' ? (
+                    <div
+                      key={row.key}
+                      data-row={row.key}
+                      role="treeitem"
+                      aria-label={row.group.label}
+                      aria-expanded={row.expanded}
+                      aria-level={1}
+                      aria-posinset={row.pos}
+                      aria-setsize={row.size}
+                      tabIndex={row.key === current ? 0 : -1}
+                      onFocus={() => setActive(row.key)}
+                      onClick={() => useSnippetsPane.getState().toggleCategory(row.group.key)}
+                      className="mt-1 flex h-(--control-md) items-center gap-1 rounded-md px-1 text-sm font-medium text-muted-foreground select-none -outline-offset-2 hover:bg-muted hover:text-foreground"
+                    >
+                      <ChevronRight
+                        size={16}
+                        aria-hidden
+                        className={cn(
+                          'shrink-0 transition-transform duration-(--motion-micro)',
+                          row.expanded && 'rotate-90',
+                        )}
+                      />
+                      <span className="min-w-0 flex-1 truncate">{row.group.label}</span>
+                      <span className="text-xs tabular-nums">{row.group.items.length}</span>
+                    </div>
+                  ) : (
+                    <SnippetRow
+                      key={row.key}
+                      row={row}
+                      current={row.key === current}
+                      onFocus={() => setActive(row.key)}
+                      menu={() => rowMenu(row.snippet)}
+                    />
+                  ),
+                )}
+              </div>
+            )}
+          </div>
+        </Panel>
       </aside>
 
       <Dialog
@@ -574,12 +597,13 @@ function ResizeHandle({ width }: { width: number }) {
         e.preventDefault();
         setWidth(next);
       }}
-      // The SplitPane look: a 1 px line lit on hover and focus, an 8 px grip.
-      className="group/edge absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none outline-none"
+      // The `SplitPane gap` look: the gutter left of the card, a thin grip in its
+      // middle lit on hover and focus.
+      className="group/edge absolute inset-y-0 left-0 z-10 w-(--panel-gap) cursor-col-resize touch-none outline-none"
     >
       <span
         aria-hidden
-        className="absolute inset-y-0 left-1 w-px group-hover/edge:bg-primary/60 group-focus-visible/edge:bg-primary"
+        className="absolute inset-y-2 left-1/2 w-0.5 -translate-x-1/2 rounded-full transition-colors group-hover/edge:bg-primary/60 group-focus-visible/edge:bg-primary"
       />
     </div>
   );

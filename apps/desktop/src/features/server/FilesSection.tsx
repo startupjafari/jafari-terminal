@@ -16,6 +16,7 @@ import { describeError } from '../../ipc/errors';
 import { t } from '../../shared/i18n';
 import { ErrorState } from '../../shared/ui/error-state';
 import { LoadingState } from '../../shared/ui/loading-state';
+import { PanelLayout } from '../../shared/ui/panel';
 import { useFiles } from '../../stores/files';
 import { useLayout } from '../../stores/layout';
 import { toast } from '../../stores/toasts';
@@ -185,7 +186,7 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
 
   if (compact) {
     return (
-      <div data-sftp-tab={viewId} className="flex h-full min-h-0 flex-col bg-card">
+      <div data-sftp-tab={viewId} className="flex h-full min-h-0 flex-col">
         {lost}
         <div className="flex min-h-0 flex-1">{remote}</div>
         <DownloadFolder viewId={viewId} path={view.local.path} />
@@ -196,16 +197,19 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
   return (
     <div data-sftp-tab={viewId} className="flex h-full min-h-0 flex-col bg-background">
       {lost}
-      <FilesPanels id="server-files-panels">
-        <FilePanel
-          tabId={viewId}
-          side="local"
-          title={t('ui3.terminal.files.local')}
-          onEdit={onEdit}
-        />
-        {remote}
-      </FilesPanels>
-      <TransferList browserId={view.browser?.id} />
+      {/* Cards with insets (ADR-0035 §8): the two panels, the queue under them. */}
+      <PanelLayout>
+        <FilesPanels id="server-files-panels">
+          <FilePanel
+            tabId={viewId}
+            side="local"
+            title={t('ui3.terminal.files.local')}
+            onEdit={onEdit}
+          />
+          {remote}
+        </FilesPanels>
+        <TransferList browserId={view.browser?.id} />
+      </PanelLayout>
       <CompareDialog open={comparing} tabId={viewId} onClose={() => setComparing(false)} />
     </div>
   );
