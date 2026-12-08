@@ -4,7 +4,7 @@
 
 use jafari_core::Core;
 use jafari_core::remote::CommandOutput;
-use jafari_core::remote::sysadmin::SudoInput;
+use jafari_core::remote::sysadmin::SudoChoice;
 use jafari_core::remote::sysadmin::api::{
     CronRunTarget, KeyChange, PermChange, TimerAction, UserAction,
 };
@@ -19,7 +19,7 @@ use jafari_core::remote::sysadmin::users::UsersOverview;
 
 use crate::commands::{CmdResult, CoreState, err};
 
-fn sudo(s: Option<SudoInput>) -> SudoInput {
+fn sudo(s: Option<SudoChoice>) -> SudoChoice {
     s.unwrap_or_default()
 }
 
@@ -29,7 +29,7 @@ fn sudo(s: Option<SudoInput>) -> SudoInput {
 pub async fn users_overview(
     core: CoreState<'_>,
     session_id: String,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
 ) -> CmdResult<UsersOverview> {
     core.users_overview(&session_id, sudo(sudo_input))
         .await
@@ -41,7 +41,7 @@ pub async fn users_action(
     core: CoreState<'_>,
     session_id: String,
     action: UserAction,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
     confirmed: bool,
 ) -> CmdResult<()> {
     core.users_action(&session_id, action, sudo(sudo_input), confirmed)
@@ -54,7 +54,7 @@ pub async fn users_keys(
     core: CoreState<'_>,
     session_id: String,
     home: String,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
 ) -> CmdResult<AuthorizedKeys> {
     core.users_keys(&session_id, &home, sudo(sudo_input))
         .await
@@ -66,7 +66,7 @@ pub async fn users_keys_change(
     core: CoreState<'_>,
     session_id: String,
     change: KeyChange,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
     confirmed: bool,
 ) -> CmdResult<()> {
     core.users_keys_change(&session_id, change, sudo(sudo_input), confirmed)
@@ -79,7 +79,7 @@ pub async fn users_perms(
     core: CoreState<'_>,
     session_id: String,
     path: String,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
 ) -> CmdResult<PathPermissions> {
     core.perms_read(&session_id, &path, sudo(sudo_input))
         .await
@@ -91,7 +91,7 @@ pub async fn users_perms_change(
     core: CoreState<'_>,
     session_id: String,
     change: PermChange,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
     confirmed: bool,
 ) -> CmdResult<()> {
     core.perms_change(&session_id, change, sudo(sudo_input), confirmed)
@@ -105,7 +105,7 @@ pub async fn users_perms_change(
 pub async fn sched_overview(
     core: CoreState<'_>,
     session_id: String,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
 ) -> CmdResult<SchedulerOverview> {
     core.sched_overview(&session_id, sudo(sudo_input))
         .await
@@ -125,7 +125,7 @@ pub async fn sched_cron_edit(
     owner: String,
     checksum: String,
     edit: CronEdit,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
     confirmed: bool,
 ) -> CmdResult<()> {
     core.sched_cron_edit(
@@ -145,7 +145,7 @@ pub async fn sched_cron_run(
     core: CoreState<'_>,
     session_id: String,
     target: CronRunTarget,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
     confirmed: bool,
 ) -> CmdResult<CommandOutput> {
     core.sched_cron_run(&session_id, target, sudo(sudo_input), confirmed)
@@ -159,7 +159,7 @@ pub async fn sched_timer_action(
     session_id: String,
     unit: String,
     action: TimerAction,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
     confirmed: bool,
 ) -> CmdResult<()> {
     core.sched_timer_action(&session_id, &unit, action, sudo(sudo_input), confirmed)
@@ -184,7 +184,7 @@ pub async fn sched_calendar(
 pub async fn pkg_overview(
     core: CoreState<'_>,
     session_id: String,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
 ) -> CmdResult<PackageOverview> {
     core.pkg_overview(&session_id, sudo(sudo_input))
         .await
@@ -196,7 +196,7 @@ pub async fn pkg_search(
     core: CoreState<'_>,
     session_id: String,
     query: String,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
 ) -> CmdResult<Vec<SearchHit>> {
     core.pkg_search(&session_id, &query, sudo(sudo_input))
         .await
@@ -208,7 +208,7 @@ pub async fn pkg_details(
     core: CoreState<'_>,
     session_id: String,
     name: String,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
 ) -> CmdResult<PackageDetails> {
     core.pkg_details(&session_id, &name, sudo(sudo_input))
         .await
@@ -219,7 +219,7 @@ pub async fn pkg_details(
 pub async fn pkg_repos(
     core: CoreState<'_>,
     session_id: String,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
 ) -> CmdResult<Vec<Repository>> {
     core.pkg_repos(&session_id, sudo(sudo_input))
         .await
@@ -230,7 +230,7 @@ pub async fn pkg_repos(
 pub async fn pkg_history(
     core: CoreState<'_>,
     session_id: String,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
 ) -> CmdResult<PackageHistory> {
     core.pkg_history(&session_id, sudo(sudo_input))
         .await
@@ -243,7 +243,7 @@ pub async fn pkg_plan(
     session_id: String,
     kind: PlanKind,
     packages: Vec<String>,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
 ) -> CmdResult<PackagePlan> {
     core.pkg_plan(&session_id, kind, packages, sudo(sudo_input))
         .await
@@ -256,7 +256,7 @@ pub async fn pkg_change(
     session_id: String,
     kind: PlanKind,
     packages: Vec<String>,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
     confirmed: bool,
 ) -> CmdResult<CommandOutput> {
     core.pkg_change(&session_id, kind, packages, sudo(sudo_input), confirmed)
@@ -268,7 +268,7 @@ pub async fn pkg_change(
 pub async fn pkg_refresh(
     core: CoreState<'_>,
     session_id: String,
-    sudo_input: Option<SudoInput>,
+    sudo_input: Option<SudoChoice>,
     confirmed: bool,
 ) -> CmdResult<CommandOutput> {
     core.pkg_refresh(&session_id, sudo(sudo_input), confirmed)

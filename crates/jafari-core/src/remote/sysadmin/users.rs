@@ -610,7 +610,7 @@ fn join(steps: Vec<Cmd>) -> Script {
 /// `chpasswd` with `name:password` on stdin (never on the command line).
 pub fn password_script(name: &str) -> CoreResult<Script> {
     check_account("name", name)?;
-    Ok(Script::new().raw(super::SKIP_TO_INPUT).raw("chpasswd"))
+    Ok(Script::new().raw("chpasswd"))
 }
 
 /// The stdin line for [`password_script`].

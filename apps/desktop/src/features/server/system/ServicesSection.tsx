@@ -63,7 +63,6 @@ import { useIntent, usePending } from '../links/links';
 import { unitMatches } from '../links/model';
 // ── end s7a ──
 
-
 /**
  * System Service Manager (ТЗ §8): every service with its state, resources
  * and boot setting; problems apart; actions through the engine with

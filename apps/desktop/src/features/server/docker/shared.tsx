@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { CircleSlash, KeyRound, RefreshCw } from 'lucide-react';
+import { CircleSlash, RefreshCw } from 'lucide-react';
 import type { DockerActionResult } from '@jafari-terminal/shared-types';
 
 import { Button } from '../../../components/Button';
-import { Choice } from '../../../components/Choice';
 import { Dialog, DialogActions } from '../../../components/Dialog';
 import { Field, TextInput } from '../../../components/Field';
 import { describeError, toIpcError } from '../../../ipc/errors';
@@ -12,7 +11,7 @@ import { EmptyState } from '../../../shared/ui/empty-state';
 import { useSessions } from '../../../stores/sessions';
 import { toast } from '../../../stores/toasts';
 import { runConfirmed } from '../ConfirmOperation';
-import { useSudo, useSudoInput, type SudoMode } from '../sudo';
+import { SudoControl, useSudo } from '../sudo';
 
 const DOCKER_ERRORS: Record<string, MessageKey> = {
   'docker.permission_denied': 'docker.err.permission',
@@ -133,78 +132,9 @@ export function LoadError({
   );
 }
 
-/** As whom the module runs its commands: the login user, `sudo -n` or sudo with a password. */
+/** As whom the module runs its commands: the connection's one sudo choice (ADR-0034). */
 export function SudoPicker({ sessionId }: { sessionId: string }) {
-  const sudo = useSudoInput(sessionId);
-  const setSudo = useSudo((s) => s.set);
-  const [asking, setAsking] = useState(false);
-  const onChange = (mode: SudoMode) => {
-    if (mode === 'password') setAsking(true);
-    else setSudo(sessionId, { mode });
-  };
-  return (
-    <>
-      <Choice<SudoMode>
-        size="sm"
-        label={t('docker.sudo')}
-        value={sudo.mode}
-        onChange={onChange}
-        className="w-44"
-        options={[
-          { value: 'none', label: t('docker.sudo.none') },
-          { value: 'nonInteractive', label: t('docker.sudo.nonInteractive') },
-          { value: 'password', label: t('docker.sudo.password') },
-        ]}
-      />
-      {asking && (
-        <SudoPasswordDialog
-          onDone={(password) => {
-            setAsking(false);
-            if (password) setSudo(sessionId, { mode: 'password', password });
-          }}
-        />
-      )}
-    </>
-  );
-}
-
-function SudoPasswordDialog({ onDone }: { onDone: (password: string | null) => void }) {
-  const [password, setPassword] = useState('');
-  return (
-    <Dialog
-      open
-      title={t('docker.sudo.passwordTitle')}
-      description={t('docker.sudo.passwordHint')}
-      onClose={() => onDone(null)}
-      footer={
-        <DialogActions
-          primary={{
-            label: t('docker.sudo.use'),
-            disabled: !password,
-            onClick: () => onDone(password),
-          }}
-          cancel={() => onDone(null)}
-        />
-      }
-    >
-      <Field label={t('docker.sudo.passwordField')}>
-        {(id) => (
-          <TextInput
-            id={id}
-            type="password"
-            data-autofocus
-            autoComplete="off"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        )}
-      </Field>
-      <p className="mt-2 flex items-center gap-1 text-caption text-muted-foreground">
-        <KeyRound size={14} aria-hidden />
-        {t('docker.sudo.memoryOnly')}
-      </p>
-    </Dialog>
-  );
+  return <SudoControl sudo={useSudo(sessionId)} />;
 }
 
 /** A read-only text (inspect JSON, a file of the container) in a dialog. */

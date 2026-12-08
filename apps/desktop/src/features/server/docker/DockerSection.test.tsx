@@ -12,7 +12,7 @@ import type {
 import { TooltipProvider } from '../../../shared/ui/tooltip';
 import { useSessions } from '../../../stores/sessions';
 import { ConfirmOperationHost } from '../ConfirmOperation';
-import { useSudo } from '../sudo';
+import { useSudoStore } from '../sudo';
 import DockerSection from './DockerSection';
 
 const SSH: SessionInfo = {
@@ -168,7 +168,7 @@ describe('DockerSection', () => {
     calls = [];
     denyDocker = false;
     localStorage.clear();
-    useSudo.setState({ bySession: {} });
+    useSudoStore.setState({ bySession: {} });
     useSessions.setState({ sessions: { s1: SSH } });
   });
   afterEach(() => clearMocks());
@@ -216,7 +216,7 @@ describe('DockerSection', () => {
     setup();
     expect(await screen.findAllByText(/пользователь не в группе docker/)).not.toHaveLength(0);
     // Choose «sudo без пароля»: every list is read again with it.
-    useSudo.getState().set('s1', { mode: 'nonInteractive' });
+    useSudoStore.getState().set('s1', { mode: 'nonInteractive' });
     const grid = await screen.findByRole('grid', { name: 'Контейнеры' });
     expect(await within(grid).findByText('web')).toBeInTheDocument();
     const last = calls.filter((c) => c.cmd === 'docker_containers').pop()!;

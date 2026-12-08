@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LogQuery, SessionInfo, StreamEvent } from '@jafari-terminal/shared-types';
 
 import { useSessions } from '../../../stores/sessions';
-import { useSudo } from '../sudo';
+import { useSudoStore } from '../sudo';
 
 interface Opened {
   sessionId: string;
@@ -80,7 +80,7 @@ describe('log tabs and streams', () => {
   });
 
   it('opens a stream with the session sudo choice and fills the buffer', async () => {
-    useSudo.getState().set('s1', { mode: 'nonInteractive' });
+    useSudoStore.getState().set('s1', { mode: 'nonInteractive' });
     const id = useLogs.getState().open('s1', spec());
     await flush();
     expect(opened[0]!.query).toMatchObject({
@@ -99,7 +99,7 @@ describe('log tabs and streams', () => {
       vi.advanceTimersByTime(200);
     });
     expect(useLogs.getState().tabs[id]!.version).toBeGreaterThan(v);
-    useSudo.getState().drop('s1');
+    useSudoStore.getState().drop('s1');
   });
 
   it('notes dropped lines and the end of a stream', async () => {

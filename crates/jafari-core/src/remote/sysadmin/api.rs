@@ -18,7 +18,7 @@ use super::pkg::{
 use super::sched::{self, CalendarRuns, CronSource, SchedulerOverview};
 use super::timers;
 use super::users::{self, NewUser, Toolset, UserChanges, UsersOverview};
-use super::{SudoInput, SudoMode, check_account, checksum, failure, ok, with_input};
+use super::{SudoChoice, check_account, checksum, failure, ok, with_input};
 use crate::remote::capabilities::{PackageManager, ServerCapabilities};
 use crate::remote::registry::CommandDef;
 use crate::remote::shell::{Cmd, Script, check_abs_path};
@@ -156,8 +156,8 @@ pub enum TimerAction {
     Disable,
 }
 
-fn sudo_on(s: &SudoInput) -> bool {
-    s.mode != SudoMode::None
+fn sudo_on(s: &SudoChoice) -> bool {
+    s.is_sudo()
 }
 
 fn toolset(caps: &ServerCapabilities) -> CoreResult<Toolset> {
@@ -174,7 +174,7 @@ fn manager(caps: &ServerCapabilities) -> CoreResult<PackageManager> {
 }
 
 /// The account the commands run as: root with sudo, else the login user.
-fn effective_user(caps: &ServerCapabilities, sudo: &SudoInput) -> String {
+fn effective_user(caps: &ServerCapabilities, sudo: &SudoChoice) -> String {
     if sudo_on(sudo) {
         "root".into()
     } else {
@@ -206,7 +206,7 @@ impl Core {
     pub async fn users_overview(
         &self,
         session_id: &str,
-        sudo: SudoInput,
+        sudo: SudoChoice,
     ) -> CoreResult<UsersOverview> {
         let out = self
             .sa_run(
@@ -226,7 +226,7 @@ impl Core {
         &self,
         session_id: &str,
         action: UserAction,
-        sudo: SudoInput,
+        sudo: SudoChoice,
         confirmed: bool,
     ) -> CoreResult<()> {
         let caps = self.sa_caps(session_id).await?;
@@ -284,7 +284,7 @@ impl Core {
         &self,
         session_id: &str,
         home: &str,
-        sudo: SudoInput,
+        sudo: SudoChoice,
     ) -> CoreResult<AuthorizedKeys> {
         let out = ok(self
             .sa_run(
@@ -301,7 +301,7 @@ impl Core {
         &self,
         session_id: &str,
         change: KeyChange,
-        sudo: SudoInput,
+        sudo: SudoChoice,
         confirmed: bool,
     ) -> CoreResult<()> {
         let (def, script) = match (&change.add, &change.remove) {
@@ -325,7 +325,7 @@ impl Core {
         &self,
         session_id: &str,
         path: &str,
-        sudo: SudoInput,
+        sudo: SudoChoice,
     ) -> CoreResult<PathPermissions> {
         let out = ok(self
             .sa_run(
@@ -342,7 +342,7 @@ impl Core {
         &self,
         session_id: &str,
         change: PermChange,
-        sudo: SudoInput,
+        sudo: SudoChoice,
         confirmed: bool,
     ) -> CoreResult<()> {
         let (def, script) = match &change {
@@ -385,7 +385,7 @@ impl Core {
     pub async fn sched_overview(
         &self,
         session_id: &str,
-        sudo: SudoInput,
+        sudo: SudoChoice,
     ) -> CoreResult<SchedulerOverview> {
         let out = self
             .sa_run(
@@ -414,7 +414,7 @@ impl Core {
         &self,
         session_id: &str,
         owner: &str,
-        sudo: &SudoInput,
+        sudo: &SudoChoice,
     ) -> CoreResult<Option<String>> {
         check_account("owner", owner)?;
         if sudo_on(sudo) {
@@ -435,7 +435,7 @@ impl Core {
         &self,
         session_id: &str,
         owner: Option<&str>,
-        sudo: SudoInput,
+        sudo: SudoChoice,
     ) -> CoreResult<String> {
         let out = self
             .sa_run(
@@ -454,7 +454,7 @@ impl Core {
         owner: &str,
         expected: &str,
         edit: CronEdit,
-        sudo: SudoInput,
+        sudo: SudoChoice,
         confirmed: bool,
     ) -> CoreResult<()> {
         let flag = self.crontab_owner(session_id, owner, &sudo).await?;
@@ -483,7 +483,7 @@ impl Core {
         &self,
         session_id: &str,
         target: CronRunTarget,
-        sudo: SudoInput,
+        sudo: SudoChoice,
         confirmed: bool,
     ) -> CoreResult<CommandOutput> {
         let caps = self.sa_caps(session_id).await?;
@@ -575,7 +575,7 @@ impl Core {
         session_id: &str,
         unit: &str,
         action: TimerAction,
-        sudo: SudoInput,
+        sudo: SudoChoice,
         confirmed: bool,
     ) -> CoreResult<()> {
         let (def, suffix) = match action {
@@ -625,7 +625,7 @@ impl Core {
     pub async fn pkg_overview(
         &self,
         session_id: &str,
-        sudo: SudoInput,
+        sudo: SudoChoice,
     ) -> CoreResult<PackageOverview> {
         let pm = self.pkg_manager(session_id).await?;
         let out = self
@@ -646,7 +646,7 @@ impl Core {
         &self,
         session_id: &str,
         query: &str,
-        sudo: SudoInput,
+        sudo: SudoChoice,
     ) -> CoreResult<Vec<SearchHit>> {
         let pm = self.pkg_manager(session_id).await?;
         let out = self
@@ -664,7 +664,7 @@ impl Core {
         &self,
         session_id: &str,
         name: &str,
-        sudo: SudoInput,
+        sudo: SudoChoice,
     ) -> CoreResult<PackageDetails> {
         let pm = self.pkg_manager(session_id).await?;
         let out = self
@@ -681,7 +681,7 @@ impl Core {
     pub async fn pkg_repos(
         &self,
         session_id: &str,
-        sudo: SudoInput,
+        sudo: SudoChoice,
     ) -> CoreResult<Vec<Repository>> {
         let pm = self.pkg_manager(session_id).await?;
         let out = self
@@ -698,7 +698,7 @@ impl Core {
     pub async fn pkg_history(
         &self,
         session_id: &str,
-        sudo: SudoInput,
+        sudo: SudoChoice,
     ) -> CoreResult<PackageHistory> {
         let pm = self.pkg_manager(session_id).await?;
         let out = self
@@ -717,7 +717,7 @@ impl Core {
         session_id: &str,
         kind: PlanKind,
         packages: Vec<String>,
-        sudo: SudoInput,
+        sudo: SudoChoice,
     ) -> CoreResult<PackagePlan> {
         let pm = self.pkg_manager(session_id).await?;
         let out = self
@@ -736,7 +736,7 @@ impl Core {
         session_id: &str,
         kind: PlanKind,
         packages: Vec<String>,
-        sudo: SudoInput,
+        sudo: SudoChoice,
         confirmed: bool,
     ) -> CoreResult<CommandOutput> {
         let pm = self.pkg_manager(session_id).await?;
@@ -753,7 +753,7 @@ impl Core {
     pub async fn pkg_refresh(
         &self,
         session_id: &str,
-        sudo: SudoInput,
+        sudo: SudoChoice,
         confirmed: bool,
     ) -> CoreResult<CommandOutput> {
         let pm = self.pkg_manager(session_id).await?;

@@ -503,12 +503,15 @@ impl TransferQueue {
             return Ok(Outcome::Skipped);
         };
         let started = Instant::now();
-        let mut last = Instant::now();
+        // The first chunk is reported at once (the UI sees the transfer move,
+        // a cancel from a progress callback is deterministic), then at most
+        // every PROGRESS_EVERY.
+        let mut last: Option<Instant> = None;
         let mut buf = vec![0u8; CHUNK];
         let mut offset = 0u64;
-        let progress = |done: u64, offset: u64, last: &mut Instant, force: bool| {
-            if force || last.elapsed() >= PROGRESS_EVERY {
-                *last = Instant::now();
+        let progress = |done: u64, offset: u64, last: &mut Option<Instant>, force: bool| {
+            if force || last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
+                *last = Some(Instant::now());
                 let rate =
                     done.saturating_sub(offset) as f64 / started.elapsed().as_secs_f64().max(1e-3);
                 self.update(id, |i| {

@@ -111,6 +111,24 @@ export async function openDirectory(opts: OpenDirectoryOptions = {}): Promise<st
   return picked ?? null;
 }
 
+// ── s7e: Windows-safe suggested names (ADR-0034) ──
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+
+/**
+ * A suggested file name that every OS accepts: a server's file or a
+ * certificate's name may hold `:` `*` `?` … which Windows refuses in a name
+ * (and its save dialog then fails). A value with a folder in it is the OS's
+ * own path and is left alone.
+ */
+export function safeFileName(name: string): string {
+  if (/[/\\]/.test(name)) return name;
+  // eslint-disable-next-line no-control-regex
+  let n = name.replace(/[<>:"|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '');
+  if (WINDOWS_RESERVED.test(n)) n = `_${n}`;
+  return n || 'file';
+}
+// ── end s7e ──
+
 /**
  * Asks where to save a file. Resolves to the chosen path, or `null` on cancel.
  * Nothing is written: the caller passes the path to a core command.
@@ -119,7 +137,7 @@ export async function saveFile(opts: SaveFileOptions = {}): Promise<string | nul
   const picked = await plugin<string | null>('save', {
     options: defined({
       title: opts.title,
-      defaultPath: opts.defaultPath || undefined,
+      defaultPath: opts.defaultPath ? safeFileName(opts.defaultPath) : undefined,
       filters: opts.filters,
       canCreateDirectories: true,
     }),

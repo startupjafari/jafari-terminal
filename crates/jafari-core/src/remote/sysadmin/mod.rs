@@ -19,84 +19,17 @@ pub mod sched;
 pub mod timers;
 pub mod users;
 
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-
-use super::{CommandOutput, RunOptions, Sudo};
-use crate::security::SecretString;
+use super::{CommandOutput, RunOptions};
 use crate::{CoreError, CoreResult};
 
-/// The stdin skip loop (see [`super::INPUT_MARKER`]): a script that reads
-/// input starts with this, so whatever sudo left unread is dropped up to the
-/// marker line. `read` takes one byte at a time from a pipe, so the rest of
-/// stdin is left for the command after it.
-pub const SKIP_TO_INPUT: &str = "while IFS= read -r jt_l; do \
-[ \"$jt_l\" = '@@jafari-terminal-input@@' ] && break; done;";
+// ── s7e: one sudo type (ADR-0034) ──
+pub use super::sudo_choice::SudoChoice;
+// ── end s7e ──
 
-/// How an action gets root, as the UI asks for it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub enum SudoMode {
-    /// As the login user.
-    #[default]
-    None,
-    /// `sudo -n`: passwordless sudo.
-    NonInteractive,
-    /// `sudo -S` with the password the user typed for this one call.
-    Password,
-}
-
-/// The UI's sudo choice for one call. The password is wrapped at once and
-/// never comes back.
-#[derive(Clone, Default, Deserialize, TS)]
-#[serde(rename_all = "camelCase", default)]
-#[ts(export, rename = "SysadminSudoInput")]
-pub struct SudoInput {
-    pub mode: SudoMode,
-    pub password: Option<String>,
-}
-
-impl std::fmt::Debug for SudoInput {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SudoInput")
-            .field("mode", &self.mode)
-            .field("password", &self.password.as_ref().map(|_| "***"))
-            .finish()
-    }
-}
-
-impl SudoInput {
-    pub fn into_sudo(self) -> CoreResult<Sudo> {
-        Ok(match self.mode {
-            SudoMode::None => Sudo::No,
-            SudoMode::NonInteractive => Sudo::NonInteractive,
-            SudoMode::Password => match self.password.filter(|p| !p.is_empty()) {
-                Some(p) => {
-                    if p.contains(['\n', '\r', '\0']) {
-                        return Err(CoreError::invalid("sudo", "line break in the password"));
-                    }
-                    Sudo::Password(SecretString::new(p))
-                }
-                None => return Err(CoreError::invalid("sudo", "the password is empty")),
-            },
-        })
-    }
-
-    /// Options for one run.
-    pub fn options(self, confirmed: bool) -> CoreResult<RunOptions> {
-        Ok(RunOptions {
-            sudo: self.into_sudo()?,
-            confirmed,
-            ..RunOptions::default()
-        })
-    }
-}
-
-/// Options for one run that feeds `input` to the script's stdin (after the
-/// marker, see [`SKIP_TO_INPUT`]).
+/// Options for one run that feeds `input` to the script's stdin (ADR-0034:
+/// the engine skips whatever sudo left unread before it).
 pub fn with_input(mut opts: RunOptions, input: String) -> RunOptions {
-    opts.marked_input = Some(SecretString::new(input));
+    opts.stdin = Some(super::StdinInput::text(input));
     opts
 }
 
@@ -239,11 +172,6 @@ mod tests {
     }
 
     #[test]
-    fn the_skip_loop_names_the_engine_marker() {
-        assert!(SKIP_TO_INPUT.contains(crate::remote::INPUT_MARKER));
-    }
-
-    #[test]
     fn checksums_are_stable_and_differ() {
         assert_eq!(checksum(""), "cbf29ce484222325");
         assert_ne!(checksum("a\n"), checksum("b\n"));
@@ -311,50 +239,6 @@ mod tests {
             "abcdefghijklmnopqrstuvwxyz0123456789",
         ] {
             assert!(check_account("name", bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn sudo_input_never_shows_the_password() {
-        let s = SudoInput {
-            mode: SudoMode::Password,
-            password: Some("hunter2".into()),
-        };
-        assert!(!format!("{s:?}").contains("hunter2"));
-        assert!(matches!(s.into_sudo().unwrap(), Sudo::Password(_)));
-        let empty = SudoInput {
-            mode: SudoMode::Password,
-            password: Some(String::new()),
-        };
-        assert!(empty.into_sudo().is_err());
-    }
-
-    /// The skip loop drops a sudo password line that sudo did not read
-    /// (cached ticket, NOPASSWD) and leaves the input intact for the command.
-    #[cfg(unix)]
-    #[test]
-    fn skip_to_input_drops_what_sudo_left() {
-        use std::io::Write;
-        for stdin in [
-            "secret-sudo-password\n@@jafari-terminal-input@@\nline 1\nline 2\n",
-            "@@jafari-terminal-input@@\nline 1\nline 2\n",
-        ] {
-            let script = format!("{SKIP_TO_INPUT} cat");
-            let mut child = std::process::Command::new("sh")
-                .arg("-c")
-                .arg(&script)
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .spawn()
-                .unwrap();
-            child
-                .stdin
-                .take()
-                .unwrap()
-                .write_all(stdin.as_bytes())
-                .unwrap();
-            let out = child.wait_with_output().unwrap();
-            assert_eq!(String::from_utf8(out.stdout).unwrap(), "line 1\nline 2\n");
         }
     }
 }

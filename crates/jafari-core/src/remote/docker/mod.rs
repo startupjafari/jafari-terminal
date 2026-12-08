@@ -18,7 +18,7 @@ use super::logs::TimeSpec;
 use super::ops::now_ms;
 use super::registry::{CommandDef, Danger};
 use super::shell::{Cmd, Script, check_abs_path, check_name};
-use super::stream::SudoInput;
+use super::sudo_choice::SudoChoice;
 use super::{CommandOutput, RunOptions};
 use crate::{Core, CoreError, CoreResult};
 use parse::*;
@@ -1058,7 +1058,7 @@ fn action_result(out: CommandOutput) -> DockerActionResult {
     }
 }
 
-fn opts(sudo: Option<SudoInput>, confirmed: bool) -> RunOptions {
+fn opts(sudo: Option<SudoChoice>, confirmed: bool) -> RunOptions {
     RunOptions {
         sudo: sudo.unwrap_or_default().into_sudo(),
         confirmed,
@@ -1073,7 +1073,7 @@ impl Core {
         session_id: &str,
         def: &'static CommandDef,
         script: Script,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<CommandOutput> {
         let out = self
             .remote()
@@ -1087,7 +1087,7 @@ impl Core {
         session_id: &str,
         def: &'static CommandDef,
         script: Script,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
         confirmed: bool,
     ) -> CoreResult<DockerActionResult> {
         let out = self
@@ -1106,7 +1106,7 @@ impl Core {
     pub async fn docker_info(
         &self,
         session_id: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<DockerInfo> {
         let out = self
             .docker_read(session_id, &DOCKER_INFO, info_script(), sudo)
@@ -1117,7 +1117,7 @@ impl Core {
     pub async fn docker_containers(
         &self,
         session_id: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<Vec<DockerContainer>> {
         let out = self
             .docker_read(session_id, &DOCKER_CONTAINERS, containers_script(), sudo)
@@ -1128,7 +1128,7 @@ impl Core {
     pub async fn docker_stats(
         &self,
         session_id: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<Vec<DockerStats>> {
         let out = self
             .docker_read(session_id, &DOCKER_STATS, stats_script(), sudo)
@@ -1139,7 +1139,7 @@ impl Core {
     pub async fn docker_images(
         &self,
         session_id: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<Vec<DockerImage>> {
         let out = self
             .docker_read(session_id, &DOCKER_IMAGES, images_script(), sudo)
@@ -1150,7 +1150,7 @@ impl Core {
     pub async fn docker_volumes(
         &self,
         session_id: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<Vec<DockerVolume>> {
         let out = self
             .docker_read(session_id, &DOCKER_VOLUMES, volumes_script(), sudo)
@@ -1161,7 +1161,7 @@ impl Core {
     pub async fn docker_networks(
         &self,
         session_id: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<Vec<DockerNetwork>> {
         let out = self
             .docker_read(session_id, &DOCKER_NETWORKS, networks_script(), sudo)
@@ -1172,7 +1172,7 @@ impl Core {
     pub async fn docker_disk_usage(
         &self,
         session_id: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<DockerDiskUsage> {
         let out = self
             .docker_read(session_id, &DOCKER_DISK_USAGE, disk_usage_script(), sudo)
@@ -1186,7 +1186,7 @@ impl Core {
         session_id: &str,
         kind: DockerObjectKind,
         name: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<String> {
         let out = self
             .docker_read(
@@ -1203,7 +1203,7 @@ impl Core {
         &self,
         session_id: &str,
         container: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<Vec<DockerEnvVar>> {
         let out = self
             .docker_read(session_id, &DOCKER_ENV, env_script(container)?, sudo)
@@ -1217,7 +1217,7 @@ impl Core {
         session_id: &str,
         container: &str,
         path: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<Vec<DockerFsEntry>> {
         let out = self
             .docker_read(
@@ -1237,7 +1237,7 @@ impl Core {
         session_id: &str,
         volume: &str,
         path: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<Vec<DockerFsEntry>> {
         let out = self
             .docker_read(
@@ -1255,7 +1255,7 @@ impl Core {
         session_id: &str,
         container: &str,
         path: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<DockerFileText> {
         let out = self
             .docker_read(
@@ -1278,7 +1278,7 @@ impl Core {
         session_id: &str,
         action: DockerContainerAction,
         ids: &[String],
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
         confirmed: bool,
     ) -> CoreResult<DockerActionResult> {
         let (def, script) = container_action_script(action, ids)?;
@@ -1290,7 +1290,7 @@ impl Core {
         &self,
         session_id: &str,
         action: &DockerImageAction,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
         confirmed: bool,
     ) -> CoreResult<DockerActionResult> {
         let (def, script) = image_action_script(action)?;
@@ -1302,7 +1302,7 @@ impl Core {
         &self,
         session_id: &str,
         action: &DockerVolumeAction,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
         confirmed: bool,
     ) -> CoreResult<DockerActionResult> {
         let (def, script) = volume_action_script(action, now_ms())?;
@@ -1314,7 +1314,7 @@ impl Core {
         &self,
         session_id: &str,
         action: &DockerNetworkAction,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
         confirmed: bool,
     ) -> CoreResult<DockerActionResult> {
         let (def, script) = network_action_script(action)?;
@@ -1325,7 +1325,7 @@ impl Core {
     pub async fn docker_compose_projects(
         &self,
         session_id: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<Vec<DockerComposeProject>> {
         let out = self
             .docker_read(
@@ -1342,7 +1342,7 @@ impl Core {
         &self,
         session_id: &str,
         project: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<Vec<DockerComposeService>> {
         let out = self
             .docker_read(
@@ -1361,7 +1361,7 @@ impl Core {
         &self,
         session_id: &str,
         target: &DockerComposeTarget,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<DockerComposeConfig> {
         let out = self
             .remote()
@@ -1384,7 +1384,7 @@ impl Core {
         session_id: &str,
         target: &DockerComposeTarget,
         command: DockerComposeCommand,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
         confirmed: bool,
     ) -> CoreResult<DockerActionResult> {
         let (def, script) = compose_action_script(target, command)?;
@@ -1395,7 +1395,7 @@ impl Core {
     pub async fn docker_cleanup_plan(
         &self,
         session_id: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<DockerCleanupPlan> {
         let out = self
             .docker_read(session_id, &DOCKER_CLEANUP_PLAN, cleanup_script(), sudo)
@@ -1407,7 +1407,7 @@ impl Core {
         &self,
         session_id: &str,
         target: DockerPruneTarget,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
         confirmed: bool,
     ) -> CoreResult<DockerActionResult> {
         let (def, script) = prune_script(target);

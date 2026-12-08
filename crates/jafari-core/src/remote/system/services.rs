@@ -20,7 +20,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{ActionOutcome, SudoParam, act, clip, read};
+use super::{ActionOutcome, SudoChoice, act, clip, read};
 use crate::remote::capabilities::{InitSystem, ServerCapabilities};
 use crate::remote::metrics::{section, sections};
 use crate::remote::ops::now_ms;
@@ -859,7 +859,7 @@ impl Core {
             session_id,
             &SVC_LIST,
             list_script(manager),
-            SudoParam::None,
+            SudoChoice::None,
         )
         .await?;
         Ok(parse_list(manager, &out.stdout, now_ms()))
@@ -873,7 +873,7 @@ impl Core {
             session_id,
             &SVC_DETAIL,
             detail_script(manager, unit)?,
-            SudoParam::None,
+            SudoChoice::None,
         )
         .await?;
         Ok(parse_detail(manager, unit, &out.stdout))
@@ -884,7 +884,7 @@ impl Core {
         session_id: &str,
         unit: &str,
         action: ServiceAction,
-        sudo: SudoParam,
+        sudo: SudoChoice,
         confirmed: bool,
     ) -> CoreResult<ActionOutcome> {
         let manager = manager_of(self, session_id).await?;
@@ -895,7 +895,7 @@ impl Core {
     pub async fn services_daemon_reload(
         &self,
         session_id: &str,
-        sudo: SudoParam,
+        sudo: SudoChoice,
         confirmed: bool,
     ) -> CoreResult<ActionOutcome> {
         if manager_of(self, session_id).await? != ServiceManager::Systemd {

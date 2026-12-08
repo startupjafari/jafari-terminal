@@ -12,7 +12,7 @@ import { forgetTabIntents, openServerSection, pendingIntent } from '../navigate'
 import ProcessesSection from '../system/ProcessesSection';
 import ServicesSection from '../system/ServicesSection';
 import StorageSection from '../system/StorageSection';
-import { useSudoPref } from '../system/runner';
+import { useSudoStore } from '../sudo';
 
 // Intent consumption of the 3b sections (ТЗ §32, ADR-0030): a link opens the
 // section with a row selected, then the intent is gone.
@@ -97,7 +97,7 @@ beforeEach(() => {
 afterEach(() => {
   clearMocks();
   forgetTabIntents('t1');
-  useSudoPref.setState({ bySession: {} });
+  useSudoStore.setState({ bySession: {} });
 });
 
 describe('ServicesSection intents', () => {

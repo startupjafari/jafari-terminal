@@ -36,7 +36,6 @@ use super::registry::{CommandDef, Danger};
 use super::shell::{Cmd, Script, check_abs_path};
 use super::{CommandOutput, RunOptions, Sudo};
 use crate::{Core, CoreError, CoreResult};
-use jafari_security::SecretString;
 
 pub use parse::{
     GitBranch, GitChange, GitChangeKind, GitCommit, GitDiff, GitDiffFile, GitDiffLine,
@@ -748,12 +747,11 @@ fn action_result(out: CommandOutput) -> GitActionResult {
 }
 
 /// Sudo for actions on repositories the login user cannot write.
-fn run_opts(confirmed: bool, sudo: Sudo, input: Option<SecretString>) -> RunOptions {
+fn run_opts(confirmed: bool, sudo: Sudo, stdin: Option<super::StdinInput>) -> RunOptions {
     RunOptions {
         sudo,
         confirmed,
-        input,
-        ..RunOptions::default()
+        stdin,
     }
 }
 
@@ -936,7 +934,7 @@ impl Core {
             session_id,
             &GIT_COMMIT,
             commit_script(repo, amend)?,
-            run_opts(confirmed, Sudo::No, Some(SecretString::new(message))),
+            run_opts(confirmed, Sudo::No, Some(super::StdinInput::text(message))),
         )
         .await
     }

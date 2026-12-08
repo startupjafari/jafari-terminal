@@ -10,7 +10,7 @@ use jafari_core::flow::FrameSink;
 use jafari_core::remote::RunOptions;
 use jafari_core::remote::registry::{CommandDef, Danger};
 use jafari_core::remote::shell::{Cmd, Script};
-use jafari_core::remote::system::SudoParam;
+use jafari_core::remote::system::SudoChoice;
 use jafari_core::remote::system::archive::{ArchiveEntryKind, ArchiveFormat};
 use jafari_core::remote::system::processes::Signal;
 use jafari_core::remote::system::storage::ScanKind;
@@ -139,7 +139,7 @@ async fn processes_of_a_busybox_server() {
     .parse()
     .unwrap();
     let d = core
-        .process_detail(&sid, pid, SudoParam::None)
+        .process_detail(&sid, pid, SudoChoice::None)
         .await
         .unwrap();
     assert!(!d.gone && !d.denied, "{d:?}");
@@ -172,14 +172,14 @@ async fn processes_of_a_busybox_server() {
     );
     if let Some(p) = root_sshd {
         let d = core
-            .process_detail(&sid, p.pid, SudoParam::None)
+            .process_detail(&sid, p.pid, SudoChoice::None)
             .await
             .unwrap();
         assert!(d.denied || d.gone, "{d:?}");
     }
 
     let o = core
-        .process_renice(&sid, pid, 5, SudoParam::None, false)
+        .process_renice(&sid, pid, 5, SudoChoice::None, false)
         .await
         .unwrap_err();
     assert_eq!(
@@ -188,32 +188,32 @@ async fn processes_of_a_busybox_server() {
         "renice is cautious"
     );
     let o = core
-        .process_renice(&sid, pid, 5, SudoParam::None, true)
+        .process_renice(&sid, pid, 5, SudoChoice::None, true)
         .await
         .unwrap();
     assert!(o.ok, "{o:?}");
     // Raising priority back is refused for a normal user.
     let o = core
-        .process_renice(&sid, pid, -5, SudoParam::None, true)
+        .process_renice(&sid, pid, -5, SudoChoice::None, true)
         .await
         .unwrap();
     assert!(!o.ok && o.needs_root, "{o:?}");
 
     let o = core
-        .process_signal(&sid, &[pid], Signal::Term, SudoParam::None, true)
+        .process_signal(&sid, &[pid], Signal::Term, SudoChoice::None, true)
         .await
         .unwrap();
     assert!(o.ok, "{o:?}");
     tokio::time::sleep(Duration::from_millis(300)).await;
     let d = core
-        .process_detail(&sid, pid, SudoParam::None)
+        .process_detail(&sid, pid, SudoChoice::None)
         .await
         .unwrap();
     assert!(d.gone || d.state == "Z", "{d:?}");
     // Signals to root's processes: refused by the kernel, reported as such.
     if let Some(p) = root_sshd {
         let o = core
-            .process_signal(&sid, &[p.pid], Signal::Hup, SudoParam::None, true)
+            .process_signal(&sid, &[p.pid], Signal::Hup, SudoChoice::None, true)
             .await
             .unwrap();
         assert!(!o.ok && o.needs_root, "{o:?}");
@@ -237,7 +237,7 @@ async fn storage_of_a_busybox_server() {
     assert!(o.filesystems.iter().any(|f| f.pseudo), "proc, sysfs …");
 
     let u = core
-        .storage_usage(&sid, "/usr", SudoParam::None)
+        .storage_usage(&sid, "/usr", SudoChoice::None)
         .await
         .unwrap();
     assert!(u.total_bytes > 0);
@@ -247,7 +247,7 @@ async fn storage_of_a_busybox_server() {
     );
     assert!(u.entries.windows(2).all(|w| w[0].bytes >= w[1].bytes));
     // Root's folders are counted as denied, not failed.
-    let u = core.storage_usage(&sid, "/root", SudoParam::None).await;
+    let u = core.storage_usage(&sid, "/root", SudoChoice::None).await;
     assert!(u.is_err() || u.unwrap().denied > 0);
 
     let dir = "/tmp/jafari-scan";
@@ -265,7 +265,7 @@ async fn storage_of_a_busybox_server() {
             ScanKind::LargeFiles,
             Some(dir.into()),
             Some(1),
-            SudoParam::None,
+            SudoChoice::None,
         )
         .await
         .unwrap();
@@ -274,7 +274,7 @@ async fn storage_of_a_busybox_server() {
     assert_eq!(s.files[0].bytes, 2048 * 1024);
 
     let err = core
-        .storage_remove_files(&sid, &["/etc/passwd".into()], SudoParam::None, true)
+        .storage_remove_files(&sid, &["/etc/passwd".into()], SudoChoice::None, true)
         .await
         .unwrap_err();
     assert_eq!(err.code(), "storage.protected");
@@ -282,7 +282,7 @@ async fn storage_of_a_busybox_server() {
         .storage_remove_files(
             &sid,
             &["/tmp/jafari-scan/big.bin".into()],
-            SudoParam::None,
+            SudoChoice::None,
             false,
         )
         .await
@@ -292,7 +292,7 @@ async fn storage_of_a_busybox_server() {
         .storage_remove_files(
             &sid,
             &["/tmp/jafari-scan/big.bin".into()],
-            SudoParam::None,
+            SudoChoice::None,
             true,
         )
         .await
@@ -304,14 +304,14 @@ async fn storage_of_a_busybox_server() {
             ScanKind::LargeFiles,
             Some(dir.into()),
             Some(1),
-            SudoParam::None,
+            SudoChoice::None,
         )
         .await
         .unwrap();
     assert_eq!(s.count, 0);
 
     // No Docker on the fixture: a clear error, not a crash.
-    assert!(core.storage_docker(&sid, SudoParam::None).await.is_err());
+    assert!(core.storage_docker(&sid, SudoChoice::None).await.is_err());
 }
 
 #[tokio::test]
@@ -336,7 +336,7 @@ async fn archives_with_busybox_tar() {
             &names,
             &dest,
             ArchiveFormat::TarGz,
-            SudoParam::None,
+            SudoChoice::None,
             false,
         )
         .await
@@ -350,7 +350,7 @@ async fn archives_with_busybox_tar() {
             &names,
             &dest,
             ArchiveFormat::TarGz,
-            SudoParam::None,
+            SudoChoice::None,
             false,
         )
         .await
@@ -358,7 +358,7 @@ async fn archives_with_busybox_tar() {
     assert!(!o.ok && o.message.contains("already exists"), "{o:?}");
 
     let l = core
-        .archive_list(&sid, &dest, SudoParam::None)
+        .archive_list(&sid, &dest, SudoChoice::None)
         .await
         .unwrap();
     assert!(l.error.is_none() && l.unsafe_paths.is_empty(), "{l:?}");
@@ -371,7 +371,7 @@ async fn archives_with_busybox_tar() {
 
     let target = format!("{base}/x");
     let o = core
-        .archive_extract(&sid, &dest, &target, false, SudoParam::None, false)
+        .archive_extract(&sid, &dest, &target, false, SudoChoice::None, false)
         .await
         .unwrap();
     assert!(o.ok, "{o:?}");
@@ -384,7 +384,7 @@ async fn archives_with_busybox_tar() {
     assert_eq!(got.trim(), "one");
     // Overwrite is destructive: confirmation first.
     let err = core
-        .archive_extract(&sid, &dest, &target, true, SudoParam::None, false)
+        .archive_extract(&sid, &dest, &target, true, SudoChoice::None, false)
         .await
         .unwrap_err();
     assert_eq!(err.code(), "remote.confirmation_required");
@@ -397,7 +397,7 @@ async fn archives_with_busybox_tar() {
     )
     .await;
     let l = core
-        .archive_list(&sid, &format!("{base}/evil.tar"), SudoParam::None)
+        .archive_list(&sid, &format!("{base}/evil.tar"), SudoChoice::None)
         .await
         .unwrap();
     if !l.unsafe_paths.is_empty() {
@@ -407,7 +407,7 @@ async fn archives_with_busybox_tar() {
                 &format!("{base}/evil.tar"),
                 &format!("{base}/e"),
                 false,
-                SudoParam::None,
+                SudoChoice::None,
                 false,
             )
             .await

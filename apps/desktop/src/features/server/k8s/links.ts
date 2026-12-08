@@ -3,7 +3,7 @@ import type { K8sKind } from '@jafari-terminal/shared-types';
 import type { CtxCommand, CtxItem } from '../../../app/contextMenu';
 import { t } from '../../../shared/i18n';
 import { linkItem } from '../links/links';
-import { useSudo } from '../sudo';
+import { useSudoStore } from '../sudo';
 import type { Row } from './ResourcePane';
 import type { K8sView } from './store';
 
@@ -142,6 +142,7 @@ export function k8sLinks(
  */
 function withKubeSudo(sessionId: string, sudo: boolean) {
   if (!sudo) return;
-  const cur = useSudo.getState().bySession[sessionId];
-  if (!cur || cur.mode === 'none') useSudo.getState().set(sessionId, { mode: 'nonInteractive' });
+  const cur = useSudoStore.getState().bySession[sessionId];
+  if (!cur || cur.mode === 'none')
+    useSudoStore.getState().set(sessionId, { mode: 'nonInteractive' });
 }

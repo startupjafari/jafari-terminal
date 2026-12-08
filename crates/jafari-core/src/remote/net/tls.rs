@@ -1,5 +1,6 @@
-//! TLS: certificate details (x509-parser), the handshake from this computer
-//! (rustls, roots from the operating system's store) and the reading of
+//! TLS: certificate details (x509-cert, the certificate manager's parser),
+//! the handshake from this computer (rustls, roots from the operating
+//! system's store) and the reading of
 //! `openssl s_client` on a server.
 //!
 //! Verification is never silently bypassed: a recording wrapper around the
@@ -17,9 +18,7 @@ use rustls::{
     CertificateError, ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use ts_rs::TS;
-use x509_parser::prelude::*;
 
 use super::NetFailure;
 
@@ -72,79 +71,51 @@ pub struct TlsReport {
     pub handshake_ms: Option<f64>,
 }
 
-fn hex_colon(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .map(|b| format!("{b:02X}"))
-        .collect::<Vec<_>>()
-        .join(":")
-}
+// ── s7e: one X.509 library (ADR-0034): the certificate manager's parser ──
+#[cfg(test)]
+use crate::remote::certs::x509::hex_colon;
 
-fn now_secs() -> i64 {
+fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
-/// One certificate, decoded (`None`: not parseable X.509).
+/// One certificate, decoded (`None`: not parseable X.509) by the same
+/// parser as the Certificate Manager (`x509-cert`), in this module's shape.
 pub fn cert_info(der: &[u8]) -> Option<CertInfo> {
-    let (_, c) = X509Certificate::from_der(der).ok()?;
-    let subject = c.subject().to_string();
-    let issuer = c.issuer().to_string();
-    let common_name = c
-        .subject()
-        .iter_common_name()
-        .next()
-        .and_then(|a| a.as_str().ok())
-        .map(str::to_owned);
+    let c = crate::remote::certs::x509::parse_der(der, now_ms()).ok()?;
     let mut dns_names = Vec::new();
     let mut ip_addresses = Vec::new();
-    if let Ok(Some(san)) = c.subject_alternative_name() {
-        for name in &san.value.general_names {
-            match name {
-                GeneralName::DNSName(d) => dns_names.push((*d).to_owned()),
-                GeneralName::IPAddress(b) => {
-                    if let Ok(v4) = <[u8; 4]>::try_from(*b) {
-                        ip_addresses.push(std::net::Ipv4Addr::from(v4).to_string());
-                    } else if let Ok(v6) = <[u8; 16]>::try_from(*b) {
-                        ip_addresses.push(std::net::Ipv6Addr::from(v6).to_string());
-                    }
-                }
-                _ => {}
-            }
+    for name in &c.subject_alt_names {
+        if let Some(d) = name.strip_prefix("DNS:") {
+            dns_names.push(d.to_owned());
+        } else if let Some(ip) = name.strip_prefix("IP:") {
+            ip_addresses.push(ip.to_owned());
         }
     }
-    let registry = x509_parser::objects::oid_registry();
-    let oid_name = |oid: &x509_parser::der_parser::oid::Oid<'_>| {
-        x509_parser::objects::oid2sn(oid, registry)
-            .map(str::to_owned)
-            .unwrap_or_else(|_| oid.to_id_string())
+    let public_key = match c.public_key_bits {
+        Some(bits) => format!("{} {bits}", c.public_key_algorithm),
+        None => c.public_key_algorithm,
     };
-    let public_key = match c.public_key().parsed() {
-        Ok(x509_parser::public_key::PublicKey::RSA(k)) => format!("RSA {}", k.key_size()),
-        Ok(x509_parser::public_key::PublicKey::EC(p)) => format!("EC {}", p.key_size()),
-        Ok(x509_parser::public_key::PublicKey::DSA(_)) => "DSA".into(),
-        _ => oid_name(&c.public_key().algorithm.algorithm),
-    };
-    let not_before = c.validity().not_before.timestamp();
-    let not_after = c.validity().not_after.timestamp();
     Some(CertInfo {
-        self_signed: subject == issuer,
-        subject,
-        issuer,
-        common_name,
-        serial: c.raw_serial_as_string(),
-        not_before,
-        not_after,
-        days_left: (not_after - now_secs()).div_euclid(86_400),
+        subject: c.subject,
+        issuer: c.issuer,
+        common_name: c.common_name,
+        serial: c.serial,
+        not_before: c.not_before.div_euclid(1000),
+        not_after: c.not_after.div_euclid(1000),
+        days_left: c.days_left,
         dns_names,
         ip_addresses,
-        signature_algorithm: oid_name(&c.signature_algorithm.algorithm),
+        signature_algorithm: c.signature_algorithm,
         public_key,
-        is_ca: c.is_ca(),
-        sha256: hex_colon(&Sha256::digest(der)),
+        is_ca: c.is_ca,
+        self_signed: c.self_issued,
+        sha256: c.sha256,
     })
 }
+// ── end s7e ──
 
 /// The DER of every `CERTIFICATE` PEM block in `text`.
 pub fn pem_certificates(text: &str) -> Vec<Vec<u8>> {
@@ -518,6 +489,9 @@ rDLLVoUSQXcPLbZGpO+7XqAvrSryzk4=
         assert_eq!(c.ip_addresses, ["127.0.0.1"]);
         assert!(c.self_signed && c.is_ca);
         assert_eq!(c.public_key, "EC 256");
+        assert_eq!(c.subject, "CN=jt.test");
+        assert_eq!(c.signature_algorithm, "ecdsa-with-SHA256");
+        assert!(c.not_after > c.not_before && c.not_after < 4_000_000_000);
         assert!(c.days_left > 3000);
         assert!(c.sha256.starts_with("36:F8:BA:EC"));
         assert_eq!(

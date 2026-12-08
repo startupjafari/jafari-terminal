@@ -17,7 +17,8 @@ use super::docker;
 use super::ops::now_ms;
 use super::registry::CommandDef;
 use super::shell::{Cmd, Script, check_abs_path, check_name};
-use super::stream::{StreamRequest, SudoInput};
+use super::stream::StreamRequest;
+use super::sudo_choice::SudoChoice;
 use crate::flow::FrameSink;
 use crate::{Core, CoreError, CoreResult};
 
@@ -554,7 +555,7 @@ pub struct LogQuery {
     pub until: Option<TimeSpec>,
     #[serde(default)]
     #[ts(optional)]
-    pub sudo: Option<SudoInput>,
+    pub sudo: Option<SudoChoice>,
 }
 
 pub const MAX_TAIL: u32 = 100_000;
@@ -915,7 +916,7 @@ impl Core {
     pub async fn log_journal_units(
         &self,
         session_id: &str,
-        sudo: Option<SudoInput>,
+        sudo: Option<SudoChoice>,
     ) -> CoreResult<Vec<String>> {
         let out = self
             .remote()

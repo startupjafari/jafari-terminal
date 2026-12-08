@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Download, FileSearch, RefreshCw, Tag, Trash2, Upload } from 'lucide-react';
-import type { DockerImage, SudoInput } from '@jafari-terminal/shared-types';
+import type { DockerImage, SudoChoice } from '@jafari-terminal/shared-types';
 
 import type { CtxItem } from '../../../app/contextMenu';
 import { Button, IconButton } from '../../../components/Button';
@@ -28,7 +28,7 @@ export function ImagesTab({
   list,
 }: {
   sessionId: string;
-  sudo: SudoInput;
+  sudo: SudoChoice;
   list: Loaded<DockerImage[]>;
 }) {
   const [filter, setFilter] = useState('');

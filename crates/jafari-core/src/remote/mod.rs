@@ -48,6 +48,9 @@ pub mod certs;
 pub mod firewall;
 pub mod sudo_choice;
 // ── end st4b ──
+// ── s7e: one stdin API (ADR-0034) ──
+pub mod stdin;
+// ── end s7e ──
 // ── st5: sysadmin (users/permissions, scheduler, packages) ──
 pub mod sysadmin;
 // ── end st5 ──
@@ -95,28 +98,19 @@ pub struct RunOptions {
     pub sudo: Sudo,
     /// The user saw the preview and confirmed (actions only).
     pub confirmed: bool,
-    // ── st4a: net/http (also st6b: git/db) ──
-    /// Bytes for the command's stdin (after the sudo password, if any):
-    /// secrets a tool reads from stdin (`curl --config -`) instead of its
-    /// command line, so they never show in `ps`, the preview or the audit.
-    pub input: Option<SecretString>,
-    // ── end st4a ──
-    // ── st5: stdin payload ──
-    /// Data for the script's stdin (a new password for `chpasswd`, a
-    /// crontab, authorized_keys). Sent after [`INPUT_MARKER`]; a script that
-    /// takes input starts with [`sysadmin::SKIP_TO_INPUT`]. Never part of the
-    /// command line, the preview or the audit.
-    pub marked_input: Option<SecretString>,
-    // ── end st5 ──
+    // ── s7e: one stdin API (ADR-0034) ──
+    /// Data for the command's stdin: a curl config, SQL, a crontab, secrets
+    /// one per line. Sent after the sudo password (if any) and
+    /// [`stdin::INPUT_MARKER`]; the engine prefixes the script with the skip
+    /// loop, so the command sees exactly this, never the sudo password.
+    /// Never part of the command line, the preview or the audit.
+    pub stdin: Option<stdin::StdinInput>,
+    // ── end s7e ──
 }
 
-// ── st5: stdin payload ──
-/// The line that separates the sudo password (when sudo asks for one) from
-/// the script's own input: whatever sudo did not read is skipped up to it,
-/// so a cached sudo ticket or a NOPASSWD rule never lets the password leak
-/// into a crontab or `chpasswd`.
-pub const INPUT_MARKER: &str = "@@jafari-terminal-input@@";
-// ── end st5 ──
+// ── s7e: one stdin API (ADR-0034) ──
+pub use stdin::{INPUT_MARKER, StdinInput};
+// ── end s7e ──
 
 /// What a command produced.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -249,36 +243,15 @@ impl RemoteEngine {
         script: Script,
         opts: RunOptions,
     ) -> CoreResult<CommandOutput> {
-        self.run_with_input(sessions, session_id, def, script, opts, &[])
-            .await
-    }
-
-    // ── st4b: secret input on stdin ──
-    /// [`RemoteEngine::run`] with secrets for the command itself (a keystore
-    /// password …): each one a line on stdin after the sudo password, read
-    /// by the script with `read -r` — never on the command line, never in
-    /// the preview or the audit.
-    pub async fn run_with_input(
-        &self,
-        sessions: &SessionManager,
-        session_id: &str,
-        def: &'static CommandDef,
-        script: Script,
-        opts: RunOptions,
-        input: &[&SecretString],
-    ) -> CoreResult<CommandOutput> {
-        for s in input {
-            if s.expose().contains(['\n', '\r', '\0']) {
-                return Err(CoreError::invalid("password", "contains a line break"));
-            }
-        }
-        // ── end st4b ──
         let sudo_wrap = match &opts.sudo {
             Sudo::No => SudoWrap::None,
             Sudo::NonInteractive => SudoWrap::NonInteractive,
             Sudo::Password(_) => SudoWrap::Password,
         };
-        let line = script.command_line(sudo_wrap)?;
+        // ── s7e: one stdin API (ADR-0034) ──
+        let wire = stdin::prepare(&script, &opts.sudo, opts.stdin.as_ref())?;
+        let line = wire.script.command_line(sudo_wrap)?;
+        // ── end s7e ──
         let target = self.target(sessions, session_id).await?;
         if Self::needs_confirmation(def, target.environment) && !opts.confirmed {
             let preview = ActionPreview {
@@ -327,46 +300,9 @@ impl RemoteEngine {
                 () = ticket.cancelled() => return Err(cancelled()),
             };
             ticket.running();
-            let mut stdin: Option<Vec<u8>> = match &opts.sudo {
-                Sudo::Password(p) => {
-                    let mut b = Vec::with_capacity(p.expose().len() + 1);
-                    b.extend_from_slice(p.expose().as_bytes());
-                    b.push(b'\n');
-                    Some(b)
-                }
-                _ => None,
-            };
-            // ── st4a: net/http ──
-            if let Some(input) = &opts.input {
-                stdin
-                    .get_or_insert_with(Vec::new)
-                    .extend_from_slice(input.expose().as_bytes());
-            }
-            // ── end st4a ──
-            // ── st4b: secret input on stdin ──
-            if !input.is_empty() {
-                // Sized once: a reallocation would leave a copy behind.
-                let extra: usize = input.iter().map(|s| s.expose().len() + 1).sum();
-                let mut b = Vec::with_capacity(stdin.as_ref().map_or(0, Vec::len) + extra);
-                if let Some(mut old) = stdin.take() {
-                    b.extend_from_slice(&old);
-                    old.fill(0);
-                }
-                for s in input {
-                    b.extend_from_slice(s.expose().as_bytes());
-                    b.push(b'\n');
-                }
-                stdin = Some(b);
-            }
-            // ── end st4b ──
-            // ── st5: stdin payload ──
-            if let Some(input) = &opts.marked_input {
-                let b = stdin.get_or_insert_with(Vec::new);
-                b.extend_from_slice(INPUT_MARKER.as_bytes());
-                b.push(b'\n');
-                b.extend_from_slice(input.expose().as_bytes());
-            }
-            // ── end st5 ──
+            // ── s7e: the buffer is a SecretString: wiped when the call ends ──
+            let stdin = wire.stdin;
+            // ── end s7e ──
             let deadline = def.timeout;
             let exec = tokio::time::timeout(deadline, sessions.exec(session_id, &line))
                 .await
@@ -381,11 +317,15 @@ impl RemoteEngine {
                 };
                 let _ = stop_tx.send(timed_out);
             };
-            let out = exec.run(stdin.as_deref(), def.output_limit, stop).await;
+            let out = exec
+                .run(
+                    stdin.as_ref().map(|b| b.expose().as_bytes()),
+                    def.output_limit,
+                    stop,
+                )
+                .await;
             // The password copy does not outlive the call.
-            if let Some(b) = stdin.as_mut() {
-                b.fill(0);
-            }
+            drop(stdin);
             let out = out.map_err(|e| CoreError::domain(e.code(), e.to_string()))?;
             if out.cancelled {
                 return Err(match stop_rx.await {

@@ -67,8 +67,7 @@ export const netRu = {
   'net.ports.all': 'Все соединения',
   'net.ports.filter': 'Порт, адрес, процесс, PID…',
   'net.ports.sudo': 'Через sudo',
-  'net.ports.sudoHint':
-    'Процессы других пользователей видны только root: прочитать через sudo без пароля',
+  'net.ports.sudoHint': 'Процессы других пользователей видны только root: прочитать их через sudo',
   'net.ports.count': 'Показано {n} из {total} ({tool})',
   'net.ports.truncated': 'список обрезан',
   'net.ports.hidden': 'процессы других пользователей скрыты — нужен root',
@@ -358,8 +357,7 @@ export const netEn: Record<NetMessageKey, string> = {
   'net.ports.all': 'All connections',
   'net.ports.filter': 'Port, address, process, PID…',
   'net.ports.sudo': 'Through sudo',
-  'net.ports.sudoHint':
-    "Other users' processes are visible to root only: read through passwordless sudo",
+  'net.ports.sudoHint': "Other users' processes are visible to root only: read them through sudo",
   'net.ports.count': 'Showing {n} of {total} ({tool})',
   'net.ports.truncated': 'list cut',
   'net.ports.hidden': "other users' processes are hidden — root is needed",

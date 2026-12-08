@@ -5,7 +5,7 @@ import type {
   DockerCleanupPlan,
   DockerDfRow,
   DockerPruneTarget,
-  SudoInput,
+  SudoChoice,
 } from '@jafari-terminal/shared-types';
 
 import { Button } from '../../../components/Button';
@@ -26,7 +26,7 @@ function dfRow(plan: DockerCleanupPlan, kind: string): DockerDfRow | undefined {
  * listed, and how much Docker itself says can be reclaimed — then one
  * prune per group, each confirmed with the exact command (ТЗ §26).
  */
-export function CleanupTab({ sessionId, sudo }: { sessionId: string; sudo: SudoInput }) {
+export function CleanupTab({ sessionId, sudo }: { sessionId: string; sudo: SudoChoice }) {
   const [plan, setPlan] = useState<DockerCleanupPlan | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);

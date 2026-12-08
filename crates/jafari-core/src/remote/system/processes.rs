@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{ActionOutcome, SudoParam, act, clip, read};
+use super::{ActionOutcome, SudoChoice, act, clip, read};
 use crate::remote::metrics::{parse_mem, ps_table, section, sections};
 use crate::remote::ops::now_ms;
 use crate::remote::registry::{CommandDef, Danger};
@@ -642,7 +642,14 @@ pub fn parse_detail(pid: u32, output: &str, stderr: &str) -> ProcessDetail {
 impl Core {
     /// Every process with its counters (ТЗ §9).
     pub async fn processes_list(&self, session_id: &str) -> CoreResult<ProcessTable> {
-        let out = read(self, session_id, &PROC_LIST, list_script(), SudoParam::None).await?;
+        let out = read(
+            self,
+            session_id,
+            &PROC_LIST,
+            list_script(),
+            SudoChoice::None,
+        )
+        .await?;
         Ok(parse_list(&out.stdout, now_ms()))
     }
 
@@ -652,7 +659,7 @@ impl Core {
         &self,
         session_id: &str,
         pid: u32,
-        sudo: SudoParam,
+        sudo: SudoChoice,
     ) -> CoreResult<ProcessDetail> {
         let out = read(self, session_id, &PROC_DETAIL, detail_script(pid)?, sudo).await?;
         Ok(parse_detail(pid, &out.stdout, &out.stderr))
@@ -663,7 +670,7 @@ impl Core {
         session_id: &str,
         pids: &[u32],
         signal: Signal,
-        sudo: SudoParam,
+        sudo: SudoChoice,
         confirmed: bool,
     ) -> CoreResult<ActionOutcome> {
         let script = signal_script(signal, pids)?;
@@ -675,7 +682,7 @@ impl Core {
         session_id: &str,
         pid: u32,
         nice: i32,
-        sudo: SudoParam,
+        sudo: SudoChoice,
         confirmed: bool,
     ) -> CoreResult<ActionOutcome> {
         let script = renice_script(pid, nice)?;

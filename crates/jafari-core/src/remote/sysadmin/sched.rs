@@ -316,7 +316,6 @@ pub fn crontab_write_script(owner: Option<&str>, summary: &str) -> CoreResult<Sc
     Ok(Script::new()
         .cmd(Cmd::new(":").arg(summary)?)
         .raw(";")
-        .raw(super::SKIP_TO_INPUT)
         .cmd(c.flag("-")))
 }
 

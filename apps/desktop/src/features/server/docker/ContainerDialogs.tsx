@@ -4,7 +4,7 @@ import type {
   DockerContainer,
   DockerEnvVar,
   DockerFsEntry,
-  SudoInput,
+  SudoChoice,
 } from '@jafari-terminal/shared-types';
 
 import { IconButton } from '../../../components/Button';
@@ -30,7 +30,7 @@ export function EnvDialog({
   onClose,
 }: {
   sessionId: string;
-  sudo: SudoInput;
+  sudo: SudoChoice;
   c: DockerContainer;
   onClose: () => void;
 }) {
@@ -163,7 +163,7 @@ export function FilesDialog({
   onClose,
 }: {
   sessionId: string;
-  sudo: SudoInput;
+  sudo: SudoChoice;
   source: FsSource;
   onClose: () => void;
 }) {
@@ -307,7 +307,7 @@ function FileViewer({
   onClose,
 }: {
   sessionId: string;
-  sudo: SudoInput;
+  sudo: SudoChoice;
   container: string;
   path: string;
   onClose: () => void;

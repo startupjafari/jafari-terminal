@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Archive, FileSearch, FolderOpen, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import type { DockerVolume, SudoInput } from '@jafari-terminal/shared-types';
+import type { DockerVolume, SudoChoice } from '@jafari-terminal/shared-types';
 
 import type { CtxItem } from '../../../app/contextMenu';
 import { Button, IconButton } from '../../../components/Button';
@@ -35,7 +35,7 @@ export function VolumesTab({
   list,
 }: {
   sessionId: string;
-  sudo: SudoInput;
+  sudo: SudoChoice;
   list: Loaded<DockerVolume[]>;
 }) {
   const [filter, setFilter] = useState('');

@@ -20,7 +20,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{ActionOutcome, SudoParam, act, clip, parse_human_size, read};
+use super::{ActionOutcome, SudoChoice, act, clip, parse_human_size, read};
 use crate::remote::metrics::{DiskIo, is_whole_disk, parse_diskstats, section, sections};
 use crate::remote::ops::now_ms;
 use crate::remote::registry::{CommandDef, Danger};
@@ -851,7 +851,7 @@ impl Core {
             session_id,
             &STORAGE_OVERVIEW,
             overview_script(),
-            SudoParam::None,
+            SudoChoice::None,
         )
         .await?;
         Ok(parse_overview(&out.stdout, now_ms()))
@@ -862,7 +862,7 @@ impl Core {
         &self,
         session_id: &str,
         path: &str,
-        sudo: SudoParam,
+        sudo: SudoChoice,
     ) -> CoreResult<DirUsage> {
         let out = read(self, session_id, &STORAGE_USAGE, usage_script(path)?, sudo).await?;
         // No `du` line at all: the folder is missing or unreadable.
@@ -883,7 +883,7 @@ impl Core {
         kind: ScanKind,
         path: Option<String>,
         min_mb: Option<u32>,
-        sudo: SudoParam,
+        sudo: SudoChoice,
     ) -> CoreResult<ScanResult> {
         let script = scan_script(kind, path.as_deref(), min_mb)?;
         let roots = match kind {
@@ -900,7 +900,7 @@ impl Core {
     pub async fn storage_docker(
         &self,
         session_id: &str,
-        sudo: SudoParam,
+        sudo: SudoChoice,
     ) -> CoreResult<Vec<DockerUsage>> {
         let out = read(self, session_id, &STORAGE_DOCKER, docker_script(), sudo).await?;
         parse_docker(&out.stdout)
@@ -910,7 +910,7 @@ impl Core {
         &self,
         session_id: &str,
         paths: &[String],
-        sudo: SudoParam,
+        sudo: SudoChoice,
         confirmed: bool,
     ) -> CoreResult<ActionOutcome> {
         act(

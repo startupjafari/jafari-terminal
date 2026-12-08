@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { FileSearch, Link2, Plus, RefreshCw, Trash2, Unlink } from 'lucide-react';
-import type { DockerContainer, DockerNetwork, SudoInput } from '@jafari-terminal/shared-types';
+import type { DockerContainer, DockerNetwork, SudoChoice } from '@jafari-terminal/shared-types';
 
 import type { CtxItem } from '../../../app/contextMenu';
 import { Button, IconButton } from '../../../components/Button';
@@ -36,7 +36,7 @@ export function NetworksTab({
   containers,
 }: {
   sessionId: string;
-  sudo: SudoInput;
+  sudo: SudoChoice;
   list: Loaded<DockerNetwork[]>;
   containers: readonly DockerContainer[];
 }) {

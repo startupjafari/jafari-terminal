@@ -146,7 +146,7 @@ async fn ports_show_sshd_listening() {
         return;
     };
     let p = core
-        .net_ports(&sid, PortScope::Listening, false)
+        .net_ports(&sid, PortScope::Listening, Default::default())
         .await
         .unwrap();
     assert_ne!(p.tool, "none", "busybox netstat at least");
@@ -158,7 +158,10 @@ async fn ports_show_sshd_listening() {
         p.sockets
     );
     // Our own SSH connection shows among all sockets.
-    let all = core.net_ports(&sid, PortScope::All, false).await.unwrap();
+    let all = core
+        .net_ports(&sid, PortScope::All, Default::default())
+        .await
+        .unwrap();
     assert!(all.sockets.iter().any(|s| s.state == "ESTAB"), "{all:?}");
 }
 

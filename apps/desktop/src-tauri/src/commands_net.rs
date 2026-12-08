@@ -28,15 +28,18 @@ pub async fn net_traffic(core: CoreState<'_>, session_id: String) -> CmdResult<N
     core.net_traffic(&session_id).await.map_err(err)
 }
 
-/// Ports and connections with their processes; `sudo` = passwordless sudo.
+/// Ports and connections with their processes; `sudo`: the shared sudo
+/// choice (ADR-0034), to see every process's sockets.
 #[tauri::command]
 pub async fn net_ports(
     core: CoreState<'_>,
     session_id: String,
     scope: PortScope,
-    sudo: bool,
+    sudo: Option<jafari_core::remote::sudo_choice::SudoChoice>,
 ) -> CmdResult<NetPorts> {
-    core.net_ports(&session_id, scope, sudo).await.map_err(err)
+    core.net_ports(&session_id, scope, sudo.unwrap_or_default())
+        .await
+        .map_err(err)
 }
 
 /// One diagnostic from this computer or from the server.

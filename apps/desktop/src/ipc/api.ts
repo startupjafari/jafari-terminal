@@ -54,14 +54,31 @@ export interface Credentials {
   savePassword?: boolean;
 }
 
-import { toIpcError } from './errors';
+import { toIpcError, type IpcError } from './errors';
+
+// ── s7e: failed-command listeners (ADR-0034: a refused sudo password is not resent) ──
+type IpcErrorListener = (
+  cmd: CommandName,
+  args: Record<string, unknown> | undefined,
+  error: IpcError,
+) => void;
+const errorListeners = new Set<IpcErrorListener>();
+
+/** Hears every failed command; returns the unsubscribe. */
+export function onIpcError(listener: IpcErrorListener): () => void {
+  errorListeners.add(listener);
+  return () => errorListeners.delete(listener);
+}
+// ── end s7e ──
 
 /** The only place that calls `invoke`: command names are checked against the Rust list. */
 export async function call<T>(cmd: CommandName, args?: Record<string, unknown>): Promise<T> {
   try {
     return await invoke<T>(cmd, args);
   } catch (e) {
-    throw toIpcError(e);
+    const err = toIpcError(e);
+    for (const l of errorListeners) l(cmd, args, err);
+    throw err;
   }
 }
 

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use jafari_core::bench::FrameSink;
 use jafari_core::remote::logs::{LogQuery, LogSources};
-use jafari_core::remote::stream::SudoInput;
+use jafari_core::remote::sudo_choice::SudoChoice;
 use jafari_core::{Core, CoreError, ErrorPayload};
 use tauri::State;
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -38,7 +38,7 @@ pub async fn logs_sources(core: CoreState<'_>, session_id: String) -> CmdResult<
 pub async fn logs_journal_units(
     core: CoreState<'_>,
     session_id: String,
-    sudo: Option<SudoInput>,
+    sudo: Option<SudoChoice>,
 ) -> CmdResult<Vec<String>> {
     core.log_journal_units(&session_id, sudo).await.map_err(err)
 }

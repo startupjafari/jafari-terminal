@@ -229,14 +229,15 @@ impl Core {
         Ok(overview::parse_traffic(&out.stdout, super::ops::now_ms()))
     }
 
-    /// Ports and connections with their processes. `sudo`: through
-    /// passwordless sudo, to see every process's sockets.
+    /// Ports and connections with their processes. `sudo` (the shared
+    /// choice, ADR-0034): as root, to see every process's sockets.
     pub async fn net_ports(
         &self,
         session_id: &str,
         scope: ports::PortScope,
-        sudo: bool,
+        sudo: super::sudo_choice::SudoChoice,
     ) -> CoreResult<ports::NetPorts> {
+        let as_root = sudo.is_sudo();
         let out = self
             .remote()
             .run(
@@ -244,20 +245,13 @@ impl Core {
                 session_id,
                 &NET_PORTS,
                 ports::script(scope),
-                super::RunOptions {
-                    sudo: if sudo {
-                        super::Sudo::NonInteractive
-                    } else {
-                        super::Sudo::No
-                    },
-                    ..Default::default()
-                },
+                sudo.options(false)?,
             )
             .await?;
         Ok(ports::parse(
             &out.stdout,
             out.truncated,
-            sudo,
+            as_root,
             super::ops::now_ms(),
         ))
     }

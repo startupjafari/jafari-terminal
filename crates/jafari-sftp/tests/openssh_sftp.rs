@@ -327,8 +327,21 @@ async fn cancel_leaves_no_partial_files_and_retry_completes() {
     let dir = scratch(&fx, "cancel").await;
     let local = tempfile::tempdir().unwrap();
     let f = local.path().join("huge.bin");
-    std::fs::write(&f, data(64 << 20, 3)).unwrap();
-    let q = queue();
+    std::fs::write(&f, data(2 << 20, 3)).unwrap();
+    // Cancelled from the transfer's own first progress report: it cannot
+    // finish before the cancel, however fast the link (ADR-0034).
+    let q = Arc::new_cyclic(|weak: &std::sync::Weak<TransferQueue>| {
+        let weak = weak.clone();
+        TransferQueue::new(1, move |info: &TransferInfo| {
+            if info.attempts == 1
+                && info.state == TransferState::Running
+                && info.transferred > 0
+                && let Some(q) = weak.upgrade()
+            {
+                q.cancel(&info.id);
+            }
+        })
+    });
     let t = q
         .upload(
             "b1",
@@ -340,14 +353,6 @@ async fn cancel_leaves_no_partial_files_and_retry_completes() {
         .await
         .unwrap()
         .remove(0);
-    tokio::time::timeout(Duration::from_secs(20), async {
-        while q.get(&t.id).unwrap().transferred < (1 << 20) {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap();
-    assert!(q.cancel(&t.id));
     assert_eq!(
         wait(&q, &t.id, Duration::from_secs(10)).await.state,
         TransferState::Cancelled
@@ -363,7 +368,7 @@ async fn cancel_leaves_no_partial_files_and_retry_completes() {
     );
     assert_eq!(
         fx.fs.stat(&format!("{dir}/huge.bin")).await.unwrap().size,
-        64 << 20
+        2 << 20
     );
     fx.fs.remove(&dir).await.unwrap();
 }
@@ -457,7 +462,32 @@ async fn connection_drop_then_retry_on_new_session() {
     let local = tempfile::tempdir().unwrap();
     let f = local.path().join("payload.bin");
     std::fs::write(&f, data(96 << 20, 11)).unwrap();
-    let q = queue();
+    // The server is restarted from inside the transfer's progress report,
+    // once 2 MiB are out: the report runs on the transfer's own task, so it
+    // cannot finish while the server goes down — before this the restart
+    // raced a fast loopback upload and the test failed with «Done» (ADR-0034).
+    let restarted = Arc::new(std::sync::Mutex::new(None::<bool>));
+    let q = {
+        let restarted = restarted.clone();
+        let container = fx.container.clone();
+        TransferQueue::new(3, move |info: &TransferInfo| {
+            if info.attempts != 1
+                || info.state != TransferState::Running
+                || info.transferred < (2 << 20)
+            {
+                return;
+            }
+            let mut r = restarted.lock().unwrap();
+            if r.is_none() {
+                *r = Some(
+                    std::process::Command::new("docker")
+                        .args(["restart", "-t", "0", &container])
+                        .status()
+                        .is_ok_and(|s| s.success()),
+                );
+            }
+        })
+    };
     let t = q
         .upload(
             "b1",
@@ -469,21 +499,12 @@ async fn connection_drop_then_retry_on_new_session() {
         .await
         .unwrap()
         .remove(0);
-    tokio::time::timeout(Duration::from_secs(20), async {
-        while q.get(&t.id).unwrap().transferred < (2 << 20) {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap();
-    assert!(
-        std::process::Command::new("docker")
-            .args(["restart", "-t", "0", &fx.container])
-            .status()
-            .unwrap()
-            .success()
-    );
     let failed = wait(&q, &t.id, Duration::from_secs(45)).await;
+    assert_eq!(
+        *restarted.lock().unwrap(),
+        Some(true),
+        "docker restart ran: {failed:?}"
+    );
     assert_eq!(failed.state, TransferState::Failed, "{failed:?}");
     assert_eq!(
         failed.error_code.as_deref(),

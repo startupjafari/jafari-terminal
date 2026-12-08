@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { create } from 'zustand';
 import { KeyRound } from 'lucide-react';
 import type {
   ServerCapabilities,
+  SudoChoice,
   SystemActionOutcome,
-  SystemSudo,
 } from '@jafari-terminal/shared-types';
 
 import { Dialog, DialogActions } from '../../../components/Dialog';
 import { Field, TextInput } from '../../../components/Field';
 import { describeError, toIpcError } from '../../../ipc/errors';
 import { t, type MessageKey } from '../../../shared/i18n';
-import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
 import { toast } from '../../../stores/toasts';
 import { useCapabilities } from '../capabilities';
 import { runConfirmed } from '../ConfirmOperation';
@@ -20,8 +18,9 @@ import { useSessions } from '../../../stores/sessions';
 // ── s7d ──
 import { useServerPoll } from '../perf/useServerPoll';
 // ── end s7d ──
+import { SudoControl, toChoice, useSudo, useSudoStore } from '../sudo';
 
-const NO_SUDO: SystemSudo = { mode: 'none' };
+const NO_SUDO: SudoChoice = { mode: 'none' };
 
 /** Error codes of the system tools (ADR-0024) in the UI language. */
 const CODES: Record<string, MessageKey> = {
@@ -44,15 +43,6 @@ export function describeSystemError(e: unknown): string {
   return key ? `${t(key)} (${err.message})` : describeError(e);
 }
 
-/** «Use sudo» per connection: in memory only (ТЗ §26: sudo only when asked). */
-export const useSudoPref = create<{
-  bySession: Record<string, boolean>;
-  set: (sessionId: string, on: boolean) => void;
-}>((set) => ({
-  bySession: {},
-  set: (sessionId, on) => set((s) => ({ bySession: { ...s.bySession, [sessionId]: on } })),
-}));
-
 /** The server's capabilities when known (the section opens only after detection). */
 export function useCaps(sessionId: string): ServerCapabilities | undefined {
   return useCapabilities((s) => {
@@ -65,31 +55,17 @@ export function useConnected(sessionId: string): boolean {
   return useSessions((s) => s.sessions[sessionId]?.state === 'connected');
 }
 
-/** The switch in a section's toolbar; hidden for root, disabled without sudo. */
+/**
+ * The sudo control in a section's toolbar: the connection's one choice
+ * (ADR-0034), shared with every other section.
+ */
 export function SudoSwitch({
   sessionId,
-  caps,
 }: {
   sessionId: string;
-  caps: ServerCapabilities | undefined;
+  caps?: ServerCapabilities | undefined;
 }) {
-  const on = useSudoPref((s) => s.bySession[sessionId] ?? false);
-  if (!caps || caps.sudo === 'root') return null;
-  const unavailable = caps.sudo === 'unavailable';
-  return (
-    <label
-      className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground"
-      title={unavailable ? t('sys.sudoUnavailable') : t('sys.sudoHint')}
-    >
-      <ToggleSwitch
-        checked={on && !unavailable}
-        disabled={unavailable}
-        onChange={(v) => useSudoPref.getState().set(sessionId, v)}
-        label={t('sys.sudo')}
-      />
-      {t('sys.sudo')}
-    </label>
-  );
+  return <SudoControl sudo={useSudo(sessionId)} />;
 }
 
 interface Prompt {
@@ -97,19 +73,19 @@ interface Prompt {
   password: boolean;
   /** Shown after the server refused for lack of rights. */
   retry: boolean;
-  resolve: (sudo: SystemSudo | null) => void;
+  resolve: (sudo: SudoChoice | null) => void;
 }
 
 export interface SystemRunner {
   /** The sudo to use now (asks for the password when needed); null — declined. */
-  sudo: (force?: boolean) => Promise<SystemSudo | null>;
+  sudo: (force?: boolean) => Promise<SudoChoice | null>;
   /**
    * Runs an action the ТЗ §26 way: sudo as chosen, the engine's
    * confirmation, a retry with sudo when the server refused for rights,
    * then a toast. True when it succeeded.
    */
   act: (
-    run: (sudo: SystemSudo, confirmed: boolean) => Promise<SystemActionOutcome>,
+    run: (sudo: SudoChoice, confirmed: boolean) => Promise<SystemActionOutcome>,
     success: string,
   ) => Promise<boolean>;
   /** Render it once in the section: the sudo password dialog. */
@@ -132,27 +108,34 @@ export function useSystemRunner(sessionId: string): SystemRunner {
 
   const ask = useCallback(
     (password: boolean, retry: boolean) =>
-      new Promise<SystemSudo | null>((resolve) => setPrompt({ password, retry, resolve })),
+      new Promise<SudoChoice | null>((resolve) => setPrompt({ password, retry, resolve })),
     [],
   );
 
+  // The connection's choice first; a password picked but not typed yet, an
+  // explicit request (`force`) or a refusal for rights asks for it in the
+  // dialog — and the answer becomes the connection's choice (ADR-0034).
   const sudoOf = useCallback(
-    async (want: boolean, retry: boolean): Promise<SystemSudo | null> => {
+    async (force: boolean, retry: boolean): Promise<SudoChoice | null> => {
       const c = capsRef.current;
-      if (!want || !c || c.sudo === 'root' || c.sudo === 'unavailable') return NO_SUDO;
-      if (c.sudo === 'passwordless') {
-        return retry ? ask(false, true) : { mode: 'nonInteractive' };
-      }
-      return ask(true, retry);
+      if (!c || c.sudo === 'root' || c.sudo === 'unavailable') return NO_SUDO;
+      const entry = useSudoStore.getState().bySession[sessionId];
+      const current = toChoice(c.sudo, entry);
+      if (current.mode !== 'none') return current;
+      if (!force && !retry && entry?.mode !== 'password') return NO_SUDO;
+      const answer =
+        c.sudo === 'passwordless'
+          ? retry
+            ? await ask(false, true)
+            : ({ mode: 'nonInteractive' } as const)
+          : await ask(true, retry);
+      if (answer) useSudoStore.getState().set(sessionId, answer);
+      return answer;
     },
-    [ask],
+    [ask, sessionId],
   );
 
-  const sudo = useCallback(
-    (force = false) =>
-      sudoOf(force || (useSudoPref.getState().bySession[sessionId] ?? false), false),
-    [sessionId, sudoOf],
-  );
+  const sudo = useCallback((force = false) => sudoOf(force, false), [sudoOf]);
 
   const act = useCallback<SystemRunner['act']>(
     async (run, success) => {
@@ -190,7 +173,7 @@ export function useSystemRunner(sessionId: string): SystemRunner {
     [sudo, sudoOf],
   );
 
-  const answer = (v: SystemSudo | null) => {
+  const answer = (v: SudoChoice | null) => {
     prompt?.resolve(v);
     setPrompt(null);
   };
@@ -214,7 +197,7 @@ function SudoDialog({
   password: boolean;
   retry: boolean;
   user: string;
-  onAnswer: (sudo: SystemSudo | null) => void;
+  onAnswer: (sudo: SudoChoice | null) => void;
 }) {
   const [value, setValue] = useState('');
   const submit = () => {

@@ -7,7 +7,7 @@ import { useSessions } from '../../../stores/sessions';
 // ── s7a: links ──
 import { openServerSection } from '../navigate';
 // ── end s7a ──
-import { sudoOf, useSudo } from '../sudo';
+import { getSudoChoice } from '../sudo';
 import { openStream, type StreamHandle } from './api';
 import { LogBuffer } from './buffer';
 
@@ -151,7 +151,7 @@ export const useLogs = create<LogsState>((set, get) => {
         follow: q.follow,
         since: q.since,
         until: q.until,
-        sudo: sudoOf(useSudo.getState(), tab.sessionId),
+        sudo: getSudoChoice(tab.sessionId),
       },
       (e) => onEvent(tabId, i, gen, e),
     ).then(

@@ -22,7 +22,7 @@ import { forgetTabIntents, openServerSection, pendingIntent } from '../navigate'
 import type { SectionViewProps } from '../sections';
 import { useK8sView } from '../k8s/store';
 import { useNetUi } from '../net/store';
-import { useSudo } from '../sudo';
+import { useSudoStore } from '../sudo';
 
 // Intent consumption of every other section (ТЗ §32, ADR-0030): what a link
 // (or Smart Command Visualization, §23) asks for is applied once, then gone.
@@ -125,7 +125,7 @@ beforeEach(() => {
       },
     },
   });
-  useSudo.setState({ bySession: {} });
+  useSudoStore.setState({ bySession: {} });
   useFiles.setState({ views: {}, transfers: {}, transfersOpen: false, policy: 'ask' });
   useServerEditor.setState({ bySession: {} });
   useEditorJump.setState({ byKey: {} });

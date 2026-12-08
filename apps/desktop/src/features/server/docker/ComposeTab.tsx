@@ -19,7 +19,7 @@ import type {
   DockerComposeProject,
   DockerComposeService,
   DockerComposeTarget,
-  SudoInput,
+  SudoChoice,
 } from '@jafari-terminal/shared-types';
 
 import { Button, IconButton } from '../../../components/Button';
@@ -56,7 +56,7 @@ export function ComposeTab({
 }: {
   sessionId: string;
   tabId: string;
-  sudo: SudoInput;
+  sudo: SudoChoice;
   list: Loaded<DockerComposeProject[]>;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
@@ -138,7 +138,7 @@ function ProjectView({
 }: {
   sessionId: string;
   tabId: string;
-  sudo: SudoInput;
+  sudo: SudoChoice;
   project: DockerComposeProject;
   onChanged: () => void;
 }) {

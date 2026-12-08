@@ -13,6 +13,7 @@ import type {
   PortScope,
   SaveRequestInput,
   SavedRequest,
+  SudoChoice,
 } from '@jafari-terminal/shared-types';
 
 import { call } from '../../../ipc/api';
@@ -25,7 +26,7 @@ import { call } from '../../../ipc/api';
 export const netApi = {
   overview: (sessionId: string) => call<NetOverview>('net_overview', { sessionId }),
   traffic: (sessionId: string) => call<NetTraffic>('net_traffic', { sessionId }),
-  ports: (sessionId: string, scope: PortScope, sudo: boolean) =>
+  ports: (sessionId: string, scope: PortScope, sudo: SudoChoice) =>
     call<NetPorts>('net_ports', { sessionId, scope, sudo }),
   diagnose: (source: NetSource, sessionId: string | null, request: DiagRequest) =>
     call<DiagResult>('net_diagnose', { source, sessionId, request }),

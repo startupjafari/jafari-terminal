@@ -1,5 +1,5 @@
 import { Channel } from '@tauri-apps/api/core';
-import type { LogQuery, LogSources, StreamEvent, SudoInput } from '@jafari-terminal/shared-types';
+import type { LogQuery, LogSources, StreamEvent, SudoChoice } from '@jafari-terminal/shared-types';
 
 import { api, call } from '../../../ipc/api';
 
@@ -8,7 +8,7 @@ export const logsApi = {
   /** The journal (and how much of it the login user may read) and files under /var/log. */
   sources: (sessionId: string) => call<LogSources>('logs_sources', { sessionId }),
   /** Units that wrote to the journal. */
-  journalUnits: (sessionId: string, sudo: SudoInput) =>
+  journalUnits: (sessionId: string, sudo: SudoChoice) =>
     call<string[]>('logs_journal_units', { sessionId, sudo }),
   stop: (streamId: string) => call<boolean>('logs_stream_stop', { streamId }),
   /** Writes `text` to a file the user chose in the save dialog. */

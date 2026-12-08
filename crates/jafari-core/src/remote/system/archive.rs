@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{ActionOutcome, SudoParam, act, clip, read};
+use super::{ActionOutcome, SudoChoice, act, clip, read};
 use crate::remote::registry::{CommandDef, Danger};
 use crate::remote::shell::{Cmd, Script, check_abs_path};
 use crate::{Core, CoreError, CoreResult};
@@ -445,7 +445,7 @@ impl Core {
         &self,
         session_id: &str,
         path: &str,
-        sudo: SudoParam,
+        sudo: SudoChoice,
     ) -> CoreResult<ArchiveListing> {
         let (kind, script) = list_script(path)?;
         let out = read(self, session_id, &ARCHIVE_LIST, script, sudo).await?;
@@ -466,7 +466,7 @@ impl Core {
         names: &[String],
         dest: &str,
         format: ArchiveFormat,
-        sudo: SudoParam,
+        sudo: SudoChoice,
         confirmed: bool,
     ) -> CoreResult<ActionOutcome> {
         let script = create_script(dir, names, dest, format)?;
@@ -480,7 +480,7 @@ impl Core {
         path: &str,
         dest: &str,
         overwrite: bool,
-        sudo: SudoParam,
+        sudo: SudoChoice,
         confirmed: bool,
     ) -> CoreResult<ActionOutcome> {
         let script = extract_script(path, dest, overwrite)?;

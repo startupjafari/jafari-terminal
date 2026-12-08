@@ -376,22 +376,56 @@ async fn system_addresses(name: &str, rtype: DnsType) -> Result<DnsResult, NetFa
 
 // ---- TCP ----------------------------------------------------------------------------
 
+// ── s7e: Windows port states (ADR-0034) ──
+/// Windows does not report a refused connection at once: it retries the SYN
+/// after the RST (two more times, about 0.5 s apart, even on loopback), so a
+/// closed port answers only after about 2 s. Waiting for less would call it
+/// «timeout». There the wait is at least this long; a port that is really
+/// filtered still ends as `Timeout`, a refusal as `Closed`.
+const WINDOWS_REFUSAL_WINDOW: Duration = Duration::from_millis(2500);
+
+/// How long one connect may take on this OS for a requested `timeout`.
+fn connect_deadline(timeout: Duration, windows: bool) -> Duration {
+    if windows {
+        timeout.max(WINDOWS_REFUSAL_WINDOW)
+    } else {
+        timeout
+    }
+}
+
+/// A refusal, also by its Windows codes (`WSAECONNREFUSED`, and
+/// `ERROR_CONNECTION_REFUSED` from an overlapped connect), whatever `kind()`
+/// the standard library maps them to.
+fn is_refused(e: &std::io::Error, windows: bool) -> bool {
+    e.kind() == std::io::ErrorKind::ConnectionRefused
+        || (windows && matches!(e.raw_os_error(), Some(10061 | 1225)))
+}
+
+/// The state of one connect: `None` — no answer before the deadline.
+fn classify<T>(r: Option<std::io::Result<T>>, windows: bool) -> (PortState, Option<String>) {
+    match r {
+        Some(Ok(_)) => (PortState::Open, None),
+        Some(Err(e)) if is_refused(&e, windows) => (PortState::Closed, Some(e.to_string())),
+        Some(Err(e))
+            if e.kind() == std::io::ErrorKind::TimedOut
+                || (windows && e.raw_os_error() == Some(10060)) =>
+        {
+            (PortState::Timeout, Some(e.to_string()))
+        }
+        Some(Err(e)) => (PortState::Error, Some(e.to_string())),
+        None => (PortState::Timeout, None),
+    }
+}
+
 /// One connect: open, refused, timed out, or another error.
 async fn probe(addr: SocketAddr, timeout: Duration) -> PortProbe {
     let started = Instant::now();
-    let r = tokio::time::timeout(timeout, TcpStream::connect(addr)).await;
+    let windows = cfg!(windows);
+    let r = tokio::time::timeout(connect_deadline(timeout, windows), TcpStream::connect(addr))
+        .await
+        .ok();
     let time_ms = Some(ms(started.elapsed()));
-    let (state, detail) = match r {
-        Ok(Ok(_)) => (PortState::Open, None),
-        Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
-            (PortState::Closed, Some(e.to_string()))
-        }
-        Ok(Err(e)) if e.kind() == std::io::ErrorKind::TimedOut => {
-            (PortState::Timeout, Some(e.to_string()))
-        }
-        Ok(Err(e)) => (PortState::Error, Some(e.to_string())),
-        Err(_) => (PortState::Timeout, None),
-    };
+    let (state, detail) = classify(r, windows);
     PortProbe {
         port: addr.port(),
         state,
@@ -399,6 +433,7 @@ async fn probe(addr: SocketAddr, timeout: Duration) -> PortProbe {
         detail,
     }
 }
+// ── end s7e ──
 
 pub(crate) async fn scan(
     host: &str,
@@ -572,9 +607,9 @@ mod tests {
         let req = DiagRequest::Ports {
             host: "127.0.0.1".into(),
             ports: format!("{open},{closed}"),
-            // Windows retries a refused loopback SYN for about 2 s before it
-            // reports the refusal; Linux and macOS answer at once.
-            timeout_ms: 5000,
+            // Short on purpose: Windows retries a refused SYN for about 2 s;
+            // the probe's own refusal window (ADR-0034) still says `Closed`.
+            timeout_ms: 300,
         }
         .validated()
         .unwrap();
@@ -585,6 +620,47 @@ mod tests {
         assert_eq!(st(open), PortState::Open);
         assert_eq!(st(closed), PortState::Closed);
         assert!(r.raw.contains(&open.to_string()));
+    }
+
+    #[test]
+    fn windows_waits_out_its_syn_retries() {
+        let short = Duration::from_millis(300);
+        assert_eq!(connect_deadline(short, false), short);
+        assert_eq!(connect_deadline(short, true), WINDOWS_REFUSAL_WINDOW);
+        let long = Duration::from_secs(8);
+        assert_eq!(connect_deadline(long, true), long);
+    }
+
+    #[test]
+    fn port_states_by_error() {
+        use std::io::{Error, ErrorKind};
+        let st = |r: Option<std::io::Result<()>>, w| classify(r, w).0;
+        assert_eq!(st(Some(Ok(())), false), PortState::Open);
+        assert_eq!(st(None, true), PortState::Timeout);
+        assert_eq!(
+            st(Some(Err(Error::from(ErrorKind::ConnectionRefused))), false),
+            PortState::Closed
+        );
+        assert_eq!(
+            st(Some(Err(Error::from(ErrorKind::TimedOut))), false),
+            PortState::Timeout
+        );
+        // Windows codes, by number (WSAECONNREFUSED, ERROR_CONNECTION_REFUSED,
+        // WSAETIMEDOUT): only read as such on Windows.
+        for code in [10061, 1225] {
+            assert_eq!(
+                st(Some(Err(Error::from_raw_os_error(code))), true),
+                PortState::Closed
+            );
+        }
+        assert_eq!(
+            st(Some(Err(Error::from_raw_os_error(10060))), true),
+            PortState::Timeout
+        );
+        assert_eq!(
+            st(Some(Err(Error::other("unreachable"))), true),
+            PortState::Error
+        );
     }
 
     #[tokio::test]

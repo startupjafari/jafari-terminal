@@ -17,7 +17,7 @@ import type {
   DockerContainer,
   DockerContainerAction,
   DockerStats,
-  SudoInput,
+  SudoChoice,
 } from '@jafari-terminal/shared-types';
 
 import type { CtxItem } from '../../../app/contextMenu';
@@ -62,7 +62,7 @@ type Dialog =
 
 // ── s7d: on the shared scheduler, interval from Settings → Мониторинг ──
 /** `docker stats` while the list is open; paused when it is off or nothing runs. */
-function useStats(sessionId: string, sudo: SudoInput, on: boolean) {
+function useStats(sessionId: string, sudo: SudoChoice, on: boolean) {
   const load = useCallback(() => dockerApi.stats(sessionId, sudo), [sessionId, sudo]);
   const every = useMonitorInterval('dockerStats');
   const { data, error } = useServerPoll(
@@ -93,7 +93,7 @@ export function ContainersTab({
 }: {
   sessionId: string;
   tabId: string;
-  sudo: SudoInput;
+  sudo: SudoChoice;
   list: Loaded<DockerContainer[]>;
   /** The list is on screen: load is sampled only then. */
   active: boolean;
@@ -591,7 +591,7 @@ export function InspectDialog({
   onClose,
 }: {
   sessionId: string;
-  sudo: SudoInput;
+  sudo: SudoChoice;
   kind: 'container' | 'image' | 'volume' | 'network';
   name: string;
   title: string;

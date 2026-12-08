@@ -2,6 +2,7 @@
 //! one reader and one writer thread per terminal feed bounded channels.
 
 use std::io::{self, Read, Write};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::sync::{Arc, Mutex};
 
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
@@ -18,6 +19,10 @@ pub(crate) struct PtyImpl {
     master: Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     exit: watch::Receiver<Option<ExitInfo>>,
+    /// The job holding the shell and everything it starts (ADR-0034): when
+    /// the terminal is released or killed, its descendants end with it.
+    /// `None` if the job could not be set up (the shell still runs).
+    job: Mutex<Option<OwnedHandle>>,
 }
 
 pub(crate) struct ReaderImpl {
@@ -32,6 +37,45 @@ pub(crate) struct WriterImpl {
 }
 
 type Spawned = (PtyImpl, ReaderImpl, WriterImpl, Option<u32>);
+
+/// Puts the shell into a new job that kills its processes when the job's
+/// last handle closes. Done right after the spawn, before the shell gets any
+/// input, so every process it starts later inherits the job. A program that
+/// asks to leave the job (`CREATE_BREAKAWAY_FROM_JOB`) may.
+#[allow(unsafe_code)]
+fn shell_job(process: RawHandle) -> io::Result<OwnedHandle> {
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JobObjectExtendedLimitInformation, SetInformationJobObject,
+    };
+    // SAFETY: null attributes and name create an unnamed job with default security.
+    let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+    if job.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a fresh, non-null handle owned by nobody else.
+    let job = unsafe { OwnedHandle::from_raw_handle(job) };
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags =
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+    let size = u32::try_from(std::mem::size_of_val(&limits)).unwrap_or(u32::MAX);
+    // SAFETY: both handles are live; the buffer matches the information class.
+    let ok = unsafe {
+        SetInformationJobObject(
+            job.as_raw_handle(),
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&limits).cast(),
+            size,
+        ) != 0
+            && AssignProcessToJobObject(job.as_raw_handle(), process) != 0
+    };
+    if ok {
+        Ok(job)
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
 
 pub(crate) fn spawn(
     opts: &SpawnOptions,
@@ -59,6 +103,16 @@ pub(crate) fn spawn(
     })?;
     drop(pair.slave);
     let pid = child.process_id();
+    // Without a job the terminal still works; only the cleanup of what the
+    // shell left running is weaker (as before ADR-0034).
+    let job = match child.as_raw_handle().map(shell_job) {
+        Some(Ok(job)) => Some(job),
+        Some(Err(e)) => {
+            tracing::warn!(?pid, error = %e, "shell not put into a job object");
+            None
+        }
+        None => None,
+    };
     let killer = child.clone_killer();
 
     let mut reader = pair
@@ -130,6 +184,7 @@ pub(crate) fn spawn(
             master: Arc::new(Mutex::new(Some(pair.master))),
             killer: Mutex::new(killer),
             exit: exit_rx,
+            job: Mutex::new(job),
         },
         ReaderImpl {
             rx: out_rx,
@@ -167,10 +222,17 @@ impl PtyImpl {
             let _ = killer.kill();
         }
         self.close_console();
+        // The whole tree, as the Unix backend kills the process group.
+        self.close_job();
     }
 
     pub(crate) fn release(&mut self) {
         self.close_console();
+    }
+
+    /// Closes the job: what the shell started and is still running ends.
+    fn close_job(&self) {
+        drop(self.job.lock().unwrap_or_else(|p| p.into_inner()).take());
     }
 
     fn close_console(&self) {

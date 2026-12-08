@@ -9,10 +9,9 @@ import { t } from '../../../shared/i18n';
 import { Input } from '../../../shared/ui/input';
 import { Skeleton } from '../../../shared/ui/skeleton';
 import { EmptyState } from '../../../shared/ui/empty-state';
-import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
 import { toast } from '../../../stores/toasts';
 import { DASH } from '../../metrics/format';
-import { useCapabilities } from '../capabilities';
+import { SudoControl, useSudo } from '../sudo';
 import { netApi } from './api';
 import { filterSockets } from './model';
 import { LoadError } from './parts';
@@ -91,7 +90,7 @@ const columns = (): DataTableColumn<NetSocket>[] => [
 /**
  * Port Manager (ТЗ §10): listening ports or every connection, with the
  * owning process (`ss`, else `netstat`). Another user's processes need
- * root: «через sudo» re-reads with passwordless sudo.
+ * root: the shared sudo control re-reads them as root.
  */
 export function NetPortsView({
   sessionId,
@@ -111,18 +110,15 @@ export function NetPortsView({
   /** Opens the port check for a socket (the diagnostics tab). */
   onCheckPort?: (host: string, port: number) => void;
 }) {
-  const caps = useCapabilities((s) => {
-    const e = s.bySession[sessionId];
-    return e && 'caps' in e ? e.caps : undefined;
-  });
-  // Passwordless sudo only (as root everything is visible already).
-  const canSudo = caps?.sudo === 'passwordless';
+  // The connection's one sudo choice (ADR-0034): as root every process's
+  // sockets are visible.
+  const sudo = useSudo(sessionId);
   const [scope, setScope] = useState<PortScope>('listening');
-  const [sudo, setSudo] = useState(false);
   const [query, setQuery] = useState(initialQuery);
+  const choice = sudo.choice;
   const loadPorts = useCallback(
-    () => netApi.ports(sessionId, scope, sudo),
-    [sessionId, scope, sudo],
+    () => netApi.ports(sessionId, scope, choice),
+    [sessionId, scope, choice],
   );
   const { data, error, busy: loading, reload } = useLoader<NetPorts>(loadPorts);
 
@@ -165,15 +161,9 @@ export function NetPortsView({
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
-        {canSudo && (
-          <label
-            className="flex items-center gap-2 text-caption text-muted-foreground"
-            title={t('net.ports.sudoHint')}
-          >
-            {t('net.ports.sudo')}
-            <ToggleSwitch checked={sudo} onChange={setSudo} />
-          </label>
-        )}
+        <span title={t('net.ports.sudoHint')}>
+          <SudoControl sudo={sudo} />
+        </span>
         <span className="flex-1" />
         {loading && <Spinner />}
         <IconButton

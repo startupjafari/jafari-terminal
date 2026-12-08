@@ -15,51 +15,17 @@ pub mod processes;
 pub mod services;
 pub mod storage;
 
-use std::fmt;
-
-use jafari_security::SecretString;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use ts_rs::TS;
 
+use super::CommandOutput;
 use super::registry::CommandDef;
 use super::shell::Script;
-use super::{CommandOutput, RunOptions, Sudo};
 use crate::{Core, CoreResult};
 
-/// How the UI asks for root on one call (ТЗ §26 «безопасная работа с sudo»):
-/// never assumed, never stored. The password goes to `sudo -S` on stdin.
-#[derive(Clone, Default, Deserialize, TS)]
-#[serde(tag = "mode", rename_all = "camelCase")]
-#[ts(export, rename = "SystemSudo")]
-pub enum SudoParam {
-    /// As the login user.
-    #[default]
-    None,
-    /// `sudo -n`: passwordless sudo (or root).
-    NonInteractive,
-    /// `sudo -S` with this password.
-    Password { password: String },
-}
-
-impl fmt::Debug for SudoParam {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::None => "SudoParam::None",
-            Self::NonInteractive => "SudoParam::NonInteractive",
-            Self::Password { .. } => "SudoParam::Password(***)",
-        })
-    }
-}
-
-impl SudoParam {
-    pub fn into_sudo(self) -> Sudo {
-        match self {
-            Self::None => Sudo::No,
-            Self::NonInteractive => Sudo::NonInteractive,
-            Self::Password { password } => Sudo::Password(SecretString::from(password)),
-        }
-    }
-}
+// ── s7e: one sudo type (ADR-0034) ──
+pub use super::sudo_choice::SudoChoice;
+// ── end s7e ──
 
 /// What an action did, for the UI to report (the audit log has it too).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -135,7 +101,7 @@ pub(crate) async fn read(
     session_id: &str,
     def: &'static CommandDef,
     script: Script,
-    sudo: SudoParam,
+    sudo: SudoChoice,
 ) -> CoreResult<CommandOutput> {
     core.remote()
         .run(
@@ -143,11 +109,7 @@ pub(crate) async fn read(
             session_id,
             def,
             script,
-            RunOptions {
-                sudo: sudo.into_sudo(),
-                confirmed: false,
-                ..RunOptions::default()
-            },
+            sudo.options(false)?,
         )
         .await
 }
@@ -158,7 +120,7 @@ pub(crate) async fn act(
     session_id: &str,
     def: &'static CommandDef,
     script: Script,
-    sudo: SudoParam,
+    sudo: SudoChoice,
     confirmed: bool,
 ) -> CoreResult<ActionOutcome> {
     let out = core
@@ -168,11 +130,7 @@ pub(crate) async fn act(
             session_id,
             def,
             script,
-            RunOptions {
-                sudo: sudo.into_sudo(),
-                confirmed,
-                ..RunOptions::default()
-            },
+            sudo.options(confirmed)?,
         )
         .await?;
     Ok(ActionOutcome::from_output(&out))
@@ -205,27 +163,6 @@ pub(crate) fn parse_human_size(v: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn sudo_param_never_prints_the_password() {
-        let p = SudoParam::Password {
-            password: "hunter2".into(),
-        };
-        assert!(!format!("{p:?}").contains("hunter2"));
-        let json = r#"{"mode":"password","password":"x"}"#;
-        assert!(matches!(
-            serde_json::from_str::<SudoParam>(json).unwrap(),
-            SudoParam::Password { .. }
-        ));
-        assert!(matches!(
-            serde_json::from_str::<SudoParam>(r#"{"mode":"none"}"#).unwrap(),
-            SudoParam::None
-        ));
-        assert!(matches!(
-            serde_json::from_str::<SudoParam>(r#"{"mode":"nonInteractive"}"#).unwrap(),
-            SudoParam::NonInteractive
-        ));
-    }
 
     #[test]
     fn refusals_for_lack_of_rights_are_recognised() {

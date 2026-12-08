@@ -5,7 +5,7 @@ import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
 import type { SectionViewProps } from '../sections';
-import { useSudoInput } from '../sudo';
+import { useSudoChoice } from '../sudo';
 import { dockerApi } from './api';
 import { CleanupTab } from './CleanupTab';
 import { ComposeTab } from './ComposeTab';
@@ -40,7 +40,7 @@ const TABS: { value: Tab; label: MessageKey; icon: typeof Boxes }[] = [
 export default function DockerSection({ sessionId, tabId }: SectionViewProps) {
   const [tab, setTab] = useState<Tab>('containers');
   const [visited, setVisited] = useState<ReadonlySet<Tab>>(new Set(['containers']));
-  const sudo = useSudoInput(sessionId);
+  const sudo = useSudoChoice(sessionId);
   const sk = sudo.mode;
   const open = (v: Tab) => {
     setTab(v);

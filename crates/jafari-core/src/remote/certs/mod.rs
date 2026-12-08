@@ -10,7 +10,7 @@
 //! - a private key never leaves the server: PEM key blocks are not sent at
 //!   all, binary key stores are not dumped, and the key ↔ certificate check
 //!   compares *public* keys that OpenSSL derives on the server;
-//! - passwords travel on stdin ([`RemoteEngine::run_with_input`]) into an
+//! - passwords travel on stdin ([`super::StdinInput::lines`]) into an
 //!   environment variable of that one shell (`-passin env:`), never on a
 //!   command line, in the preview or in the audit.
 
@@ -421,6 +421,18 @@ fn opts(sudo: SudoChoice, confirmed: bool) -> RunOptions {
     }
 }
 
+/// [`opts`] with passwords for the script's `read -r` lines (ADR-0034).
+fn opts_with(
+    sudo: SudoChoice,
+    confirmed: bool,
+    secrets: &[&SecretString],
+) -> CoreResult<RunOptions> {
+    Ok(RunOptions {
+        stdin: Some(super::StdinInput::lines(secrets)?),
+        ..opts(sudo, confirmed)
+    })
+}
+
 impl Core {
     /// Certificate and key store files in the usual places (ТЗ §14).
     pub async fn cert_scan(
@@ -477,13 +489,12 @@ impl Core {
         let pass = secret(password);
         let out = self
             .remote()
-            .run_with_input(
+            .run(
                 self.sessions(),
                 session_id,
                 &CERT_KEYSTORE,
                 keystore_script(path, kind)?,
-                opts(sudo, false),
-                &[&pass],
+                opts_with(sudo, false, &[&pass])?,
             )
             .await?;
         Ok(parse::parse_keystore(path, &out.stdout, now_ms()))
@@ -551,13 +562,12 @@ impl Core {
         let pass = secret(password);
         let out = self
             .remote()
-            .run_with_input(
+            .run(
                 self.sessions(),
                 session_id,
                 &CERT_KEY_MATCH,
                 key_match_script(cert_path, key_path)?,
-                opts(sudo, false),
-                &[&pass],
+                opts_with(sudo, false, &[&pass])?,
             )
             .await?;
         Ok(parse::parse_key_match(&out.stdout))
@@ -596,13 +606,12 @@ impl Core {
         };
         let out = self
             .remote()
-            .run_with_input(
+            .run(
                 self.sessions(),
                 session_id,
                 &CERT_CONVERT,
                 convert_script(&req)?,
-                opts(sudo, confirmed),
-                &[&pass, &second],
+                opts_with(sudo, confirmed, &[&pass, &second])?,
             )
             .await?;
         action_result(&out)
@@ -622,13 +631,12 @@ impl Core {
         let pass = secret(password);
         let out = self
             .remote()
-            .run_with_input(
+            .run(
                 self.sessions(),
                 session_id,
                 &CERT_KEYSTORE_IMPORT,
                 keystore_import_script(keystore, alias, cert_path)?,
-                opts(sudo, confirmed),
-                &[&pass],
+                opts_with(sudo, confirmed, &[&pass])?,
             )
             .await?;
         action_result(&out)
@@ -646,13 +654,12 @@ impl Core {
         let pass = secret(password);
         let out = self
             .remote()
-            .run_with_input(
+            .run(
                 self.sessions(),
                 session_id,
                 &CERT_KEYSTORE_DELETE,
                 keystore_delete_script(keystore, alias)?,
-                opts(sudo, confirmed),
-                &[&pass],
+                opts_with(sudo, confirmed, &[&pass])?,
             )
             .await?;
         action_result(&out)

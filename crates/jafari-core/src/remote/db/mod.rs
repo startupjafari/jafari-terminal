@@ -1119,7 +1119,7 @@ impl Core {
                 script,
                 RunOptions {
                     confirmed,
-                    input: Some(SecretString::new(input)),
+                    stdin: Some(super::StdinInput::text(input)),
                     ..RunOptions::default()
                 },
             )

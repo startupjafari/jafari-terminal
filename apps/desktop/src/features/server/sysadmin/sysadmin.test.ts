@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CronTable, SchedulerOverview, TimerUnit } from '@jafari-terminal/shared-types';
 
-import { fakeCapabilities } from '../../../test/fakeCore';
-import { sudoInput } from './common';
 import { describeCron, presetExpression } from './cronText';
 import { octal, parseOctal } from './PermissionsView';
 import { jobRows, weekCells } from './SchedulerSection';
@@ -102,26 +100,6 @@ describe('permission bits', () => {
     expect(parseOctal('4755')).toBe(0o4755);
     expect(parseOctal('9')).toBeNull();
     expect(parseOctal('07777')).toBeNull();
-  });
-});
-
-describe('sudo choice', () => {
-  const caps = (sudo: 'root' | 'passwordless' | 'password' | 'unavailable') =>
-    fakeCapabilities({ sudo });
-
-  it('sends sudo only when the user turned it on', () => {
-    expect(sudoInput(caps('password'), undefined)).toEqual({ mode: 'none', password: null });
-    expect(sudoInput(caps('password'), { enabled: true, password: 'pw' })).toEqual({
-      mode: 'password',
-      password: 'pw',
-    });
-    expect(sudoInput(caps('passwordless'), { enabled: true, password: '' })).toEqual({
-      mode: 'nonInteractive',
-      password: null,
-    });
-    // root needs no sudo; a server without sudo cannot use it
-    expect(sudoInput(caps('root'), { enabled: true, password: '' }).mode).toBe('none');
-    expect(sudoInput(caps('unavailable'), { enabled: true, password: '' }).mode).toBe('none');
   });
 });
 

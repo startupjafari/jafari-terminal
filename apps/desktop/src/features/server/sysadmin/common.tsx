@@ -1,60 +1,22 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { create } from 'zustand';
-import { CircleSlash, RefreshCw, ShieldCheck } from 'lucide-react';
-import type {
-  ServerCapabilities,
-  SysadminSudoInput as SudoInput,
-} from '@jafari-terminal/shared-types';
+import { CircleSlash, RefreshCw } from 'lucide-react';
 
 import { Button } from '../../../components/Button';
 import { describeError, toIpcError, type IpcError } from '../../../ipc/errors';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
-import { Input } from '../../../shared/ui/input';
-import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
 import { toast } from '../../../stores/toasts';
 import { useCapabilities } from '../capabilities';
 import { runConfirmed } from '../ConfirmOperation';
+import { SudoControl as SharedSudoControl, useSudo } from '../sudo';
 
 // ---- sudo ------------------------------------------------------------------------
 
-interface SudoChoice {
-  enabled: boolean;
-  /** Typed for this connection, kept in memory only (never stored). */
-  password: string;
-}
-
-interface SudoState {
-  bySession: Record<string, SudoChoice>;
-  set: (sessionId: string, choice: Partial<SudoChoice>) => void;
-}
-
 /**
- * The sections' «run as root» choice, per connection: off by default (ТЗ
- * §26 — sudo only when asked for). Shared by Users, Scheduler and Packages.
+ * The capabilities and the current sudo choice of a section's server: the
+ * connection's one choice (ADR-0034), shared with every other section.
  */
-export const useSudo = create<SudoState>((set) => ({
-  bySession: {},
-  set: (sessionId, choice) =>
-    set((s) => ({
-      bySession: {
-        ...s.bySession,
-        [sessionId]: { enabled: false, password: '', ...s.bySession[sessionId], ...choice },
-      },
-    })),
-}));
-
-/** What one call sends: none, `sudo -n`, or `sudo -S` with the password. */
-export function sudoInput(caps: ServerCapabilities | undefined, choice?: SudoChoice): SudoInput {
-  if (!caps || !choice?.enabled || caps.sudo === 'root' || caps.sudo === 'unavailable') {
-    return { mode: 'none', password: null };
-  }
-  if (caps.sudo === 'passwordless') return { mode: 'nonInteractive', password: null };
-  return { mode: 'password', password: choice.password };
-}
-
-/** The capabilities and the current sudo input of a section's server. */
 export function useServer(sessionId: string) {
   const entry = useCapabilities((s) => s.bySession[sessionId]);
   const ensure = useCapabilities((s) => s.ensure);
@@ -62,52 +24,19 @@ export function useServer(sessionId: string) {
     if (!entry) void ensure(sessionId);
   }, [entry, ensure, sessionId]);
   const caps = entry && 'caps' in entry ? entry.caps : undefined;
-  const choice = useSudo((s) => s.bySession[sessionId]);
-  const sudo = sudoInput(caps, choice);
-  // A stable key so loaders re-run when the choice changes, not on every render.
-  const sudoKey = `${sudo.mode}:${sudo.password ? 'p' : ''}`;
-  return { caps, sudo, sudoKey, asRoot: sudo.mode !== 'none' || caps?.sudo === 'root' };
+  const state = useSudo(sessionId);
+  return {
+    caps,
+    sudo: state.choice,
+    // A stable key so loaders re-run when the choice changes, not on every render.
+    sudoKey: state.key,
+    asRoot: state.choice.mode !== 'none' || caps?.sudo === 'root',
+  };
 }
 
-/** The toolbar switch: «через sudo», with the password field when needed. */
+/** The toolbar control: the shared one (ADR-0034). */
 export function SudoControl({ sessionId }: { sessionId: string }) {
-  const { caps } = useServer(sessionId);
-  const choice = useSudo((s) => s.bySession[sessionId]);
-  const set = useSudo((s) => s.set);
-  if (!caps || caps.sudo === 'unavailable') return null;
-  if (caps.sudo === 'root') {
-    return (
-      <span className="flex items-center gap-1 text-xs text-muted-foreground">
-        <ShieldCheck size={16} aria-hidden />
-        {t('sa.isRoot')}
-      </span>
-    );
-  }
-  const enabled = choice?.enabled ?? false;
-  return (
-    <div className="flex items-center gap-2">
-      <label className="flex items-center gap-2 text-sm" title={t('sa.sudoHint')}>
-        <ToggleSwitch
-          checked={enabled}
-          onChange={(v) => set(sessionId, { enabled: v })}
-          label={t('sa.sudo')}
-        />
-        {t('sa.sudo')}
-      </label>
-      {enabled && caps.sudo === 'password' && (
-        <Input
-          type="password"
-          size="sm"
-          className="w-40"
-          autoComplete="off"
-          aria-label={t('sa.sudoPassword')}
-          placeholder={t('sa.sudoPassword')}
-          value={choice?.password ?? ''}
-          onChange={(e) => set(sessionId, { password: e.target.value })}
-        />
-      )}
-    </div>
-  );
+  return <SharedSudoControl sudo={useSudo(sessionId)} />;
 }
 
 // ---- loading -----------------------------------------------------------------------

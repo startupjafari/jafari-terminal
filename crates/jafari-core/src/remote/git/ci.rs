@@ -859,7 +859,7 @@ impl Core {
                 def,
                 curl_script(url, log)?,
                 RunOptions {
-                    input: Some(SecretString::new(headers)),
+                    stdin: Some(crate::remote::StdinInput::text(headers)),
                     ..RunOptions::default()
                 },
             )

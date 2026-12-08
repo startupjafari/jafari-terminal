@@ -7,7 +7,6 @@
 //! the operation preview or the audit log. The verbose log is filtered
 //! (request headers dropped, secret values masked) before it is shown.
 
-use jafari_security::SecretString;
 use serde::Serialize;
 use ts_rs::TS;
 use url::Url;
@@ -597,7 +596,7 @@ pub async fn send_on_server(
             &NET_HTTP,
             script(),
             RunOptions {
-                input: Some(SecretString::new(cfg)),
+                stdin: Some(crate::remote::StdinInput::text(cfg)),
                 ..Default::default()
             },
         )

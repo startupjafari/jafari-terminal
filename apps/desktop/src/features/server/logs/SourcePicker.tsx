@@ -25,7 +25,7 @@ import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
 import { bytes } from '../../metrics/format';
 import { dockerApi } from '../docker/api';
 import { describeServerError, useLoad } from '../docker/shared';
-import { useSudoInput } from '../sudo';
+import { useSudoChoice } from '../sudo';
 import { logsApi } from './api';
 import type { SourceSpec } from './store';
 
@@ -63,7 +63,7 @@ export function SourcePicker({
   canMerge: boolean;
   onOpen: (spec: SourceSpec, merge: boolean) => void;
 }) {
-  const sudo = useSudoInput(sessionId);
+  const sudo = useSudoChoice(sessionId);
   const [tail, setTail] = useState<(typeof TAILS)[number]>('500');
   const [follow, setFollow] = useState(true);
   const [since, setSince] = useState<(typeof SINCE)[number]>('');

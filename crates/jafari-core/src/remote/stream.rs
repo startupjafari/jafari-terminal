@@ -29,7 +29,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tokio::sync::watch;
 use tokio::time::Instant;
 use ts_rs::TS;
@@ -41,7 +41,6 @@ use super::{RemoteEngine, Sudo, sudo_refused};
 use crate::flow::{FlowControl, FrameSink, StreamRegistry};
 use crate::session::SessionManager;
 use crate::{CoreError, CoreResult};
-use jafari_security::SecretString;
 
 /// Streams open at once on one SSH connection. OpenSSH allows 10 channels
 /// (`MaxSessions`): the shell, SFTP and three command slots leave room.
@@ -111,29 +110,6 @@ pub enum StreamEvent {
         cancelled: bool,
         error: Option<StreamError>,
     },
-}
-
-/// How a streamed command gets root (IPC form of [`Sudo`]).
-#[derive(Clone, Debug, Default, Deserialize, TS)]
-#[serde(tag = "mode", rename_all = "camelCase")]
-#[ts(export)]
-pub enum SudoInput {
-    #[default]
-    None,
-    /// `sudo -n` (passwordless sudo).
-    NonInteractive,
-    /// `sudo -S`: the password goes on stdin, never on the command line.
-    Password { password: String },
-}
-
-impl SudoInput {
-    pub fn into_sudo(self) -> Sudo {
-        match self {
-            Self::None => Sudo::No,
-            Self::NonInteractive => Sudo::NonInteractive,
-            Self::Password { password } => Sudo::Password(SecretString::new(password)),
-        }
-    }
 }
 
 // ---- the pure part: bytes in, events out --------------------------------
@@ -552,10 +528,16 @@ impl RemoteEngine {
             Sudo::NonInteractive => SudoWrap::NonInteractive,
             Sudo::Password(_) => SudoWrap::Password,
         };
-        let line = match req.script.command_line(wrap) {
+        // ── s7e: one stdin API (ADR-0034): the sudo password never reaches the command ──
+        let wire = match super::stdin::prepare(&req.script, &req.sudo, None) {
+            Ok(w) => w,
+            Err(e) => return fail(e),
+        };
+        let line = match wire.script.command_line(wrap) {
             Ok(l) => l,
             Err(e) => return fail(e),
         };
+        // ── end s7e ──
         if let Err(e) = self.target(sessions, &ticket.session_id).await {
             return fail(e);
         }
@@ -572,19 +554,11 @@ impl RemoteEngine {
             },
             () = &mut cancel => return StreamOutcome { exit_code: None, cancelled: true, error: None, lines: 0 },
         };
-        let mut stdin: Option<Vec<u8>> = match &req.sudo {
-            Sudo::Password(p) => {
-                let mut b = Vec::with_capacity(p.expose().len() + 1);
-                b.extend_from_slice(p.expose().as_bytes());
-                b.push(b'\n');
-                Some(b)
-            }
-            _ => None,
-        };
-        let sent = exec.send_stdin(stdin.as_deref()).await;
-        if let Some(b) = stdin.as_mut() {
-            b.fill(0);
-        }
+        let stdin = wire.stdin;
+        let sent = exec
+            .send_stdin(stdin.as_ref().map(|b| b.expose().as_bytes()))
+            .await;
+        drop(stdin);
         if let Err(e) = sent {
             return fail(CoreError::domain(e.code(), e.to_string()));
         }
@@ -911,11 +885,5 @@ mod tests {
             v,
             serde_json::json!({"type": "end", "exitCode": 0, "cancelled": false, "error": null})
         );
-        let s: SudoInput =
-            serde_json::from_value(serde_json::json!({"mode": "password", "password": "x"}))
-                .unwrap();
-        assert!(matches!(s.into_sudo(), Sudo::Password(_)));
-        let s: SudoInput = serde_json::from_value(serde_json::json!({"mode": "none"})).unwrap();
-        assert!(matches!(s.into_sudo(), Sudo::No));
     }
 }

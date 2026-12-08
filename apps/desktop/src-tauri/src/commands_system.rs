@@ -10,7 +10,7 @@ use jafari_core::remote::system::services::{ServiceAction, ServiceDetail, Servic
 use jafari_core::remote::system::storage::{
     DirUsage, DockerUsage, ScanKind, ScanResult, StorageOverview,
 };
-use jafari_core::remote::system::{ActionOutcome, SudoParam};
+use jafari_core::remote::system::{ActionOutcome, SudoChoice};
 use jafari_core::{Core, CoreError, ErrorPayload};
 use tauri::State;
 
@@ -43,7 +43,7 @@ pub async fn service_action(
     session_id: String,
     unit: String,
     action: ServiceAction,
-    sudo: Option<SudoParam>,
+    sudo: Option<SudoChoice>,
     confirmed: bool,
 ) -> CmdResult<ActionOutcome> {
     core.service_action(
@@ -61,7 +61,7 @@ pub async fn service_action(
 pub async fn services_daemon_reload(
     core: CoreState<'_>,
     session_id: String,
-    sudo: Option<SudoParam>,
+    sudo: Option<SudoChoice>,
     confirmed: bool,
 ) -> CmdResult<ActionOutcome> {
     core.services_daemon_reload(&session_id, sudo.unwrap_or_default(), confirmed)
@@ -81,7 +81,7 @@ pub async fn process_detail(
     core: CoreState<'_>,
     session_id: String,
     pid: u32,
-    sudo: Option<SudoParam>,
+    sudo: Option<SudoChoice>,
 ) -> CmdResult<ProcessDetail> {
     core.process_detail(&session_id, pid, sudo.unwrap_or_default())
         .await
@@ -94,7 +94,7 @@ pub async fn process_signal(
     session_id: String,
     pids: Vec<u32>,
     signal: Signal,
-    sudo: Option<SudoParam>,
+    sudo: Option<SudoChoice>,
     confirmed: bool,
 ) -> CmdResult<ActionOutcome> {
     core.process_signal(
@@ -114,7 +114,7 @@ pub async fn process_renice(
     session_id: String,
     pid: u32,
     nice: i32,
-    sudo: Option<SudoParam>,
+    sudo: Option<SudoChoice>,
     confirmed: bool,
 ) -> CmdResult<ActionOutcome> {
     core.process_renice(&session_id, pid, nice, sudo.unwrap_or_default(), confirmed)
@@ -137,7 +137,7 @@ pub async fn storage_usage(
     core: CoreState<'_>,
     session_id: String,
     path: String,
-    sudo: Option<SudoParam>,
+    sudo: Option<SudoChoice>,
 ) -> CmdResult<DirUsage> {
     core.storage_usage(&session_id, &path, sudo.unwrap_or_default())
         .await
@@ -151,7 +151,7 @@ pub async fn storage_scan(
     kind: ScanKind,
     path: Option<String>,
     min_mb: Option<u32>,
-    sudo: Option<SudoParam>,
+    sudo: Option<SudoChoice>,
 ) -> CmdResult<ScanResult> {
     core.storage_scan(&session_id, kind, path, min_mb, sudo.unwrap_or_default())
         .await
@@ -162,7 +162,7 @@ pub async fn storage_scan(
 pub async fn storage_docker(
     core: CoreState<'_>,
     session_id: String,
-    sudo: Option<SudoParam>,
+    sudo: Option<SudoChoice>,
 ) -> CmdResult<Vec<DockerUsage>> {
     core.storage_docker(&session_id, sudo.unwrap_or_default())
         .await
@@ -174,7 +174,7 @@ pub async fn storage_remove_files(
     core: CoreState<'_>,
     session_id: String,
     paths: Vec<String>,
-    sudo: Option<SudoParam>,
+    sudo: Option<SudoChoice>,
     confirmed: bool,
 ) -> CmdResult<ActionOutcome> {
     core.storage_remove_files(&session_id, &paths, sudo.unwrap_or_default(), confirmed)
@@ -189,7 +189,7 @@ pub async fn archive_list(
     core: CoreState<'_>,
     session_id: String,
     path: String,
-    sudo: Option<SudoParam>,
+    sudo: Option<SudoChoice>,
 ) -> CmdResult<ArchiveListing> {
     core.archive_list(&session_id, &path, sudo.unwrap_or_default())
         .await
@@ -205,7 +205,7 @@ pub async fn archive_create(
     names: Vec<String>,
     dest: String,
     format: ArchiveFormat,
-    sudo: Option<SudoParam>,
+    sudo: Option<SudoChoice>,
     confirmed: bool,
 ) -> CmdResult<ActionOutcome> {
     core.archive_create(
@@ -229,7 +229,7 @@ pub async fn archive_extract(
     path: String,
     dest: String,
     overwrite: bool,
-    sudo: Option<SudoParam>,
+    sudo: Option<SudoChoice>,
     confirmed: bool,
 ) -> CmdResult<ActionOutcome> {
     core.archive_extract(

@@ -16,7 +16,7 @@ import type {
   Repository,
   SchedulerOverview,
   SearchHit,
-  SysadminSudoInput as SudoInput,
+  SudoChoice,
   TimerAction,
   UserAction,
   UsersOverview,
@@ -30,20 +30,20 @@ import { call } from '../../../ipc/api';
  * this one call; `confirmed` comes from `runConfirmed`.
  */
 export const sysadminApi = {
-  users: (sessionId: string, sudoInput: SudoInput) =>
+  users: (sessionId: string, sudoInput: SudoChoice) =>
     call<UsersOverview>('users_overview', { sessionId, sudoInput }),
-  userAction: (sessionId: string, action: UserAction, sudoInput: SudoInput, confirmed: boolean) =>
+  userAction: (sessionId: string, action: UserAction, sudoInput: SudoChoice, confirmed: boolean) =>
     call<void>('users_action', { sessionId, action, sudoInput, confirmed }),
-  keys: (sessionId: string, home: string, sudoInput: SudoInput) =>
+  keys: (sessionId: string, home: string, sudoInput: SudoChoice) =>
     call<AuthorizedKeys>('users_keys', { sessionId, home, sudoInput }),
-  keysChange: (sessionId: string, change: KeyChange, sudoInput: SudoInput, confirmed: boolean) =>
+  keysChange: (sessionId: string, change: KeyChange, sudoInput: SudoChoice, confirmed: boolean) =>
     call<void>('users_keys_change', { sessionId, change, sudoInput, confirmed }),
-  perms: (sessionId: string, path: string, sudoInput: SudoInput) =>
+  perms: (sessionId: string, path: string, sudoInput: SudoChoice) =>
     call<PathPermissions>('users_perms', { sessionId, path, sudoInput }),
-  permsChange: (sessionId: string, change: PermChange, sudoInput: SudoInput, confirmed: boolean) =>
+  permsChange: (sessionId: string, change: PermChange, sudoInput: SudoChoice, confirmed: boolean) =>
     call<void>('users_perms_change', { sessionId, change, sudoInput, confirmed }),
 
-  sched: (sessionId: string, sudoInput: SudoInput) =>
+  sched: (sessionId: string, sudoInput: SudoChoice) =>
     call<SchedulerOverview>('sched_overview', { sessionId, sudoInput }),
   cronCheck: (expression: string, nowMs: number, offsetMinutes: number) =>
     call<CronCheck>('sched_cron_check', { expression, nowMs, offsetMinutes }),
@@ -52,40 +52,40 @@ export const sysadminApi = {
     owner: string,
     checksum: string,
     edit: CronEdit,
-    sudoInput: SudoInput,
+    sudoInput: SudoChoice,
     confirmed: boolean,
   ) => call<void>('sched_cron_edit', { sessionId, owner, checksum, edit, sudoInput, confirmed }),
-  cronRun: (sessionId: string, target: CronRunTarget, sudoInput: SudoInput, confirmed: boolean) =>
+  cronRun: (sessionId: string, target: CronRunTarget, sudoInput: SudoChoice, confirmed: boolean) =>
     call<CommandOutput>('sched_cron_run', { sessionId, target, sudoInput, confirmed }),
   timerAction: (
     sessionId: string,
     unit: string,
     action: TimerAction,
-    sudoInput: SudoInput,
+    sudoInput: SudoChoice,
     confirmed: boolean,
   ) => call<void>('sched_timer_action', { sessionId, unit, action, sudoInput, confirmed }),
   calendar: (sessionId: string, expressions: string[]) =>
     call<CalendarRuns[]>('sched_calendar', { sessionId, expressions }),
 
-  packages: (sessionId: string, sudoInput: SudoInput) =>
+  packages: (sessionId: string, sudoInput: SudoChoice) =>
     call<PackageOverview>('pkg_overview', { sessionId, sudoInput }),
-  search: (sessionId: string, query: string, sudoInput: SudoInput) =>
+  search: (sessionId: string, query: string, sudoInput: SudoChoice) =>
     call<SearchHit[]>('pkg_search', { sessionId, query, sudoInput }),
-  details: (sessionId: string, name: string, sudoInput: SudoInput) =>
+  details: (sessionId: string, name: string, sudoInput: SudoChoice) =>
     call<PackageDetails>('pkg_details', { sessionId, name, sudoInput }),
-  repos: (sessionId: string, sudoInput: SudoInput) =>
+  repos: (sessionId: string, sudoInput: SudoChoice) =>
     call<Repository[]>('pkg_repos', { sessionId, sudoInput }),
-  history: (sessionId: string, sudoInput: SudoInput) =>
+  history: (sessionId: string, sudoInput: SudoChoice) =>
     call<PackageHistory>('pkg_history', { sessionId, sudoInput }),
-  plan: (sessionId: string, kind: PlanKind, packages: string[], sudoInput: SudoInput) =>
+  plan: (sessionId: string, kind: PlanKind, packages: string[], sudoInput: SudoChoice) =>
     call<PackagePlan>('pkg_plan', { sessionId, kind, packages, sudoInput }),
   change: (
     sessionId: string,
     kind: PlanKind,
     packages: string[],
-    sudoInput: SudoInput,
+    sudoInput: SudoChoice,
     confirmed: boolean,
   ) => call<CommandOutput>('pkg_change', { sessionId, kind, packages, sudoInput, confirmed }),
-  refresh: (sessionId: string, sudoInput: SudoInput, confirmed: boolean) =>
+  refresh: (sessionId: string, sudoInput: SudoChoice, confirmed: boolean) =>
     call<CommandOutput>('pkg_refresh', { sessionId, sudoInput, confirmed }),
 };

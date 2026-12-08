@@ -18,7 +18,7 @@ import { ArchiveMenu } from './ArchiveMenu';
 import ProcessesSection from './ProcessesSection';
 import ServicesSection from './ServicesSection';
 import StorageSection from './StorageSection';
-import { useSudoPref } from './runner';
+import { useSudoStore } from '../sudo';
 
 const unit = (over: Partial<ServiceUnit>): ServiceUnit => ({
   name: 'nginx.service',
@@ -112,7 +112,7 @@ function view(node: React.ReactNode) {
 beforeEach(setup);
 afterEach(() => {
   clearMocks();
-  useSudoPref.setState({ bySession: {} });
+  useSudoStore.setState({ bySession: {} });
 });
 
 describe('ServicesSection', () => {
