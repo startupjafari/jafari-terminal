@@ -6,9 +6,11 @@ import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { Input } from '../../shared/ui/input';
+import { Panel, PanelLayout } from '../../shared/ui/panel';
 import type { ToolbarAction } from '../../shared/ui/toolbar';
 import { useLayout } from '../../stores/layout';
 import { confirmDiscard, EditorDoc } from '../files/editor/TextEditor';
+import { FLAT } from '../files/panelHead';
 import { docKey, docsOf, useServerEditor, type EditTarget } from '../files/editor/store';
 import { specLabel } from '../workspace/titles';
 import { useServerFiles } from './files';
@@ -26,7 +28,7 @@ import { dirOf } from './links/model';
  * local backup first); a file changed on the server since it was opened is
  * never overwritten without the user's «Перезаписать».
  */
-export default function EditorSection({ sessionId, tabId }: SectionViewProps) {
+export default function EditorSection({ sessionId, tabId, compact }: SectionViewProps) {
   const docs = useServerEditor((s) => docsOf(s, sessionId));
   const store = useServerEditor.getState;
   // ── s7a: links ── a file (at a line) another section points at
@@ -46,7 +48,8 @@ export default function EditorSection({ sessionId, tabId }: SectionViewProps) {
     store().closeDoc(sessionId, key);
   };
 
-  if (docs.docs.length === 0) return <NoFiles sessionId={sessionId} tabId={tabId} />;
+  if (docs.docs.length === 0)
+    return <NoFiles sessionId={sessionId} tabId={tabId} compact={!!compact} />;
 
   /** A link of the file's toolbar: greyed, with the reason, when it cannot open here. */
   const link = (
@@ -115,7 +118,7 @@ export default function EditorSection({ sessionId, tabId }: SectionViewProps) {
               className={cn(
                 'group flex h-(--h-sm) max-w-60 shrink-0 items-center gap-1 rounded-t-md border border-b-0 pr-0.5 pl-2 text-body',
                 selected
-                  ? 'border-border bg-background text-foreground'
+                  ? cn('border-border text-foreground', compact ? 'bg-card' : 'bg-background')
                   : 'border-transparent text-muted-foreground hover:bg-accent',
               )}
             >
@@ -147,7 +150,8 @@ export default function EditorSection({ sessionId, tabId }: SectionViewProps) {
           );
         })}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col">
+      {/* The open file on a card with insets (ADR-0035 §8); the tabs above stay a bar. */}
+      <Frame compact={!!compact}>
         {docs.docs.map((doc) => {
           const key = docKey(doc);
           return (
@@ -157,6 +161,7 @@ export default function EditorSection({ sessionId, tabId }: SectionViewProps) {
               active={key === docs.active}
               onDirty={(d) => store().setDirty(sessionId, key, d)}
               actions={actionsFor(doc)}
+              flat={compact}
               onOpenDir={
                 doc.side === 'remote' && reasonFiles === null
                   ? (dir) => followLink(tabId, sessionId, { section: 'files', path: dir })
@@ -165,13 +170,33 @@ export default function EditorSection({ sessionId, tabId }: SectionViewProps) {
             />
           );
         })}
-      </div>
+      </Frame>
     </div>
   );
 }
 
+/**
+ * Where the editor's cards go: insets around them (ADR-0035 §8); in the hybrid
+ * column, which is a card itself, the column's own frame is enough.
+ */
+function Frame({ compact, children }: { compact: boolean; children: React.ReactNode }) {
+  return compact ? (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+  ) : (
+    <PanelLayout>{children}</PanelLayout>
+  );
+}
+
 /** No file open: open one by path, or go to the files. */
-function NoFiles({ sessionId, tabId }: { sessionId: string; tabId: string }) {
+function NoFiles({
+  sessionId,
+  tabId,
+  compact,
+}: {
+  sessionId: string;
+  tabId: string;
+  compact: boolean;
+}) {
   const { view } = useServerFiles(sessionId);
   const [path, setPath] = useState('');
   const spec = useLayout((s) => {
@@ -195,42 +220,52 @@ function NoFiles({ sessionId, tabId }: { sessionId: string; tabId: string }) {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col items-center justify-center overflow-auto p-6">
-      <EmptyState
-        fill={false}
-        icon={<FileCode2 />}
-        title={t('editor.empty')}
-        description={t('editor.emptyHint')}
-        action={
-          <Button
-            icon={<FolderOpen size={16} />}
-            onClick={() => useLayout.getState().setServerView(tabId, { section: 'files' })}
-          >
-            {t('editor.toFiles')}
-          </Button>
-        }
-      />
-      <form
-        className="flex w-full max-w-lg items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          open();
-        }}
+    <Frame compact={compact}>
+      <Panel
+        aria-label={t('editor.empty')}
+        className={cn('flex-1', compact && FLAT)}
+        bodyClassName="items-center justify-center overflow-auto p-6"
       >
-        <Input
-          aria-label={t('editor.openPath')}
-          placeholder="/etc/nginx/nginx.conf"
-          value={path}
-          onChange={(e) => setPath(e.target.value.trim())}
-          className="font-mono"
+        <EmptyState
+          fill={false}
+          icon={<FileCode2 />}
+          title={t('editor.empty')}
+          description={t('editor.emptyHint')}
+          action={
+            <Button
+              icon={<FolderOpen size={16} />}
+              onClick={() => useLayout.getState().setServerView(tabId, { section: 'files' })}
+            >
+              {t('editor.toFiles')}
+            </Button>
+          }
         />
-        <Button type="submit" disabled={!valid || !browserId}>
-          {t('editor.open')}
-        </Button>
-      </form>
-      <p className="mt-2 h-(--h-xs) text-caption text-muted-foreground" aria-live="polite">
-        {!browserId ? t('files.opening') : path && !valid ? t('ui3.terminal.editor.absolute') : ''}
-      </p>
-    </div>
+        <form
+          className="flex w-full max-w-lg items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            open();
+          }}
+        >
+          <Input
+            aria-label={t('editor.openPath')}
+            placeholder="/etc/nginx/nginx.conf"
+            value={path}
+            onChange={(e) => setPath(e.target.value.trim())}
+            className="font-mono"
+          />
+          <Button type="submit" variant="primary" disabled={!valid || !browserId}>
+            {t('editor.open')}
+          </Button>
+        </form>
+        <p className="mt-2 h-(--h-xs) text-caption text-muted-foreground" aria-live="polite">
+          {!browserId
+            ? t('files.opening')
+            : path && !valid
+              ? t('ui3.terminal.editor.absolute')
+              : ''}
+        </p>
+      </Panel>
+    </Frame>
   );
 }

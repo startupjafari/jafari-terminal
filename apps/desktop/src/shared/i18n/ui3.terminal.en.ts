@@ -99,4 +99,7 @@ export const ui3TerminalEn: Record<keyof typeof ui3TerminalRu, string> = {
   'ui3.terminal.place.alreadyThere':
     'The item is already in this folder — choose another folder or name.',
   'ui3.terminal.place.invalid': 'Not possible: {why}',
+  // Snippets pane
+  'ui3.terminal.snippets.new': 'New',
+  'ui3.terminal.snippets.newHint': 'New snippet',
 };

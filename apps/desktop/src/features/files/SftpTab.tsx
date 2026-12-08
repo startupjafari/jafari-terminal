@@ -6,6 +6,7 @@ import { t } from '../../shared/i18n';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { ErrorState } from '../../shared/ui/error-state';
 import { LoadingState } from '../../shared/ui/loading-state';
+import { PanelLayout } from '../../shared/ui/panel';
 import { useFiles, viewOf } from '../../stores/files';
 import { useLayout } from '../../stores/layout';
 import { useSessions } from '../../stores/sessions';
@@ -20,7 +21,7 @@ import { TransferList } from './TransferList';
 
 /**
  * An SFTP tab: the local and the remote panel side by side, the transfer queue
- * below. Mounted only while the tab is shown, so the channel opens lazily —
+ * below — each on its own card. Mounted only while the tab is shown, so the channel opens lazily —
  * over the tab's SSH session, or a live one to the same server once the tab
  * has none (restored tabs, a closed session).
  */
@@ -154,27 +155,30 @@ export function SftpTabView({ tab }: { tab: SftpTab }) {
           </Button>
         </div>
       )}
-      <FilesPanels id="sftp-panels">
-        <FilePanel tabId={tab.id} side="local" title={t('ui3.terminal.files.local')} />
-        <FilePanel
-          tabId={tab.id}
-          side="remote"
-          title={t('ui3.terminal.files.server', { name: server })}
-          disabled={!view.browser}
-          placeholder={placeholder}
-          extraActions={[
-            {
-              id: 'compare',
-              label: 'Сравнить и синхронизировать папки',
-              icon: <GitCompareArrows size={16} />,
-              iconOnly: true,
-              disabled: !view.browser || !view.local.path || !view.remote.path,
-              onSelect: () => setComparing(true),
-            },
-          ]}
-        />
-      </FilesPanels>
-      <TransferList browserId={view.browser?.id} />
+      {/* Cards with insets (ADR-0035 §8): the two panels, the queue under them. */}
+      <PanelLayout>
+        <FilesPanels id="sftp-panels">
+          <FilePanel tabId={tab.id} side="local" title={t('ui3.terminal.files.local')} />
+          <FilePanel
+            tabId={tab.id}
+            side="remote"
+            title={t('ui3.terminal.files.server', { name: server })}
+            disabled={!view.browser}
+            placeholder={placeholder}
+            extraActions={[
+              {
+                id: 'compare',
+                label: 'Сравнить и синхронизировать папки',
+                icon: <GitCompareArrows size={16} />,
+                iconOnly: true,
+                disabled: !view.browser || !view.local.path || !view.remote.path,
+                onSelect: () => setComparing(true),
+              },
+            ]}
+          />
+        </FilesPanels>
+        <TransferList browserId={view.browser?.id} />
+      </PanelLayout>
       <CompareDialog open={comparing} tabId={tab.id} onClose={() => setComparing(false)} />
     </div>
   );

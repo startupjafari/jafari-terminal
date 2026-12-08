@@ -41,6 +41,7 @@ import { cn } from '../../shared/lib/utils';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { ErrorState } from '../../shared/ui/error-state';
 import { Input } from '../../shared/ui/input';
+import { Panel } from '../../shared/ui/panel';
 import { LoadingState } from '../../shared/ui/loading-state';
 import { Toolbar, ToolbarActions, type ToolbarAction } from '../../shared/ui/toolbar';
 import { describeError, toIpcError } from '../../ipc/errors';
@@ -59,6 +60,7 @@ import { ChmodDialog, NameDialog } from './FileDialogs';
 import { emptyHistory, stepBack, stepForward, visit, type PathHistory } from './history';
 import { SearchDialog } from './SearchDialog';
 import { formatMode, formatSize, formatTime } from './format';
+import { PANEL_HEAD_FIT } from './panelHead';
 
 const DRAG_TYPE = 'application/x-jafari-terminal-files';
 
@@ -605,159 +607,149 @@ export function FilePanel({
     },
   ];
 
-  return (
-    <section
-      aria-label={title}
-      data-panel={side}
-      className={cn(
-        'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-card',
-        dropping && 'ring-2 ring-primary ring-inset',
-      )}
-      onDragOver={(e) => {
-        if (e.dataTransfer.types.includes(DRAG_TYPE)) {
-          e.preventDefault();
-          setDropping(true);
-        }
-      }}
-      onDragLeave={() => setDropping(false)}
-      onDrop={(e) => {
-        setDropping(false);
-        const raw = e.dataTransfer.getData(DRAG_TYPE);
-        if (!raw) return;
+  // What drops onto the panel: rows dragged from the other side of this tab.
+  const dropProps = {
+    onDragOver: (e: React.DragEvent) => {
+      if (e.dataTransfer.types.includes(DRAG_TYPE)) {
         e.preventDefault();
-        const drag = JSON.parse(raw) as { from: Side; tabId?: string; paths: string[] };
-        // Rows dragged from another SFTP tab belong to another server.
-        if (drag.from !== side && (drag.tabId ?? tabId) === tabId)
-          void files.copy(tabId, drag.from, drag.paths);
-      }}
-    >
-      {/* Two rows, the same on both sides: what this panel is and its commands;
-          then where it is. The narrow panel beside a terminal has one row: its
-          pane header already names it. Commands that do not fit fold into «…»;
-          the transfer to the other side never does. */}
-      {!compact && (
-        <Toolbar label={t('ui3.terminal.files.actions', { title })}>
-          <h2
-            className="flex max-w-[45%] min-w-0 shrink-0 items-center gap-2 text-label font-medium"
-            title={title}
-          >
-            <span className="shrink-0 text-primary" aria-hidden>
-              {side === 'local' ? <Monitor size={16} /> : <Server size={16} />}
-            </span>
-            <span className="truncate">{title}</span>
-          </h2>
-          <ToolbarActions align="end" actions={actions} />
-        </Toolbar>
-      )}
-      <Toolbar label={t('ui3.terminal.files.nav', { title })} className="gap-1">
-        <IconButton
-          label={t('ui3.terminal.files.back')}
-          shortcut="Alt+←"
-          icon={<ArrowLeft size={16} />}
-          disabled={disabled || history.back.length === 0}
-          onClick={() => void step('back')}
-        />
-        <IconButton
-          label={t('ui3.terminal.files.forward')}
-          shortcut="Alt+→"
-          icon={<ArrowRight size={16} />}
-          disabled={disabled || history.forward.length === 0}
-          onClick={() => void step('forward')}
-        />
-        <IconButton
-          label={t('ui3.terminal.files.up')}
-          shortcut="Backspace"
-          icon={<ArrowUp size={16} />}
-          disabled={disabled || !hasParent}
-          onClick={() => void goUp()}
-        />
-        <form
-          className={cn('min-w-0 flex-1', compact && 'min-w-24')}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (pathDraft !== null) void files.navigate(tabId, side, pathDraft.trim());
-            setPathDraft(null);
-          }}
-        >
-          <Input
-            size="sm"
-            aria-label={`Путь: ${title}`}
-            title={panel.path}
-            disabled={disabled}
-            value={pathDraft ?? panel.path}
-            onChange={(e) => setPathDraft(e.target.value)}
-            onBlur={() => setPathDraft(null)}
-            className="font-mono text-caption"
-          />
-        </form>
-        <IconButton
-          label={t('ui3.terminal.files.refresh')}
-          icon={<RefreshCw size={16} />}
-          disabled={disabled}
-          onClick={() => void files.refresh(tabId, side)}
-        />
-        {headerExtra}
-        {compact && <ToolbarActions align="end" actions={actions} className="max-w-[50%]" />}
-      </Toolbar>
-      <DataTable
-        label={`Файлы: ${title}`}
-        tableId={`files-${side}`}
-        className="flex-1"
-        rows={rows}
-        columns={COLUMNS}
-        getRowId={pathOf}
-        defaultSort={BY_NAME}
-        sortGroup={rank}
-        typeahead={nameOf}
-        selected={panel.selected}
-        focused={panel.cursor}
-        onSelectionChange={(selected, cursor) =>
-          setPanel({ selected: selected.filter((x) => x !== UP), cursor })
-        }
-        onActivate={(rs) => openPath(rs.length === 1 ? rs[0]!.path : now().cursor)}
-        onDelete={(rs) => void removeEntries(rs.map(pathOf).filter((x) => x !== UP))}
-        onKeyDown={onKeyDown}
-        contextMenu={
-          disabled
-            ? undefined
-            : (rs) => (rs.length === 0 || rs.every(isUp) ? folderMenu() : selectionMenu())
-        }
-        rowProps={rowProps}
-        empty={
-          disabled ? (
-            (placeholder ?? (
-              <EmptyState
-                icon={<Plug />}
-                title="Сервер не открыт"
-                description="SFTP откроется поверх SSH-сессии этой вкладки — без повторного входа."
-              />
-            ))
-          ) : panel.error ? (
-            <ErrorState
-              title={t('ui3.terminal.files.listFailed')}
-              message={panel.error}
-              onRetry={() => void files.refresh(tabId, side)}
-            />
-          ) : panel.loading ? (
-            <LoadingState variant="block" />
-          ) : (
-            <EmptyState
-              icon={<FolderOpen />}
-              title="Папка пуста"
-              description={`Перетащите сюда файлы из соседней панели или создайте папку (F7).${hasParent ? ' Backspace — на уровень вверх.' : ''}`}
-            />
-          )
-        }
-      />
-      <footer className="flex h-(--h-xs) shrink-0 items-center truncate border-t border-border px-(--pad-x) text-caption text-muted-foreground tabular-nums">
-        {shown.length} объектов
-        {shown.length < panel.entries.length
-          ? ` (+${panel.entries.length - shown.length} скрытых)`
-          : ''}
-        {panel.selected.length > 1 ? ` · выбрано ${panel.selected.length}` : ''} ·{' '}
-        {other === 'remote' ? 'F5 — на сервер' : 'F5 — на компьютер'}
-      </footer>
+        setDropping(true);
+      }
+    },
+    onDragLeave: () => setDropping(false),
+    onDrop: (e: React.DragEvent) => {
+      setDropping(false);
+      const raw = e.dataTransfer.getData(DRAG_TYPE);
+      if (!raw) return;
+      e.preventDefault();
+      const drag = JSON.parse(raw) as { from: Side; tabId?: string; paths: string[] };
+      // Rows dragged from another SFTP tab belong to another server.
+      if (drag.from !== side && (drag.tabId ?? tabId) === tabId)
+        void files.copy(tabId, drag.from, drag.paths);
+    },
+  };
 
+  // Where the panel is: back, forward, up, the path, refresh (+ the host's menus).
+  // The narrow panel beside a terminal has only this row: its commands fold
+  // into «…» at its end.
+  const navBar = (
+    <Toolbar label={t('ui3.terminal.files.nav', { title })} bordered={compact} className="gap-1">
+      <IconButton
+        label={t('ui3.terminal.files.back')}
+        shortcut="Alt+←"
+        icon={<ArrowLeft size={16} />}
+        disabled={disabled || history.back.length === 0}
+        onClick={() => void step('back')}
+      />
+      <IconButton
+        label={t('ui3.terminal.files.forward')}
+        shortcut="Alt+→"
+        icon={<ArrowRight size={16} />}
+        disabled={disabled || history.forward.length === 0}
+        onClick={() => void step('forward')}
+      />
+      <IconButton
+        label={t('ui3.terminal.files.up')}
+        shortcut="Backspace"
+        icon={<ArrowUp size={16} />}
+        disabled={disabled || !hasParent}
+        onClick={() => void goUp()}
+      />
+      <form
+        className={cn('min-w-0 flex-1', compact && 'min-w-24')}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (pathDraft !== null) void files.navigate(tabId, side, pathDraft.trim());
+          setPathDraft(null);
+        }}
+      >
+        <Input
+          size="sm"
+          aria-label={`Путь: ${title}`}
+          title={panel.path}
+          disabled={disabled}
+          value={pathDraft ?? panel.path}
+          onChange={(e) => setPathDraft(e.target.value)}
+          onBlur={() => setPathDraft(null)}
+          className="font-mono text-caption"
+        />
+      </form>
+      <IconButton
+        label={t('ui3.terminal.files.refresh')}
+        icon={<RefreshCw size={16} />}
+        disabled={disabled}
+        onClick={() => void files.refresh(tabId, side)}
+      />
+      {headerExtra}
+      {compact && <ToolbarActions align="end" actions={actions} className="max-w-[50%]" />}
+    </Toolbar>
+  );
+
+  const table = (
+    <DataTable
+      label={`Файлы: ${title}`}
+      tableId={`files-${side}`}
+      className="flex-1"
+      rows={rows}
+      columns={COLUMNS}
+      getRowId={pathOf}
+      defaultSort={BY_NAME}
+      sortGroup={rank}
+      typeahead={nameOf}
+      selected={panel.selected}
+      focused={panel.cursor}
+      onSelectionChange={(selected, cursor) =>
+        setPanel({ selected: selected.filter((x) => x !== UP), cursor })
+      }
+      onActivate={(rs) => openPath(rs.length === 1 ? rs[0]!.path : now().cursor)}
+      onDelete={(rs) => void removeEntries(rs.map(pathOf).filter((x) => x !== UP))}
+      onKeyDown={onKeyDown}
+      contextMenu={
+        disabled
+          ? undefined
+          : (rs) => (rs.length === 0 || rs.every(isUp) ? folderMenu() : selectionMenu())
+      }
+      rowProps={rowProps}
+      empty={
+        disabled ? (
+          (placeholder ?? (
+            <EmptyState
+              icon={<Plug />}
+              title="Сервер не открыт"
+              description="SFTP откроется поверх SSH-сессии этой вкладки — без повторного входа."
+            />
+          ))
+        ) : panel.error ? (
+          <ErrorState
+            title={t('ui3.terminal.files.listFailed')}
+            message={panel.error}
+            onRetry={() => void files.refresh(tabId, side)}
+          />
+        ) : panel.loading ? (
+          <LoadingState variant="block" />
+        ) : (
+          <EmptyState
+            icon={<FolderOpen />}
+            title="Папка пуста"
+            description={`Перетащите сюда файлы из соседней панели или создайте папку (F7).${hasParent ? ' Backspace — на уровень вверх.' : ''}`}
+          />
+        )
+      }
+    />
+  );
+
+  const counts = (
+    <span className="truncate tabular-nums">
+      {shown.length} объектов
+      {shown.length < panel.entries.length
+        ? ` (+${panel.entries.length - shown.length} скрытых)`
+        : ''}
+      {panel.selected.length > 1 ? ` · выбрано ${panel.selected.length}` : ''} ·{' '}
+      {other === 'remote' ? 'F5 — на сервер' : 'F5 — на компьютер'}
+    </span>
+  );
+
+  const dialogs = (
+    <>
       <NameDialog
         open={dialog === 'mkdir'}
         title="Новая папка"
@@ -824,6 +816,62 @@ export function FilePanel({
           edit(e);
         }}
       />
-    </section>
+    </>
+  );
+
+  // The narrow panel beside a terminal sits in the hybrid pane's own card: no
+  // card of its own, one row (the pane header names it).
+  if (compact)
+    return (
+      <section
+        aria-label={title}
+        data-panel={side}
+        className={cn(
+          'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
+          dropping && 'ring-2 ring-primary ring-inset',
+        )}
+        {...dropProps}
+      >
+        {navBar}
+        {table}
+        <footer className="flex h-(--h-xs) shrink-0 items-center border-t border-border px-(--pad-x) text-caption text-muted-foreground">
+          {counts}
+        </footer>
+        {dialogs}
+      </section>
+    );
+
+  // A card (ADR-0035 §8): its title says which side it is, the commands sit on
+  // the right of the title — the transfer to the other side is the one primary
+  // action and never folds; the rest fold into «…» when the panel is narrow.
+  return (
+    <Panel
+      aria-label={title}
+      data-panel={side}
+      className={cn('flex-1', PANEL_HEAD_FIT, dropping && 'ring-2 ring-primary')}
+      title={
+        <span className="flex min-w-0 items-center gap-2" title={title}>
+          <span className="shrink-0 text-primary" aria-hidden>
+            {side === 'local' ? <Monitor size={16} /> : <Server size={16} />}
+          </span>
+          <span className="truncate">{title}</span>
+        </span>
+      }
+      actions={
+        <Toolbar
+          label={t('ui3.terminal.files.actions', { title })}
+          bordered={false}
+          className="h-auto min-w-0 flex-1 shrink px-0"
+        >
+          <ToolbarActions align="end" actions={actions} />
+        </Toolbar>
+      }
+      toolbar={navBar}
+      footer={counts}
+      {...dropProps}
+    >
+      {table}
+      {dialogs}
+    </Panel>
   );
 }

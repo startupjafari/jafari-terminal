@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, FolderTree, PanelRightClose, PanelRightOpen } f
 import { IconButton } from '../../components/Button';
 import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
+import { Panel } from '../../shared/ui/panel';
 import { useLayout } from '../../stores/layout';
 import { useStatusBar } from '../../layouts/statusBarStore';
 import { CHIP_IDS, chipView, TONE_CLASS } from '../metrics/chips';
@@ -62,11 +63,11 @@ function dragHandle(
 }
 
 /**
- * The divider of a hybrid pane: sits on the pane's edge (the pane is a sibling
- * of the terminal, laid out by ServerWorkspace, so `SplitPane` cannot wrap both),
- * with the primitive's look and keys — a 1 px line lit on hover and focus, an
- * 8 px grip; arrows (Shift — bigger steps), Home/End, Enter or a double click
- * for the default size.
+ * The divider of a hybrid pane: the gutter between the terminal and the pane's
+ * card (the pane is a sibling of the terminal, laid out by ServerWorkspace, so
+ * `SplitPane` cannot wrap both), with the look and keys of `SplitPane gap` — a
+ * `--panel-gap` gutter, a thin grip in its middle on hover and focus; arrows
+ * (Shift — bigger steps), Home/End, Enter or a double click for the default size.
  */
 function EdgeHandle({
   axis,
@@ -105,8 +106,8 @@ function EdgeHandle({
       className={cn(
         'group/edge absolute z-10 outline-none',
         axis === 'x'
-          ? 'inset-y-0 -left-1 w-2 cursor-col-resize'
-          : 'inset-x-0 -top-1 h-2 cursor-row-resize',
+          ? 'inset-y-0 left-0 w-(--panel-gap) cursor-col-resize'
+          : 'inset-x-0 top-0 h-(--panel-gap) cursor-row-resize',
       )}
       onPointerDown={onPointerDown}
       onDoubleClick={onReset}
@@ -127,12 +128,14 @@ function EdgeHandle({
         onKeyResize(next);
       }}
     >
-      {/* The visible line, over the pane's own border. */}
+      {/* The grip in the middle of the gutter, lit on hover and focus. */}
       <span
         aria-hidden
         className={cn(
-          'absolute bg-transparent group-hover/edge:bg-primary/60 group-focus-visible/edge:bg-primary',
-          axis === 'x' ? 'inset-y-0 left-1 w-px' : 'inset-x-0 top-1 h-px',
+          'absolute rounded-full bg-transparent transition-colors group-hover/edge:bg-primary/60 group-focus-visible/edge:bg-primary',
+          axis === 'x'
+            ? 'inset-y-2 left-1/2 w-0.5 -translate-x-1/2'
+            : 'inset-x-2 top-1/2 h-0.5 -translate-y-1/2',
         )}
       />
     </div>
@@ -174,23 +177,27 @@ export function HybridColumn({
     return (
       <aside
         aria-label={`${t('hybrid.side')}: ${t(side.label)}`}
-        className="flex min-h-0 w-(--h-toolbar) shrink-0 flex-col items-center gap-1 border-l border-border bg-card py-1"
+        className="flex min-h-0 shrink-0 flex-col bg-background py-(--panel-inset) pr-(--panel-inset) pl-(--panel-gap)"
       >
-        <IconButton
-          label={t('ui3.terminal.hybrid.unfold', { name: t(side.label) })}
-          icon={<PanelRightOpen size={16} />}
-          side="left"
-          aria-expanded={false}
-          onClick={() => setFolded(tab.id, false)}
-        />
-        <side.icon aria-hidden className="size-(--icon) text-muted-foreground" />
+        <div className="flex min-h-0 w-(--h-toolbar) flex-1 flex-col items-center gap-1 rounded-xl bg-card py-1 ring-1 ring-border">
+          <IconButton
+            label={t('ui3.terminal.hybrid.unfold', { name: t(side.label) })}
+            icon={<PanelRightOpen size={16} />}
+            side="left"
+            aria-expanded={false}
+            onClick={() => setFolded(tab.id, false)}
+          />
+          <side.icon aria-hidden className="size-(--icon) text-muted-foreground" />
+        </div>
       </aside>
     );
   }
 
+  // The column is a card with insets (ADR-0035 §8); the gutter on its left is
+  // the divider. Its width includes the insets.
   return (
     <aside
-      className="relative flex min-h-0 shrink-0 flex-col border-l border-border bg-card"
+      className="relative flex min-h-0 shrink-0 flex-col bg-background py-(--panel-inset) pr-(--panel-inset) pl-(--panel-gap)"
       style={{ width: shown }}
     >
       <EdgeHandle
@@ -217,10 +224,15 @@ export function HybridColumn({
           );
         }}
       />
-      <PaneHeader
-        icon={<side.icon aria-hidden className="size-(--icon)" />}
-        title={t(side.label)}
-        toggle={
+      <Panel
+        className="flex-1"
+        title={
+          <PaneTitle
+            icon={<side.icon aria-hidden className="size-(--icon)" />}
+            title={t(side.label)}
+          />
+        }
+        actions={
           <IconButton
             label={t('ui3.terminal.hybrid.fold', { name: t(side.label) })}
             icon={<PanelRightClose size={16} />}
@@ -228,29 +240,21 @@ export function HybridColumn({
             onClick={() => setFolded(tab.id, true)}
           />
         }
-      />
-      <div className="min-h-0 flex-1">{children}</div>
-      <HybridStatus sessionId={sessionId} />
+      >
+        <div className="min-h-0 flex-1">{children}</div>
+        <HybridStatus sessionId={sessionId} />
+      </Panel>
     </aside>
   );
 }
 
-/** The title strip of a hybrid pane: icon, name, the fold button. */
-function PaneHeader({
-  icon,
-  title,
-  toggle,
-}: {
-  icon: ReactNode;
-  title: string;
-  toggle: ReactNode;
-}) {
+/** The title of a hybrid pane's card: icon and name. */
+function PaneTitle({ icon, title }: { icon: ReactNode; title: string }) {
   return (
-    <div className="flex h-(--h-sm) shrink-0 items-center gap-2 border-b border-border pr-1 pl-(--pad-x) text-caption text-muted-foreground">
-      <span className="flex shrink-0 items-center">{icon}</span>
-      <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-      {toggle}
-    </div>
+    <span className="flex min-w-0 items-center gap-2">
+      <span className="flex shrink-0 items-center text-muted-foreground">{icon}</span>
+      <span className="truncate">{title}</span>
+    </span>
   );
 }
 
@@ -266,10 +270,12 @@ export function HybridFiles({ tab, children }: { tab: TerminalTab; children: Rea
   const shown = dragging ?? height;
   const commit = (px: number) => setServerView(tab.id, { filesHeight: clampFiles(px) });
   const toggle = () => setServerView(tab.id, { filesClosed: !closed });
+  // A card with insets under the terminal (ADR-0035 §8); the gutter on its top
+  // is the divider, the column's gutter is on its right. Its height includes them.
   return (
     <section
       aria-label={t('perf.hybrid.files')}
-      className="relative flex shrink-0 flex-col border-t border-border bg-card"
+      className="relative flex shrink-0 flex-col bg-background pt-(--panel-gap) pb-(--panel-inset) pl-(--panel-inset)"
       style={closed ? undefined : { height: shown }}
     >
       {!closed && (
@@ -298,10 +304,15 @@ export function HybridFiles({ tab, children }: { tab: TerminalTab; children: Rea
           }}
         />
       )}
-      <PaneHeader
-        icon={<FolderTree aria-hidden className="size-(--icon)" />}
-        title={t('section.files')}
-        toggle={
+      <Panel
+        className={closed ? undefined : 'flex-1'}
+        title={
+          <PaneTitle
+            icon={<FolderTree aria-hidden className="size-(--icon)" />}
+            title={t('section.files')}
+          />
+        }
+        actions={
           <IconButton
             label={closed ? t('perf.hybrid.showFiles') : t('perf.hybrid.hideFiles')}
             icon={closed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -309,8 +320,9 @@ export function HybridFiles({ tab, children }: { tab: TerminalTab; children: Rea
             onClick={toggle}
           />
         }
-      />
-      {!closed && <div className="min-h-0 flex-1">{children}</div>}
+      >
+        {!closed && <div className="min-h-0 flex-1">{children}</div>}
+      </Panel>
     </section>
   );
 }

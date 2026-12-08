@@ -9,10 +9,11 @@ export const PANEL_MIN = 280;
 const FALLBACK = 480;
 
 /**
- * The local and the remote panel side by side with a divider (`SplitPane`): drag it
- * or use the keys; the width of the left panel is remembered under `id`. Until the
- * user moves it the panels are equal: the default is half of the current width, so
- * Enter or a double click on the divider evens them out again.
+ * The local and the remote panel side by side — two cards with a gutter between
+ * them (`SplitPane gap`, ADR-0035 §8): drag the gutter or use the keys; the
+ * width of the left panel is remembered under `id`. Until the user moves it the
+ * panels are equal: the default is half of the current width, so Enter or a
+ * double click on the gutter evens them out again.
  */
 export function FilesPanels({ id, children }: { id: string; children: [ReactNode, ReactNode] }) {
   const box = useRef<HTMLDivElement>(null);
@@ -41,6 +42,7 @@ export function FilesPanels({ id, children }: { id: string; children: [ReactNode
           minSize={PANEL_MIN}
           minOtherSize={PANEL_MIN}
           label={t('ui3.terminal.files.split')}
+          gap
           className="flex-1"
           firstClassName="flex"
           secondClassName="flex"

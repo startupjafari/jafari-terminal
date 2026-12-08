@@ -23,6 +23,7 @@ import { useFiles } from '../../stores/files';
 import { toast } from '../../stores/toasts';
 import { formatEta, formatSize } from './format';
 import { Badge } from '../../shared/ui/badge';
+import { Panel } from '../../shared/ui/panel';
 import { ProgressBar } from '../../shared/ui/usage-bar';
 import { Choice } from '../../components/Choice';
 
@@ -205,12 +206,12 @@ const COLUMNS: DataTableColumn<TransferInfo>[] = [
 const idOf = (x: TransferInfo) => x.id;
 
 /**
- * The transfer queue of a file manager: a bottom panel that folds to its one-line
- * header («Передачи (N)») and remembers whether it was open. Open with nothing in
- * it, it is one line more, not a block; with transfers — a table: file, direction,
- * progress, done/total, speed, state and what can be done (decide a name conflict,
- * retry, cancel). The conflict policy defaults to «спрашивать»: nothing is replaced
- * without a choice made here.
+ * The transfer queue of a file manager: its own card under the panels
+ * (ADR-0035 §8), there only while this browser has transfers. It folds to its
+ * one-line header («Передачи (N)») and remembers whether it was open; open — a
+ * table: file, direction, progress, done/total, speed, state and what can be
+ * done (decide a name conflict, retry, cancel). The conflict policy defaults to
+ * «спрашивать»: nothing is replaced without a choice made here.
  */
 export function TransferList({ browserId }: { browserId: string | undefined }) {
   const all = useFiles((s) => s.transfers);
@@ -225,20 +226,17 @@ export function TransferList({ browserId }: { browserId: string | undefined }) {
   const active = transfers.filter((x) => x.state === 'running' || x.state === 'queued');
   const conflicts = transfers.filter((x) => x.state === 'conflict').length;
 
+  if (transfers.length === 0) return null;
   return (
-    <section
+    <Panel
       aria-label="Очередь передач"
-      className={cn(
-        'flex shrink-0 flex-col overflow-hidden border-t border-border bg-card',
-        open && transfers.length > 0 && 'h-48',
-      )}
-    >
-      <header className="flex h-(--h-md) shrink-0 items-center gap-2 px-1 text-caption">
+      className={cn('shrink-0', open && 'h-48')}
+      title={
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="flex h-(--control-sm) items-center gap-1 rounded-md px-1 text-label font-medium hover:bg-accent"
+          className="-ml-1 flex h-(--control-sm) items-center gap-1 rounded-md px-1 hover:bg-accent"
         >
           <ChevronRight
             size={16}
@@ -250,13 +248,23 @@ export function TransferList({ browserId }: { browserId: string | undefined }) {
           />
           Передачи ({transfers.length})
         </button>
-        {active.length > 0 && <Badge variant="default">активно {active.length}</Badge>}
-        {conflicts > 0 && (
-          <Badge variant="warning">{t('ui3.terminal.transfers.conflicts', { n: conflicts })}</Badge>
-        )}
-        {open && (
+      }
+      description={
+        active.length > 0 || conflicts > 0 ? (
+          <span className="flex items-center gap-2">
+            {active.length > 0 && <Badge variant="default">активно {active.length}</Badge>}
+            {conflicts > 0 && (
+              <Badge variant="warning">
+                {t('ui3.terminal.transfers.conflicts', { n: conflicts })}
+              </Badge>
+            )}
+          </span>
+        ) : undefined
+      }
+      actions={
+        open ? (
           <>
-            <label className="ml-auto flex items-center gap-2 whitespace-nowrap text-muted-foreground">
+            <label className="flex items-center gap-2 text-caption whitespace-nowrap text-muted-foreground">
               При совпадении имён
               <Choice<ConflictPolicy>
                 label="Политика конфликтов"
@@ -269,7 +277,6 @@ export function TransferList({ browserId }: { browserId: string | undefined }) {
             </label>
             <Button
               size="sm"
-              variant="ghost"
               disabled={!transfers.some(finished)}
               onClick={() =>
                 run(async () => {
@@ -281,23 +288,19 @@ export function TransferList({ browserId }: { browserId: string | undefined }) {
               Очистить завершённые
             </Button>
           </>
-        )}
-      </header>
-      {open &&
-        (transfers.length === 0 ? (
-          <p className="border-t border-border px-(--pad-x) py-1 text-caption text-muted-foreground">
-            Очередь пуста. Перетащите файлы между панелями или нажмите F5.
-          </p>
-        ) : (
-          <DataTable
-            label="Передачи"
-            tableId="files.transfers"
-            rows={transfers}
-            columns={COLUMNS}
-            getRowId={idOf}
-            className="min-h-0 flex-1 border-t border-border [--dt-bg:var(--card)]"
-          />
-        ))}
-    </section>
+        ) : undefined
+      }
+    >
+      {open && (
+        <DataTable
+          label="Передачи"
+          tableId="files.transfers"
+          rows={transfers}
+          columns={COLUMNS}
+          getRowId={idOf}
+          className="min-h-0 flex-1"
+        />
+      )}
+    </Panel>
   );
 }

@@ -20,9 +20,11 @@ import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { LoadingState } from '../../../shared/ui/loading-state';
+import { Panel } from '../../../shared/ui/panel';
 import { Toolbar, ToolbarActions, type ToolbarAction } from '../../../shared/ui/toolbar';
 import { toast } from '../../../stores/toasts';
 import { formatSize } from '../format';
+import { FLAT, PANEL_HEAD_HALF } from '../panelHead';
 import type { CodeEditorHandle } from './CodeEditor';
 import { LANGUAGE_LABELS, languageOf, lineSeparatorOf } from './languages';
 import { docKey, useEditor, type EditTarget } from './store';
@@ -81,7 +83,7 @@ function ModalEditor({ target }: { target: EditTarget }) {
       onClose={() => void close()}
       width={1100}
     >
-      <div className="-mx-1 flex h-[70vh] max-h-180 min-h-64 flex-col overflow-hidden rounded-lg border border-border">
+      <div className="-mx-1 flex h-[70vh] max-h-180 min-h-64 flex-col">
         <EditorDoc target={target} onDirty={setDirty} />
       </div>
     </Dialog>
@@ -101,6 +103,7 @@ export function EditorDoc({
   onDirty,
   actions,
   onOpenDir,
+  flat = false,
 }: {
   target: EditTarget;
   /** Shown now (a hidden tab keeps its text and undo history). */
@@ -110,6 +113,8 @@ export function EditorDoc({
   actions?: readonly ToolbarAction[];
   /** A folder of the path bar was clicked (shown as links only with it). */
   onOpenDir?: (dir: string) => void;
+  /** Already on a card (the hybrid column): the same layout, no card of its own. */
+  flat?: boolean;
 }) {
   // What was read, for which request (`target` + `generation`): anything
   // else is still loading — no state reset inside the effect.
@@ -261,12 +266,42 @@ export function EditorDoc({
     },
   ];
 
+  // The editor surface is a card (ADR-0035 §8): the file's path heads it, its
+  // commands on the right — «Сохранить» the one primary action, never folded.
   return (
-    <div className={active ? 'flex min-h-0 flex-1 flex-col' : 'hidden'} hidden={!active}>
-      <Toolbar label={t('ui3.terminal.editor.toolbar', { name: target.name })}>
-        <Breadcrumbs path={target.path} onOpenDir={onOpenDir} />
-        <ToolbarActions align="end" actions={toolbar} />
-      </Toolbar>
+    <Panel
+      aria-label={target.name}
+      className={cn('flex-1', PANEL_HEAD_HALF, flat && FLAT, !active && 'hidden')}
+      hidden={!active}
+      title={<Breadcrumbs path={target.path} onOpenDir={onOpenDir} />}
+      actions={
+        <Toolbar
+          label={t('ui3.terminal.editor.toolbar', { name: target.name })}
+          bordered={false}
+          className="h-auto min-w-0 flex-1 shrink px-0"
+        >
+          <ToolbarActions align="end" actions={toolbar} />
+        </Toolbar>
+      }
+      footer={
+        // The editor's own status bar (ТЗ §13), apart from the connection's.
+        <div
+          aria-label={t('ui3.terminal.editor.status')}
+          className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden whitespace-nowrap tabular-nums"
+        >
+          <span>{LANGUAGE_LABELS[language]}</span>
+          <span>UTF-8</span>
+          <span>{sep === '\r\n' ? 'CRLF' : 'LF'}</span>
+          <span>{file ? formatSize(file.size) : '—'}</span>
+          <span>{t('ui3.terminal.editor.cursor', { line: cursor.line, col: cursor.col })}</span>
+          <span className={cn(dirty && !saving && 'text-warning')}>{saveState}</span>
+          <span className="ml-auto hidden truncate lg:inline">
+            {MOD}F — поиск и замена · {MOD}
+            {OS === 'macos' ? '⌥' : 'Alt+'}G — к строке
+          </span>
+        </div>
+      }
+    >
       {conflict && (
         <div
           role="alert"
@@ -314,23 +349,7 @@ export function EditorDoc({
           </Suspense>
         )}
       </div>
-      {/* The editor's own status bar (ТЗ §13), apart from the connection's. */}
-      <div
-        aria-label={t('ui3.terminal.editor.status')}
-        className="flex h-(--h-xs) shrink-0 items-center gap-3 overflow-hidden border-t border-border bg-card px-(--pad-x) text-caption whitespace-nowrap text-muted-foreground tabular-nums"
-      >
-        <span>{LANGUAGE_LABELS[language]}</span>
-        <span>UTF-8</span>
-        <span>{sep === '\r\n' ? 'CRLF' : 'LF'}</span>
-        <span>{file ? formatSize(file.size) : '—'}</span>
-        <span>{t('ui3.terminal.editor.cursor', { line: cursor.line, col: cursor.col })}</span>
-        <span className={cn(dirty && !saving && 'text-warning')}>{saveState}</span>
-        <span className="ml-auto hidden truncate lg:inline">
-          {MOD}F — поиск и замена · {MOD}
-          {OS === 'macos' ? '⌥' : 'Alt+'}G — к строке
-        </span>
-      </div>
-    </div>
+    </Panel>
   );
 }
 
