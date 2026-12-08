@@ -118,7 +118,7 @@ export default function DockerSection({ sessionId, tabId }: SectionViewProps) {
             count: counts[x.value],
           }))}
         />
-        <div className="ml-auto flex min-w-0 shrink items-center gap-3">
+        <div className="ml-auto flex shrink items-center gap-3">
           {d && <VersionLine info={d} />}
           <PrivilegeBadge access={sudoState.access} mode={sudoState.mode} />
           <div className="shrink-0">
