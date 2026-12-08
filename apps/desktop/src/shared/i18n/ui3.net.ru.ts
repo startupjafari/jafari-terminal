@@ -48,6 +48,7 @@ export const ui3NetRu = {
   'ui3.net.historyTitle': 'История проверок',
   'ui3.net.running': '{target}: проверка выполняется ({where})…',
   'ui3.net.runFailed': 'Проверку выполнить не удалось',
+  'ui3.net.noResultYet': 'Проверок ещё не было',
   'ui3.net.noAutoRun':
     'Задайте параметры слева и нажмите «Проверить». Проверки сами не запускаются.',
   'ui3.net.openHttpHint': 'Открыть адрес в HTTP-клиенте (запрос не отправляется)',
@@ -68,6 +69,10 @@ export const ui3NetRu = {
   'ui3.net.pingTable': 'Ответы ping',
   'ui3.net.traceTable': 'Узлы трассировки',
   'ui3.net.dnsTable': 'Записи DNS',
+  'ui3.net.diag.clearHistoryQ': 'Очистить историю проверок?',
+  'ui3.net.diag.clearHistoryMsg':
+    'Будут удалены все записи истории проверок ({n}). Отменить это нельзя.',
+  'ui3.net.diag.clearHistory': 'Очистить',
 
   // HTTP-клиент (ТЗ §28)
   'ui3.net.http.toolbar': 'Запрос',

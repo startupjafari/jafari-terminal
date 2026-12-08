@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useId, useState, type FormEvent } from 'react';
 import {
   ArrowUpRight,
   Globe,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { DiagRequest, DiagResult, DnsType } from '@jafari-terminal/shared-types';
 
+import { confirmDestructive } from '../../../app/confirm';
 import { Button, IconButton } from '../../../components/Button';
 import { Choice } from '../../../components/Choice';
 import { Field, TextInput } from '../../../components/Field';
@@ -22,6 +23,7 @@ import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { LoadingState } from '../../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
 import { SplitPane } from '../../../shared/ui/split-pane';
 import { StatusIndicator } from '../../../shared/ui/status-indicator';
@@ -108,7 +110,22 @@ export function NetDiagnosticsView({
   const { data: historyData, reload: reloadHistory } = useLoader<DiagResult[]>(loadHistory);
   const history = historyData ?? [];
 
+  const formId = useId();
+
   const set = (p: Partial<DiagForm>) => patch(tabId, p);
+  // Wiping the local history of checks is final: asked first (ADR-0035 §8).
+  const clearHistory = async () => {
+    const ok = await confirmDestructive({
+      title: t('ui3.net.diag.clearHistoryQ'),
+      message: t('ui3.net.diag.clearHistoryMsg', { n: history.length }),
+      action: t('ui3.net.diag.clearHistory'),
+    });
+    if (!ok) return;
+    netApi.diagHistoryClear().then(
+      () => reloadHistory(),
+      (e: unknown) => toast.error(errorText(e)),
+    );
+  };
   const run = async (e?: FormEvent) => {
     e?.preventDefault();
     setRunning(true);
@@ -150,17 +167,12 @@ export function NetDiagnosticsView({
 
   const params = (
     <form
-      className="flex flex-col gap-3 p-3"
+      id={formId}
+      className="flex flex-col gap-3"
       aria-label={t('ui3.net.params')}
       onSubmit={(e) => void run(e)}
     >
-      <div className="flex items-start gap-2">
-        <ToolIcon className="mt-0.5 size-(--icon-lg) shrink-0 text-muted-foreground" aria-hidden />
-        <div className="min-w-0">
-          <p className="text-heading">{t(tool.label)}</p>
-          <p className="text-caption text-muted-foreground">{t(tool.hint)}</p>
-        </div>
-      </div>
+      <p className="text-caption text-muted-foreground">{t(tool.hint)}</p>
       <Field label={t('net.source')}>
         {() => (
           <SourcePicker
@@ -310,47 +322,71 @@ export function NetDiagnosticsView({
       {form.source === 'local' && (form.tool === 'ping' || form.tool === 'trace') && (
         <p className="text-caption text-muted-foreground">{t('net.localUtilityHint')}</p>
       )}
-      <div className="flex flex-col gap-2 border-t border-border pt-3">
-        <p className="flex min-w-0 items-center gap-2 text-caption text-muted-foreground">
-          {t('ui3.net.willRunOn')}
-          <SourceBadge source={form.source} server={serverName} className="min-w-0" />
-        </p>
-        <Button
-          type="submit"
-          variant="primary"
-          icon={<Play className="size-(--icon)" />}
-          busy={running}
-          disabled={!canRun}
-        >
-          {t('net.run')}
-        </Button>
-      </div>
     </form>
   );
 
-  const historyPane = (
-    <section
-      aria-label={t('ui3.net.historyTitle')}
-      className={cn('flex flex-col', !compact && 'min-h-48 flex-1')}
+  // The one primary action of the parameters panel (ADR-0035 §8).
+  const runButton = (
+    <Button
+      type="submit"
+      form={formId}
+      size="sm"
+      variant="primary"
+      icon={<Play className="size-(--icon)" />}
+      busy={running}
+      disabled={!canRun}
     >
-      <div className="flex h-(--h-toolbar) shrink-0 items-center gap-2 border-y border-border px-(--pad-x)">
-        <History className="size-(--icon) text-muted-foreground" aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-label">
-          {t('net.history', { n: history.length })}
+      {t('net.run')}
+    </Button>
+  );
+
+  const willRunOn = (
+    <span className="flex min-w-0 items-center gap-2">
+      <span className="shrink-0">{t('ui3.net.willRunOn')}</span>
+      <SourceBadge source={form.source} server={serverName} className="min-w-0" />
+    </span>
+  );
+
+  const paramsPanel = (
+    <Panel
+      className={compact ? 'shrink-0' : 'shrink grow-0 basis-auto'}
+      aria-label={t('ui3.net.params')}
+      title={
+        <span className="flex min-w-0 items-center gap-2">
+          <ToolIcon className="size-(--icon) shrink-0 text-muted-foreground" aria-hidden />
+          <span className="truncate">{t(tool.label)}</span>
         </span>
-        {history.length > 0 && (
+      }
+      actions={runButton}
+      footer={willRunOn}
+      padded
+      scroll={!compact}
+    >
+      {params}
+    </Panel>
+  );
+
+  const historyPane = (
+    <Panel
+      className={compact ? 'shrink-0' : 'min-h-40 flex-1 basis-0'}
+      aria-label={t('ui3.net.historyTitle')}
+      title={
+        <span className="flex min-w-0 items-center gap-2">
+          <History className="size-(--icon) shrink-0 text-muted-foreground" aria-hidden />
+          <span className="truncate">{t('net.history', { n: history.length })}</span>
+        </span>
+      }
+      actions={
+        history.length > 0 ? (
           <IconButton
             label={t('net.historyClear')}
+            variant="danger"
             icon={<Trash2 className="size-(--icon)" />}
-            onClick={() =>
-              void netApi.diagHistoryClear().then(
-                () => reloadHistory(),
-                (e: unknown) => toast.error(errorText(e)),
-              )
-            }
+            onClick={() => void clearHistory()}
           />
-        )}
-      </div>
+        ) : undefined
+      }
+    >
       {history.length === 0 ? (
         <p className="px-(--pad-x) py-2 text-caption text-muted-foreground">
           {t('net.historyEmpty')}
@@ -403,11 +439,18 @@ export function NetDiagnosticsView({
           })}
         </ul>
       )}
-    </section>
+    </Panel>
   );
 
   const results = (
-    <section aria-label={t('ui3.net.results')} className="flex min-h-0 flex-col gap-3 p-3">
+    <Panel
+      className={compact ? 'shrink-0' : 'flex-1'}
+      aria-label={t('ui3.net.results')}
+      title={t('ui3.net.results')}
+      padded
+      scroll={!compact}
+      bodyClassName="gap-3"
+    >
       {running ? (
         <LoadingState
           variant="block"
@@ -436,14 +479,14 @@ export function NetDiagnosticsView({
             !error && (
               <EmptyState
                 icon={<ToolIcon />}
-                title={t('net.diagEmpty')}
+                title={t('ui3.net.noResultYet')}
                 description={t('ui3.net.noAutoRun')}
               />
             )
           )}
         </>
       )}
-    </section>
+    </Panel>
   );
 
   return (
@@ -462,7 +505,7 @@ export function NetDiagnosticsView({
         <ToolbarSpacer />
         <Button
           size="sm"
-          variant="ghost"
+          variant="secondary"
           icon={<ArrowUpRight className="size-(--icon)" />}
           onClick={openHttp}
           title={t('ui3.net.openHttpHint')}
@@ -471,30 +514,33 @@ export function NetDiagnosticsView({
         </Button>
       </Toolbar>
       {compact ? (
-        <div className="min-h-0 flex-1 overflow-auto">
-          {params}
+        <PanelLayout className="overflow-y-auto">
+          {paramsPanel}
           {results}
           {historyPane}
-        </div>
+        </PanelLayout>
       ) : (
-        <SplitPane
-          direction="horizontal"
-          id="net.diag.params"
-          defaultSize={320}
-          minSize={260}
-          maxSize={520}
-          minOtherSize={320}
-          label={t('ui3.net.paramsResize')}
-          className="min-h-0 flex-1"
-          firstClassName="flex flex-col border-r border-border"
-          secondClassName="flex flex-col"
-        >
-          <div className="flex min-h-0 flex-1 flex-col overflow-auto">
-            <div className="shrink-0">{params}</div>
-            {historyPane}
-          </div>
-          <div className="min-h-0 flex-1 overflow-auto">{results}</div>
-        </SplitPane>
+        <PanelLayout>
+          <SplitPane
+            direction="horizontal"
+            gap
+            id="net.diag.params"
+            defaultSize={320}
+            minSize={260}
+            maxSize={520}
+            minOtherSize={320}
+            label={t('ui3.net.paramsResize')}
+            className="min-h-0 flex-1"
+            firstClassName="flex flex-col gap-(--panel-gap)"
+            secondClassName="flex flex-col"
+          >
+            <>
+              {paramsPanel}
+              {historyPane}
+            </>
+            {results}
+          </SplitPane>
+        </PanelLayout>
       )}
     </div>
   );

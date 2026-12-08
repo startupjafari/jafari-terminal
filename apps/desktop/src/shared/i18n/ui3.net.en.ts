@@ -46,6 +46,7 @@ export const ui3NetEn: Record<keyof typeof ui3NetRu, string> = {
   'ui3.net.historyTitle': 'Check history',
   'ui3.net.running': '{target}: checking ({where})…',
   'ui3.net.runFailed': 'The check could not run',
+  'ui3.net.noResultYet': 'No check yet',
   'ui3.net.noAutoRun':
     'Set the parameters on the left and press “Check”. Checks never start by themselves.',
   'ui3.net.openHttpHint': 'Open the address in the HTTP client (nothing is sent)',
@@ -66,6 +67,10 @@ export const ui3NetEn: Record<keyof typeof ui3NetRu, string> = {
   'ui3.net.pingTable': 'Ping replies',
   'ui3.net.traceTable': 'Trace hops',
   'ui3.net.dnsTable': 'DNS records',
+  'ui3.net.diag.clearHistoryQ': 'Clear the check history?',
+  'ui3.net.diag.clearHistoryMsg':
+    'Every entry of the check history will be deleted ({n}). This cannot be undone.',
+  'ui3.net.diag.clearHistory': 'Clear',
 
   'ui3.net.http.toolbar': 'Request',
   'ui3.net.http.search': 'Search requests',
