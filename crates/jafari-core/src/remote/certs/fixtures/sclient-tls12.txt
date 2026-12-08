@@ -1,0 +1,72 @@
+depth=0 CN = ed25519.example.test
+verify error:num=18:self-signed certificate
+verify return:1
+depth=0 CN = ed25519.example.test
+verify error:num=62:hostname mismatch
+verify return:1
+depth=0 CN = ed25519.example.test
+verify return:1
+CONNECTED(00000003)
+---
+Certificate chain
+ 0 s:CN = ed25519.example.test
+   i:CN = ed25519.example.test
+   a:PKEY: ED25519, 256 (bit); sigalg: ED25519
+   v:NotBefore: Dec  8 04:30:48 2026 GMT; NotAfter: Jan  7 04:30:48 2027 GMT
+-----BEGIN CERTIFICATE-----
+MIIBUzCCAQWgAwIBAgIUGSjMcNOFC03PLsmhksAjOX57aM4wBQYDK2VwMB8xHTAb
+BgNVBAMMFGVkMjU1MTkuZXhhbXBsZS50ZXN0MB4XDTI2MTIwODA0MzA0OFoXDTI3
+MDEwNzA0MzA0OFowHzEdMBsGA1UEAwwUZWQyNTUxOS5leGFtcGxlLnRlc3QwKjAF
+BgMrZXADIQAF97cdLkm4Ri4sXnQUlEvfMQYKWptwRz01j50KrsnSqqNTMFEwHQYD
+VR0OBBYEFPdcW9C716i5t8yCsCoN7qyZUdgMMB8GA1UdIwQYMBaAFPdcW9C716i5
+t8yCsCoN7qyZUdgMMA8GA1UdEwEB/wQFMAMBAf8wBQYDK2VwA0EAl4MxKdkaGaDK
+BdBWvm19xzLMNi9Wf5kB/2uGV1yoreWuT77EDPhshQcSRBLF2NWUx33fcYB9Zlve
+GaJ3CH3MAg==
+-----END CERTIFICATE-----
+---
+Server certificate
+subject=CN = ed25519.example.test
+issuer=CN = ed25519.example.test
+---
+No client certificate CA names sent
+Peer signature type: Ed25519
+Server Temp Key: X25519, 253 bits
+---
+SSL handshake has read 792 bytes and written 408 bytes
+Verification error: hostname mismatch
+---
+New, TLSv1.2, Cipher is ECDHE-ECDSA-AES256-GCM-SHA384
+Server public key is 256 bit
+Secure Renegotiation IS supported
+Compression: NONE
+Expansion: NONE
+No ALPN negotiated
+SSL-Session:
+    Protocol  : TLSv1.2
+    Cipher    : ECDHE-ECDSA-AES256-GCM-SHA384
+    Session-ID: EDD54A6435D51D1D839AFB6BFE3BCB191728A5773146B8D8479F922A124AF370
+    Session-ID-ctx: 
+    Master-Key: 7B4BEB1F609E1C30152D82585AA6BB72E204245AE65FB2C38AB48BACC16DB2D7E4884BFC567A157B160603A9C23B00E5
+    PSK identity: None
+    PSK identity hint: None
+    SRP username: None
+    TLS session ticket lifetime hint: 7200 (seconds)
+    TLS session ticket:
+    0000 - 14 a2 e8 19 e1 77 ad 81-47 58 43 91 b7 8b a4 15   .....w..GXC.....
+    0010 - da 72 20 31 07 a8 24 2c-a9 75 83 d4 76 d8 fe 6e   .r 1..$,.u..v..n
+    0020 - c6 c8 92 d3 62 ff 8d 72-74 74 00 71 b1 8a 70 b0   ....b..rtt.q..p.
+    0030 - 09 8d a6 f4 ba 37 d1 4d-b5 18 e4 81 0d 6f 16 43   .....7.M.....o.C
+    0040 - 52 a5 e2 82 af f0 02 59-6b 34 52 d2 98 8c dc 7f   R......Yk4R.....
+    0050 - 0d 16 6e 66 46 e3 4e e2-91 4a 08 32 cc 00 aa 79   ..nfF.N..J.2...y
+    0060 - 07 bc 08 fd 40 49 d9 e4-2f 5b 4f 51 21 65 f1 e5   ....@I../[OQ!e..
+    0070 - 3a e8 20 cd e8 2a 58 0c-57 0f d2 ef 66 b2 3d 93   :. ..*X.W...f.=.
+    0080 - 57 d5 79 fb e7 c2 c3 6d-5c dd b8 10 f0 ca 0d 17   W.y....m\.......
+    0090 - e0 76 69 ab bd 53 34 ef-ad 71 12 2d e7 c5 1f 37   .vi..S4..q.-...7
+    00a0 - 21 7c 9b 16 a6 54 bb 16-b3 d2 1e c4 68 51 40 90   !|...T......hQ@.
+
+    Start Time: 1796704277
+    Timeout   : 7200 (sec)
+    Verify return code: 62 (hostname mismatch)
+    Extended master secret: yes
+---
+DONE

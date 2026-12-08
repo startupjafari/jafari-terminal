@@ -1,6 +1,10 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import { create } from 'zustand';
 import {
+  // ── st4b ──
+  BrickWallShield,
+  FileBadge,
+  // ── end st4b ──
   FileCode2,
   FolderTree,
   Globe,
@@ -146,6 +150,25 @@ export const SECTIONS: readonly SectionDef[] = [
     needsCapabilities: false,
   },
   // ── end st4a ──
+  // ── st4b: certificates, firewall ──
+  {
+    id: 'certs',
+    label: 'section.certs',
+    icon: FileBadge,
+    View: lazy(() => import('./certs/CertsSection')),
+    // Certificates are parsed here: OpenSSL on the server is optional (the
+    // section says which checks need it).
+    needsCapabilities: true,
+  },
+  {
+    id: 'firewall',
+    label: 'section.firewall',
+    icon: BrickWallShield,
+    View: lazy(() => import('./firewall/FirewallSection')),
+    // The tools live in sbin (not on a user's PATH): the section detects them.
+    needsCapabilities: true,
+  },
+  // ── end st4b ──
 ];
 
 export const DEFAULT_SECTION = 'terminal';

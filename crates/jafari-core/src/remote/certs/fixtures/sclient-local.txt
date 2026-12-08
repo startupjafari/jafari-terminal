@@ -1,0 +1,149 @@
+depth=1 C = KZ, O = Jafari Test, CN = Jafari Test Intermediate
+verify error:num=20:unable to get local issuer certificate
+verify return:1
+depth=0 C = KZ, ST = Almaty, O = Jafari Test, OU = "Ops, Inc", CN = www.example.test
+verify return:1
+CONNECTED(00000003)
+---
+Certificate chain
+ 0 s:C = KZ, ST = Almaty, O = Jafari Test, OU = "Ops, Inc", CN = www.example.test
+   i:C = KZ, O = Jafari Test, CN = Jafari Test Intermediate
+   a:PKEY: id-ecPublicKey, 256 (bit); sigalg: RSA-SHA256
+   v:NotBefore: Dec  8 04:30:47 2026 GMT; NotAfter: Jan  9 04:30:47 2028 GMT
+-----BEGIN CERTIFICATE-----
+MIIDuTCCAiGgAwIBAgIUUyQm1nMZ83LwzXstESsFLY0TU54wDQYJKoZIhvcNAQEL
+BQAwRjELMAkGA1UEBhMCS1oxFDASBgNVBAoMC0phZmFyaSBUZXN0MSEwHwYDVQQD
+DBhKYWZhcmkgVGVzdCBJbnRlcm1lZGlhdGUwHhcNMjYxMjA4MDQzMDQ3WhcNMjgw
+MTA5MDQzMDQ3WjBiMQswCQYDVQQGEwJLWjEPMA0GA1UECAwGQWxtYXR5MRQwEgYD
+VQQKDAtKYWZhcmkgVGVzdDERMA8GA1UECwwIT3BzLCBJbmMxGTAXBgNVBAMMEHd3
+dy5leGFtcGxlLnRlc3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATIgGsdi08H
+pURSlv+ztdbIskjWxfqJD+KzzKFNmHvw1Ggst2RZrDB0bEC/yOR4+jQP02XjXXBv
+EbOtCrfxEHjao4HNMIHKMFkGA1UdEQRSMFCCEHd3dy5leGFtcGxlLnRlc3SCEiou
+YXBpLmV4YW1wbGUudGVzdIcECgAABYcQIAENuAAAAAAAAAAAAAAAAYEQb3BzQGV4
+YW1wbGUudGVzdDAdBgNVHSUEFjAUBggrBgEFBQcDAQYIKwYBBQUHAwIwDgYDVR0P
+AQH/BAQDAgeAMB0GA1UdDgQWBBRcMc+9+UPEGdw44hU/HUONACxmrjAfBgNVHSME
+GDAWgBTEzLDlVd5irf/k+WdBy7e54BNGqDANBgkqhkiG9w0BAQsFAAOCAYEAH2TJ
+KAep04oZ80VAAAdStn02Q5lqK1/fhjleR8bHcYOyo1PZ9Yj7CsQC11Foh+olAmCp
+cd4LbRqPkSdoOm2V2/DSTs47zraBB6wCmZw8C16WnlVNSlv7XuwtbLahXQZytOdz
+bBspsU9nGba/7Waf/0/zkCfMAMGOQg98n2noAKpZQqrhPD4fuN8sP8Qhyqt/HvV3
+MYJ2yy3lYA+4jHxGh7AVIHesscmQc1CIxGeBNgZIT6+0zsaI/e2C2HdWELStQL6e
+qG5kfqaM4AvpTosqibYBgCC0FBnv+VkO0ZVjAHuzcpesh+cpZWPOm/1RaiRJHK9I
+Seo/5Bnb0H2WsA8DBVQp9ro9sQYcXV1M18STv70AIL1oq39elfZPTqatjI8sFRIS
+SDua2qrPPycnRNv4cL2DE1LKy0oLaAfYhq1rojYxR/rHgdJvIhveE9KojXofsFT8
+vK2dMpvzFuoyjHdXB3eXiHjxH3ToGKeTvFSVFlaLsSVSgg2rBsD7fOND2RAW
+-----END CERTIFICATE-----
+ 1 s:C = KZ, O = Jafari Test, CN = Jafari Test Intermediate
+   i:C = KZ, O = Jafari Test, CN = Jafari Test Root CA
+   a:PKEY: rsaEncryption, 3072 (bit); sigalg: ecdsa-with-SHA384
+   v:NotBefore: Dec  8 04:30:47 2026 GMT; NotAfter: Dec  7 04:30:47 2031 GMT
+-----BEGIN CERTIFICATE-----
+MIIDWzCCAuCgAwIBAgIURCl7U8colT8JM3PxghAFgmWt4swwCgYIKoZIzj0EAwMw
+QTELMAkGA1UEBhMCS1oxFDASBgNVBAoMC0phZmFyaSBUZXN0MRwwGgYDVQQDDBNK
+YWZhcmkgVGVzdCBSb290IENBMB4XDTI2MTIwODA0MzA0N1oXDTMxMTIwNzA0MzA0
+N1owRjELMAkGA1UEBhMCS1oxFDASBgNVBAoMC0phZmFyaSBUZXN0MSEwHwYDVQQD
+DBhKYWZhcmkgVGVzdCBJbnRlcm1lZGlhdGUwggGiMA0GCSqGSIb3DQEBAQUAA4IB
+jwAwggGKAoIBgQD/fJFYGEBnVjdsOpFxD50WWnik0F7vsKEIdEXLjN8YxfBnyjTu
+ijhGxcV/K2LGWQNUvQOg+xzcDBX3dkBRQWEc8WsLJv/hrK4MD5SlB1njYimmZViJ
+mrTftDshF840t26Wy9fYHZGAWrp1uWY4Vm75Th83FfUzLYFqFERje3SxPO/DCX0G
+TVoB+nR0Gavr4SUw8XXIxBTt1vcNyaf4bQBDqHC1+ovNceNmAMFFvnRACQGQASw/
+A0V8fEWhoXeBtcKbrYLq3wyNHH0iWoy0abr30XJeNDocqx2Ie3Y/oGudWKAubQ9+
+PHIuhqLquxr8jNbtiW72fpdY3MaAnZockIhZ7C6VMvZJE8OiUaC0tcbponyPHIYY
+P2FXXCMVO45Obn5RotiKYtDtdqC9c3yiLUhhPvmQM0qDrZZzJJ485qFatWN04W4J
+y1pHlgoK0X8finvGuOaMzoPzirFDEB9p85WQTIO3EpUPthROZKdnLUWufalDdt/e
+mPtQ6a77YOh3Dt0CAwEAAaNmMGQwEgYDVR0TAQH/BAgwBgEB/wIBADAOBgNVHQ8B
+Af8EBAMCAQYwHQYDVR0OBBYEFMTMsOVV3mKt/+T5Z0HLt7ngE0aoMB8GA1UdIwQY
+MBaAFMIYoWntabAa3x9jhofMpGdU9QmLMAoGCCqGSM49BAMDA2kAMGYCMQDL3fM5
+0ao3l2ZbbK3bNU9LLakgm9BnonrrOzFVEIUjwdz4eOh6uEBHWllgSBzVENMCMQCO
+R2CZcAo0a6JoVpSc14sL8yuX+sOd/5ua77OEuRpwHUN2dbdPTDYdKn64rcUvzxc=
+-----END CERTIFICATE-----
+---
+Server certificate
+subject=C = KZ, ST = Almaty, O = Jafari Test, OU = "Ops, Inc", CN = www.example.test
+issuer=C = KZ, O = Jafari Test, CN = Jafari Test Intermediate
+---
+No client certificate CA names sent
+Peer signing digest: SHA256
+Peer signature type: ECDSA
+Server Temp Key: X25519, 253 bits
+---
+SSL handshake has read 2195 bytes and written 398 bytes
+Verification error: unable to get local issuer certificate
+---
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+Server public key is 256 bit
+Secure Renegotiation IS NOT supported
+Compression: NONE
+Expansion: NONE
+No ALPN negotiated
+Early data was not sent
+Verify return code: 20 (unable to get local issuer certificate)
+---
+DONE
+---
+Post-Handshake New Session Ticket arrived:
+SSL-Session:
+    Protocol  : TLSv1.3
+    Cipher    : TLS_AES_256_GCM_SHA384
+    Session-ID: B7734DD4222233D16509D0A3F2AF460B3D6D6E85A20F0AFED5080C80E6ACDCD6
+    Session-ID-ctx: 
+    Resumption PSK: CE8A2C5D36721263964D3D62CFD23B7650E1797558EB8F4CCF367FDAB21B22E1514FA6E4E547478CC913E7C37AA03EDB
+    PSK identity: None
+    PSK identity hint: None
+    SRP username: None
+    TLS session ticket lifetime hint: 7200 (seconds)
+    TLS session ticket:
+    0000 - 8a b3 f2 16 73 1a d9 c0-ea a8 e7 3c 4e 0c 40 3d   ....s......<N.@=
+    0010 - 0b 45 7e d9 a5 7c 53 8b-7c 1f 3a 95 aa ef ed da   .E~..|S.|.:.....
+    0020 - 80 09 7c 76 38 66 98 d5-b9 ef a9 57 58 34 28 57   ..|v8f.....WX4(W
+    0030 - 2d 95 e6 08 68 01 7b 51-6b 7f 59 db 9f 3d 6d 70   -...h.{Qk.Y..=mp
+    0040 - 00 7b 5d cd 0e 96 79 56-79 26 ea e2 fb b3 c3 08   .{]...yVy&......
+    0050 - cf ae b4 b7 33 59 23 2c-d4 e0 30 18 18 fb f0 eb   ....3Y#,..0.....
+    0060 - b9 0f f6 82 01 5a 67 f9-fe 16 37 05 08 02 d1 6a   .....Zg...7....j
+    0070 - 23 9a 56 3e 0e de 2a 2b-d8 d2 b0 d0 71 63 ce f1   #.V>..*+....qc..
+    0080 - 48 bf db 53 2c e5 47 be-b8 64 9b 4e dc 06 6c 15   H..S,.G..d.N..l.
+    0090 - e7 73 35 25 59 db 3c c8-94 fa 57 11 21 ca 99 65   .s5%Y.<...W.!..e
+    00a0 - 2d 7e d4 fe 2b 1c 78 c1-26 a7 23 39 60 c0 a5 88   -~..+.x.&.#9`...
+    00b0 - 4c bb ef 3e 60 b1 b7 af-eb b6 bb 49 dd 71 c4 32   L..>`......I.q.2
+    00c0 - 35 a4 59 8f 0a cf 09 ff-b5 a4 a1 3c 0b 5d b2 65   5.Y........<.].e
+
+    Start Time: 1796704267
+    Timeout   : 7200 (sec)
+    Verify return code: 20 (unable to get local issuer certificate)
+    Extended master secret: no
+    Max Early Data: 0
+---
+read R BLOCK
+---
+Post-Handshake New Session Ticket arrived:
+SSL-Session:
+    Protocol  : TLSv1.3
+    Cipher    : TLS_AES_256_GCM_SHA384
+    Session-ID: F1B47D5ECEA9B6C441D26252FED92B09440E8B2DA4E5FD0E4C0F0C9CEF2A6049
+    Session-ID-ctx: 
+    Resumption PSK: 6BCACE348927F42097EAD84A8AF37B35E51B6FF4ECF84C09770DCA295231D68E4C8A8FBF8B2FADDB94C7969FA324A51F
+    PSK identity: None
+    PSK identity hint: None
+    SRP username: None
+    TLS session ticket lifetime hint: 7200 (seconds)
+    TLS session ticket:
+    0000 - 8a b3 f2 16 73 1a d9 c0-ea a8 e7 3c 4e 0c 40 3d   ....s......<N.@=
+    0010 - 2b e3 87 4c 04 ff 01 e1-3b fe 96 1a 8f 84 03 68   +..L....;......h
+    0020 - d3 4d 38 1c 05 63 f9 09-ef 26 67 3e 5c 3e c5 83   .M8..c...&g>\>..
+    0030 - e1 3f 94 83 d3 88 33 ad-90 b5 0c fb 2a d9 44 0c   .?....3.....*.D.
+    0040 - a9 c1 1e 1f ad 7b 48 a7-35 47 59 2f e8 cf df 19   .....{H.5GY/....
+    0050 - 61 c1 35 0d 1e 56 fc df-ac fd 1e 49 82 3a 52 33   a.5..V.....I.:R3
+    0060 - 4a 45 41 70 59 c2 91 a1-11 63 2c d6 94 95 7e 36   JEApY....c,...~6
+    0070 - e4 f2 c5 76 88 b8 36 eb-37 14 26 df c7 91 84 6e   ...v..6.7.&....n
+    0080 - 1f b2 e4 a6 ba 0d 7b 53-60 eb 0c 6a 80 9d b3 91   ......{S`..j....
+    0090 - 6f 5c 23 a4 05 2f 2d 08-32 fc b9 e6 16 10 e7 a5   o\#../-.2.......
+    00a0 - 1b f4 bf ea a8 23 04 67-a2 77 c1 a6 0d 4e ce 9d   .....#.g.w...N..
+    00b0 - 10 0a b8 ba af 3d 8d d1-a9 f2 be 1f 89 ba bd e6   .....=..........
+    00c0 - 3e 55 a4 48 fe 34 79 78-a5 c2 dc 21 1e c3 01 d7   >U.H.4yx...!....
+
+    Start Time: 1796704267
+    Timeout   : 7200 (sec)
+    Verify return code: 20 (unable to get local issuer certificate)
+    Extended master secret: no
+    Max Early Data: 0
+---
+read R BLOCK

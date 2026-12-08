@@ -197,6 +197,26 @@
     "allow-http-save",
     "allow-http-saved-delete",
     "allow-http-import-curl",
-    "allow-http-export-curl"
+    "allow-http-export-curl",
+    "allow-cert-scan",
+    "allow-cert-inspect",
+    "allow-cert-keystore",
+    "allow-cert-verify",
+    "allow-cert-tls",
+    "allow-cert-key-match",
+    "allow-cert-env",
+    "allow-cert-convert",
+    "allow-cert-keystore-import",
+    "allow-cert-keystore-delete",
+    "allow-cert-check-hostname",
+    "allow-cert-export-local",
+    "allow-firewall-overview",
+    "allow-firewall-rules",
+    "allow-firewall-review",
+    "allow-firewall-apply",
+    "allow-firewall-confirm",
+    "allow-firewall-rollback",
+    "allow-firewall-probe-ssh",
+    "allow-firewall-export-local"
   ]
 }

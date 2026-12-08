@@ -18,6 +18,20 @@ export const ru = {
   // ── st4a: net/http ──
   ...netRu,
   // ── end st4a ──
+// ── st4b: certificates, firewall, tunnels ──
+import { certsRu } from './ru.certs';
+import { firewallRu } from './ru.firewall';
+import { sudoRu } from './ru.sudo';
+import { tunnelsRu } from './ru.tunnels';
+// ── end st4b ──
+
+export const ru = {
+  // ── st4b ──
+  ...sudoRu,
+  ...certsRu,
+  ...firewallRu,
+  ...tunnelsRu,
+  // ── end st4b ──
   'section.terminal': 'Терминал',
   'section.overview': 'Обзор',
   'section.more': 'Ещё',

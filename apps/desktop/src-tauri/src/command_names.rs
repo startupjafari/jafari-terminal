@@ -180,4 +180,26 @@ pub const COMMANDS: &[&str] = &[
     "http_import_curl",
     "http_export_curl",
     // ── end st4a ──
+    // ── st4b: certificates, firewall ──
+    "cert_scan",
+    "cert_inspect",
+    "cert_keystore",
+    "cert_verify",
+    "cert_tls",
+    "cert_key_match",
+    "cert_env",
+    "cert_convert",
+    "cert_keystore_import",
+    "cert_keystore_delete",
+    "cert_check_hostname",
+    "cert_export_local",
+    "firewall_overview",
+    "firewall_rules",
+    "firewall_review",
+    "firewall_apply",
+    "firewall_confirm",
+    "firewall_rollback",
+    "firewall_probe_ssh",
+    "firewall_export_local",
+    // ── end st4b ──
 ];

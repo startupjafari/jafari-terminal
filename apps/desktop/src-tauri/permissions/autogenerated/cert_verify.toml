@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cert-verify"
+description = "Enables the cert_verify command without any pre-configured scope."
+commands.allow = ["cert_verify"]
+
+[[permission]]
+identifier = "deny-cert-verify"
+description = "Denies the cert_verify command without any pre-configured scope."
+commands.deny = ["cert_verify"]

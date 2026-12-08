@@ -37,6 +37,11 @@ pub mod stream;
 // ── st3b: services, processes, storage, archives ──
 pub mod system;
 // ── end st3b ──
+// ── st4b: certificates, firewall, tunnels ──
+pub mod certs;
+pub mod firewall;
+pub mod sudo_choice;
+// ── end st4b ──
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -212,6 +217,30 @@ impl RemoteEngine {
         script: Script,
         opts: RunOptions,
     ) -> CoreResult<CommandOutput> {
+        self.run_with_input(sessions, session_id, def, script, opts, &[])
+            .await
+    }
+
+    // ── st4b: secret input on stdin ──
+    /// [`RemoteEngine::run`] with secrets for the command itself (a keystore
+    /// password …): each one a line on stdin after the sudo password, read
+    /// by the script with `read -r` — never on the command line, never in
+    /// the preview or the audit.
+    pub async fn run_with_input(
+        &self,
+        sessions: &SessionManager,
+        session_id: &str,
+        def: &'static CommandDef,
+        script: Script,
+        opts: RunOptions,
+        input: &[&SecretString],
+    ) -> CoreResult<CommandOutput> {
+        for s in input {
+            if s.expose().contains(['\n', '\r', '\0']) {
+                return Err(CoreError::invalid("password", "contains a line break"));
+            }
+        }
+        // ── end st4b ──
         let sudo_wrap = match &opts.sudo {
             Sudo::No => SudoWrap::None,
             Sudo::NonInteractive => SudoWrap::NonInteractive,
@@ -267,6 +296,22 @@ impl RemoteEngine {
                     .extend_from_slice(input.expose().as_bytes());
             }
             // ── end st4a ──
+            // ── st4b: secret input on stdin ──
+            if !input.is_empty() {
+                // Sized once: a reallocation would leave a copy behind.
+                let extra: usize = input.iter().map(|s| s.expose().len() + 1).sum();
+                let mut b = Vec::with_capacity(stdin.as_ref().map_or(0, Vec::len) + extra);
+                if let Some(mut old) = stdin.take() {
+                    b.extend_from_slice(&old);
+                    old.fill(0);
+                }
+                for s in input {
+                    b.extend_from_slice(s.expose().as_bytes());
+                    b.push(b'\n');
+                }
+                stdin = Some(b);
+            }
+            // ── end st4b ──
             let deadline = def.timeout;
             let exec = tokio::time::timeout(deadline, sessions.exec(session_id, &line))
                 .await

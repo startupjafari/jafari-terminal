@@ -212,6 +212,23 @@ static ALL: &[&CommandDef] = &[
     &super::net::NET_TLS,
     &super::net::NET_HTTP,
     // ── end st4a ──
+    // ── st4b: certificates, firewall ──
+    &super::certs::CERT_SCAN,
+    &super::certs::CERT_INSPECT,
+    &super::certs::CERT_KEYSTORE,
+    &super::certs::CERT_VERIFY,
+    &super::certs::CERT_TLS,
+    &super::certs::CERT_KEY_MATCH,
+    &super::certs::CERT_ENV,
+    &super::certs::CERT_CONVERT,
+    &super::certs::CERT_KEYSTORE_IMPORT,
+    &super::certs::CERT_KEYSTORE_DELETE,
+    &super::firewall::FIREWALL_DETECT,
+    &super::firewall::FIREWALL_RULES,
+    &super::firewall::FIREWALL_APPLY,
+    &super::firewall::FIREWALL_CONFIRM,
+    &super::firewall::FIREWALL_ROLLBACK,
+    // ── end st4b ──
 ];
 
 pub fn all() -> &'static [&'static CommandDef] {

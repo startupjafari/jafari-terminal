@@ -21,6 +21,8 @@ const running = (stats: Partial<TunnelStatus['stats']> = {}): TunnelStatus => ({
   id: 't1',
   state: 'running',
   listening: '127.0.0.1:15432',
+  runningSince: null,
+  reconnects: 0,
   error: null,
   revision: 3,
   stats: { active: 0, total: 0, bytesOut: 0, bytesIn: 0, failed: 0, ...stats },
@@ -197,4 +199,37 @@ describe('tunnels view', () => {
     );
     expect(asked).toEqual(['Удалить туннель «pg»?']);
   });
+  // ── st4b: route, uptime, reconnects, port clash ──
+  it('draws the route and counts uptime and reconnects', async () => {
+    const core = installFakeCore();
+    core.setTunnels([tunnel('local')]);
+    useUi.setState({ selectedTunnel: 't1' });
+    renderView();
+    const details = await screen.findByRole('region', { name: 'Туннель «pg»' });
+    const route = within(details).getByRole('list', { name: 'Маршрут туннеля' });
+    expect(within(route).getAllByRole('listitem')).toHaveLength(3);
+    expect(route).toHaveTextContent('Этот компьютер');
+    act(() =>
+      useTunnels
+        .getState()
+        .applyStatus({ ...running(), runningSince: Date.now() - 185_000, reconnects: 2 }),
+    );
+    await waitFor(() => expect(details).toHaveTextContent(/работает 3 мин [56] с/));
+    expect(details).toHaveTextContent('переподключений: 2');
+  });
+
+  it('warns about another saved tunnel on the same port', async () => {
+    const core = installFakeCore();
+    core.setTunnels([tunnel('local')]);
+    renderView();
+    await rowOf('pg');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Туннель' }));
+    const dialog = screen.getByRole('dialog', { name: 'Новый туннель' });
+    const port = within(dialog).getByLabelText('Порт');
+    await user.clear(port);
+    await user.type(port, '15432');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('туннель «pg»');
+  });
+  // ── end st4b ──
 });

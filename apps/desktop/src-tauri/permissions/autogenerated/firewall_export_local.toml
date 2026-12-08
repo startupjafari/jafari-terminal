@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-firewall-export-local"
+description = "Enables the firewall_export_local command without any pre-configured scope."
+commands.allow = ["firewall_export_local"]
+
+[[permission]]
+identifier = "deny-firewall-export-local"
+description = "Denies the firewall_export_local command without any pre-configured scope."
+commands.deny = ["firewall_export_local"]

@@ -1,0 +1,20 @@
+Status: active
+
+     To                         Action      From
+     --                         ------      ----
+[ 1] Anywhere                   DENY IN     203.0.113.7               
+[ 2] 22/tcp                     ALLOW IN    Anywhere                   # ssh
+[ 3] 2222/tcp                   LIMIT IN    Anywhere                  
+[ 4] 23                         DENY IN     Anywhere                  
+[ 5] 80,443/tcp                 ALLOW IN    Anywhere                  
+[ 6] 6000:6007/udp              ALLOW IN    Anywhere                  
+[ 7] 25/tcp                     REJECT OUT  Anywhere                   (out)
+[ 8] 9090/tcp on eth0           ALLOW IN    192.168.1.10              
+[ 9] 22/tcp (v6)                ALLOW IN    Anywhere (v6)              # ssh
+[10] 2222/tcp (v6)              LIMIT IN    Anywhere (v6)             
+[11] 23 (v6)                    DENY IN     Anywhere (v6)             
+[12] 80,443/tcp (v6)            ALLOW IN    Anywhere (v6)             
+[13] 6000:6007/udp (v6)         ALLOW IN    Anywhere (v6)             
+[14] 25/tcp (v6)                REJECT OUT  Anywhere (v6)              (out)
+[15] Anywhere (v6)              DENY IN     2001:db8::/32             
+

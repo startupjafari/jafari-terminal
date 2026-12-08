@@ -14,6 +14,21 @@ export const en: Record<MessageKey, string> = {
   // ── st4a: net/http ──
   ...netEn,
   // ── end st4a ──
+// ── st4b: certificates, firewall, tunnels ──
+import { certsEn } from './en.certs';
+import { firewallEn } from './en.firewall';
+import { sudoEn } from './en.sudo';
+import { tunnelsEn } from './en.tunnels';
+// ── end st4b ──
+
+/** English strings: the same keys as `ru.ts` (the compiler checks it). */
+export const en: Record<MessageKey, string> = {
+  // ── st4b ──
+  ...sudoEn,
+  ...certsEn,
+  ...firewallEn,
+  ...tunnelsEn,
+  // ── end st4b ──
   'section.terminal': 'Terminal',
   'section.overview': 'Overview',
   'section.more': 'More',

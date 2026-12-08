@@ -25,7 +25,7 @@ use super::NetFailure;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, rename = "NetCertInfo")]
 pub struct CertInfo {
     pub subject: String,
     pub issuer: String,
@@ -51,7 +51,7 @@ pub struct CertInfo {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, rename = "NetTlsReport")]
 pub struct TlsReport {
     pub host: String,
     pub port: u16,

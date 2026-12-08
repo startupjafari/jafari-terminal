@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cert-scan"
+description = "Enables the cert_scan command without any pre-configured scope."
+commands.allow = ["cert_scan"]
+
+[[permission]]
+identifier = "deny-cert-scan"
+description = "Denies the cert_scan command without any pre-configured scope."
+commands.deny = ["cert_scan"]

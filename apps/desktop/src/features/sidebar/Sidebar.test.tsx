@@ -278,6 +278,8 @@ describe('Sidebar', () => {
         id: 'pg',
         state: 'running',
         listening: '127.0.0.1:15432',
+        runningSince: null,
+        reconnects: 0,
         error: null,
         revision: 2,
         stats: { active: 0, total: 0, bytesOut: 0, bytesIn: 0, failed: 0 },

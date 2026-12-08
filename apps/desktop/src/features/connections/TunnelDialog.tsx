@@ -10,6 +10,11 @@ import { describeError, toIpcError } from '../../ipc/errors';
 import { Checkbox } from '../../shared/ui/checkbox';
 import { useProfiles } from '../../stores/profiles';
 import { toast } from '../../stores/toasts';
+// ── st4b: tunnel manager (ТЗ §22) ──
+import { t } from '../../shared/i18n';
+import { useTunnels } from '../../stores/tunnels';
+import { portConflict } from './tunnelRoute';
+// ── end st4b ──
 
 const isLoopback = (h: string) => h === 'localhost' || h === '::1' || /^127\./.test(h);
 
@@ -105,6 +110,10 @@ function TunnelForm({ initial, onDone }: { initial: TunnelProfile | null; onDone
   };
   const fieldError = (f: string) => (error?.field === f ? error.text : null);
   const localListen = v.kind !== 'remote';
+  // ── st4b: another saved tunnel on the same port ──
+  const tunnels = useTunnels((s) => s.tunnels);
+  const clash = portConflict(v, tunnels, initial?.id ?? null);
+  // ── end st4b ──
 
   return (
     <form
@@ -283,6 +292,19 @@ function TunnelForm({ initial, onDone }: { initial: TunnelProfile | null; onDone
           .{v.kind === 'dynamic' && ' Открытый SOCKS-прокси без пароля опасен.'}
         </p>
       )}
+      {/* ── st4b ── */}
+      {clash && (
+        <p
+          role="alert"
+          className="col-span-6 rounded-xl bg-warning/10 p-3 text-xs text-warning-foreground dark:text-foreground"
+        >
+          {t(v.kind === 'remote' ? 'tun.conflict.remote' : 'tun.conflict.local', {
+            port: v.bindPort,
+            name: clash.name,
+          })}
+        </p>
+      )}
+      {/* ── end st4b ── */}
       <label className="col-span-6 flex items-center gap-2 text-sm">
         <Checkbox checked={v.autoStart} onCheckedChange={(c) => set('autoStart', c === true)} />
         Запускать вместе с приложением (нужен сохранённый пароль, агент или ключ без парольной

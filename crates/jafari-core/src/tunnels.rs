@@ -44,6 +44,13 @@ pub struct TunnelStatus {
     pub error: Option<ErrorPayload>,
     pub stats: StatsSnapshot,
     pub revision: u32,
+    // ── st4b: tunnel manager (ТЗ §22) ──
+    /// When the current connection came up (ms since the epoch): the uptime.
+    #[ts(type = "number | null")]
+    pub running_since: Option<i64>,
+    /// Reconnections since the tunnel was started.
+    pub reconnects: u32,
+    // ── end st4b ──
 }
 
 fn stopped(id: &str) -> TunnelStatus {
@@ -54,6 +61,8 @@ fn stopped(id: &str) -> TunnelStatus {
         error: None,
         stats: jafari_tunnels::Stats::default().snapshot(),
         revision: 0,
+        running_since: None,
+        reconnects: 0,
     }
 }
 
@@ -267,9 +276,11 @@ impl Supervisor {
                 s.state = if attempt == 0 {
                     TunnelState::Starting
                 } else {
+                    s.reconnects += 1;
                     TunnelState::Reconnecting
                 };
                 s.listening = None;
+                s.running_since = None;
             });
             match self.once(attempt).await {
                 Phase::Stop => break,
@@ -282,6 +293,7 @@ impl Supervisor {
                     if attempt > BACKOFF.len() {
                         self.set(|s| {
                             s.state = TunnelState::Error;
+                            s.running_since = None;
                             s.error = Some(
                                 CoreError::domain("tunnel.reconnect_failed", "could not reconnect")
                                     .payload(),
@@ -300,6 +312,7 @@ impl Supervisor {
                     self.set(|s| {
                         s.state = TunnelState::Error;
                         s.listening = None;
+                        s.running_since = None;
                         s.error = Some(e.payload());
                     });
                     return;
@@ -310,6 +323,7 @@ impl Supervisor {
             s.state = TunnelState::Stopped;
             s.listening = None;
             s.error = None;
+            s.running_since = None;
         });
     }
 
@@ -375,6 +389,7 @@ impl Supervisor {
             s.listening = Some(listening);
             s.error = None;
             s.stats = stats.snapshot();
+            s.running_since = Some(crate::remote::ops::now_ms());
         });
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         let mut stop = self.stop.clone();

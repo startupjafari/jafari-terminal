@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react';
 import { AlertTriangle, CircleSlash, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
-import type { NetFailure, NetSource, TlsReport } from '@jafari-terminal/shared-types';
+import type {
+  NetFailure,
+  NetSource,
+  NetTlsReport as TlsReport,
+} from '@jafari-terminal/shared-types';
 
 import { Button } from '../../../components/Button';
 import { Choice } from '../../../components/Choice';

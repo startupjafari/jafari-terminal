@@ -1130,3 +1130,7 @@ pub async fn window_controls() -> jafari_core::platform::WindowControls {
 pub use crate::commands_docker::*;
 pub use crate::commands_logs::*;
 // ── end st3a ──
+// ── st4b: certificates, firewall, tunnels (own files) ──
+pub use crate::commands_certs::*;
+pub use crate::commands_firewall::*;
+// ── end st4b ──

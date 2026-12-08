@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-firewall-rules"
+description = "Enables the firewall_rules command without any pre-configured scope."
+commands.allow = ["firewall_rules"]
+
+[[permission]]
+identifier = "deny-firewall-rules"
+description = "Denies the firewall_rules command without any pre-configured scope."
+commands.deny = ["firewall_rules"]

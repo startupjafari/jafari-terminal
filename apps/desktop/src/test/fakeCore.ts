@@ -368,6 +368,8 @@ export function createFakeCore(
           id: a.id,
           state: 'starting',
           listening: null,
+          runningSince: null,
+          reconnects: 0,
           error: null,
           revision: 1,
           stats: { active: 0, total: 0, bytesOut: 0, bytesIn: 0, failed: 0 },

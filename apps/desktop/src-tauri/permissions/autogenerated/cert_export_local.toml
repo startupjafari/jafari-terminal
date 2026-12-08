@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cert-export-local"
+description = "Enables the cert_export_local command without any pre-configured scope."
+commands.allow = ["cert_export_local"]
+
+[[permission]]
+identifier = "deny-cert-export-local"
+description = "Denies the cert_export_local command without any pre-configured scope."
+commands.deny = ["cert_export_local"]

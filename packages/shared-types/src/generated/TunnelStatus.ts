@@ -7,4 +7,12 @@ export type TunnelStatus = { id: string, state: TunnelState,
 /**
  * Where it listens while running (e.g. `127.0.0.1:15432`).
  */
-listening: string | null, error: ErrorPayload | null, stats: StatsSnapshot, revision: number, };
+listening: string | null, error: ErrorPayload | null, stats: StatsSnapshot, revision: number, 
+/**
+ * When the current connection came up (ms since the epoch): the uptime.
+ */
+runningSince: number | null, 
+/**
+ * Reconnections since the tunnel was started.
+ */
+reconnects: number, };
