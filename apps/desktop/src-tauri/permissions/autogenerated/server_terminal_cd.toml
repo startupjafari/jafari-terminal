@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-server-terminal-cd"
+description = "Enables the server_terminal_cd command without any pre-configured scope."
+commands.allow = ["server_terminal_cd"]
+
+[[permission]]
+identifier = "deny-server-terminal-cd"
+description = "Denies the server_terminal_cd command without any pre-configured scope."
+commands.deny = ["server_terminal_cd"]

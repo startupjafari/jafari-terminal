@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { ProcessConnection, ProcessOpenFile } from '@jafari-terminal/shared-types';
 
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
@@ -58,7 +58,14 @@ export function FdTable({ files }: { files: readonly ProcessOpenFile[] }) {
 
 type ConnRow = ProcessConnection & { i: number };
 
-export function ConnTable({ connections }: { connections: readonly ProcessConnection[] }) {
+export function ConnTable({
+  connections,
+  renderLocal,
+}: {
+  connections: readonly ProcessConnection[];
+  /** How the local address is drawn (a link to its port: ADR-0030). */
+  renderLocal?: (c: ProcessConnection) => ReactNode;
+}) {
   const rows = useMemo(() => connections.map((c, i) => ({ ...c, i })), [connections]);
   const columns = useMemo<DataTableColumn<ConnRow>[]>(
     () => [
@@ -76,7 +83,7 @@ export function ConnTable({ connections }: { connections: readonly ProcessConnec
         grow: true,
         className: 'font-mono',
         selectable: true,
-        cell: (c) => c.local,
+        cell: (c) => (renderLocal ? renderLocal(c) : c.local),
         sortValue: (c) => c.local,
       },
       {
@@ -96,7 +103,7 @@ export function ConnTable({ connections }: { connections: readonly ProcessConnec
         sortValue: (c) => c.state,
       },
     ],
-    [],
+    [renderLocal],
   );
   return (
     <div className="flex min-h-64 flex-1 flex-col">

@@ -31,6 +31,34 @@ import type { SectionViewProps } from './sections';
 // ── st3b: archives ──
 import { ArchiveMenu } from './system/ArchiveMenu';
 // ── end st3b ──
+// ── s7a: links ──
+import { filesLinks } from './links/filesMenu';
+import { useIntent, usePending } from './links/links';
+import { dirOf } from './links/model';
+import { api } from '../../ipc/api';
+
+/**
+ * A link may name a file as `path` (`ls -l FILE` in the terminal): then its
+ * folder opens with the file under the cursor. One listing of the parent
+ * tells which it is; if that fails, the path is opened as a folder.
+ */
+async function resolveTarget(
+  browserId: string,
+  want: { path: string; select?: string },
+): Promise<{ path: string; select?: string }> {
+  if (want.select || want.path === '/') return want;
+  const parent = dirOf(want.path);
+  try {
+    const entries = await api.sftpList(browserId, parent);
+    const hit = entries.find((e) => e.path === want.path);
+    if (hit && (hit.kind === 'file' || hit.kind === 'other'))
+      return { path: parent, select: want.path };
+  } catch {
+    // The folder itself is tried next; its error shows in the panel.
+  }
+  return want;
+}
+// ── end s7a ──
 
 /**
  * The server's files (ТЗ §5): this computer and the server side by side with
@@ -50,6 +78,31 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
   useOsDropUpload(viewId);
 
   const onEdit = (target: EditTarget) => editInServer(tabId, sessionId, target);
+
+  // ── s7a: links ── a folder (and a file in it) another section points at
+  const go = usePending<string, { path: string; select?: string }>(
+    view.browser && connected ? [view.browser.id] : null,
+    () => true,
+    (browserId, want) =>
+      void resolveTarget(browserId, want).then((to) =>
+        useFiles
+          .getState()
+          .navigate(viewId, 'remote', to.path)
+          .then(() => {
+            if (to.select) {
+              useFiles.getState().setPanel(viewId, 'remote', {
+                cursor: to.select,
+                selected: [to.select],
+              });
+            }
+          }),
+      ),
+  );
+  useIntent(tabId, 'files', (i) => {
+    const path = i.path ?? (i.select ? dirOf(i.select) : null);
+    if (path) go({ path, select: i.select });
+  });
+  // ── end s7a ──
 
   const placeholder = view.error ? (
     <PanelHint
@@ -95,6 +148,9 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
       disabled={!view.browser || !connected}
       placeholder={placeholder}
       onEdit={onEdit}
+      // ── s7a: links ──
+      extraMenu={(target) => filesLinks(tabId, sessionId, target)}
+      // ── end s7a ──
       headerExtra={
         <>
           {profileId && (

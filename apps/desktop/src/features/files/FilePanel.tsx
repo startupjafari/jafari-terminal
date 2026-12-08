@@ -146,6 +146,9 @@ export function FilePanel({
   compact = false,
   headerExtra,
   onEdit,
+  // ── s7a: links ──
+  extraMenu,
+  // ── end s7a ──
 }: {
   /** The SFTP tab whose browser this panel shows. */
   tabId: string;
@@ -163,6 +166,10 @@ export function FilePanel({
   headerExtra?: React.ReactNode;
   /** Where a file opens for editing; the modal editor when absent. */
   onEdit?: (target: EditTarget) => void;
+  // ── s7a: links ──
+  /** More commands (links to the server's sections) for a row or the folder. */
+  extraMenu?: (target: { entry: FileEntry | null; dir: string }) => CtxItem[];
+  // ── end s7a ──
 }) {
   const panel = useFiles((s) => viewOf(s, tabId)[side]);
   const hasBrowser = useFiles((s) => !!viewOf(s, tabId).browser);
@@ -295,6 +302,11 @@ export function FilePanel({
       one && { label: 'Переименовать…', action: onOne('rename') },
       { label: 'Новая папка…', action: () => setDialog('mkdir') },
       one?.permissions != null && { label: 'Права…', action: onOne('chmod') },
+      // ── s7a: links ──
+      ...(extraMenu
+        ? ['separator' as const, ...extraMenu({ entry: one ?? null, dir: p.path })]
+        : []),
+      // ── end s7a ──
       'separator',
       paths.length > 0 && { label: 'Удалить', action: () => removeEntries(paths) },
     ];
@@ -310,6 +322,9 @@ export function FilePanel({
       label: useFiles.getState().showHidden ? 'Не показывать скрытые' : 'Показывать скрытые',
       action: () => files.setShowHidden(!useFiles.getState().showHidden),
     },
+    // ── s7a: links ──
+    ...(extraMenu ? ['separator' as const, ...extraMenu({ entry: null, dir: now().path })] : []),
+    // ── end s7a ──
   ];
 
   /**

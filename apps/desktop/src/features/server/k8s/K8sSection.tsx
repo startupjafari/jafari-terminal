@@ -21,6 +21,11 @@ import { DEFAULT_VIEW, targetOf, useK8sView } from './store';
 // ── s7d ──
 import { cached } from '../perf/cache';
 // ── end s7d ──
+// ── s7a: links ──
+import { useIntent } from '../links/links';
+import { asK8sKind } from '../links/model';
+import type { K8sFocus } from './ResourcePane';
+// ── end s7a ──
 
 /** «Все пространства имён» in the namespace choice. */
 const ALL = '*';
@@ -35,10 +40,34 @@ const OVERVIEW_TTL_MS = 5 * 60_000;
  * kubectl reaches — its kubeconfig contexts, RBAC and credentials exactly as
  * the login user (or root, with sudo) has them there.
  */
-export default function K8sSection({ sessionId, compact }: SectionViewProps) {
+export default function K8sSection({ sessionId, tabId, compact }: SectionViewProps) {
   const view = useK8sView((s) => s.bySession[sessionId] ?? DEFAULT_VIEW);
   const patch = useK8sView((s) => s.patch);
   const [tick, setTick] = useState(0);
+  // ── s7a: links ── an object (pod → node, event → object …) or a kind
+  const [focus, setFocus] = useState<K8sFocus | null>(null);
+  useIntent(tabId, 'k8s', (i) => {
+    const kind = asK8sKind(i.kind);
+    const p: Partial<typeof view> = {};
+    if (kind) p.kind = kind;
+    if (i.context !== undefined && i.context !== (view.context ?? undefined)) {
+      p.context = i.context;
+      p.namespace = undefined;
+    }
+    // A namespaced object is looked for in its namespace (else all of them).
+    if (i.namespace !== undefined) p.namespace = i.namespace;
+    else if (i.name && kind && kindInfo(kind).namespaced) p.namespace = null;
+    patch(sessionId, p);
+    if (kind && (i.name || i.filter)) {
+      setFocus({
+        kind,
+        name: i.name ?? null,
+        namespace: i.namespace ?? null,
+        filter: i.filter ?? '',
+      });
+    }
+  });
+  // ── end s7a ──
   const target = useMemo(() => targetOf(view), [view]);
   const key = `${view.context ?? ''}|${view.sudo}`;
   // ── s7d: the cluster overview is cached per connection; «Обновить» asks again ──
@@ -108,6 +137,9 @@ export default function K8sSection({ sessionId, compact }: SectionViewProps) {
         namespace={view.namespace}
         compact={compact}
         onKind={(kind) => patch(sessionId, { kind })}
+        tabId={tabId}
+        focus={focus}
+        onFocusDone={() => setFocus(null)}
       />
     );
   }
@@ -293,6 +325,11 @@ function Browser({
   namespace,
   compact,
   onKind,
+  // ── s7a: links ──
+  tabId,
+  focus,
+  onFocusDone,
+  // ── end s7a ──
 }: {
   sessionId: string;
   overview: K8sOverview;
@@ -300,6 +337,11 @@ function Browser({
   namespace: string | null;
   compact?: boolean;
   onKind: (kind: K8sKind) => void;
+  // ── s7a: links ──
+  tabId: string;
+  focus: K8sFocus | null;
+  onFocusDone: () => void;
+  // ── end s7a ──
 }) {
   const kinds = availableKinds(overview.helm);
   const current = kinds.some((k) => k.kind === kind) ? kind : 'pods';
@@ -357,6 +399,9 @@ function Browser({
         kind={current}
         namespace={info.namespaced ? namespace : null}
         compact={compact}
+        tabId={tabId}
+        focus={focus?.kind === current ? focus : null}
+        onFocusDone={onFocusDone}
       />
     </div>
   );

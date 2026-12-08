@@ -301,7 +301,7 @@ export function NetDiagnosticsView({
           </p>
         )}
         {shown ? (
-          <DiagResultView result={shown} />
+          <DiagResultView result={shown} link={{ tabId, sessionId }} />
         ) : (
           !error && <p className="text-body text-muted-foreground">{t('net.diagEmpty')}</p>
         )}

@@ -12,6 +12,9 @@ import { EnvTab } from './EnvTab';
 import { FilesTab } from './FilesTab';
 import { TlsTab } from './TlsTab';
 import { useLoad } from './useLoad';
+// ── s7a: links ──
+import { useIntent } from '../links/links';
+// ── end s7a ──
 
 type Tab = 'files' | 'tls' | 'env';
 
@@ -21,8 +24,24 @@ type Tab = 'files' | 'tls' | 'env';
  * crypto environment. Certificates are parsed in the core; only checks that
  * need the server's trust store or a secret run OpenSSL/keytool there.
  */
-export default function CertsSection({ sessionId, compact }: SectionViewProps) {
+export default function CertsSection({ sessionId, tabId, compact }: SectionViewProps) {
   const [tab, setTab] = useState<Tab>('files');
+  // ── s7a: links ── a certificate file, or a host to check (TLS from «Сеть»)
+  const [seed, setSeed] = useState<{
+    n: number;
+    path?: string;
+    tls?: { host: string; port: number };
+  }>({ n: 0 });
+  useIntent(tabId, 'certs', (i) => {
+    if (i.host) {
+      setSeed((s) => ({ n: s.n + 1, tls: { host: i.host!, port: i.port ?? 443 } }));
+      setTab('tls');
+    } else if (i.path) {
+      setSeed((s) => ({ n: s.n + 1, path: i.path }));
+      setTab('files');
+    }
+  });
+  // ── end s7a ──
   const sudo = useSudo(sessionId);
   const fetchEnv = useCallback(() => certsApi.env(sessionId), [sessionId]);
   const envLoad = useLoad(fetchEnv);
@@ -30,8 +49,8 @@ export default function CertsSection({ sessionId, compact }: SectionViewProps) {
 
   const choiceKey = JSON.stringify(sudo.choice);
   const ctx = useMemo<CertsCtx>(
-    () => ({ sessionId, sudo: JSON.parse(choiceKey) as SudoChoice, env }),
-    [sessionId, choiceKey, env],
+    () => ({ sessionId, sudo: JSON.parse(choiceKey) as SudoChoice, env, tabId }),
+    [sessionId, choiceKey, env, tabId],
   );
 
   return (
@@ -51,8 +70,10 @@ export default function CertsSection({ sessionId, compact }: SectionViewProps) {
         <span className="flex-1" />
         {tab === 'files' && <SudoControl sudo={sudo} />}
       </div>
-      {tab === 'files' && <FilesTab ctx={ctx} compact={compact} />}
-      {tab === 'tls' && <TlsTab ctx={ctx} />}
+      {tab === 'files' && (
+        <FilesTab key={seed.n} ctx={ctx} compact={compact} initialPath={seed.path} />
+      )}
+      {tab === 'tls' && <TlsTab key={seed.n} ctx={ctx} initial={seed.tls} />}
       {tab === 'env' && (
         <EnvTab
           env={env}

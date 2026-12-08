@@ -33,6 +33,10 @@ import {
   useRemote,
   useServer,
 } from './common';
+// ── s7a: links ──
+import type { CtxItem } from '../../../app/contextMenu';
+import { linkItem, useIntent } from '../links/links';
+// ── end s7a ──
 
 type View = 'table' | 'calendar';
 
@@ -115,8 +119,49 @@ export function jobRows(ov: SchedulerOverview): JobRow[] {
  * directories) and systemd timers in a table and a week calendar, with the
  * cron builder, edit, enable/disable, delete and «run now».
  */
-export default function SchedulerSection({ sessionId }: SectionViewProps) {
+export default function SchedulerSection({ sessionId, tabId }: SectionViewProps) {
   const [view, setView] = useState<View>('table');
+  // ── s7a: links ── a timer (from its service) or a kind of jobs to show
+  const [seed, setSeed] = useState<{ n: number; filter?: string; select?: string }>({ n: 0 });
+  useIntent(tabId, 'scheduler', (i) => {
+    setView(i.tab === 'calendar' ? 'calendar' : 'table');
+    if (i.timer) {
+      const name = i.timer.endsWith('.timer') ? i.timer : `${i.timer}.timer`;
+      setSeed((s) => ({ n: s.n + 1, select: `timer|${name}` }));
+    } else if (i.tab === 'timers' || i.tab === 'cron') {
+      setSeed((s) => ({ n: s.n + 1, filter: i.tab === 'timers' ? '.timer' : '' }));
+    }
+  });
+  /** A job's links: a timer → its service and journal; cron → the cron journal. */
+  const jobLinks = (r: JobRow): CtxItem[] =>
+    r.kind === 'timer' && r.timer
+      ? [
+          linkItem(
+            tabId,
+            sessionId,
+            { section: 'services', unit: r.timer.service },
+            t('links.openService', { unit: r.timer.service }),
+          ),
+          linkItem(
+            tabId,
+            sessionId,
+            {
+              section: 'logs',
+              source: { type: 'journal', unit: r.timer.service },
+              title: r.timer.service,
+            },
+            t('links.liveJournal'),
+          ),
+        ]
+      : [
+          linkItem(
+            tabId,
+            sessionId,
+            { section: 'logs', source: { type: 'journal', unit: cronUnit(caps) }, title: 'cron' },
+            t('links.cronJournal'),
+          ),
+        ];
+  // ── end s7a ──
   const { caps, sudo, sudoKey } = useServer(sessionId);
   const data = useRemote(caps ? `${sessionId}|${sudoKey}` : null, () =>
     sysadminApi.sched(sessionId, sudo),
@@ -228,6 +273,10 @@ export default function SchedulerSection({ sessionId }: SectionViewProps) {
           <Notes ov={ov} />
           {view === 'table' ? (
             <JobsTable
+              key={seed.n}
+              initialFilter={seed.filter}
+              initialSelect={seed.select}
+              links={jobLinks}
               rows={rows}
               onRun={(r) => void run(r)}
               onToggle={(r) => void toggle(r)}
@@ -301,14 +350,29 @@ function JobsTable({
   onToggle,
   onEdit,
   onDelete,
+  // ── s7a: links ──
+  initialFilter,
+  initialSelect,
+  links,
+  // ── end s7a ──
 }: {
+  // ── s7a: links ──
+  initialFilter?: string;
+  /** A row id to select (`timer|apt-daily.timer`). */
+  initialSelect?: string;
+  links?: (r: JobRow) => CtxItem[];
+  // ── end s7a ──
   rows: JobRow[];
   onRun: (r: JobRow) => void;
   onToggle: (r: JobRow) => void;
   onEdit: (r: JobRow) => void;
   onDelete: (r: JobRow) => void;
 }) {
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useState(initialFilter ?? '');
+  // ── s7a: links ──
+  const [selected, setSelected] = useState<string[]>(initialSelect ? [initialSelect] : []);
+  const [focused, setFocused] = useState<string | null>(initialSelect ?? null);
+  // ── end s7a ──
   const columns = useMemo<DataTableColumn<JobRow>[]>(
     () => [
       {
@@ -447,6 +511,15 @@ function JobsTable({
         rows={shown}
         columns={columns}
         getRowId={(r) => r.id}
+        // ── s7a: links ──
+        selected={selected}
+        focused={focused}
+        onSelectionChange={(sel, f) => {
+          setSelected(sel);
+          setFocused(f);
+        }}
+        contextMenu={links ? (rs) => (rs.length === 1 ? links(rs[0]!) : []) : undefined}
+        // ── end s7a ──
         typeahead={(r) => r.name}
         empty={<p className="p-4 text-sm text-muted-foreground">{t('sched.noJobs')}</p>}
       />
@@ -850,3 +923,11 @@ function CronDialog({
     </Dialog>
   );
 }
+
+// ── s7a: links ──
+/** The cron daemon's unit: `cron` on Debian/Ubuntu, `crond` elsewhere. */
+function cronUnit(caps: { distroId?: string | null } | null | undefined): string {
+  const id = caps?.distroId ?? '';
+  return /debian|ubuntu|mint|raspbian/i.test(id) ? 'cron' : 'crond';
+}
+// ── end s7a ──

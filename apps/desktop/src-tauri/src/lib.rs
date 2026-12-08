@@ -34,6 +34,9 @@ mod commands_k8s;
 pub mod commands_db;
 pub mod commands_git;
 // ── end st6b ──
+// ── s7a: links between modules ──
+pub mod commands_links;
+// ── end s7a ──
 pub mod main_windows;
 pub mod tray;
 pub mod window;
@@ -335,6 +338,9 @@ jafari_terminal_commands![
     db_history,
     db_history_clear,
     // ── end st6b ──
+    // ── s7a: links between modules ──
+    server_terminal_cd,
+    // ── end s7a ──
 ];
 
 /// A workspace for the UI to open as soon as it listens: `--workspace <id>`

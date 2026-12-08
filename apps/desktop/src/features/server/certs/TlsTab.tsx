@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react';
 import { CheckCircle2, Globe, XCircle } from 'lucide-react';
 import type { TlsReport, TlsState } from '@jafari-terminal/shared-types';
 
@@ -13,6 +13,9 @@ import { CertTable, type CertRow } from './CertTable';
 import type { CertsCtx } from './context';
 import { chainOrdered, formatDate } from './model';
 import { useLatest } from './useLatest';
+// ── s7a: links ──
+import { LinkButton } from '../links/LinkButton';
+// ── end s7a ──
 
 export const TLS_STATE: Record<TlsState, MessageKey> = {
   connected: 'certs.tls.connected',
@@ -122,9 +125,20 @@ function Report({ ctx, r }: { ctx: CertsCtx; r: TlsReport }) {
 }
 
 /** `openssl s_client` from the server: what a client there sees (ТЗ §14). */
-export function TlsTab({ ctx }: { ctx: CertsCtx }) {
-  const [host, setHost] = useState('');
-  const [port, setPort] = useState('443');
+export function TlsTab({
+  ctx,
+  // ── s7a: links ──
+  initial,
+  // ── end s7a ──
+}: {
+  ctx: CertsCtx;
+  // ── s7a: links ──
+  /** A host a link asked to check (a read: it runs at once). */
+  initial?: { host: string; port: number };
+  // ── end s7a ──
+}) {
+  const [host, setHost] = useState(initial?.host ?? '');
+  const [port, setPort] = useState(String(initial?.port ?? 443));
   const [sni, setSni] = useState('');
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<TlsReport | null>(null);
@@ -145,6 +159,17 @@ export function TlsTab({ ctx }: { ctx: CertsCtx }) {
       if (latest.isCurrent(id)) setBusy(false);
     }
   };
+  // ── s7a: links ──
+  const autoRun = useEffectEvent(() => void run());
+  useEffect(() => {
+    // Once, for the host the link brought (the tab is keyed per link); a
+    // timer, so a double mount (StrictMode) cancels the first.
+    if (!initial) return;
+    const id = setTimeout(autoRun, 0);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // ── end s7a ──
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
       <form
@@ -196,6 +221,18 @@ export function TlsTab({ ctx }: { ctx: CertsCtx }) {
           {error}
         </p>
       )}
+      {/* ── s7a: links ── the same check from «Сеть» (from this computer too) */}
+      {report && ctx.tabId && p && host.trim() && (
+        <div>
+          <LinkButton
+            tabId={ctx.tabId}
+            sessionId={ctx.sessionId}
+            label={t('links.tlsCheck')}
+            intent={{ section: 'network', diag: { tool: 'tls', host: host.trim(), port: p } }}
+          />
+        </div>
+      )}
+      {/* ── end s7a ── */}
       {report ? (
         <Report key={report.checkedAt} ctx={ctx} r={report} />
       ) : (

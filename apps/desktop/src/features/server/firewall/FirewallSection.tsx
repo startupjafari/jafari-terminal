@@ -37,6 +37,10 @@ import {
 } from './model';
 import { RuleEditor, type EditorTarget } from './RuleEditor';
 import { SafeChange, type Pending } from './SafeChange';
+// ── s7a: links ──
+import { useIntent, usePending } from '../links/links';
+import { portCovered } from '../links/model';
+// ── end s7a ──
 
 type RulesState =
   | { status: 'idle' | 'loading' }
@@ -149,7 +153,7 @@ function columns(): DataTableColumn<FirewallRule>[] {
  * action, order), and changes that go through a review and roll back by
  * themselves unless confirmed in time.
  */
-export default function FirewallSection({ sessionId }: SectionViewProps) {
+export default function FirewallSection({ sessionId, tabId }: SectionViewProps) {
   const sudo = useSudo(sessionId);
   const [overview, setOverview] = useState<FirewallOverview | null>(null);
   const [overviewError, setOverviewError] = useState<string | null>(null);
@@ -240,6 +244,24 @@ export default function FirewallSection({ sessionId }: SectionViewProps) {
   };
 
   const rules = state.status === 'ready' ? state.rules : null;
+  // ── s7a: links ── a port (from «Сеть», a process): the rules that cover it
+  const pickPort = usePending<FirewallRules, number>(
+    rules ? [rules] : null,
+    () => true,
+    (rs, port) => {
+      const ids = rs.rules.filter((r) => portCovered(r.ports, port)).map((r) => r.id);
+      setSelected(ids);
+      toast.info(
+        ids.length
+          ? t('links.fw.matched', { port, n: ids.length })
+          : t('links.fw.noRule', { port }),
+      );
+    },
+  );
+  useIntent(tabId, 'firewall', (i) => {
+    if (i.port !== undefined) pickPort(i.port);
+  });
+  // ── end s7a ──
   const cols = useMemo(() => columns(), []);
   const canEdit = !!rules && editable(rules) && !pending;
   const menu = (rows: FirewallRule[]): readonly CtxItem[] => {

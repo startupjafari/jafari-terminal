@@ -13,6 +13,10 @@ import { FileViewer } from './FileViewer';
 import { KIND_LABEL, filterFiles, formatDate, isAbsPath } from './model';
 import { certsApi } from './api';
 import { useLoad } from './useLoad';
+// ── s7a: links ──
+import { LinkButton } from '../links/LinkButton';
+import { dirOf } from '../links/model';
+// ── end s7a ──
 
 const BY_PATH = { column: 'path', direction: 'asc' } as const;
 
@@ -62,10 +66,23 @@ function fileColumns(): DataTableColumn<CertCandidate>[] {
  * Certificate and key store files found in the usual places (scan), or any
  * path typed in; the chosen one opens on the right.
  */
-export function FilesTab({ ctx, compact }: { ctx: CertsCtx; compact?: boolean }) {
+export function FilesTab({
+  ctx,
+  compact,
+  // ── s7a: links ──
+  initialPath,
+  // ── end s7a ──
+}: {
+  ctx: CertsCtx;
+  compact?: boolean;
+  // ── s7a: links ──
+  /** A file a link opened the section with. */
+  initialPath?: string;
+  // ── end s7a ──
+}) {
   const [query, setQuery] = useState('');
-  const [typed, setTyped] = useState('');
-  const [path, setPath] = useState<string | null>(null);
+  const [typed, setTyped] = useState(initialPath ?? '');
+  const [path, setPath] = useState<string | null>(initialPath ?? null);
   const [reloadKey, setReloadKey] = useState(0);
   const { sessionId, sudo } = ctx;
   const sudoKey = JSON.stringify(sudo);
@@ -182,6 +199,18 @@ export function FilesTab({ ctx, compact }: { ctx: CertsCtx; compact?: boolean })
         )}
       </div>
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+        {/* ── s7a: links ── the file in «Файлы» */}
+        {path && ctx.tabId && (
+          <div className="flex justify-end pb-2">
+            <LinkButton
+              tabId={ctx.tabId}
+              sessionId={sessionId}
+              label={t('links.openInFiles')}
+              intent={{ section: 'files', path: dirOf(path), select: path }}
+            />
+          </div>
+        )}
+        {/* ── end s7a ── */}
         {path ? (
           <FileViewer key={`${reloadKey}:${path}`} ctx={ctx} path={path} />
         ) : (

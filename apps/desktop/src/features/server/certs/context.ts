@@ -6,4 +6,8 @@ export interface CertsCtx {
   sudo: SudoChoice;
   /** The server's crypto environment (null while loading or unknown). */
   env: CryptoEnvironment | null;
+  // ── s7a: links ──
+  /** The server tab (links to other sections). */
+  tabId?: string;
+  // ── end s7a ──
 }

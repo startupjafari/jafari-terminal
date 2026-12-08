@@ -25,6 +25,9 @@ import { perfRu } from './perf';
 // ── s7b: smart visualization ──
 import { smartvizRu } from './smartviz';
 // ── end s7b ──
+// ── s7a: links ──
+import { linksRu } from './links';
+// ── end s7a ──
 
 // ── st4b: certificates, firewall, tunnels ──
 import { certsRu } from './ru.certs';
@@ -577,6 +580,9 @@ export const ru = {
   'db.diag.mongo.server': 'Состояние сервера (serverStatus)',
   'db.diag.mongo.database': 'Статистика базы (dbStats)',
   // ── end st6b ──
+  // ── s7a: links ──
+  ...linksRu,
+  // ── end s7a ──
 } as const;
 
 export type MessageKey = keyof typeof ru;

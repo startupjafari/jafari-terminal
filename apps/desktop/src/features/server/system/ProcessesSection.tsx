@@ -39,6 +39,12 @@ import { dateTime, ErrorLine, Facts, Note, NotConnected, Toolbar } from './ui';
 import { useMonitorInterval } from '../perf/intervals';
 import { ConnTable, FdTable } from './procTables';
 // ── end s7d ──
+// ── s7a: links ──
+import { FolderOpen, SquareTerminal } from 'lucide-react';
+import { LinkButton } from '../links/LinkButton';
+import { useIntent, usePending } from '../links/links';
+import { containerOfCgroup, dirOf, portOf } from '../links/model';
+// ── end s7a ──
 
 // ── s7d: the default comes from Settings → Мониторинг ──
 /** Offered besides the configured interval; `pause` — manual refresh only. */
@@ -59,7 +65,7 @@ const SIGNALS: ProcessSignal[] = ['hup', 'int', 'quit', 'usr1', 'usr2', 'stop', 
  * details (working directory, open files, connections), renice and
  * signals — every one through the engine with its confirmation.
  */
-export default function ProcessesSection({ sessionId, compact }: SectionViewProps) {
+export default function ProcessesSection({ sessionId, tabId, compact }: SectionViewProps) {
   const caps = useCaps(sessionId);
   const connected = useConnected(sessionId);
   const runner = useSystemRunner(sessionId);
@@ -105,6 +111,51 @@ export default function ProcessesSection({ sessionId, compact }: SectionViewProp
   const byPid = useMemo(() => new Map(all.map((p) => [String(p.pid), p])), [all]);
   const targets = selected.map((id) => byPid.get(id)).filter((p): p is ProcessRow => !!p);
   const one = targets.length === 1 ? targets[0]! : null;
+
+  // ── s7a: links ──
+  // A PID from another section (a port, a service, the overview), or «the
+  // process causing the load»: the busiest one once two samples gave rates.
+  const show = (pid: number) => {
+    setSelected([String(pid)]);
+    setFocused(String(pid));
+  };
+  const pickPid = usePending<ProcessRow, number>(
+    data?.processes,
+    (p, pid) => p.pid === pid,
+    (p) => show(p.pid),
+    (pid) => t('links.notFound.process', { pid }),
+  );
+  const busiest = useMemo(() => {
+    if (!data) return null;
+    return {
+      cpu:
+        cpu.size > 0
+          ? [...data.processes].sort((a, b) => (cpu.get(b.pid) ?? 0) - (cpu.get(a.pid) ?? 0))
+          : null,
+      memory: [...data.processes].sort((a, b) => (b.rssBytes ?? 0) - (a.rssBytes ?? 0)),
+    };
+  }, [data, cpu]);
+  const pickCpu = usePending<ProcessRow, true>(
+    busiest?.cpu,
+    () => true,
+    (p) => show(p.pid),
+  );
+  const pickMem = usePending<ProcessRow, true>(
+    busiest?.memory,
+    () => true,
+    (p) => show(p.pid),
+  );
+  useIntent(tabId, 'processes', (i) => {
+    if (i.pid === undefined && !i.sort) return;
+    setQuery('');
+    setUser('');
+    if (i.pid !== undefined) {
+      setKernel(true);
+      pickPid(i.pid);
+    } else if (i.sort === 'cpu') pickCpu(true);
+    else pickMem(true);
+  });
+  // ── end s7a ──
 
   if (!connected && !data) return <NotConnected />;
 
@@ -224,6 +275,7 @@ export default function ProcessesSection({ sessionId, compact }: SectionViewProp
     <ProcessDetails
       key={`${one.pid}:${one.startedAt}`}
       sessionId={sessionId}
+      tabId={tabId}
       row={one}
       cpu={cpu.get(one.pid) ?? null}
       runner={runner}
@@ -474,12 +526,14 @@ function useColumns(
 
 function ProcessDetails({
   sessionId,
+  tabId,
   row,
   cpu,
   runner,
   onBack,
 }: {
   sessionId: string;
+  tabId: string;
   row: ProcessRow;
   cpu: number | null;
   runner: ReturnType<typeof useSystemRunner>;
@@ -549,6 +603,9 @@ function ProcessDetails({
         ) : tab === 'info' ? (
           <>
             {d.unit && <Note>{t('proc.ofUnit', { unit: d.unit })}</Note>}
+            {/* ── s7a: links ── */}
+            <ProcessLinks tabId={tabId} sessionId={sessionId} detail={d} />
+            {/* ── end s7a ── */}
             <Facts
               rows={[
                 [t('proc.col.user'), row.user],
@@ -599,8 +656,25 @@ function ProcessDetails({
             {d.denied ? t('proc.noAccess') : t('proc.noConnections')}
           </p>
         ) : (
-          // ── s7d: virtualized ──
-          <ConnTable connections={d.connections} />
+          // ── s7d: virtualized ── (── s7a: a listening socket → its port in «Сеть»)
+          <ConnTable
+            connections={d.connections}
+            renderLocal={(c) =>
+              c.state === 'LISTEN' && portOf(c.local) !== null ? (
+                <LinkButton
+                  look="text"
+                  tabId={tabId}
+                  sessionId={sessionId}
+                  label={t('links.openPort', { port: portOf(c.local)! })}
+                  intent={{ section: 'network', tab: 'ports', port: portOf(c.local)! }}
+                >
+                  {c.local}
+                </LinkButton>
+              ) : (
+                c.local
+              )
+            }
+          />
         )}
       </div>
     </div>
@@ -661,3 +735,69 @@ function ReniceDialog({
     </Dialog>
   );
 }
+
+// ── s7a: links ──
+/** Where a process leads: its service, its folders, its container. */
+function ProcessLinks({
+  tabId,
+  sessionId,
+  detail: d,
+}: {
+  tabId: string;
+  sessionId: string;
+  detail: ProcessDetail;
+}) {
+  const container = containerOfCgroup(d.cgroup);
+  if (!d.unit && !d.cwd && !d.exe && !container) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {d.unit && (
+        <LinkButton
+          tabId={tabId}
+          sessionId={sessionId}
+          label={t('links.openService', { unit: d.unit })}
+          intent={{ section: 'services', unit: d.unit }}
+        />
+      )}
+      {container && (
+        <LinkButton
+          tabId={tabId}
+          sessionId={sessionId}
+          label={t('links.openContainer')}
+          intent={{ section: 'docker', tab: 'containers', container }}
+        />
+      )}
+      {d.cwd?.startsWith('/') && (
+        <>
+          <LinkButton
+            tabId={tabId}
+            sessionId={sessionId}
+            icon={<FolderOpen size={16} />}
+            label={t('links.cwdFiles')}
+            intent={{ section: 'files', path: d.cwd }}
+          />
+          <LinkButton
+            tabId={tabId}
+            sessionId={sessionId}
+            icon={<SquareTerminal size={16} />}
+            label={t('links.terminalHere')}
+            dir={d.cwd}
+          />
+        </>
+      )}
+      {d.exe?.startsWith('/') && (
+        <LinkButton
+          tabId={tabId}
+          sessionId={sessionId}
+          label={t('links.exeFiles')}
+          intent={{
+            section: 'files',
+            path: dirOf(d.exe.replace(/ \(deleted\)$/, '')),
+            select: d.exe.replace(/ \(deleted\)$/, ''),
+          }}
+        />
+      )}
+    </div>
+  );
+}
+// ── end s7a ──

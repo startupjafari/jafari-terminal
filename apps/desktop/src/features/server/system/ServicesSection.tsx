@@ -56,6 +56,13 @@ import { ErrorLine, Facts, NotConnected, Note, StateText, Toolbar } from './ui';
 // ── s7d: configurable interval ──
 import { useMonitorInterval } from '../perf/intervals';
 // ── end s7d ──
+// ── s7a: links ──
+import { ScrollText } from 'lucide-react';
+import { LinkButton } from '../links/LinkButton';
+import { useIntent, usePending } from '../links/links';
+import { unitMatches } from '../links/model';
+// ── end s7a ──
+
 
 /**
  * System Service Manager (ТЗ §8): every service with its state, resources
@@ -95,6 +102,20 @@ export default function ServicesSection({ sessionId, tabId, compact }: SectionVi
   );
   const columns = useColumns(data?.support.resources ?? false, rates, compact ?? false);
   const unit = units.find((u) => u.name === selected) ?? null;
+  // ── s7a: links ── (a unit asked for by a link: shown whatever the filter)
+  const pick = usePending<ServiceUnit, string>(
+    data?.units,
+    (u, want) => unitMatches(u.name, want),
+    (u) => setSelected(u.name),
+    (want) => t('links.notFound.unit', { unit: want }),
+  );
+  useIntent(tabId, 'services', (i) => {
+    if (!i.unit) return;
+    setFilter('all');
+    setQuery('');
+    pick(i.unit);
+  });
+  // ── end s7a ──
 
   if (!connected && !data) return <NotConnected />;
 
@@ -499,6 +520,32 @@ function ServiceDetails({
               {t('svc.editConfig')}
             </Button>
           )}
+          {/* ── s7a: links ── */}
+          {list.manager === 'systemd' && (
+            <LinkButton
+              tabId={tabId}
+              sessionId={sessionId}
+              icon={<ScrollText size={16} />}
+              label={t('links.liveJournal')}
+              intent={{
+                section: 'logs',
+                source: { type: 'journal', unit: unit.name },
+                title: unit.name,
+              }}
+            />
+          )}
+          {d?.deps.triggeredBy
+            .filter((n) => n.endsWith('.timer'))
+            .map((timer) => (
+              <LinkButton
+                key={timer}
+                tabId={tabId}
+                sessionId={sessionId}
+                label={t('links.openTimer', { timer })}
+                intent={{ section: 'scheduler', timer }}
+              />
+            ))}
+          {/* ── end s7a ── */}
         </div>
         {unit.accessCritical && <Note tone="warn">{t('svc.accessCritical')}</Note>}
       </div>
@@ -534,7 +581,24 @@ function ServiceDetails({
               [t('svc.col.unitFile'), d.unit.unitFileState || DASH],
               ...(support.resources
                 ? ([
-                    ['PID', d.unit.mainPid ?? DASH],
+                    [
+                      'PID',
+                      // ── s7a: links ──
+                      d.unit.mainPid ? (
+                        <LinkButton
+                          look="text"
+                          tabId={tabId}
+                          sessionId={sessionId}
+                          label={t('links.openProcess', { pid: d.unit.mainPid })}
+                          intent={{ section: 'processes', pid: d.unit.mainPid }}
+                        >
+                          {d.unit.mainPid}
+                        </LinkButton>
+                      ) : (
+                        DASH
+                      ),
+                      // ── end s7a ──
+                    ],
                     [
                       t('svc.col.uptime'),
                       d.unit.activeForSecs == null ? DASH : duration(d.unit.activeForSecs),

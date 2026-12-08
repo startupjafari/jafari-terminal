@@ -3,8 +3,10 @@ import type { LogSource, StreamEvent, TimeSpec } from '@jafari-terminal/shared-t
 
 import { describeError, toIpcError } from '../../../ipc/errors';
 import { t } from '../../../shared/i18n';
-import { useLayout } from '../../../stores/layout';
 import { useSessions } from '../../../stores/sessions';
+// ── s7a: links ──
+import { openServerSection } from '../navigate';
+// ── end s7a ──
 import { sudoOf, useSudo } from '../sudo';
 import { openStream, type StreamHandle } from './api';
 import { LogBuffer } from './buffer';
@@ -306,7 +308,35 @@ useSessions.subscribe((s) => {
  * Viewer in terminal tab `tabId` (Docker «Журнал», Compose «Общий журнал»).
  */
 export function openLogs(tabId: string, sessionId: string, source: LogSource, title: string) {
-  useLogs.getState().open(sessionId, {
+  // ── s7a: links ── (the section is shown through the navigation contract)
+  openLogTab(sessionId, source, title);
+  openServerSection(tabId, { section: 'logs' });
+  // ── end s7a ──
+}
+
+// ── s7a: links ──
+/**
+ * Shows `source` in the Log Viewer of `sessionId`: the tab already following
+ * exactly this source when there is one (a second click on «Журнал» does not
+ * start a second stream), else a new tab with 500 lines of history, live.
+ */
+export function openLogTab(sessionId: string, source: LogSource, title: string): string {
+  const logs = useLogs.getState();
+  const key = sourceKey(source);
+  const existing = (logs.order[sessionId] ?? [])
+    .map((id) => logs.tabs[id])
+    .find(
+      (tab) =>
+        tab &&
+        tab.sources.length === 1 &&
+        sourceKey(tab.sources[0]!.source) === key &&
+        (tab.streams[0]?.status === 'live' || tab.streams[0]?.status === 'starting'),
+    );
+  if (existing) {
+    logs.setActive(sessionId, existing.id);
+    return existing.id;
+  }
+  return logs.open(sessionId, {
     source,
     title,
     tail: 500,
@@ -314,5 +344,14 @@ export function openLogs(tabId: string, sessionId: string, source: LogSource, ti
     since: null,
     until: null,
   });
-  useLayout.getState().setServerView(tabId, { section: 'logs' });
 }
+
+/** One string per source, whatever the key order and absent optionals. */
+function sourceKey(src: LogSource): string {
+  return JSON.stringify(
+    Object.entries(src)
+      .filter(([, v]) => v !== undefined && v !== null)
+      .sort(([a], [b]) => a.localeCompare(b)),
+  );
+}
+// ── end s7a ──

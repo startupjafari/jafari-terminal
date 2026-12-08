@@ -23,6 +23,9 @@ import { HISTORY_MS, monitorOf, startPolling, useMonitor, type Point } from './m
 // ── s7d ──
 import { monitorDef, setMonitorInterval, useMonitorInterval } from './perf/intervals';
 // ── end s7d ──
+// ── s7a: links ──
+import { LinkButton } from './links/LinkButton';
+// ── end s7a ──
 
 type ChartId = 'cpu' | 'mem' | 'load' | 'disk' | 'net';
 
@@ -126,7 +129,16 @@ function overviewChoices(currentMs: number): number[] {
  * the busiest processes, logged-in users, services and containers. Polled
  * over the remote engine while this view is shown.
  */
-export function OverviewLive({ sessionId, caps }: { sessionId: string; caps: ServerCapabilities }) {
+export function OverviewLive({
+  sessionId,
+  caps,
+  tabId,
+}: {
+  sessionId: string;
+  caps: ServerCapabilities;
+  /** The server tab: links to other sections (ADR-0030). */
+  tabId?: string;
+}) {
   // ── s7d: the interval is a setting (Settings → Мониторинг) ──
   const interval = useMonitorInterval('overview');
   // ── end s7d ──
@@ -238,12 +250,12 @@ export function OverviewLive({ sessionId, caps }: { sessionId: string; caps: Ser
             {c.id === 'cpu' && now && now.cores.length > 0 && <Cores cores={now.cores} />}
           </ChartPanel>
         ))}
-        <MountsPanel sessionId={sessionId} />
+        <MountsPanel sessionId={sessionId} tabId={tabId} />
       </div>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-        <ProcessesPanel sessionId={sessionId} />
-        <InventoryPanel sessionId={sessionId} />
+        <ProcessesPanel sessionId={sessionId} tabId={tabId} />
+        <InventoryPanel sessionId={sessionId} tabId={tabId} />
       </div>
     </section>
   );
@@ -393,7 +405,7 @@ function PanelBox({
   );
 }
 
-function MountsPanel({ sessionId }: { sessionId: string }) {
+function MountsPanel({ sessionId, tabId }: { sessionId: string; tabId?: string }) {
   const inv = useMonitor((s) => monitorOf(s, sessionId).inventory);
   const err = useMonitor((s) => monitorOf(s, sessionId).inventoryError);
   return (
@@ -413,7 +425,21 @@ function MountsPanel({ sessionId }: { sessionId: string }) {
                     className="min-w-0 truncate font-mono"
                     title={`${mnt.source} → ${mnt.mount}`}
                   >
-                    {mnt.mount}
+                    {/* ── s7a: links ── a mount → the disk analyzer on it */}
+                    {tabId ? (
+                      <LinkButton
+                        look="text"
+                        tabId={tabId}
+                        sessionId={sessionId}
+                        label={t('links.analyze', { path: mnt.mount })}
+                        intent={{ section: 'storage', tab: 'analyze', path: mnt.mount }}
+                      >
+                        {mnt.mount}
+                      </LinkButton>
+                    ) : (
+                      mnt.mount
+                    )}
+                    {/* ── end s7a ── */}
                   </span>
                   <span className="shrink-0 text-muted-foreground tabular-nums">
                     {bytes(mnt.used)} / {bytes(mnt.size)} ·{' '}
@@ -445,11 +471,29 @@ function MountsPanel({ sessionId }: { sessionId: string }) {
   );
 }
 
-function ProcessesPanel({ sessionId }: { sessionId: string }) {
+function ProcessesPanel({ sessionId, tabId }: { sessionId: string; tabId?: string }) {
   const top = useMonitor((s) => monitorOf(s, sessionId).last?.top);
   const withCpu = !!top?.some((p) => p.cpu !== null);
   return (
     <PanelBox title={t('live.topProcesses')} className="lg:col-span-2">
+      {/* ── s7a: links ── the process causing the load (ТЗ §32) */}
+      {tabId && (
+        <div className="flex flex-wrap gap-1.5">
+          <LinkButton
+            tabId={tabId}
+            sessionId={sessionId}
+            label={t('links.busiestCpu')}
+            intent={{ section: 'processes', sort: 'cpu' }}
+          />
+          <LinkButton
+            tabId={tabId}
+            sessionId={sessionId}
+            label={t('links.busiestMem')}
+            intent={{ section: 'processes', sort: 'memory' }}
+          />
+        </div>
+      )}
+      {/* ── end s7a ── */}
       {!top ? (
         <p className="text-muted-foreground">{t('live.loading')}</p>
       ) : top.length === 0 ? (
@@ -471,7 +515,23 @@ function ProcessesPanel({ sessionId }: { sessionId: string }) {
             <tbody className="tabular-nums">
               {top.map((p) => (
                 <tr key={p.pid} className="border-t border-border">
-                  <td className="py-1 pr-2">{p.pid}</td>
+                  <td className="py-1 pr-2">
+                    {/* ── s7a: links ── */}
+                    {tabId ? (
+                      <LinkButton
+                        look="text"
+                        tabId={tabId}
+                        sessionId={sessionId}
+                        label={t('links.openProcess', { pid: p.pid })}
+                        intent={{ section: 'processes', pid: p.pid }}
+                      >
+                        {p.pid}
+                      </LinkButton>
+                    ) : (
+                      p.pid
+                    )}
+                    {/* ── end s7a ── */}
+                  </td>
                   <td className="max-w-24 truncate py-1 pr-2">{p.user}</td>
                   {withCpu && <td className="py-1 pr-2 text-right">{p.cpu?.toFixed(1) ?? DASH}</td>}
                   {withCpu && <td className="py-1 pr-2 text-right">{p.mem?.toFixed(1) ?? DASH}</td>}
@@ -492,7 +552,7 @@ function ProcessesPanel({ sessionId }: { sessionId: string }) {
   );
 }
 
-function InventoryPanel({ sessionId }: { sessionId: string }) {
+function InventoryPanel({ sessionId, tabId }: { sessionId: string; tabId?: string }) {
   const inv = useMonitor((s) => monitorOf(s, sessionId).inventory);
   return (
     <PanelBox title={t('live.inventory')}>
@@ -532,11 +592,27 @@ function InventoryPanel({ sessionId }: { sessionId: string }) {
                         <AlertTriangle size={14} aria-hidden />
                         {t('live.failedServices', { n: inv.services.failed })}
                       </span>
-                      {inv.services.failedUnits.map((u) => (
-                        <span key={u} className="truncate font-mono">
-                          {u}
-                        </span>
-                      ))}
+                      {inv.services.failedUnits.map((u) =>
+                        // ── s7a: links ──
+                        tabId ? (
+                          <LinkButton
+                            key={u}
+                            look="text"
+                            className="font-mono"
+                            tabId={tabId}
+                            sessionId={sessionId}
+                            label={t('links.openService', { unit: u })}
+                            intent={{ section: 'services', unit: u }}
+                          >
+                            {u}
+                          </LinkButton>
+                        ) : (
+                          // ── end s7a ──
+                          <span key={u} className="truncate font-mono">
+                            {u}
+                          </span>
+                        ),
+                      )}
                     </div>
                   )}
                 </>
@@ -549,10 +625,23 @@ function InventoryPanel({ sessionId }: { sessionId: string }) {
               {inv.containers === null ? (
                 <span className="text-muted-foreground">{t('live.noDocker')}</span>
               ) : (
-                t('live.containersCount', {
-                  running: inv.containers.running,
-                  total: inv.containers.total,
-                })
+                // ── s7a: links ──
+                <>
+                  {t('live.containersCount', {
+                    running: inv.containers.running,
+                    total: inv.containers.total,
+                  })}{' '}
+                  {tabId && (
+                    <LinkButton
+                      look="text"
+                      tabId={tabId}
+                      sessionId={sessionId}
+                      label={t('links.toDocker')}
+                      intent={{ section: 'docker', tab: 'containers', stats: true }}
+                    />
+                  )}
+                </>
+                // ── end s7a ──
               )}
             </dd>
           </div>

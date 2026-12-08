@@ -169,6 +169,9 @@ static ALL: &[&CommandDef] = &[
     &super::logs::LOGS_JOURNAL,
     &super::logs::LOGS_FILE,
     // ── end st3a ──
+    // ── s7a: links ──
+    &super::logs::LOGS_POD,
+    // ── end s7a ──
     // ── st3b: services, processes, storage, archives ──
     &super::system::services::SVC_LIST,
     &super::system::services::SVC_DETAIL,

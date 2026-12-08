@@ -12,7 +12,10 @@ import { toast } from '../../../stores/toasts';
 import { formatSize } from '../format';
 import type { CodeEditorHandle } from './CodeEditor';
 import { LANGUAGE_LABELS, languageOf, lineSeparatorOf } from './languages';
-import { useEditor, type EditTarget } from './store';
+import { docKey, useEditor, type EditTarget } from './store';
+// ── s7a: links ──
+import { useEditorJump } from './jump';
+// ── end s7a ──
 
 const MOD = OS === 'macos' ? '⌘' : 'Ctrl+';
 const WRAP_KEY = 'jafari-terminal.editor.wrap';
@@ -101,6 +104,9 @@ export function EditorDoc({
   const [generation, setGeneration] = useState(0);
   const [wrap, setWrap] = useState(readWrap);
   const handle = useRef<CodeEditorHandle | null>(null);
+  // ── s7a: links ── «open at line N» from another section
+  const jump = useEditorJump((s) => s.byKey[docKey(target)] ?? null);
+  // ── end s7a ──
   const language = languageOf(target.name, target.path);
   const onDirtyRef = useRef(onDirty);
   useLayoutEffect(() => {
@@ -260,6 +266,9 @@ export function EditorDoc({
               onChange={() => !dirty && setDirty(true)}
               onSave={() => void save()}
               handleRef={handle}
+              // ── s7a: links ──
+              jumpTo={jump}
+              // ── end s7a ──
             />
           </Suspense>
         )}

@@ -263,6 +263,7 @@ export const COMMANDS = [
   'db_redis_key',
   'db_history',
   'db_history_clear',
+  'server_terminal_cd',
 ] as const;
 
 export type CommandName = (typeof COMMANDS)[number];

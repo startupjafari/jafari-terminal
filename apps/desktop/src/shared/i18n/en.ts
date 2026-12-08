@@ -20,6 +20,9 @@ import { perfEn } from './perf';
 // ── s7b: smart visualization ──
 import { smartvizEn } from './smartviz';
 // ── end s7b ──
+// ── s7a: links ──
+import { linksEn } from './links';
+// ── end s7a ──
 
 // ── st4b: certificates, firewall, tunnels ──
 import { certsEn } from './en.certs';
@@ -574,4 +577,7 @@ export const en: Record<MessageKey, string> = {
   'db.diag.mongo.server': 'Server status (serverStatus)',
   'db.diag.mongo.database': 'Database statistics (dbStats)',
   // ── end st6b ──
+  // ── s7a: links ──
+  ...linksEn,
+  // ── end s7a ──
 };

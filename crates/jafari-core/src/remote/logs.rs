@@ -37,6 +37,11 @@ pub static LOGS_JOURNAL: CommandDef = CommandDef::read("logs.journal", "Журн
     .with_timeout(std::time::Duration::from_secs(120));
 pub static LOGS_FILE: CommandDef =
     CommandDef::read("logs.file", "Файл журнала").with_timeout(std::time::Duration::from_secs(120));
+// ── s7a: links (pod → Log Viewer) ──
+/// A Kubernetes pod's log (`kubectl logs [-f]`).
+pub static LOGS_POD: CommandDef = CommandDef::read("logs.pod", "Журнал пода Kubernetes")
+    .with_timeout(std::time::Duration::from_secs(120));
+// ── end s7a ──
 
 // ---- lines -------------------------------------------------------------------
 
@@ -521,6 +526,19 @@ pub enum LogSource {
     Container { id: String },
     /// Every service of a Compose project, interleaved.
     Compose { project: String },
+    // ── s7a: links (pod → Log Viewer, ADR-0030) ──
+    /// A Kubernetes pod (one container of it, or kubectl's default one).
+    Pod {
+        #[serde(default)]
+        #[ts(optional)]
+        context: Option<String>,
+        namespace: String,
+        pod: String,
+        #[serde(default)]
+        #[ts(optional)]
+        container: Option<String>,
+    },
+    // ── end s7a ──
 }
 
 /// What to stream and how much history first.
@@ -678,6 +696,28 @@ F=--output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,_PID,_COMM;",
                 q.follow,
             )
         }
+        // ── s7a: links (pod → Log Viewer) ──
+        LogSource::Pod {
+            context,
+            namespace,
+            pod,
+            container,
+        } => {
+            let target = super::k8s::PodLogTarget {
+                context: context.as_deref(),
+                namespace: &namespace,
+                pod: &pod,
+                container: container.as_deref(),
+            };
+            let script = super::k8s::pod_logs_stream_script(
+                &target,
+                q.tail,
+                q.follow,
+                q.since.as_ref(),
+                q.until.as_ref(),
+            )?;
+            (&LOGS_POD, script, LineFormat::DockerTimestamps, q.follow)
+        } // ── end s7a ──
     };
     Ok(StreamRequest {
         def,
@@ -1155,6 +1195,74 @@ mod tests {
         big.tail = MAX_TAIL + 1;
         assert!(stream_request(big).is_err());
     }
+
+    // ── s7a: links (pod → Log Viewer) ──
+    #[test]
+    fn pod_query_is_built_safely() {
+        let q = |context: Option<&str>, pod: &str, container: Option<&str>| LogQuery {
+            source: LogSource::Pod {
+                context: context.map(Into::into),
+                namespace: "web".into(),
+                pod: pod.into(),
+                container: container.map(Into::into),
+            },
+            tail: 500,
+            follow: true,
+            since: Some(TimeSpec::Ago { minutes: 15 }),
+            until: None,
+            sudo: None,
+        };
+        let r = stream_request(q(Some("admin@k3s"), "api-7d9f-x2", Some("app"))).unwrap();
+        assert_eq!(
+            r.script.body(),
+            "exec kubectl --context admin@k3s logs -n web api-7d9f-x2 -c app \
+--timestamps --tail=500 -f --since=15m"
+        );
+        assert!(r.follow);
+        assert_eq!(r.format, LineFormat::DockerTimestamps);
+        assert_eq!(r.def.id, "logs.pod");
+        // A context with spaces is one quoted word; no container → kubectl's default.
+        let r = stream_request(q(Some("arn:aws:eks:x:cluster/my prod"), "api", None)).unwrap();
+        assert!(r.script.body().starts_with(
+            "exec kubectl --context 'arn:aws:eks:x:cluster/my prod' logs -n web api --timestamps"
+        ));
+        // Names cannot smuggle options or shell.
+        for (pod, container) in [
+            ("-f", None),
+            ("a;reboot", None),
+            ("$(id)", None),
+            ("api", Some("x y")),
+        ] {
+            assert!(stream_request(q(None, pod, container)).is_err(), "{pod}");
+        }
+        assert!(stream_request(q(Some("--kubeconfig=/x"), "api", None)).is_err());
+        let mut bad_ns = q(None, "api", None);
+        bad_ns.source = LogSource::Pod {
+            context: None,
+            namespace: "web; reboot".into(),
+            pod: "api".into(),
+            container: None,
+        };
+        assert!(stream_request(bad_ns).is_err());
+        // kubectl has no end time and no zone-less start time.
+        let mut until = q(None, "api", None);
+        until.until = Some(TimeSpec::Ago { minutes: 5 });
+        assert!(stream_request(until).is_err());
+        let mut at = q(None, "api", None);
+        at.since = Some(TimeSpec::At {
+            value: "2026-12-07 10:00".into(),
+        });
+        assert!(stream_request(at).is_err());
+        // Without follow the read ends by itself.
+        let mut once = q(None, "api", None);
+        once.follow = false;
+        once.since = None;
+        assert_eq!(
+            stream_request(once).unwrap().script.body(),
+            "exec kubectl logs -n web api --timestamps --tail=500"
+        );
+    }
+    // ── end s7a ──
 
     #[test]
     fn time_bounds_are_checked() {

@@ -26,16 +26,42 @@ export type SectionIntent =
       /** Show live resource usage (`docker stats`). */
       stats?: boolean;
     }
-  | { section: 'logs'; source?: LogIntentSource }
+  | {
+      section: 'logs';
+      source?: LogIntentSource;
+      // ── s7a: links ──
+      /** The Log Viewer tab's title (the unit, the container's name …). */
+      title?: string;
+      // ── end s7a ──
+    }
   | { section: 'services'; unit?: string }
   | { section: 'processes'; pid?: number; sort?: 'cpu' | 'memory' }
   | { section: 'storage'; path?: string; tab?: 'overview' | 'analyze' | 'docker' }
-  | { section: 'network'; tab?: 'overview' | 'ports' | 'diagnostics'; port?: number }
+  | {
+      section: 'network';
+      tab?: 'overview' | 'ports' | 'diagnostics';
+      port?: number;
+      // ── s7a: links ──
+      /** Prefill a diagnostics tool (the user runs it). */
+      diag?: {
+        tool: 'ping' | 'ports' | 'dns' | 'trace' | 'route' | 'tls';
+        host: string;
+        port?: number;
+      };
+      // ── end s7a ──
+    }
   | { section: 'http'; url?: string }
   | { section: 'certs'; path?: string; host?: string; port?: number }
   | { section: 'firewall'; port?: number }
   | { section: 'users'; user?: string; path?: string }
-  | { section: 'scheduler'; tab?: 'cron' | 'timers' | 'calendar' }
+  | {
+      section: 'scheduler';
+      tab?: 'cron' | 'timers' | 'calendar';
+      // ── s7a: links ──
+      /** A systemd timer to select (`apt-daily.timer`). */
+      timer?: string;
+      // ── end s7a ──
+    }
   | { section: 'packages'; name?: string }
   | {
       section: 'k8s';
@@ -46,16 +72,50 @@ export type SectionIntent =
       /** kubeconfig context the command named (`kubectl --context …`). */
       context?: string;
       // ── end s7b ──
+      // ── s7a: links ──
+      /** Text for the list's filter (CronJob → its Jobs). */
+      filter?: string;
+      // ── end s7a ──
     }
-  | { section: 'git'; repo?: string; view?: 'changes' | 'diff' | 'log' }
-  | { section: 'db'; connection?: string };
+  | {
+      section: 'git';
+      repo?: string;
+      view?: 'changes' | 'diff' | 'log';
+      // ── s7a: links ──
+      /** A file of the repository (or any path inside it): its diff. */
+      path?: string;
+      // ── end s7a ──
+    }
+  | {
+      section: 'db';
+      connection?: string;
+      // ── s7a: links ──
+      /** Opens the new-connection form with these values (nothing is saved). */
+      draft?: DbConnectionDraft;
+      // ── end s7a ──
+    };
+
+// ── s7a: links ──
+/** A connection form prefilled from elsewhere (a database container). */
+export interface DbConnectionDraft {
+  engine: 'postgres' | 'mysql' | 'mariadb' | 'sqlite' | 'redis' | 'mongo';
+  name?: string;
+  host?: string;
+  port?: number | null;
+  user?: string;
+  database?: string;
+}
+// ── end s7a ──
 
 /** A log source the Log Viewer can open (mirrors its own source types). */
 export type LogIntentSource =
   | { type: 'journal'; unit?: string | null }
   | { type: 'file'; path: string }
   | { type: 'container'; id: string }
-  | { type: 'compose'; project: string };
+  | { type: 'compose'; project: string }
+  // ── s7a: links ──
+  | { type: 'pod'; context?: string; namespace: string; pod: string; container?: string };
+// ── end s7a ──
 
 export type SectionId = SectionIntent['section'];
 
@@ -76,6 +136,14 @@ export function openServerSection(tabId: string, intent: SectionIntent) {
     pending: { ...s.pending, [tabId]: { intent, seq: s.seq + 1 } },
   }));
   useLayout.getState().setServerView(tabId, { section: intent.section });
+  // ── s7a: links ──
+  // The classic mode has no sections: a link shows its target, so it brings
+  // the section bar back (the terminal stays mounted, as with the mode menu).
+  const tab = useLayout.getState().layout.tabs.find((t) => t.id === tabId);
+  if (tab?.kind === 'terminal' && tab.server?.mode === 'classic') {
+    useLayout.getState().setServerView(tabId, { mode: 'visual' });
+  }
+  // ── end s7a ──
 }
 
 /**

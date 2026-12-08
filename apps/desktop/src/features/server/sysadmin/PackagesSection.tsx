@@ -34,6 +34,9 @@ import {
   useRemote,
   useServer,
 } from './common';
+// ── s7a: links ──
+import { useIntent } from '../links/links';
+// ── end s7a ──
 
 type Tab = 'installed' | 'updates' | 'search' | 'repos' | 'history';
 
@@ -47,7 +50,7 @@ interface Change {
  * search, dependencies, repositories, history; every change is planned
  * first (the manager's dry run lists what it touches) and then confirmed.
  */
-export default function PackagesSection({ sessionId }: SectionViewProps) {
+export default function PackagesSection({ sessionId, tabId }: SectionViewProps) {
   const [tab, setTab] = useState<Tab>('installed');
   const { caps, sudo, sudoKey } = useServer(sessionId);
   const data = useRemote(caps ? `${sessionId}|${sudoKey}` : null, () =>
@@ -56,6 +59,13 @@ export default function PackagesSection({ sessionId }: SectionViewProps) {
   const ov = data.data;
   const [change, setChange] = useState<Change | null>(null);
   const [details, setDetails] = useState<string | null>(null);
+  // ── s7a: links ── a package (`apt install nginx` in the terminal …): its details
+  useIntent(tabId, 'packages', (i) => {
+    if (!i.name) return;
+    setTab('installed');
+    setDetails(i.name);
+  });
+  // ── end s7a ──
   const reload = () => void data.reload();
   const refresh = async () => {
     const r = await runAction((c) => sysadminApi.refresh(sessionId, sudo, c), t('pkg.refreshed'));

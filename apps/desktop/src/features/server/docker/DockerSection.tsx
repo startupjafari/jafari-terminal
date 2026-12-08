@@ -14,6 +14,10 @@ import { ImagesTab } from './ImagesTab';
 import { NetworksTab } from './NetworksTab';
 import { SudoPicker, useLoad } from './shared';
 import { VolumesTab } from './VolumesTab';
+// ── s7a: links ──
+import { useIntent } from '../links/links';
+import type { ContainerFocus } from './ContainersTab';
+// ── end s7a ──
 
 type Tab = 'containers' | 'images' | 'volumes' | 'networks' | 'compose' | 'cleanup';
 
@@ -42,6 +46,15 @@ export default function DockerSection({ sessionId, tabId }: SectionViewProps) {
     setTab(v);
     setVisited((s) => (s.has(v) ? s : new Set([...s, v])));
   };
+  // ── s7a: links ── a container (from a process, a k8s node …) or a tab
+  const [focus, setFocus] = useState<ContainerFocus | null>(null);
+  useIntent(tabId, 'docker', (i) => {
+    if (i.container || i.stats) {
+      open('containers');
+      setFocus((f) => ({ n: (f?.n ?? 0) + 1, container: i.container ?? null, stats: !!i.stats }));
+    } else if (i.tab) open(i.tab);
+  });
+  // ── end s7a ──
 
   const info = useLoad(sessionId, `info:${sk}`, () => dockerApi.info(sessionId, sudo));
   const containers = useLoad(sessionId, `containers:${sk}`, () =>
@@ -134,6 +147,7 @@ export default function DockerSection({ sessionId, tabId }: SectionViewProps) {
           sudo={sudo}
           list={containers}
           active={tab === 'containers'}
+          focus={focus}
         />,
       )}
       {pane('images', <ImagesTab sessionId={sessionId} sudo={sudo} list={withData(images)} />)}

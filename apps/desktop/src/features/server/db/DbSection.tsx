@@ -17,6 +17,10 @@ import { ConnectionForm, engineLabel } from './ConnectionForm';
 import { ActivityView, DiagnosticsView } from './DbStatus';
 import { MongoView, QueryView, RedisKeysView, StructureView } from './DbViews';
 import { describeDbError } from './errors';
+// ── s7a: links ──
+import { useIntent, usePending } from '../links/links';
+import type { DbConnectionDraft } from '../navigate';
+// ── end s7a ──
 
 type Tab = 'structure' | 'query' | 'keys' | 'collections' | 'activity' | 'diagnostics';
 
@@ -30,11 +34,16 @@ const chosen = new Map<string, string>();
  * active connections and performance diagnostics. Writes are confirmed and
  * audited; a read-only connection refuses them.
  */
-export default function DbSection({ sessionId, compact }: SectionViewProps) {
+export default function DbSection({ sessionId, tabId, compact }: SectionViewProps) {
   const [list, setList] = useState<DbConnections | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(chosen.get(sessionId) ?? null);
-  const [form, setForm] = useState<{ existing: DbConnection | null } | null>(null);
+  const [form, setForm] = useState<{
+    existing: DbConnection | null;
+    // ── s7a: links ──
+    draft?: DbConnectionDraft;
+    // ── end s7a ──
+  } | null>(null);
   const caps = useCapabilities((s) => s.bySession[sessionId]);
   const tools = caps && 'caps' in caps && caps.caps ? caps.caps.tools : [];
 
@@ -61,6 +70,19 @@ export default function DbSection({ sessionId, compact }: SectionViewProps) {
     chosen.set(sessionId, id);
     setSelected(id);
   };
+
+  // ── s7a: links ── a saved connection, or a new one prefilled (a DB container)
+  const pickLinked = usePending<DbConnection, string>(
+    list?.connections,
+    (c, id) => c.id === id || c.name === id,
+    (c) => pick(c.id),
+    (id) => t('links.notFound.connection', { name: id }),
+  );
+  useIntent(tabId, 'db', (i) => {
+    if (i.draft) setForm({ existing: null, draft: i.draft });
+    else if (i.connection) pickLinked(i.connection);
+  });
+  // ── end s7a ──
 
   const remove = async (c: DbConnection) => {
     const ok = await confirmDestructive({
@@ -167,6 +189,7 @@ export default function DbSection({ sessionId, compact }: SectionViewProps) {
         <ConnectionForm
           sessionId={sessionId}
           existing={form.existing}
+          draft={form.draft}
           readOnlyDefault={list?.readOnlyDefault ?? false}
           tools={tools}
           onClose={() => setForm(null)}

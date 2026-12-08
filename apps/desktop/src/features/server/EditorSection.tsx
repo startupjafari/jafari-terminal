@@ -12,6 +12,12 @@ import { docKey, docsOf, useServerEditor, type EditTarget } from '../files/edito
 import { specLabel } from '../workspace/titles';
 import { useServerFiles } from './files';
 import type { SectionViewProps } from './sections';
+// ── s7a: links ──
+import { GitCompareArrows, SquareTerminal } from 'lucide-react';
+import { LinkButton } from './links/LinkButton';
+import { openRemoteFile, useIntent } from './links/links';
+import { dirOf } from './links/model';
+// ── end s7a ──
 
 /**
  * The server's code editor (ТЗ §6): files open as tabs, each keeps its text
@@ -21,6 +27,14 @@ import type { SectionViewProps } from './sections';
 export default function EditorSection({ sessionId, tabId }: SectionViewProps) {
   const docs = useServerEditor((s) => docsOf(s, sessionId));
   const store = useServerEditor.getState;
+  // ── s7a: links ── a file (at a line) another section points at
+  const where = useLayout((s) => {
+    const pane = Object.values(s.layout.panes).find((p) => p.sessionId === sessionId);
+    return pane?.spec ? `Сервер «${specLabel(pane.spec)}»` : '';
+  });
+  useIntent(tabId, 'editor', (i) => void openRemoteFile(sessionId, i.path, where, i.line));
+  const activeDoc = docs.docs.find((d) => docKey(d) === docs.active);
+  // ── end s7a ──
 
   const close = async (doc: EditTarget) => {
     const key = docKey(doc);
@@ -78,6 +92,33 @@ export default function EditorSection({ sessionId, tabId }: SectionViewProps) {
             </div>
           );
         })}
+        {/* ── s7a: links ── the open file's folder, a shell there, its Git changes */}
+        {activeDoc?.side === 'remote' && (
+          <div className="ml-auto flex shrink-0 items-center gap-1 self-center">
+            <LinkButton
+              tabId={tabId}
+              sessionId={sessionId}
+              icon={<FolderOpen size={16} />}
+              label={t('links.openInFiles')}
+              intent={{ section: 'files', path: dirOf(activeDoc.path), select: activeDoc.path }}
+            />
+            <LinkButton
+              tabId={tabId}
+              sessionId={sessionId}
+              icon={<SquareTerminal size={16} />}
+              label={t('links.terminalHere')}
+              dir={dirOf(activeDoc.path)}
+            />
+            <LinkButton
+              tabId={tabId}
+              sessionId={sessionId}
+              icon={<GitCompareArrows size={16} />}
+              label={t('links.gitDiff')}
+              intent={{ section: 'git', view: 'diff', path: activeDoc.path }}
+            />
+          </div>
+        )}
+        {/* ── end s7a ── */}
       </div>
       <div className="flex min-h-0 flex-1 flex-col p-2">
         {docs.docs.map((doc) => {

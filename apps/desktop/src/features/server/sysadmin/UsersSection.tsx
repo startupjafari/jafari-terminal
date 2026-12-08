@@ -34,6 +34,9 @@ import {
   useServer,
 } from './common';
 import { PermissionsView } from './PermissionsView';
+// ── s7a: links ──
+import { useIntent } from '../links/links';
+// ── end s7a ──
 
 type Tab = 'users' | 'groups' | 'sessions' | 'perms';
 
@@ -42,8 +45,20 @@ type Tab = 'users' | 'groups' | 'sessions' | 'perms';
  * shells and memberships, who is logged in, SSH authorized keys, and file
  * permissions with the RWX matrix and the ACL editor.
  */
-export default function UsersSection({ sessionId }: SectionViewProps) {
+export default function UsersSection({ sessionId, tabId }: SectionViewProps) {
   const [tab, setTab] = useState<Tab>('users');
+  // ── s7a: links ── a path («Права…» in «Файлы») or a user to show
+  const [seed, setSeed] = useState<{ n: number; path?: string; user?: string }>({ n: 0 });
+  useIntent(tabId, 'users', (i) => {
+    if (i.path) {
+      setSeed((s) => ({ n: s.n + 1, path: i.path }));
+      setTab('perms');
+    } else if (i.user) {
+      setSeed((s) => ({ n: s.n + 1, user: i.user }));
+      setTab('users');
+    }
+  });
+  // ── end s7a ──
   const { caps, sudo, sudoKey } = useServer(sessionId);
   const data = useRemote(caps ? `${sessionId}|${sudoKey}` : null, () =>
     sysadminApi.users(sessionId, sudo),
@@ -83,7 +98,7 @@ export default function UsersSection({ sessionId }: SectionViewProps) {
         )}
       </Toolbar>
       {tab === 'perms' ? (
-        <PermissionsView sessionId={sessionId} />
+        <PermissionsView key={seed.n} sessionId={sessionId} initialPath={seed.path} />
       ) : data.status === 'error' && !ov ? (
         <ErrorPanel error={data.error} onRetry={() => void data.reload()} />
       ) : !ov ? (
@@ -95,7 +110,15 @@ export default function UsersSection({ sessionId }: SectionViewProps) {
               <Notice tone="warn">{t('sa.truncated')}</Notice>
             </div>
           )}
-          {tab === 'users' && <UsersTab sessionId={sessionId} ov={ov} act={act} />}
+          {tab === 'users' && (
+            <UsersTab
+              key={seed.n}
+              sessionId={sessionId}
+              ov={ov}
+              act={act}
+              initialUser={seed.user}
+            />
+          )}
           {tab === 'groups' && <GroupsTab ov={ov} act={act} />}
           {tab === 'sessions' && <SessionsTab ov={ov} />}
         </>
@@ -108,10 +131,29 @@ type Act = (action: UserAction, done: string) => Promise<boolean>;
 
 // ---- users -----------------------------------------------------------------------------
 
-function UsersTab({ sessionId, ov, act }: { sessionId: string; ov: UsersOverview; act: Act }) {
+function UsersTab({
+  sessionId,
+  ov,
+  act,
+  // ── s7a: links ──
+  initialUser,
+  // ── end s7a ──
+}: {
+  sessionId: string;
+  ov: UsersOverview;
+  act: Act;
+  // ── s7a: links ──
+  /** A user a link asked for (a system account is shown too). */
+  initialUser?: string;
+  // ── end s7a ──
+}) {
   const [filter, setFilter] = useState('');
-  const [system, setSystem] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [system, setSystem] = useState(
+    !!initialUser && !!ov.users.find((u) => u.name === initialUser)?.system,
+  );
+  const [selected, setSelected] = useState<string | null>(
+    initialUser && ov.users.some((u) => u.name === initialUser) ? initialUser : null,
+  );
   const [dialog, setDialog] = useState<null | 'create' | 'edit' | 'password' | 'delete'>(null);
   const columns = useMemo<DataTableColumn<UserAccount>[]>(
     () => [

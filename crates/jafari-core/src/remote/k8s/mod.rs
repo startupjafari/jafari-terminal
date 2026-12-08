@@ -580,6 +580,65 @@ pub fn logs_script(t: &K8sTarget, r: &K8sLogsRequest) -> CoreResult<Script> {
     Ok(Script::new().cmd(c))
 }
 
+// ── s7a: links (pod → Log Viewer, ADR-0030) ──
+/// Which pod (and container) a log stream follows.
+#[derive(Debug, Clone, Copy)]
+pub struct PodLogTarget<'a> {
+    pub context: Option<&'a str>,
+    pub namespace: &'a str,
+    pub pod: &'a str,
+    pub container: Option<&'a str>,
+}
+
+/// The live log of one pod for the shared Log Viewer (`LogSource::Pod`):
+/// `exec kubectl [--context X] logs -n ns pod [-c c] --timestamps
+/// --tail=N [-f] [--since=Nm]`. Lines are `<RFC3339> <text>`, the Docker
+/// form. kubectl has no `--until`, and `--since-time` needs a zone the UI
+/// does not know: both are refused rather than silently ignored.
+pub fn pod_logs_stream_script(
+    target: &PodLogTarget<'_>,
+    tail: u32,
+    follow: bool,
+    since: Option<&super::logs::TimeSpec>,
+    until: Option<&super::logs::TimeSpec>,
+) -> CoreResult<Script> {
+    let PodLogTarget {
+        context,
+        namespace,
+        pod,
+        container,
+    } = *target;
+    check_object_name("pod", pod)?;
+    if until.is_some() {
+        return Err(CoreError::invalid("until", "kubectl logs has no end time"));
+    }
+    let k8s = K8sTarget {
+        context: context.map(str::to_owned),
+        sudo: false,
+    };
+    let mut c = scope(kubectl(&k8s, None)?.flag("logs"), Some(namespace), false)?.operand(pod)?;
+    if let Some(cn) = container.filter(|c| !c.is_empty()) {
+        check_object_name("container", cn)?;
+        c = c.flag("-c").arg(cn)?;
+    }
+    c = c.flag("--timestamps").arg(format!("--tail={tail}"))?;
+    if follow {
+        c = c.flag("-f");
+    }
+    match since {
+        None => {}
+        Some(super::logs::TimeSpec::Ago { minutes }) => c = c.arg(format!("--since={minutes}m"))?,
+        Some(super::logs::TimeSpec::At { .. }) => {
+            return Err(CoreError::invalid(
+                "since",
+                "a pod log takes a relative start (minutes ago)",
+            ));
+        }
+    }
+    Ok(Script::new().raw("exec").cmd(c))
+}
+// ── end s7a ──
+
 fn rollout_target(obj: &K8sObjectRef) -> CoreResult<(String, String)> {
     let kind = obj
         .kind

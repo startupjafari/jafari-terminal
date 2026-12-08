@@ -35,6 +35,9 @@ pub use crate::commands_k8s::*;
 pub use crate::commands_db::*;
 pub use crate::commands_git::*;
 // ── end st6b ──
+// ── s7a: links between modules ──
+pub use crate::commands_links::*;
+// ── end s7a ──
 
 #[tauri::command]
 pub async fn app_info(core: CoreState<'_>) -> CmdResult<AppInfo> {

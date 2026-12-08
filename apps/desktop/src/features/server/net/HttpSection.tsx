@@ -39,6 +39,9 @@ import { TONE_TEXT, emptySpec, statusTone } from './model';
 import { SourcePicker, errorText } from './parts';
 import { EMPTY_DRAFT, useNetUi } from './store';
 import { useLoader } from './useLoader';
+// ── s7a: links ──
+import { useIntent } from '../links/links';
+// ── end s7a ──
 
 const METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
@@ -64,6 +67,13 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
   });
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // ── s7a: links ── a URL to request (the user sends it)
+  useIntent(tabId, 'http', (i) => {
+    if (!i.url) return;
+    const cur = useNetUi.getState().http[tabId] ?? EMPTY_DRAFT;
+    patch(tabId, { spec: { ...cur.spec, url: i.url }, response: null, respondedAt: null });
+  });
+  // ── end s7a ──
   const [side, setSide] = useState<SideTab>('saved');
   const [dialog, setDialog] = useState<'import' | 'export' | 'save' | null>(null);
   const [showSide, setShowSide] = useState(!compact);

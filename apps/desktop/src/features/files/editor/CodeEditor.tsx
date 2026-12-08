@@ -128,6 +128,9 @@ export default function CodeEditor({
   onChange,
   onSave,
   handleRef,
+  // ── s7a: links ──
+  jumpTo,
+  // ── end s7a ──
 }: {
   initial: string;
   language: EditorLanguage;
@@ -141,6 +144,10 @@ export default function CodeEditor({
   /** Ctrl+S / ⌘S inside the editor. */
   onSave: () => void;
   handleRef: React.RefObject<CodeEditorHandle | null>;
+  // ── s7a: links ──
+  /** Put the cursor on this line (1-based) and scroll to it; `n` repeats it. */
+  jumpTo?: { line: number; n: number } | null;
+  // ── end s7a ──
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -222,6 +229,21 @@ export default function CodeEditor({
       effects: wrapSlot.current.reconfigure(wrap ? EditorView.lineWrapping : []),
     });
   }, [wrap]);
+
+  // ── s7a: links ── (after the editor above exists: effects run in order)
+  const jumpLine = jumpTo?.line;
+  useEffect(() => {
+    const editor = view.current;
+    if (!editor || jumpLine === undefined) return;
+    const doc = editor.state.doc;
+    const line = doc.line(Math.min(Math.max(1, Math.floor(jumpLine)), doc.lines));
+    editor.dispatch({
+      selection: { anchor: line.from },
+      effects: EditorView.scrollIntoView(line.from, { y: 'center' }),
+    });
+    editor.focus();
+  }, [jumpLine, jumpTo?.n]);
+  // ── end s7a ──
 
   return <div ref={host} className="h-full min-h-0 overflow-hidden" />;
 }

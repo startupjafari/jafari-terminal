@@ -47,6 +47,10 @@ import {
   useLoad,
   type Loaded,
 } from './shared';
+// ── s7a: links ──
+import { linkItem, usePending } from '../links/links';
+import { dbDraftOf } from '../links/model';
+// ── end s7a ──
 
 type Row = DockerContainer & { stats?: DockerStats };
 
@@ -83,6 +87,9 @@ export function ContainersTab({
   sudo,
   list,
   active,
+  // ── s7a: links ──
+  focus,
+  // ── end s7a ──
 }: {
   sessionId: string;
   tabId: string;
@@ -90,10 +97,38 @@ export function ContainersTab({
   list: Loaded<DockerContainer[]>;
   /** The list is on screen: load is sampled only then. */
   active: boolean;
+  // ── s7a: links ──
+  /** A container a link asked for (and live load). */
+  focus?: ContainerFocus | null;
+  // ── end s7a ──
 }) {
   const [filter, setFilter] = useState('');
   const [liveStats, setLiveStats] = useState(true);
   const [selected, setSelected] = useState<string[]>([]);
+  // ── s7a: links ──
+  const [focused, setFocused] = useState<string | null>(null);
+  const pick = usePending<DockerContainer, string>(
+    list.data,
+    (c, want) =>
+      c.id === want ||
+      c.name === want ||
+      c.name === `/${want}` ||
+      (want.length >= 12 && c.id.startsWith(want)),
+    (c) => {
+      setFilter('');
+      setSelected([c.id]);
+      setFocused(c.id);
+    },
+    (want) => t('links.notFound.container', { name: want }),
+  );
+  const [seen, setSeen] = useState(0);
+  if (focus && focus.n !== seen) {
+    // A new link (render-time update: the intent was already consumed).
+    setSeen(focus.n);
+    if (focus.stats) setLiveStats(true);
+    if (focus.container) pick(focus.container);
+  }
+  // ── end s7a ──
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
   const containers = useMemo(() => list.data ?? [], [list.data]);
@@ -194,6 +229,11 @@ export function ContainersTab({
           action: () => setDialog({ kind: 'files', c: one }),
         },
       one && { label: t('docker.c.env'), action: () => setDialog({ kind: 'env', c: one }) },
+      // ── s7a: links ── a database container → a prefilled connection (ТЗ §21)
+      one &&
+        dbDraftOf(one) &&
+        linkItem(tabId, sessionId, { section: 'db', draft: dbDraftOf(one)! }, t('links.createDb')),
+      // ── end s7a ──
       one && { label: t('docker.inspect'), action: () => setDialog({ kind: 'inspect', c: one }) },
       one && { label: t('docker.c.copyId'), action: () => void copyText(one.id) },
       'separator',
@@ -492,7 +532,13 @@ export function ContainersTab({
         columns={columns}
         getRowId={(r) => r.id}
         selected={selected}
-        onSelectionChange={(s) => setSelected(s)}
+        // ── s7a: links ──
+        focused={focused}
+        onSelectionChange={(s, f) => {
+          setSelected(s);
+          setFocused(f);
+        }}
+        // ── end s7a ──
         onActivate={(r) => r[0] && setDialog({ kind: 'inspect', c: r[0] })}
         contextMenu={menu}
         typeahead={(r) => r.name}
@@ -565,3 +611,12 @@ export function InspectDialog({
     />
   );
 }
+
+// ── s7a: links ──
+/** What a link asked the list to show (`n` tells two equal links apart). */
+export interface ContainerFocus {
+  n: number;
+  container: string | null;
+  stats: boolean;
+}
+// ── end s7a ──

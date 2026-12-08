@@ -278,4 +278,7 @@ pub const COMMANDS: &[&str] = &[
     "db_history",
     "db_history_clear",
     // ── end st6b ──
+    // ── s7a: links between modules ──
+    "server_terminal_cd",
+    // ── end s7a ──
 ];

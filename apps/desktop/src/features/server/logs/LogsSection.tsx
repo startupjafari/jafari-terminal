@@ -30,7 +30,11 @@ import { compileFilter, filterLines, LEVELS, type LevelKey, type UiLine } from '
 import { exportLine, LEVEL_CLASS, LEVEL_LABEL, stackAfter } from './format';
 import { LineDetails, LogView } from './LogView';
 import { SourcePicker } from './SourcePicker';
-import { useLogs, type LogTab, type StreamState } from './store';
+import { openLogTab, useLogs, type LogTab, type StreamState } from './store';
+// ── s7a: links ──
+import { useIntent } from '../links/links';
+import { logSourceOf, logTitleOf } from '../links/model';
+// ── end s7a ──
 
 const RANGES = ['', '5', '15', '60', '360', '1440', 'custom'] as const;
 type Range = (typeof RANGES)[number];
@@ -55,7 +59,12 @@ const fromLocal = (v: string): number | null => (v ? new Date(v).getTime() : nul
  * stack-trace highlighting and export. Streams keep running while the
  * section is hidden and stop when their tab closes (or the session does).
  */
-export default function LogsSection({ sessionId, compact }: SectionViewProps) {
+export default function LogsSection({ sessionId, tabId, compact }: SectionViewProps) {
+  // ── s7a: links ── (a link opens its source, or the tab following it)
+  useIntent(tabId, 'logs', (i) => {
+    if (i.source) openLogTab(sessionId, logSourceOf(i.source), i.title ?? logTitleOf(i.source));
+  });
+  // ── end s7a ──
   const entry = useCapabilities((s) => s.bySession[sessionId]);
   const caps = entry && 'caps' in entry ? entry.caps : undefined;
   const order = useLogs((s) => s.order[sessionId]);

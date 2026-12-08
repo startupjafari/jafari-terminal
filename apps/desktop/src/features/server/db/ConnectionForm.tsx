@@ -9,6 +9,9 @@ import { Checkbox } from '../../../shared/ui/checkbox';
 import { toast } from '../../../stores/toasts';
 import { dbApi } from './api';
 import { describeDbError } from './errors';
+// ── s7a: links ──
+import type { DbConnectionDraft } from '../navigate';
+// ── end s7a ──
 
 export const ENGINES: { value: DbEngine; label: string; tools: string[]; port: number | null }[] = [
   { value: 'postgres', label: 'PostgreSQL', tools: ['psql'], port: 5432 },
@@ -32,6 +35,9 @@ export function engineLabel(e: DbEngine): string {
 export function ConnectionForm({
   sessionId,
   existing,
+  // ── s7a: links ──
+  draft,
+  // ── end s7a ──
   readOnlyDefault,
   tools,
   onSaved,
@@ -39,18 +45,24 @@ export function ConnectionForm({
 }: {
   sessionId: string;
   existing: DbConnection | null;
+  // ── s7a: links ──
+  /** Values for a new connection from a link (nothing saved until «Сохранить»). */
+  draft?: DbConnectionDraft;
+  // ── end s7a ──
   readOnlyDefault: boolean;
   /** Clients found on the server (capabilities). */
   tools: string[];
   onSaved: (c: DbConnection) => void;
   onClose: () => void;
 }) {
-  const [engine, setEngine] = useState<DbEngine>(existing?.engine ?? 'postgres');
-  const [name, setName] = useState(existing?.name ?? '');
-  const [host, setHost] = useState(existing?.host ?? '127.0.0.1');
-  const [port, setPort] = useState(existing?.port ? String(existing.port) : '');
-  const [user, setUser] = useState(existing?.user ?? '');
-  const [database, setDatabase] = useState(existing?.database ?? '');
+  const [engine, setEngine] = useState<DbEngine>(existing?.engine ?? draft?.engine ?? 'postgres');
+  const [name, setName] = useState(existing?.name ?? draft?.name ?? '');
+  const [host, setHost] = useState(existing?.host ?? draft?.host ?? '127.0.0.1');
+  const [port, setPort] = useState(
+    existing?.port ? String(existing.port) : draft?.port ? String(draft.port) : '',
+  );
+  const [user, setUser] = useState(existing?.user ?? draft?.user ?? '');
+  const [database, setDatabase] = useState(existing?.database ?? draft?.database ?? '');
   const [password, setPassword] = useState('');
   const [clearPassword, setClearPassword] = useState(false);
   const [readOnly, setReadOnly] = useState(existing?.readOnly ?? readOnlyDefault);

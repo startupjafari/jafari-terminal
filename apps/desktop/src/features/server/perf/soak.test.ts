@@ -133,7 +133,9 @@ describe('soak: monitors of 5 servers for 10 minutes', () => {
         'after timers': a.timersLeft,
       };
     }
-    if (process.env.JT_SOAK_REPORT) console.warn(JSON.stringify(rows, null, 2));
+    const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process
+      ?.env;
+    if (env?.JT_SOAK_REPORT) console.warn(JSON.stringify(rows, null, 2));
     // Visible: the same pace as before (the defaults did not change).
     expect(rows.visible!['after cmd/min']).toBe(rows.visible!['before cmd/min']);
     // Minimised or on Домой: nothing at all.

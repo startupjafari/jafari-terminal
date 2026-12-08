@@ -17,6 +17,9 @@ import { netApi } from './api';
 import { filterSockets } from './model';
 import { LoadError } from './parts';
 import { useLoader } from './useLoader';
+// ── s7a: links ──
+import { linkItem } from '../links/links';
+// ── end s7a ──
 
 const endpoint = (a: string, p: number | null) =>
   p === null ? a : a.includes(':') ? `[${a}]:${p}` : `${a}:${p}`;
@@ -93,8 +96,18 @@ const columns = (): DataTableColumn<NetSocket>[] => [
 export function NetPortsView({
   sessionId,
   onCheckPort,
+  // ── s7a: links ──
+  tabId,
+  initialQuery = '',
+  // ── end s7a ──
 }: {
   sessionId: string;
+  // ── s7a: links ──
+  /** The server tab (links to processes and the firewall). */
+  tabId?: string;
+  /** The filter a link opened the list with (a port). */
+  initialQuery?: string;
+  // ── end s7a ──
   /** Opens the port check for a socket (the diagnostics tab). */
   onCheckPort?: (host: string, port: number) => void;
 }) {
@@ -106,7 +119,7 @@ export function NetPortsView({
   const canSudo = caps?.sudo === 'passwordless';
   const [scope, setScope] = useState<PortScope>('listening');
   const [sudo, setSudo] = useState(false);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const loadPorts = useCallback(
     () => netApi.ports(sessionId, scope, sudo),
     [sessionId, scope, sudo],
@@ -212,6 +225,29 @@ export function NetPortsView({
                   label: t('net.ports.copyPid'),
                   action: () => copy(s.processes.map((p) => p.pid).join(' ')),
                 },
+                // ── s7a: links ── socket → its process; port → the firewall rules
+                ...(tabId
+                  ? [
+                      'separator' as const,
+                      ...s.processes.map((p) =>
+                        linkItem(
+                          tabId,
+                          sessionId,
+                          { section: 'processes', pid: p.pid },
+                          t('links.openProcessNamed', { pid: p.pid, name: p.name }),
+                        ),
+                      ),
+                      s.localPort !== null &&
+                        linkItem(
+                          tabId,
+                          sessionId,
+                          { section: 'firewall', port: s.localPort },
+                          t('links.openFirewall', { port: s.localPort }),
+                        ),
+                      'separator' as const,
+                    ]
+                  : []),
+                // ── end s7a ──
                 onCheckPort &&
                   s.protocol === 'tcp' &&
                   s.localPort !== null && {

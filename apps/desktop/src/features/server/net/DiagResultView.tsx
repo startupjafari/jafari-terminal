@@ -6,6 +6,9 @@ import { Badge } from '../../../shared/ui/badge';
 import { DASH } from '../../metrics/format';
 import { TONE_TEXT, formatMs } from './model';
 import { Facts, FailureBox, RawOutput, TlsView } from './parts';
+// ── s7a: links ──
+import { LinkButton } from '../links/LinkButton';
+// ── end s7a ──
 
 const PORT_STATE: Record<PortState, { key: MessageKey; tone: string }> = {
   open: { key: 'net.port.open', tone: TONE_TEXT.ok },
@@ -15,7 +18,18 @@ const PORT_STATE: Record<PortState, { key: MessageKey; tone: string }> = {
 };
 
 /** One check's result: the structured part, then the tool's own output. */
-export function DiagResultView({ result: r }: { result: DiagResult }) {
+export function DiagResultView({
+  result: r,
+  // ── s7a: links ──
+  link,
+  // ── end s7a ──
+}: {
+  result: DiagResult;
+  // ── s7a: links ──
+  /** The server tab: a TLS result links to the certificate details. */
+  link?: { tabId: string; sessionId: string };
+  // ── end s7a ──
+}) {
   return (
     <div className="flex flex-col gap-3" aria-live="polite">
       <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
@@ -199,6 +213,18 @@ export function DiagResultView({ result: r }: { result: DiagResult }) {
       )}
 
       {r.tls && (r.tls.protocol || r.tls.chain.length > 0) && <TlsView report={r.tls} />}
+      {/* ── s7a: links ── the same host checked by «Сертификаты» (chain order, hostname, OCSP) */}
+      {link && r.tls && (
+        <div>
+          <LinkButton
+            tabId={link.tabId}
+            sessionId={link.sessionId}
+            label={t('links.tlsDetails')}
+            intent={{ section: 'certs', host: r.tls.host, port: r.tls.port }}
+          />
+        </div>
+      )}
+      {/* ── end s7a ── */}
 
       <RawOutput text={r.raw} />
     </div>

@@ -33,6 +33,12 @@ import { Details, detailTabs, type DetailTab } from './Details';
 import { kindInfo, objectRef } from './kinds';
 import { useLoad } from './load';
 import { DEFAULT_VIEW, targetOf, useK8sView } from './store';
+// ── s7a: links ──
+import { toast } from '../../../stores/toasts';
+import { linkItem, useWhenFound } from '../links/links';
+import { k8sKindOf } from '../links/model';
+import { k8sLinks } from './links';
+// ── end s7a ──
 
 /** Any row of any list. */
 export type Row = K8sItems['items'][number];
@@ -116,11 +122,22 @@ export function ResourcePane({
   kind,
   namespace,
   compact,
+  // ── s7a: links ──
+  tabId,
+  focus = null,
+  onFocusDone,
+  // ── end s7a ──
 }: {
   sessionId: string;
   kind: K8sKind;
   namespace: string | null;
   compact?: boolean;
+  // ── s7a: links ──
+  tabId?: string;
+  /** An object a link asked for (selected and opened), or a filter. */
+  focus?: K8sFocus | null;
+  onFocusDone?: () => void;
+  // ── end s7a ──
 }) {
   const view = useK8sView((s) => s.bySession[sessionId] ?? DEFAULT_VIEW);
   const target = useMemo(() => targetOf(view), [view]);
@@ -171,9 +188,55 @@ export function ResourcePane({
     setDetail({ id: rowKey(r), tab: tab ?? tabs[0]! });
   };
 
+  // ── s7a: links ──
+  useWhenFound<K8sItems, K8sFocus>(
+    items ? [items] : null,
+    focus,
+    () => true,
+    (list, f) => {
+      onFocusDone?.();
+      setFilter(f.filter);
+      if (!f.name) return;
+      const r = list.items.find(
+        (x) => rowName(x) === f.name && (!f.namespace || rowNamespace(x) === f.namespace),
+      );
+      if (!r) {
+        toast.info(t('links.notFound.k8s', { name: f.name }));
+        return;
+      }
+      setSelected([rowKey(r)]);
+      open(r);
+    },
+  );
+  // ── end s7a ──
+
   const menu = (sel: Row[]): CtxItem[] => {
     const r = sel[0];
-    if (!r || !('name' in r)) return [{ label: t('k8s.refresh'), action: reload }];
+    if (!r || !('name' in r)) {
+      // ── s7a: links ── an event → its object
+      if (r && 'objectKind' in r && tabId) {
+        const kind = k8sKindOf(r.objectKind);
+        return [
+          kind
+            ? linkItem(
+                tabId,
+                sessionId,
+                {
+                  section: 'k8s',
+                  kind,
+                  name: r.objectName,
+                  ...(kindInfo(kind).namespaced ? { namespace: r.namespace } : {}),
+                },
+                t('links.eventObject', { name: `${r.objectKind}/${r.objectName}` }),
+              )
+            : false,
+          'separator',
+          { label: t('k8s.refresh'), action: reload },
+        ];
+      }
+      // ── end s7a ──
+      return [{ label: t('k8s.refresh'), action: reload }];
+    }
     const obj = objectRef(kind, { name: r.name, namespace: rowNamespace(r) ?? undefined });
     const tabs = detailTabs(kind);
     const done = (ok: boolean) => ok && reload();
@@ -236,6 +299,9 @@ export function ResourcePane({
         },
       });
     }
+    // ── s7a: links ──
+    if (tabId) items.push('separator', ...k8sLinks(tabId, sessionId, kind, r, view));
+    // ── end s7a ──
     items.push('separator', { label: t('k8s.refresh'), action: reload });
     return items;
   };
@@ -373,3 +439,14 @@ export function ResourcePane({
     </div>
   );
 }
+
+// ── s7a: links ──
+/** What a link asked a kind's list to show. */
+export interface K8sFocus {
+  kind: K8sKind;
+  name: string | null;
+  namespace: string | null;
+  /** The list's filter text. */
+  filter: string;
+}
+// ── end s7a ──

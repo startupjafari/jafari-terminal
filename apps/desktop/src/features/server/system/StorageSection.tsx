@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight,
   File,
@@ -55,6 +55,12 @@ import {
   type IoRate,
 } from './storage';
 import { dateTime, ErrorLine, Meter, Note, NotConnected, Panel, Toolbar } from './ui';
+// ── s7a: links ──
+import { FolderOpen, SquareTerminal } from 'lucide-react';
+import { LinkButton } from '../links/LinkButton';
+import { linkItem, useIntent } from '../links/links';
+import { dirOf, isDockerData, isLogFile } from '../links/model';
+// ── end s7a ──
 
 // ── s7d: configurable interval ──
 import { useMonitorInterval } from '../perf/intervals';
@@ -78,11 +84,20 @@ const COLORS = [
  * old logs, temp files, archives, Docker data) with a pie, bars and a
  * treemap; cancellable; nothing removed without the user picking it.
  */
-export default function StorageSection({ sessionId, compact }: SectionViewProps) {
+export default function StorageSection({ sessionId, tabId, compact }: SectionViewProps) {
   const caps = useCaps(sessionId);
   const connected = useConnected(sessionId);
   const runner = useSystemRunner(sessionId);
   const [tab, setTab] = useState<Tab>('overview');
+  // ── s7a: links ── a folder to analyze (a mount from the overview, `du` …)
+  const [seed, setSeed] = useState<{ n: number; path?: string }>({ n: 0 });
+  useIntent(tabId, 'storage', (i) => {
+    if (i.path) {
+      setSeed((s) => ({ n: s.n + 1, path: i.path }));
+      setTab('analyze');
+    } else if (i.tab) setTab(i.tab === 'docker' && !caps?.docker.installed ? 'overview' : i.tab);
+  });
+  // ── end s7a ──
   if (!connected) return <NotConnected />;
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
@@ -106,10 +121,18 @@ export default function StorageSection({ sessionId, compact }: SectionViewProps)
       </Toolbar>
       <div className="min-h-0 flex-1 overflow-auto">
         {tab === 'overview' && <Overview sessionId={sessionId} compact={compact ?? false} />}
-        {tab === 'analyze' && <Analyzer sessionId={sessionId} runner={runner} />}
-        {tab === 'find' && <Finder sessionId={sessionId} runner={runner} />}
+        {tab === 'analyze' && (
+          <Analyzer
+            key={seed.n}
+            sessionId={sessionId}
+            tabId={tabId}
+            runner={runner}
+            initialPath={seed.path}
+          />
+        )}
+        {tab === 'find' && <Finder sessionId={sessionId} tabId={tabId} runner={runner} />}
         {tab === 'docker' && caps && (
-          <DockerUsage sessionId={sessionId} runner={runner} caps={caps} />
+          <DockerUsage sessionId={sessionId} tabId={tabId} runner={runner} caps={caps} />
         )}
       </div>
       {runner.dialog}
@@ -363,8 +386,19 @@ function RunButtons({
 
 // ---- disk analyzer -------------------------------------------------------------------------
 
-function Analyzer({ sessionId, runner }: { sessionId: string; runner: SystemRunner }) {
-  const [draft, setDraft] = useState('/');
+function Analyzer({
+  sessionId,
+  tabId,
+  runner,
+  initialPath,
+}: {
+  sessionId: string;
+  tabId: string;
+  runner: SystemRunner;
+  /** A folder a link asked to analyze (a read: it runs at once). */
+  initialPath?: string;
+}) {
+  const [draft, setDraft] = useState(initialPath ?? '/');
   const job = useCancellable<StorageDirUsage>(sessionId, 'storage.usage');
   const [view, setView] = useState<'bars' | 'treemap'>('bars');
   const u = job.result;
@@ -382,6 +416,18 @@ function Analyzer({ sessionId, runner }: { sessionId: string; runner: SystemRunn
       return systemApi.usage(sessionId, p, sudo);
     });
   };
+
+  // ── s7a: links ──
+  const autoRun = useEffectEvent(() => initialPath && analyze(initialPath));
+  useEffect(() => {
+    // Once per link (the analyzer is keyed per link); a timer, so a double
+    // mount (StrictMode) cancels the first.
+    if (!initialPath) return;
+    const id = setTimeout(autoRun, 0);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // ── end s7a ──
 
   return (
     <div className="flex flex-col gap-3 p-3">
@@ -434,6 +480,32 @@ function Analyzer({ sessionId, runner }: { sessionId: string; runner: SystemRunn
               {t('stor.totalIn', { size: bytes(u.totalBytes), ms: u.durationMs })}
             </span>
           </nav>
+          {/* ── s7a: links ── the folder in «Файлы», a shell there, Docker's own cleanup */}
+          <div className="flex flex-wrap gap-1.5">
+            <LinkButton
+              tabId={tabId}
+              sessionId={sessionId}
+              icon={<FolderOpen size={16} />}
+              label={t('links.openInFiles')}
+              intent={{ section: 'files', path: u.path }}
+            />
+            <LinkButton
+              tabId={tabId}
+              sessionId={sessionId}
+              icon={<SquareTerminal size={16} />}
+              label={t('links.terminalHere')}
+              dir={u.path}
+            />
+            {(isDockerData(u.path) || u.entries.some((e) => isDockerData(e.path))) && (
+              <LinkButton
+                tabId={tabId}
+                sessionId={sessionId}
+                label={t('links.dockerCleanup')}
+                intent={{ section: 'docker', tab: 'cleanup' }}
+              />
+            )}
+          </div>
+          {/* ── end s7a ── */}
           {u.denied > 0 && <Note tone="warn">{t('stor.denied', { n: u.denied })}</Note>}
           {u.truncated && <Note tone="warn">{t('stor.truncated')}</Note>}
           {u.entries.length === 0 ? (
@@ -623,7 +695,15 @@ const withPath = (k: StorageScanKind) => k === 'largeFiles' || k === 'archives';
 
 type Found = StorageScanResult['files'][number];
 
-function Finder({ sessionId, runner }: { sessionId: string; runner: SystemRunner }) {
+function Finder({
+  sessionId,
+  tabId,
+  runner,
+}: {
+  sessionId: string;
+  tabId: string;
+  runner: SystemRunner;
+}) {
   const [kind, setKind] = useState<StorageScanKind>('largeFiles');
   const [path, setPath] = useState('/');
   const [minMb, setMinMb] = useState('100');
@@ -791,6 +871,27 @@ function Finder({ sessionId, runner }: { sessionId: string; runner: SystemRunner
             getRowId={(f) => f.path}
             selected={selected}
             onSelectionChange={(sel) => setSelected(sel)}
+            // ── s7a: links ── a found file: its folder in «Файлы», a log in the Log Viewer
+            contextMenu={(rows) => {
+              const f = rows.length === 1 ? rows[0]! : null;
+              if (!f) return [];
+              return [
+                linkItem(
+                  tabId,
+                  sessionId,
+                  { section: 'files', path: dirOf(f.path), select: f.path },
+                  t('links.openInFiles'),
+                ),
+                (kind === 'oldLogs' || isLogFile(f.path)) &&
+                  linkItem(
+                    tabId,
+                    sessionId,
+                    { section: 'logs', source: { type: 'file', path: f.path } },
+                    t('links.openLog'),
+                  ),
+              ];
+            }}
+            // ── end s7a ──
             defaultSort={{ column: 'size', direction: 'desc' }}
             empty={<p className="p-4 text-sm text-muted-foreground">{t('stor.nothingFound')}</p>}
             className="min-h-64 flex-1"
@@ -805,10 +906,12 @@ function Finder({ sessionId, runner }: { sessionId: string; runner: SystemRunner
 
 function DockerUsage({
   sessionId,
+  tabId,
   runner,
   caps,
 }: {
   sessionId: string;
+  tabId: string;
   runner: SystemRunner;
   caps: ServerCapabilities;
 }) {
@@ -883,6 +986,16 @@ function DockerUsage({
         </table>
       )}
       <Note>{t('stor.dockerNote')}</Note>
+      {/* ── s7a: links ── the cleanup itself lives in Docker (with its confirmation) */}
+      <div>
+        <LinkButton
+          tabId={tabId}
+          sessionId={sessionId}
+          label={t('links.dockerCleanup')}
+          intent={{ section: 'docker', tab: 'cleanup' }}
+        />
+      </div>
+      {/* ── end s7a ── */}
     </div>
   );
 }

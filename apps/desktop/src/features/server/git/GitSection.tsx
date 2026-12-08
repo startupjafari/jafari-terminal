@@ -44,6 +44,10 @@ import { describeGitError, reportAction } from './errors';
 // ── s7d ──
 import { cached } from '../perf/cache';
 // ── end s7d ──
+// ── s7a: links ──
+import { linkItem, terminalItem, useIntent, usePending } from '../links/links';
+import { dirOf, relativeTo, repoOf } from '../links/model';
+// ── end s7a ──
 
 type Tab = 'changes' | 'history' | 'branches' | 'stash' | 'remotes' | 'ci';
 
@@ -146,6 +150,46 @@ export default function GitSection({ sessionId, tabId, compact }: SectionViewPro
 
   const current = discovery?.repos.find((r) => r.path === repo);
 
+  // ── s7a: links ── a repository, or any path in one (a file from «Файлы»/the editor)
+  const [seed, setSeed] = useState<{ n: number; view?: Tab; path?: string }>({ n: 0 });
+  const find = usePending<GitDiscovery, { repo?: string; path?: string; view?: Tab }>(
+    discovery ? [discovery] : null,
+    () => true,
+    (d, want) => {
+      const known = d.repos.filter((r) => r.exists).map((r) => r.path);
+      // `repo` may be any folder inside the work tree (`git status` run in
+      // a subfolder): the longest known root containing it.
+      const inside = want.path ?? want.repo;
+      const root =
+        (want.repo ? repoOf(want.repo, known) : null) ?? (inside ? repoOf(inside, known) : null);
+      if (root && known.includes(root)) {
+        pick(root);
+        const rel = want.path && want.path !== root ? relativeTo(root, want.path) : undefined;
+        setSeed((x) => ({ n: x.n + 1, view: want.view, path: rel }));
+      } else {
+        // Not a known repository: offer it in «Добавить» (the user adds it).
+        const dir = want.repo ?? (want.path ? want.path : null);
+        if (dir) setAddPath(dir);
+        toast.info(t('links.git.notKnown', { path: dir ?? '' }));
+      }
+    },
+  );
+  useIntent(tabId, 'git', (i) => {
+    if (!i.repo && !i.path && !i.view) return;
+    const view: Tab | undefined =
+      i.view === 'log'
+        ? 'history'
+        : i.view === 'changes' || i.view === 'diff'
+          ? 'changes'
+          : undefined;
+    if (!i.repo && !i.path) {
+      if (view) setSeed((x) => ({ n: x.n + 1, view }));
+      return;
+    }
+    find({ repo: i.repo, path: i.path, view: view ?? (i.path ? 'changes' : undefined) });
+  });
+  // ── end s7a ──
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2">
@@ -210,7 +254,14 @@ export default function GitSection({ sessionId, tabId, compact }: SectionViewPro
         </p>
       )}
       {repo ? (
-        <RepoView key={repo} sessionId={sessionId} tabId={tabId} repo={repo} compact={!!compact} />
+        <RepoView
+          key={`${repo}|${seed.n}`}
+          sessionId={sessionId}
+          tabId={tabId}
+          repo={repo}
+          compact={!!compact}
+          initial={seed}
+        />
       ) : (
         <div className="flex flex-1 items-center justify-center p-6">
           <EmptyState
@@ -229,17 +280,24 @@ function RepoView({
   tabId,
   repo,
   compact,
+  // ── s7a: links ──
+  initial,
+  // ── end s7a ──
 }: {
   sessionId: string;
   tabId: string;
   repo: string;
   compact: boolean;
+  // ── s7a: links ──
+  /** The tab and file a link opened the repository with. */
+  initial?: { view?: Tab; path?: string };
+  // ── end s7a ──
 }) {
   const [ov, setOv] = useState<GitOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<Tab>('changes');
+  const [tab, setTab] = useState<Tab>(initial?.view ?? 'changes');
 
   const fetchOverview = useCallback(
     () =>
@@ -393,6 +451,10 @@ function RepoView({
         {tab === 'changes' && (
           <ChangesTab
             sessionId={sessionId}
+            // ── s7a: links ──
+            tabId={tabId}
+            initialFocus={initial?.path}
+            // ── end s7a ──
             repo={repo}
             ov={ov}
             act={act}
@@ -464,7 +526,16 @@ function ChangesTab({
   act,
   busy,
   compact,
+  // ── s7a: links ──
+  tabId,
+  initialFocus,
+  // ── end s7a ──
 }: {
+  // ── s7a: links ──
+  tabId: string;
+  /** A changed file to show the diff of (relative to the repository). */
+  initialFocus?: string;
+  // ── end s7a ──
   sessionId: string;
   repo: string;
   ov: GitOverview;
@@ -472,8 +543,14 @@ function ChangesTab({
   busy: boolean;
   compact: boolean;
 }) {
-  const [selected, setSelected] = useState<string[]>([]);
-  const [focused, setFocused] = useState<string | null>(null);
+  // ── s7a: links ── (a file without changes is simply not focused)
+  const [selected, setSelected] = useState<string[]>(
+    initialFocus && ov.changes.some((c) => c.path === initialFocus) ? [initialFocus] : [],
+  );
+  const [focused, setFocused] = useState<string | null>(
+    initialFocus && ov.changes.some((c) => c.path === initialFocus) ? initialFocus : null,
+  );
+  // ── end s7a ──
   const [showStaged, setShowStaged] = useState(false);
   const [message, setMessage] = useState('');
   const [amend, setAmend] = useState(false);
@@ -618,6 +695,29 @@ function ChangesTab({
               setFocused(f);
             }}
             typeahead={(c) => c.path}
+            // ── s7a: links ── a changed file in the editor, «Файлы», a shell there
+            contextMenu={(rows) => {
+              const c = rows.length === 1 ? rows[0]! : null;
+              if (!c) return [];
+              const abs = repo === '/' ? `/${c.path}` : `${repo}/${c.path}`;
+              return [
+                c.kind !== 'deleted' &&
+                  linkItem(
+                    tabId,
+                    sessionId,
+                    { section: 'editor', path: abs },
+                    t('links.openEditor'),
+                  ),
+                linkItem(
+                  tabId,
+                  sessionId,
+                  { section: 'files', path: dirOf(abs), select: abs },
+                  t('links.openInFiles'),
+                ),
+                terminalItem(tabId, sessionId, dirOf(abs)),
+              ];
+            }}
+            // ── end s7a ──
             empty={<p className="p-3 text-sm text-muted-foreground">{t('git.clean.none')}</p>}
           />
         </div>

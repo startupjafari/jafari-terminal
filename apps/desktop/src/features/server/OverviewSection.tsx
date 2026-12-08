@@ -11,13 +11,19 @@ import { useCapabilities } from './capabilities';
 import { forSession, isActive, useOperations } from './operations';
 import { OverviewLive } from './OverviewLive';
 import type { SectionViewProps } from './sections';
+// ── s7a: links ──
+import { useIntent } from './links/links';
+// ── end s7a ──
 
 /**
  * Overview (ТЗ §4): the server's live load with an hour of history
  * (OverviewLive), what the server is and what it allows (Capability
  * Detection) and the operations run on it.
  */
-export default function OverviewSection({ sessionId }: SectionViewProps) {
+export default function OverviewSection({ sessionId, tabId }: SectionViewProps) {
+  // ── s7a: links ── (the overview has nothing to select: a link just shows it)
+  useIntent(tabId, 'overview', () => {});
+  // ── end s7a ──
   const entry = useCapabilities((s) => s.bySession[sessionId]);
   const refresh = useCapabilities((s) => s.refresh);
   const ensure = useCapabilities((s) => s.ensure);
@@ -62,6 +68,7 @@ export default function OverviewSection({ sessionId }: SectionViewProps) {
   return (
     <Overview
       sessionId={sessionId}
+      tabId={tabId}
       caps={caps}
       refreshing={entry?.status === 'loading'}
       onRefresh={() => void refresh(sessionId)}
@@ -71,11 +78,13 @@ export default function OverviewSection({ sessionId }: SectionViewProps) {
 
 function Overview({
   sessionId,
+  tabId,
   caps,
   refreshing,
   onRefresh,
 }: {
   sessionId: string;
+  tabId: string;
   caps: ServerCapabilities;
   refreshing: boolean;
   onRefresh: () => void;
@@ -100,7 +109,7 @@ function Overview({
         </div>
       ) : (
         <div className="flex flex-col gap-4 p-4">
-          <OverviewLive sessionId={sessionId} caps={caps} />
+          <OverviewLive sessionId={sessionId} caps={caps} tabId={tabId} />
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
             <Panel title={t('overview.system')}>
               <Row k="overview.hostname" v={caps.hostname} />

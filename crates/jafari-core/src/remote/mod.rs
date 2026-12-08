@@ -56,6 +56,9 @@ pub mod db;
 pub mod git;
 pub mod jsonstore;
 // ── end st6b ──
+// ── s7a: links between modules ──
+pub mod links;
+// ── end s7a ──
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
