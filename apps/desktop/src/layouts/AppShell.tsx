@@ -194,7 +194,7 @@ function SidebarRail({ corner, drag }: { corner: ReactNode; drag: boolean }) {
           title={t('sidebar.expand')}
           onClick={toggle}
           className={cn(
-            'grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground',
+            'grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
             !corner && 'ml-1',
           )}
         >
