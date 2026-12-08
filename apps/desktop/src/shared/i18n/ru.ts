@@ -1,3 +1,6 @@
+// ── ui3-ds ──
+import { ui3DsRu } from './ui3.ds.ru';
+// ── end ui3-ds ──
 // ── st3a: Docker + Log Viewer ──
 import { st3aRu } from './st3a';
 // ── end st3a ──
@@ -38,6 +41,34 @@ import { firewallRu } from './ru.firewall';
 import { sudoRu } from './ru.sudo';
 import { tunnelsRu } from './ru.tunnels';
 // ── end st4b ──
+// ── ui3-layout ──
+import { ui3LayoutRu } from './ui3.layout.ru';
+// ── end ui3-layout ──
+
+// ── ui3-settings ──
+import { ui3SettingsRu } from './ui3.settings.ru';
+// ── end ui3-settings ──
+// ── ui3-monitoring ──
+import { ui3MonitoringRu } from './ui3.monitoring.ru';
+// ── end ui3-monitoring ──
+// ── ui3-terminal ──
+import { ui3TerminalRu } from './ui3.terminal.ru';
+// ── end ui3-terminal ──
+// ── ui3-docker ──
+import { ui3DockerRu } from './ui3.docker.ru';
+// ── end ui3-docker ──
+// ── ui3-system ──
+import { ui3SystemRu } from './ui3.system.ru';
+// ── end ui3-system ──
+// ── ui3-net ──
+import { ui3NetRu } from './ui3.net.ru';
+// ── end ui3-net ──
+// ── ui3-security ──
+import { ui3SecurityRu } from './ui3.security.ru';
+// ── end ui3-security ──
+// ── ui3-modules ──
+import { ui3ModulesRu } from './ui3.modules.ru';
+// ── end ui3-modules ──
 
 export const ru = {
   // ── st4a: net/http ──
@@ -302,7 +333,6 @@ export const ru = {
   'git.stagedCount': 'В индексе: {n}',
   'git.commit': 'Коммит',
   'git.showStaged': 'Показать версию в индексе',
-  'git.pickFile': 'Выберите файл, чтобы увидеть изменения',
   'git.col.status': 'Статус',
   'git.col.path': 'Файл',
   'git.col.subject': 'Сообщение',
@@ -316,7 +346,6 @@ export const ru = {
   'git.commitsShown': 'Коммитов: {n}',
   'git.noCommits': 'Коммитов пока нет',
   'git.loadMore': 'Загрузить ещё',
-  'git.pickCommit': 'Выберите коммит, чтобы увидеть его изменения',
   'git.current': 'Текущая',
   'git.remote': 'remote',
   'git.gone': 'удалена на remote',
@@ -490,7 +519,6 @@ export const ru = {
   'db.filterTables': 'Фильтр таблиц',
   'db.objectsTruncated': 'Объектов больше 5000: показаны первые',
   'db.noObjects': 'Нет таблиц',
-  'db.pickTable': 'Выберите таблицу',
   'db.data': 'Данные',
   'db.columns': 'Столбцы',
   'db.indexes': 'Индексы',
@@ -552,13 +580,11 @@ export const ru = {
   'db.moreKeys': 'показаны первые 1000',
   'db.noKeys': 'Ключи не найдены',
   'db.key': 'Ключ',
-  'db.pickKey': 'Выберите ключ',
   'db.noExpiry': 'без срока',
   'db.length': 'длина {n}',
   'db.mongoFilter': 'Фильтр (JSON)',
   'db.mongoHint': 'Фильтр в формате Extended JSON, например {"age": {"$gt": 30}}. Только чтение.',
   'db.find': 'Найти',
-  'db.pickCollection': 'Выберите коллекцию',
   'db.err.noClient': 'Клиент базы данных не установлен на сервере.',
   'db.err.connectFailed': 'Не удалось подключиться к базе данных.',
   'db.err.authFailed': 'База данных отклонила логин или пароль.',
@@ -589,6 +615,36 @@ export const ru = {
   // ── s7a: links ──
   ...linksRu,
   // ── end s7a ──
+  // ── ui3-settings ──
+  ...ui3SettingsRu,
+  // ── end ui3-settings ──
+  // ── ui3-layout ──
+  ...ui3LayoutRu,
+  // ── end ui3-layout ──
+  // ── ui3-monitoring ──
+  ...ui3MonitoringRu,
+  // ── end ui3-monitoring ──
+  // ── ui3-terminal ──
+  ...ui3TerminalRu,
+  // ── end ui3-terminal ──
+  // ── ui3-docker ──
+  ...ui3DockerRu,
+  // ── end ui3-docker ──
+  // ── ui3-system ──
+  ...ui3SystemRu,
+  // ── end ui3-system ──
+  // ── ui3-net ──
+  ...ui3NetRu,
+  // ── end ui3-net ──
+  // ── ui3-security ──
+  ...ui3SecurityRu,
+  // ── end ui3-security ──
+  // ── ui3-modules ──
+  ...ui3ModulesRu,
+  // ── end ui3-modules ──
+  // ── ui3-ds ──
+  ...ui3DsRu,
+  // ── end ui3-ds ──
 } as const;
 
 export type MessageKey = keyof typeof ru;

@@ -1,7 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
 import { Button as KitButton } from '../shared/ui/button';
-import { cn } from '../shared/lib/utils';
 
 /**
  * Jafari Terminal API over StudentHub's Button (`shared/ui/button`): the same look,
@@ -53,33 +52,11 @@ export function Button({
   );
 }
 
-/** Square icon button with a label for screen readers and a native tooltip. */
-export function IconButton({
-  label,
-  className,
-  size = 'sm',
-  variant = 'ghost',
-  icon,
-  busy,
-  type = 'button',
-  ...rest
-}: Omit<ButtonProps, 'children'> & { label: string }) {
-  return (
-    <KitButton
-      type={type}
-      variant={KIT_VARIANT[variant]}
-      size={size}
-      icon
-      loading={busy}
-      aria-label={label}
-      title={label}
-      className={cn('text-muted-foreground hover:text-foreground', className)}
-      {...rest}
-    >
-      {icon}
-    </KitButton>
-  );
-}
+/**
+ * Square icon button: `label` is required (aria-label + tooltip). One implementation,
+ * `shared/ui/icon-button` — re-exported so the existing imports keep working.
+ */
+export { IconButton, type IconButtonProps } from '../shared/ui/icon-button';
 
 export function Spinner() {
   return (

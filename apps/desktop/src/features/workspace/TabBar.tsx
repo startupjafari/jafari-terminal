@@ -1,6 +1,16 @@
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+} from 'react';
 import {
   Cable,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   FolderOpen,
   Globe,
   House,
@@ -296,9 +306,17 @@ function tabProfile(
   return pane?.spec.type === 'ssh' ? pane.spec.profileId : null;
 }
 
-/** The bar is `bg-sidebar`; the selected tab is a step lighter in both themes. */
+/**
+ * The bar is `bg-sidebar`; the selected tab is a step lighter in both themes
+ * and carries the blue accent line (`TabStripe`).
+ */
 const SELECTED = 'bg-background text-foreground dark:bg-muted';
-const UNSELECTED = 'text-muted-foreground hover:bg-muted/50 hover:text-foreground';
+const UNSELECTED = 'text-muted-foreground hover:bg-accent hover:text-foreground';
+/** A small square button of the row (scroll arrows, the tab list, «+»). */
+const ROW_BUTTON =
+  'grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent disabled:pointer-events-none disabled:opacity-40';
+/** How far one press of a scroll arrow moves the row, px (about one tab). */
+const SCROLL_STEP = 200;
 
 const TAB_KEYS = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
 
@@ -392,6 +410,58 @@ function TabStrip({ inTitleBar }: { inTitleBar: boolean }) {
     el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [layout.activeTab, shown]);
 
+  // Many tabs (ТЗ §7): they shrink to their minimum, then the row itself
+  // scrolls — the wheel, or the arrows at its ends, shown only while it
+  // overflows. Each arrow is off at its own end.
+  const [edges, setEdges] = useState({ start: false, end: false });
+  const measureEdges = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const start = el.scrollLeft > 1;
+    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setEdges((old) => (old.start === start && old.end === end ? old : { start, end }));
+  }, []);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    measureEdges();
+    // No ResizeObserver (jsdom in tests): no arrows.
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measureEdges);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [measureEdges, layout.tabs.length]);
+  const overflowing = edges.start || edges.end;
+  const scrollBy = (dir: 1 | -1) =>
+    scroller.current?.scrollBy({ left: dir * SCROLL_STEP, behavior: 'smooth' });
+
+  /** «Все вкладки»: every open tab with its state; a pick shows it. */
+  const tabListItems = (): MenuEntry[] => {
+    const now = useLayout.getState().layout;
+    const sessionsNow = useSessions.getState().sessions;
+    const viewsNow = useFiles.getState().views;
+    const onTerminals = useUi.getState().view === 'terminals';
+    return now.tabs.map((tab) => {
+      const pane = isTerminal(tab) ? now.panes[tab.activePane] : undefined;
+      const sid = tab.kind === 'sftp' ? tab.sessionId : pane?.sessionId;
+      const session = sid ? sessionsNow[sid] : undefined;
+      const current = onTerminals && tab.id === now.activeTab;
+      return {
+        label: tabTitle(now, tab),
+        hint: current ? t('ui3.layout.tabs.current') : undefined,
+        icon: (
+          <span aria-hidden className="grid size-4 shrink-0 place-items-center">
+            <span className={cn('size-2 rounded-full', dotClass(tab, session, viewsNow[tab.id]))} />
+          </span>
+        ),
+        onSelect: () => {
+          showTerminals();
+          useLayout.getState().activateTab(tab.id);
+        },
+      };
+    });
+  };
+
   const favorites = profiles.filter((p) => p.favorite);
   const newTabItems = (): MenuEntry[] => [
     { heading: 'Локальный терминал' },
@@ -453,7 +523,7 @@ function TabStrip({ inTitleBar }: { inTitleBar: boolean }) {
       className={
         inTitleBar
           ? 'flex h-full min-w-0 flex-1 items-stretch'
-          : 'flex h-(--h-lg) shrink-0 items-stretch border-b border-border bg-sidebar'
+          : 'flex h-(--h-header) shrink-0 items-stretch border-b border-border bg-sidebar'
       }
       {...drag}
     >
@@ -470,9 +540,26 @@ function TabStrip({ inTitleBar }: { inTitleBar: boolean }) {
           menuOpen={menuOpen}
         />
         <span aria-hidden className="h-6 w-px shrink-0 self-center bg-border" />
+        {overflowing && (
+          // For the mouse: the keyboard moves along the tabs with the arrows.
+          <span className="flex shrink-0 items-center px-0.5">
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={t('ui3.layout.tabs.scrollStart')}
+              title={t('ui3.layout.tabs.scrollStart')}
+              disabled={!edges.start}
+              onClick={() => scrollBy(-1)}
+              className={ROW_BUTTON}
+            >
+              <ChevronLeft className="size-(--icon)" aria-hidden />
+            </button>
+          </span>
+        )}
         <div
           ref={scroller}
           className="flex min-w-0 flex-1 items-stretch overflow-x-auto [&::-webkit-scrollbar]:hidden"
+          onScroll={measureEdges}
           // A plain wheel scrolls the overflowing row sideways.
           onWheel={(e) => {
             const el = e.currentTarget;
@@ -585,12 +672,13 @@ function TabStrip({ inTitleBar }: { inTitleBar: boolean }) {
                   moveTabFocus(e);
                 }}
                 className={cn(
-                  'group relative flex h-full w-55 min-w-35 shrink cursor-default items-center gap-2 px-2 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                  // 140–220 px: tabs shrink to the minimum, then the row scrolls.
+                  'group relative flex h-full w-55 max-w-55 min-w-35 shrink cursor-default items-center gap-2 px-2 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
                   active ? SELECTED : UNSELECTED,
                   dragging === tab.id && 'opacity-50',
                 )}
               >
-                <TypeIcon size={16} className="shrink-0" aria-hidden />
+                <TabTypeIcon icon={TypeIcon} profileId={profileId} />
                 <span
                   aria-hidden
                   className={cn(
@@ -690,24 +778,45 @@ function TabStrip({ inTitleBar }: { inTitleBar: boolean }) {
                     <X size={16} />
                   </button>
                 )}
-                <TabStripe
-                  profileId={tabProfile(tab, pane, session)}
-                  color={tab.color}
-                  active={active}
-                />
+                <TabStripe color={tab.color} active={active} />
               </div>
             );
           })}
         </div>
+        {overflowing && (
+          <span className="flex shrink-0 items-center px-0.5">
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={t('ui3.layout.tabs.scrollEnd')}
+              title={t('ui3.layout.tabs.scrollEnd')}
+              disabled={!edges.end}
+              onClick={() => scrollBy(1)}
+              className={ROW_BUTTON}
+            >
+              <ChevronRight className="size-(--icon)" aria-hidden />
+            </button>
+          </span>
+        )}
       </div>
       <div className="flex shrink-0 items-center gap-1 px-1" {...drag}>
+        {layout.tabs.length > 1 && (
+          <MenuButton
+            label={t('ui3.layout.tabs.all', { count: layout.tabs.length })}
+            items={tabListItems}
+            align="right"
+            className={ROW_BUTTON}
+          >
+            <ChevronDown className="size-(--icon)" aria-hidden />
+          </MenuButton>
+        )}
         <MenuButton
           label={`Новая вкладка (${SHORTCUT_LABELS.newTerminal} — терминал по умолчанию)`}
           items={newTabItems}
           align="right"
-          className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-expanded:bg-muted"
+          className={ROW_BUTTON}
         >
-          <Plus size={16} />
+          <Plus className="size-(--icon)" />
         </MenuButton>
         <WorkspaceMenu />
       </div>
@@ -764,21 +873,27 @@ function HomeTab({
 }
 
 /**
- * The 2 px line under a tab. The active tab's is in its server group's
- * colour (a colour set on the tab wins; local shells and servers without a
- * group take the accent). An inactive tab keeps only a colour set on it,
- * faint, so tabs coloured by hand still tell apart.
+ * The tab's type icon (server, SFTP, local shell), in its server group's
+ * colour when the group has one — the group stays visible on every tab,
+ * while the accent line marks only the active one.
  */
-function TabStripe({
-  profileId,
-  color,
-  active,
-}: {
-  profileId: string | null;
-  color: string | null;
-  active: boolean;
-}) {
+function TabTypeIcon({ icon: Icon, profileId }: { icon: LucideIcon; profileId: string | null }) {
   const group = useProfileGroup(profileId);
+  return (
+    <Icon
+      aria-hidden
+      className="size-(--icon) shrink-0"
+      style={group?.color ? { color: group.color } : undefined}
+    />
+  );
+}
+
+/**
+ * The 2 px line under a tab (ТЗ §7): the active tab's is the blue accent
+ * (a colour set on the tab by hand wins). An inactive tab keeps only a
+ * colour set on it, faint, so tabs coloured by hand still tell apart.
+ */
+function TabStripe({ color, active }: { color: string | null; active: boolean }) {
   if (!active && !color) return null;
   return (
     <span
@@ -787,7 +902,7 @@ function TabStripe({
         'pointer-events-none absolute inset-x-0 bottom-0 h-0.5',
         !active && 'opacity-40',
       )}
-      style={{ background: color ?? group?.color ?? 'var(--primary)' }}
+      style={{ background: color ?? 'var(--primary)' }}
     />
   );
 }

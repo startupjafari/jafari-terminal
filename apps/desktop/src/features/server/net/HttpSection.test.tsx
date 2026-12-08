@@ -165,6 +165,25 @@ describe('HTTP client', () => {
   });
 });
 
+describe('HTTP request editor', () => {
+  it('edits query parameters into the URL and names where the request goes', async () => {
+    fake();
+    const user = userEvent.setup();
+    useNetUi.getState().patchHttp('t1', {
+      spec: { ...emptySpec(), url: 'https://api.example.com/items?page=1' },
+    });
+    render(<HttpSection sessionId="s1" tabId="t1" />);
+    expect(screen.getAllByText('Этот компьютер').length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: /^Query/ }));
+    const value = screen.getByDisplayValue('1');
+    await user.clear(value);
+    await user.type(value, '2');
+    expect(screen.getByLabelText('Адрес запроса')).toHaveValue(
+      'https://api.example.com/items?page=2',
+    );
+  });
+});
+
 describe('port manager', () => {
   it('lists sockets with processes and filters them', async () => {
     fake();
@@ -175,5 +194,17 @@ describe('port manager', () => {
     await user.type(screen.getByLabelText('Порт, адрес, процесс, PID…'), '5432');
     await waitFor(() => expect(screen.queryByText('sshd')).not.toBeInTheDocument());
     expect(screen.getByText(/Показано 1 из 2 \(ss\)/)).toBeInTheDocument();
+  });
+
+  it('marks bindings and says why a process is missing', async () => {
+    fake();
+    render(<NetPortsView sessionId="s1" />);
+    expect(await screen.findByText('sshd')).toBeInTheDocument();
+    // 0.0.0.0 is «all interfaces», never «from the Internet».
+    expect(screen.getByText('все интерфейсы')).toBeInTheDocument();
+    expect(screen.getByText('loopback')).toBeInTheDocument();
+    expect(screen.queryByText(/доступен из интернета/i)).toBeNull();
+    // The postgres socket has no process: hidden for lack of rights, said so.
+    expect(screen.getByText('нет прав')).toBeInTheDocument();
   });
 });

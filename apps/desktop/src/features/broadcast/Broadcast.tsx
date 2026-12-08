@@ -9,6 +9,7 @@ import { sessionTitle, useSessions } from '../../stores/sessions';
 import { tabPanes } from '../workspace/layout';
 import { tabTitle } from '../workspace/titles';
 import { Checkbox } from '../../shared/ui/checkbox';
+import { EmptyState } from '../../shared/ui/empty-state';
 
 /** Explicit selection of the sessions that receive broadcast input. */
 export function BroadcastDialog() {
@@ -50,30 +51,33 @@ function Picker() {
   const toggle = (id: string) =>
     setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   return (
-    <div className="flex flex-col gap-3 text-sm">
+    <div className="flex flex-col gap-3 text-body">
       <p className="text-muted-foreground">
         Всё, что вы напечатаете в <b>любой</b> из выбранных сессий, уйдёт во <b>все</b> выбранные —
         включая Enter, Ctrl+C и вставки. Сниппеты тоже. Остальные сессии ничего не получат.
       </p>
       {live.length < 2 ? (
-        <p className="rounded-xl border border-dashed border-border p-4 text-center text-muted-foreground">
-          Нужно хотя бы две подключённые сессии.
-        </p>
+        <EmptyState
+          fill={false}
+          bordered
+          icon={<Radio />}
+          title="Нужно хотя бы две подключённые сессии."
+        />
       ) : (
         <ul className="flex max-h-64 flex-col gap-1 overflow-auto" aria-label="Сессии">
           {live.map((s) => (
             <li key={s.id}>
-              <label className="flex min-h-(--control-md) cursor-pointer items-center gap-2 rounded-lg px-2 py-1 hover:bg-muted">
+              <label className="flex min-h-(--control-md) cursor-pointer items-center gap-2 rounded-lg px-2 py-1 hover:bg-accent">
                 <Checkbox checked={chosen.includes(s.id)} onCheckedChange={() => toggle(s.id)} />
                 <span className="min-w-0 truncate">
                   {where[s.id]?.label ?? sessionTitle(s.id) ?? s.title}
                   {where[s.id] && (
-                    <span className="block truncate text-xs text-muted-foreground/70">
+                    <span className="block truncate text-caption text-muted-foreground">
                       {sessionTitle(s.id) ?? s.title}
                     </span>
                   )}
                 </span>
-                <span className="ml-auto text-xs text-muted-foreground/70">
+                <span className="ml-auto shrink-0 text-caption text-muted-foreground">
                   {s.kind.type === 'ssh' ? 'SSH' : 'локальный'}
                 </span>
               </label>
@@ -114,21 +118,21 @@ export function BroadcastBar() {
     <div
       role="status"
       aria-label="Broadcast включён"
-      className="flex h-(--bar-height) shrink-0 items-center gap-2 border-b border-warning/50 bg-warning/10 px-3 text-xs"
+      className="flex h-(--h-toolbar) shrink-0 items-center gap-2 border-b border-warning/50 bg-warning/10 px-(--pad-x) text-caption"
     >
-      <Radio size={16} className="animate-pulse text-warning" />
-      <span className="rounded-md bg-warning px-2 py-1 text-xs font-semibold tracking-wide text-warning-foreground">
+      <Radio aria-hidden className="size-(--icon) shrink-0 animate-pulse text-warning" />
+      <span className="shrink-0 rounded-sm bg-warning px-2 py-0.5 text-caption font-semibold tracking-wide text-warning-foreground">
         BROADCAST
       </span>
-      <span className="truncate text-muted-foreground">
+      <span className="min-w-0 truncate text-muted-foreground">
         ввод уходит в {ids.length} сесс.:{' '}
         {ids.map((id) => sessionTitle(id) ?? id.slice(0, 6)).join(', ')}
       </span>
-      <span className="ml-auto flex gap-1">
+      <span className="ml-auto flex shrink-0 gap-1">
         <Button size="sm" onClick={() => setPicking(true)}>
           Изменить
         </Button>
-        <Button size="sm" icon={<X size={16} />} onClick={disable}>
+        <Button size="sm" icon={<X className="size-(--icon)" />} onClick={disable}>
           Выключить
         </Button>
       </span>

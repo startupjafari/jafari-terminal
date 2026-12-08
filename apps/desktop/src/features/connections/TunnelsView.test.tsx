@@ -87,6 +87,23 @@ describe('tunnels view', () => {
     expect(within(details).getByRole('button', { name: 'Изменить…' })).toBeDisabled();
   });
 
+  it('shows the details only while a tunnel is selected (no toggle, no placeholder)', async () => {
+    const core = installFakeCore();
+    core.setTunnels([tunnel('local')]);
+    renderView();
+    const row = await rowOf('pg');
+    expect(screen.queryByRole('region', { name: 'Туннель «pg»' })).toBeNull();
+    fireEvent.mouseDown(row);
+    fireEvent.click(row);
+    expect(screen.getByRole('region', { name: 'Туннель «pg»' })).toBeInTheDocument();
+    // Ctrl+click clears the selection: the details go with it.
+    fireEvent.mouseDown(row, { ctrlKey: true });
+    fireEvent.click(row, { ctrlKey: true });
+    expect(screen.queryByRole('region', { name: 'Туннель «pg»' })).toBeNull();
+    // The list itself stayed mounted (the same row element).
+    expect(row.isConnected).toBe(true);
+  });
+
   it('selects the tunnel picked in the sidebar; Enter starts it', async () => {
     const core = installFakeCore();
     core.setTunnels([tunnel('local')]);

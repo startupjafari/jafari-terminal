@@ -1,5 +1,16 @@
 import { useMemo, useState } from 'react';
-import { ArrowUpCircle, Download, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import {
+  ArrowUpCircle,
+  Download,
+  History,
+  Package,
+  PackageCheck,
+  RefreshCw,
+  Search,
+  Server,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type {
   PackageHistoryEntry,
   PackageInfo,
@@ -15,11 +26,17 @@ import type {
 import { Button, IconButton } from '../../../components/Button';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { Dialog, DialogActions } from '../../../components/Dialog';
-import { TextInput } from '../../../components/Field';
-import { ListSkeleton } from '../../../components/ListSkeleton';
 import { t } from '../../../shared/i18n';
 import { Badge } from '../../../shared/ui/badge';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { LoadingState } from '../../../shared/ui/loading-state';
+import { Panel, PanelLayout, PanelSection } from '../../../shared/ui/panel';
+import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { SplitPane } from '../../../shared/ui/split-pane';
+import { ErrorState } from '../../../shared/ui/error-state';
+import { StatusIndicator } from '../../../shared/ui/status-indicator';
+import { ToolbarSpacer } from '../../../shared/ui/toolbar';
 import type { SectionViewProps } from '../sections';
 import { sysadminApi } from './api';
 import {
@@ -28,8 +45,8 @@ import {
   Notice,
   SudoControl,
   Toolbar,
-  describeSysError,
   formatSize,
+  sysErrorParts,
   runAction,
   useRemote,
   useServer,
@@ -76,7 +93,7 @@ export default function PackagesSection({ sessionId, tabId }: SectionViewProps) 
   };
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <Toolbar>
+      <Toolbar label={t('section.packages')}>
         <SegmentedTabs<Tab>
           compact
           aria-label={t('section.packages')}
@@ -91,7 +108,7 @@ export default function PackagesSection({ sessionId, tabId }: SectionViewProps) 
           ]}
         />
         {ov && <Badge variant="secondary">{ov.manager}</Badge>}
-        <div className="flex-1" />
+        <ToolbarSpacer />
         <SudoControl sessionId={sessionId} />
         {ov?.canRefresh && (
           <Button
@@ -103,50 +120,86 @@ export default function PackagesSection({ sessionId, tabId }: SectionViewProps) 
             {t('pkg.refresh')}
           </Button>
         )}
-        <Button
-          size="sm"
-          icon={<RefreshCw size={16} />}
+        <IconButton
+          label={t('sa.refresh')}
+          icon={<RefreshCw />}
           busy={data.status === 'loading'}
           onClick={reload}
-        >
-          {t('sa.refresh')}
-        </Button>
+        />
       </Toolbar>
-      {data.status === 'error' && !ov ? (
-        <ErrorPanel error={data.error} onRetry={reload} />
-      ) : !ov ? (
-        <div className="flex flex-col gap-2 p-4">
-          <p className="text-sm text-muted-foreground">{t('pkg.loading')}</p>
-          <ListSkeleton rows={8} />
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1">
-          <div className="flex min-w-0 flex-1 flex-col">
+      <PanelLayout>
+        {data.status === 'error' && !ov ? (
+          <Panel className="flex-1">
+            <ErrorPanel error={data.error} onRetry={reload} />
+          </Panel>
+        ) : !ov ? (
+          <Panel className="flex-1">
+            <LoadingState variant="inline" label={t('pkg.loading')} className="px-(--pad-x) py-2" />
+            <LoadingState variant="rows" rows={8} />
+          </Panel>
+        ) : (
+          <>
+            {data.status === 'error' && (
+              <ErrorPanel variant="inline" error={data.error} onRetry={reload} />
+            )}
             {ov.truncated && (
-              <div className="px-4 pt-2">
-                <Notice tone="warn">{t('sa.truncated')}</Notice>
-              </div>
+              <Notice tone="warn" className="shrink-0">
+                {t('sa.truncated')}
+              </Notice>
             )}
-            {tab === 'installed' && <InstalledTab ov={ov} onPick={setDetails} />}
-            {tab === 'updates' && <UpdatesTab ov={ov} onChange={setChange} onPick={setDetails} />}
-            {tab === 'search' && (
-              <SearchTab sessionId={sessionId} ov={ov} onPick={setDetails} onChange={setChange} />
-            )}
-            {tab === 'repos' && <ReposTab sessionId={sessionId} />}
-            {tab === 'history' && <HistoryTab sessionId={sessionId} />}
-          </div>
-          {details && (
-            <DetailsPanel
-              key={details}
-              sessionId={sessionId}
-              name={details}
-              installed={ov.installed.some((p) => p.name === details)}
-              onClose={() => setDetails(null)}
-              onChange={setChange}
-            />
-          )}
-        </div>
-      )}
+            {(() => {
+              const main = (
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-(--panel-gap)">
+                  {tab === 'installed' && (
+                    <InstalledTab ov={ov} picked={details} onPick={setDetails} />
+                  )}
+                  {tab === 'updates' && (
+                    <UpdatesTab ov={ov} onChange={setChange} onPick={setDetails} />
+                  )}
+                  {tab === 'search' && (
+                    <SearchTab
+                      sessionId={sessionId}
+                      ov={ov}
+                      picked={details}
+                      onPick={setDetails}
+                      onChange={setChange}
+                    />
+                  )}
+                  {tab === 'repos' && <ReposTab sessionId={sessionId} />}
+                  {tab === 'history' && <HistoryTab sessionId={sessionId} />}
+                </div>
+              );
+              // The details follow the picked package: none picked — no pane.
+              if (!details) return main;
+              return (
+                <SplitPane
+                  gap
+                  direction="horizontal"
+                  primary="second"
+                  id="sysadmin-pkg-details"
+                  defaultSize={384}
+                  minSize={280}
+                  maxSize={560}
+                  minOtherSize={420}
+                  className="min-h-0 flex-1"
+                  firstClassName="flex flex-col"
+                  secondClassName="flex flex-col"
+                >
+                  {main}
+                  <DetailsPanel
+                    key={details}
+                    sessionId={sessionId}
+                    name={details}
+                    installed={ov.installed.some((p) => p.name === details)}
+                    onClose={() => setDetails(null)}
+                    onChange={setChange}
+                  />
+                </SplitPane>
+              );
+            })()}
+          </>
+        )}
+      </PanelLayout>
       {change && ov && (
         <PlanDialog
           sessionId={sessionId}
@@ -164,24 +217,36 @@ export default function PackagesSection({ sessionId, tabId }: SectionViewProps) 
 
 function Filter({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <TextInput
-      className="max-w-xs"
-      placeholder={t('sa.filter')}
-      aria-label={t('sa.filter')}
+    <SearchInput
       value={value}
-      onChange={(e) => onChange(e.target.value)}
+      onValueChange={onChange}
+      placeholder={t('sa.filter')}
+      className="w-64 shrink-0"
     />
   );
 }
 
-function InstalledTab({ ov, onPick }: { ov: PackageOverview; onPick: (name: string) => void }) {
+function InstalledTab({
+  ov,
+  picked,
+  onPick,
+}: {
+  ov: PackageOverview;
+  /** The package whose details are open (its rows show selected). */
+  picked: string | null;
+  onPick: (name: string | null) => void;
+}) {
   const [filter, setFilter] = useState('');
   const columns = useMemo<DataTableColumn<PackageInfo>[]>(
     () => [
       {
         id: 'name',
         header: t('pkg.col.name'),
-        width: 220,
+        width: 200,
+        grow: 0.5,
+        maxWidth: 320,
+        pinned: true,
+        selectable: true,
         cell: (p) => p.name,
         sortValue: (p) => p.name,
       },
@@ -189,54 +254,75 @@ function InstalledTab({ ov, onPick }: { ov: PackageOverview; onPick: (name: stri
         id: 'version',
         header: t('pkg.col.version'),
         width: 180,
+        maxWidth: 320,
+        className: 'font-mono text-mono',
         cell: (p) => p.version,
+        sortValue: (p) => p.version,
+        filterValue: () => '',
         selectable: true,
       },
-      { id: 'arch', header: t('pkg.col.arch'), width: 80, optional: true, cell: (p) => p.arch },
+      {
+        id: 'arch',
+        header: t('pkg.col.arch'),
+        width: 80,
+        optional: true,
+        cell: (p) => p.arch,
+        sortValue: (p) => p.arch,
+        filterValue: () => '',
+      },
       {
         id: 'size',
         header: t('pkg.col.size'),
         width: 90,
         align: 'end',
         optional: true,
-        cell: (p) => formatSize(p.sizeKib),
-        sortValue: (p) => p.sizeKib ?? 0,
+        cell: (p) => formatSize(p.sizeKib) || '—',
+        sortValue: (p) => p.sizeKib ?? -1,
+        filterValue: () => '',
         descFirst: true,
       },
       {
         id: 'summary',
         header: t('pkg.col.summary'),
         width: 300,
-        grow: true,
-        cell: (p) => p.summary,
-        cellTitle: (p) => p.summary,
+        grow: 1,
+        maxWidth: 720,
+        cell: (p) => p.summary || <span className="text-subtle-foreground">—</span>,
+        sortValue: (p) => p.summary,
       },
     ],
     [],
   );
-  const q = filter.trim().toLowerCase();
-  const rows = q
-    ? ov.installed.filter(
-        (p) => p.name.toLowerCase().includes(q) || p.summary.toLowerCase().includes(q),
-      )
-    : ov.installed;
+  const selected = useMemo(
+    () =>
+      picked ? ov.installed.filter((p) => p.name === picked).map((p) => `${p.name}|${p.arch}`) : [],
+    [ov.installed, picked],
+  );
   return (
-    <>
-      <div className="px-4 py-2">
-        <Filter value={filter} onChange={setFilter} />
-      </div>
+    <Panel
+      className="flex-1"
+      toolbar={
+        <Toolbar label={t('pkg.tab.installed')} bordered={false}>
+          <Filter value={filter} onChange={setFilter} />
+        </Toolbar>
+      }
+    >
       <DataTable
         className="min-h-0 flex-1"
         label={t('pkg.tab.installed')}
         tableId="sysadmin-packages"
-        rows={rows}
+        rows={ov.installed}
         columns={columns}
         getRowId={(p) => `${p.name}|${p.arch}`}
-        onSelectionChange={(_, focused) => focused && onPick(focused.split('|')[0]!)}
+        filterText={filter}
+        selected={selected}
+        onSelectionChange={(sel, focused) =>
+          onPick(sel.length === 0 ? null : (focused ?? sel[0]!).split('|')[0]!)
+        }
         typeahead={(p) => p.name}
-        empty={<p className="p-4 text-sm text-muted-foreground">{t('sa.nothing')}</p>}
+        empty={<EmptyState icon={<Package />} title={t('sa.nothing')} />}
       />
-    </>
+    </Panel>
   );
 }
 
@@ -247,7 +333,7 @@ function UpdatesTab({
 }: {
   ov: PackageOverview;
   onChange: (c: Change) => void;
-  onPick: (name: string) => void;
+  onPick: (name: string | null) => void;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const columns = useMemo<DataTableColumn<PackageUpdate>[]>(
@@ -255,66 +341,104 @@ function UpdatesTab({
       {
         id: 'name',
         header: t('pkg.col.name'),
-        width: 220,
+        width: 200,
+        grow: 0.5,
+        maxWidth: 320,
+        pinned: true,
+        selectable: true,
         cell: (u) => u.name,
         sortValue: (u) => u.name,
       },
-      { id: 'current', header: t('pkg.col.current'), width: 180, cell: (u) => u.current ?? '—' },
-      { id: 'available', header: t('pkg.col.available'), width: 180, cell: (u) => u.available },
-      { id: 'repo', header: t('pkg.col.repo'), width: 160, grow: true, cell: (u) => u.repo },
+      {
+        id: 'current',
+        header: t('pkg.col.current'),
+        width: 180,
+        maxWidth: 320,
+        className: 'font-mono text-mono',
+        cell: (u) => u.current ?? '—',
+        sortValue: (u) => u.current ?? '',
+      },
+      {
+        id: 'available',
+        header: t('pkg.col.available'),
+        width: 180,
+        maxWidth: 320,
+        className: 'font-mono text-mono',
+        cell: (u) => u.available,
+        sortValue: (u) => u.available,
+      },
+      {
+        id: 'repo',
+        header: t('pkg.col.repo'),
+        width: 160,
+        grow: 0.5,
+        maxWidth: 360,
+        cell: (u) => u.repo || '—',
+        sortValue: (u) => u.repo,
+      },
     ],
     [],
   );
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 px-4 py-2">
-        {ov.updatesError ? (
-          <Notice tone="warn">{t('pkg.updatesUnknown', { error: ov.updatesError })}</Notice>
-        ) : (
-          <span className="text-sm text-muted-foreground">
-            {ov.updates.length === 0
-              ? t('pkg.upToDate')
-              : t('pkg.updatesCount', { n: ov.updates.length })}
-          </span>
-        )}
-        <div className="flex-1" />
-        {ov.canUpgradeSelected && (
-          <Button
-            size="sm"
-            disabled={selected.length === 0}
-            icon={<ArrowUpCircle size={16} />}
-            onClick={() =>
-              onChange({ kind: 'upgrade', packages: selected.map((s) => s.split('|')[0]!) })
-            }
-          >
-            {t('pkg.upgradeSelected', { n: selected.length })}
-          </Button>
-        )}
-        <Button
-          size="sm"
-          variant="primary"
-          disabled={ov.updates.length === 0 && !ov.updatesError}
-          icon={<ArrowUpCircle size={16} />}
-          onClick={() => onChange({ kind: 'upgrade', packages: [] })}
-        >
-          {t('pkg.upgradeAll')}
-        </Button>
-      </div>
-      <DataTable
-        className="min-h-0 flex-1"
-        label={t('pkg.tab.updates')}
-        tableId="sysadmin-updates"
-        rows={ov.updates}
-        columns={columns}
-        getRowId={(u) => `${u.name}|${u.arch}`}
-        selected={selected}
-        onSelectionChange={(s, focused) => {
-          setSelected(s);
-          if (focused) onPick(focused.split('|')[0]!);
-        }}
-        typeahead={(u) => u.name}
-        empty={<p className="p-4 text-sm text-muted-foreground">{t('pkg.upToDate')}</p>}
-      />
+      {ov.updatesError && (
+        <Notice tone="warn" className="shrink-0">
+          {t('pkg.updatesUnknown', { error: ov.updatesError })}
+        </Notice>
+      )}
+      <Panel
+        className="flex-1"
+        toolbar={
+          <Toolbar label={t('pkg.tab.updates')} bordered={false}>
+            {!ov.updatesError && (
+              <span className="truncate text-body text-muted-foreground">
+                {ov.updates.length === 0
+                  ? t('pkg.upToDate')
+                  : t('pkg.updatesCount', { n: ov.updates.length })}
+              </span>
+            )}
+            <ToolbarSpacer />
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={ov.updates.length === 0 && !ov.updatesError}
+              icon={<ArrowUpCircle size={16} />}
+              onClick={() => onChange({ kind: 'upgrade', packages: [] })}
+            >
+              {t('pkg.upgradeAll')}
+            </Button>
+            {ov.canUpgradeSelected && (
+              <Button
+                size="sm"
+                disabled={selected.length === 0}
+                icon={<ArrowUpCircle size={16} />}
+                onClick={() =>
+                  onChange({ kind: 'upgrade', packages: selected.map((s) => s.split('|')[0]!) })
+                }
+              >
+                {t('pkg.upgradeSelected', { n: selected.length })}
+              </Button>
+            )}
+          </Toolbar>
+        }
+      >
+        <DataTable
+          className="min-h-0 flex-1"
+          label={t('pkg.tab.updates')}
+          tableId="sysadmin-updates"
+          rows={ov.updates}
+          columns={columns}
+          getRowId={(u) => `${u.name}|${u.arch}`}
+          selected={selected}
+          onSelectionChange={(s, focused) => {
+            setSelected(s);
+            if (s.length === 0) onPick(null);
+            else if (focused && s.includes(focused)) onPick(focused.split('|')[0]!);
+          }}
+          typeahead={(u) => u.name}
+          empty={<EmptyState icon={<PackageCheck />} title={t('pkg.upToDate')} />}
+        />
+      </Panel>
     </>
   );
 }
@@ -322,12 +446,14 @@ function UpdatesTab({
 function SearchTab({
   sessionId,
   ov,
+  picked,
   onPick,
   onChange,
 }: {
   sessionId: string;
   ov: PackageOverview;
-  onPick: (name: string) => void;
+  picked: string | null;
+  onPick: (name: string | null) => void;
   onChange: (c: Change) => void;
 }) {
   const { sudo, sudoKey } = useServer(sessionId);
@@ -342,27 +468,40 @@ function SearchTab({
       {
         id: 'name',
         header: t('pkg.col.name'),
-        width: 240,
+        width: 220,
+        grow: 0.5,
+        maxWidth: 360,
+        pinned: true,
         cell: (h) => (
-          <span>
-            {h.name}
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate">{h.name}</span>
             {installed.has(h.name) && (
-              <Badge variant="secondary" className="ml-2">
+              <Badge variant="secondary" className="shrink-0">
                 {t('pkg.installedBadge')}
               </Badge>
             )}
           </span>
         ),
         sortValue: (h) => h.name,
+        cellTitle: (h) => h.name,
       },
-      { id: 'version', header: t('pkg.col.version'), width: 160, cell: (h) => h.version ?? '' },
+      {
+        id: 'version',
+        header: t('pkg.col.version'),
+        width: 160,
+        maxWidth: 320,
+        className: 'font-mono text-mono',
+        cell: (h) => h.version ?? '—',
+        sortValue: (h) => h.version ?? '',
+      },
       {
         id: 'summary',
         header: t('pkg.col.summary'),
         width: 300,
-        grow: true,
-        cell: (h) => h.summary,
-        cellTitle: (h) => h.summary,
+        grow: 1,
+        maxWidth: 720,
+        cell: (h) => h.summary || '—',
+        sortValue: (h) => h.summary,
       },
       {
         id: 'install',
@@ -373,7 +512,7 @@ function SearchTab({
           installed.has(h.name) ? null : (
             <IconButton
               label={t('pkg.install')}
-              icon={<Download size={16} />}
+              icon={<Download />}
               onClick={() => onChange({ kind: 'install', packages: [h.name] })}
             />
           ),
@@ -382,55 +521,65 @@ function SearchTab({
     [installed, onChange],
   );
   return (
-    <>
-      <form
-        className="flex items-center gap-2 px-4 py-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const q = input.trim();
-          if (q === query) void hits.reload();
-          else setQuery(q);
-        }}
-      >
-        <TextInput
-          className="max-w-sm"
-          placeholder={t('pkg.searchPlaceholder')}
-          aria-label={t('pkg.tab.search')}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-        />
-        <Button
-          type="submit"
-          icon={<Search size={16} />}
-          disabled={!input.trim() || input.trim().startsWith('-')}
-          busy={query !== '' && hits.status === 'loading'}
-        >
-          {t('pkg.search')}
-        </Button>
-      </form>
+    <Panel
+      className="flex-1"
+      toolbar={
+        <Toolbar label={t('pkg.tab.search')} bordered={false}>
+          <form
+            className="flex w-full max-w-xl items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const q = input.trim();
+              if (q === query) void hits.reload();
+              else setQuery(q);
+            }}
+          >
+            <SearchInput
+              className="min-w-0 flex-1"
+              placeholder={t('pkg.searchPlaceholder')}
+              aria-label={t('pkg.tab.search')}
+              value={input}
+              onValueChange={setInput}
+            />
+            <Button
+              size="sm"
+              type="submit"
+              icon={<Search size={16} />}
+              disabled={!input.trim() || input.trim().startsWith('-')}
+              busy={query !== '' && hits.status === 'loading'}
+            >
+              {t('pkg.search')}
+            </Button>
+          </form>
+        </Toolbar>
+      }
+    >
       {!query ? (
-        <div className="px-4">
-          <Notice>{t('pkg.searchHint')}</Notice>
-        </div>
-      ) : hits.status === 'error' ? (
+        <EmptyState
+          icon={<Search />}
+          title={t('pkg.tab.search')}
+          description={t('pkg.searchHint')}
+        />
+      ) : hits.status === 'error' && !hits.data ? (
         <ErrorPanel error={hits.error} onRetry={() => void hits.reload()} />
       ) : (
         <DataTable
           className="min-h-0 flex-1"
           label={t('pkg.tab.search')}
+          tableId="sysadmin-pkg-search"
           rows={hits.data ?? []}
           columns={columns}
           getRowId={(h) => h.name}
-          onSelectionChange={(_, focused) => focused && onPick(focused)}
-          typeahead={(h) => h.name}
-          empty={
-            <p className="p-4 text-sm text-muted-foreground">
-              {hits.status === 'loading' ? t('sa.loading') : t('pkg.noHits')}
-            </p>
+          loading={hits.status === 'loading'}
+          selected={picked ? [picked] : []}
+          onSelectionChange={(sel, focused) =>
+            onPick(sel.length === 0 ? null : (focused ?? sel[0]!))
           }
+          typeahead={(h) => h.name}
+          empty={<EmptyState icon={<Search />} title={t('pkg.noHits')} />}
         />
       )}
-    </>
+    </Panel>
   );
 }
 
@@ -442,48 +591,74 @@ function ReposTab({ sessionId }: { sessionId: string }) {
       {
         id: 'id',
         header: t('pkg.col.repoId'),
-        width: 200,
+        width: 180,
+        grow: 0.5,
+        maxWidth: 320,
+        pinned: true,
         cell: (r) => r.id,
         sortValue: (r) => r.id,
       },
-      { id: 'name', header: t('pkg.col.name'), width: 220, cell: (r) => r.name },
+      {
+        id: 'name',
+        header: t('pkg.col.name'),
+        width: 200,
+        grow: 0.5,
+        maxWidth: 360,
+        cell: (r) => r.name || '—',
+        sortValue: (r) => r.name,
+      },
       {
         id: 'url',
         header: 'URL',
-        width: 300,
-        grow: true,
-        cell: (r) => <span className="font-mono text-xs">{r.url}</span>,
-        cellTitle: (r) => r.url,
+        width: 280,
+        grow: 1,
+        maxWidth: 640,
+        className: 'font-mono text-mono',
+        selectable: true,
+        cell: (r) => r.url,
+        sortValue: (r) => r.url,
       },
       {
         id: 'enabled',
         header: t('pkg.col.enabled'),
-        width: 100,
-        cell: (r) => (r.enabled ? t('pkg.yes') : t('pkg.no')),
+        width: 110,
+        cell: (r) => (
+          <StatusIndicator
+            status={r.enabled ? 'ok' : 'stopped'}
+            label={r.enabled ? t('pkg.yes') : t('pkg.no')}
+          />
+        ),
+        sortValue: (r) => (r.enabled ? 0 : 1),
       },
       {
         id: 'source',
         header: t('pkg.col.file'),
         width: 220,
+        maxWidth: 400,
         optional: true,
+        className: 'font-mono text-mono',
         cell: (r) => r.source,
+        sortValue: (r) => r.source,
       },
     ],
     [],
   );
-  if (repos.status === 'error')
-    return <ErrorPanel error={repos.error} onRetry={() => void repos.reload()} />;
-  if (!repos.data) return <ListSkeleton rows={5} className="p-4" />;
   return (
-    <DataTable
-      className="min-h-0 flex-1"
-      label={t('pkg.tab.repos')}
-      tableId="sysadmin-repos"
-      rows={repos.data}
-      columns={columns}
-      getRowId={(r) => `${r.source}|${r.id}|${r.url}`}
-      empty={<p className="p-4 text-sm text-muted-foreground">{t('pkg.noRepos')}</p>}
-    />
+    <Panel className="flex-1">
+      <DataTable
+        className="min-h-0 flex-1"
+        label={t('pkg.tab.repos')}
+        tableId="sysadmin-repos"
+        rows={repos.data ?? []}
+        columns={columns}
+        getRowId={(r) => `${r.source}|${r.id}|${r.url}`}
+        loading={repos.status === 'loading'}
+        error={repos.status === 'error' ? sysErrorParts(repos.error).message : null}
+        errorDetails={repos.status === 'error' ? sysErrorParts(repos.error).details : undefined}
+        onRetry={() => void repos.reload()}
+        empty={<EmptyState icon={<Server />} title={t('pkg.noRepos')} />}
+      />
+    </Panel>
   );
 }
 
@@ -492,13 +667,31 @@ function HistoryTab({ sessionId }: { sessionId: string }) {
   const hist = useRemote(`${sessionId}|${sudoKey}`, () => sysadminApi.history(sessionId, sudo));
   const columns = useMemo<DataTableColumn<PackageHistoryEntry>[]>(
     () => [
-      { id: 'when', header: t('pkg.col.when'), width: 170, cell: (h) => h.when },
-      { id: 'action', header: t('pkg.col.action'), width: 140, cell: (h) => h.action },
+      {
+        id: 'when',
+        header: t('pkg.col.when'),
+        width: 170,
+        pinned: true,
+        className: 'tabular-nums',
+        cell: (h) => h.when,
+        sortValue: (h) => h.when,
+        descFirst: true,
+      },
+      {
+        id: 'action',
+        header: t('pkg.col.action'),
+        width: 140,
+        cell: (h) => h.action,
+        sortValue: (h) => h.action,
+      },
       {
         id: 'packages',
         header: t('pkg.col.packages'),
         width: 300,
-        grow: true,
+        grow: 1,
+        maxWidth: 640,
+        sortValue: (h) => h.packages.length,
+        filterValue: (h) => h.packages.join(' '),
         cell: (h) =>
           h.packages.length > 6
             ? `${h.packages.slice(0, 6).join(', ')} … (+${h.packages.length - 6})`
@@ -509,31 +702,42 @@ function HistoryTab({ sessionId }: { sessionId: string }) {
         id: 'command',
         header: t('pkg.col.command'),
         width: 260,
-        cell: (h) => <span className="font-mono text-xs">{h.command ?? ''}</span>,
-        cellTitle: (h) => h.command ?? '',
+        grow: 0.5,
+        maxWidth: 560,
+        className: 'font-mono text-mono',
+        cell: (h) => h.command ?? '—',
+        cellTitle: (h) => h.command ?? undefined,
       },
     ],
     [],
   );
-  if (hist.status === 'error')
-    return <ErrorPanel error={hist.error} onRetry={() => void hist.reload()} />;
-  if (!hist.data) return <ListSkeleton rows={5} className="p-4" />;
-  if (!hist.data.available) {
+  if (hist.data && !hist.data.available) {
     return (
-      <div className="p-4">
-        <Notice>{t('pkg.noHistory')}</Notice>
-      </div>
+      <Panel className="flex-1">
+        <EmptyState
+          icon={<History />}
+          title={t('pkg.tab.history')}
+          description={t('pkg.noHistory')}
+        />
+      </Panel>
     );
   }
   return (
-    <DataTable
-      className="min-h-0 flex-1"
-      label={t('pkg.tab.history')}
-      rows={hist.data.entries}
-      columns={columns}
-      getRowId={(h) => `${h.when}|${h.action}|${h.packages.length}|${h.command ?? ''}`}
-      empty={<p className="p-4 text-sm text-muted-foreground">{t('pkg.historyEmpty')}</p>}
-    />
+    <Panel className="flex-1">
+      <DataTable
+        className="min-h-0 flex-1"
+        label={t('pkg.tab.history')}
+        tableId="sysadmin-pkg-history"
+        rows={hist.data?.entries ?? []}
+        columns={columns}
+        getRowId={(h) => `${h.when}|${h.action}|${h.packages.length}|${h.command ?? ''}`}
+        loading={hist.status === 'loading'}
+        error={hist.status === 'error' ? sysErrorParts(hist.error).message : null}
+        errorDetails={hist.status === 'error' ? sysErrorParts(hist.error).details : undefined}
+        onRetry={() => void hist.reload()}
+        empty={<EmptyState icon={<History />} title={t('pkg.historyEmpty')} />}
+      />
+    </Panel>
   );
 }
 
@@ -555,14 +759,15 @@ function DetailsPanel({
     sysadminApi.details(sessionId, name, sudo),
   );
   return (
-    <aside
+    <Panel
+      className="flex-1"
       aria-label={name}
-      className="flex w-96 shrink-0 flex-col gap-3 overflow-auto border-l border-border p-4"
+      title={name}
+      actions={<IconButton label={t('sa.close')} icon={<X />} onClick={onClose} />}
+      padded
+      scroll
+      bodyClassName="gap-3"
     >
-      <div className="flex items-center gap-2">
-        <h3 className="min-w-0 flex-1 truncate font-semibold">{name}</h3>
-        <IconButton label={t('sa.close')} icon={<X size={16} />} onClick={onClose} />
-      </div>
       <div className="flex gap-2">
         {installed ? (
           <Button
@@ -585,9 +790,9 @@ function DetailsPanel({
         )}
       </div>
       {d.status === 'error' ? (
-        <p className="text-sm whitespace-pre-wrap text-destructive">{describeSysError(d.error)}</p>
+        <ErrorPanel variant="inline" error={d.error} onRetry={() => void d.reload()} />
       ) : !d.data ? (
-        <ListSkeleton rows={4} />
+        <LoadingState variant="inline" />
       ) : (
         <>
           <dl className="flex flex-col gap-1">
@@ -601,20 +806,17 @@ function DetailsPanel({
           <DepList title={t('pkg.requiredBy')} items={d.data.requiredBy} />
         </>
       )}
-    </aside>
+    </Panel>
   );
 }
 
 function DepList({ title, items }: { title: string; items: string[] }) {
   return (
-    <section aria-label={title} className="flex flex-col gap-1">
-      <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        {title} ({items.length})
-      </h4>
+    <PanelSection title={`${title} (${items.length})`}>
       {items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">—</p>
+        <p className="text-body text-subtle-foreground">—</p>
       ) : (
-        <ul className="max-h-60 overflow-auto font-mono text-xs">
+        <ul className="max-h-60 overflow-auto font-mono text-mono">
           {items.map((x) => (
             <li key={x} className="truncate" title={x}>
               {x}
@@ -622,7 +824,7 @@ function DepList({ title, items }: { title: string; items: string[] }) {
           ))}
         </ul>
       )}
-    </section>
+    </PanelSection>
   );
 }
 
@@ -695,21 +897,19 @@ function PlanDialog({
       }
     >
       {plan.status === 'error' ? (
-        <p className="text-sm whitespace-pre-wrap text-destructive">
-          {describeSysError(plan.error)}
-        </p>
+        <ErrorPanel variant="inline" error={plan.error} onRetry={() => void plan.reload()} />
       ) : !p ? (
-        <p className="text-sm text-muted-foreground">{t('pkg.plan.running')}</p>
+        <LoadingState variant="inline" label={t('pkg.plan.running')} />
       ) : (
         <div className="flex flex-col gap-3">
-          {p.error && <p className="text-sm whitespace-pre-wrap text-destructive">{p.error}</p>}
+          {p.error && <ErrorState variant="inline" title={t('sa.loadFailed')} details={p.error} />}
           {!p.error && p.items.length === 0 && <Notice>{t('pkg.plan.nothing')}</Notice>}
           {groups.map((g) => (
             <section key={g.a} aria-label={t(`pkg.action.${g.a}`)}>
-              <h4 className="mb-1 text-sm font-medium">
+              <h4 className="mb-1 text-label">
                 {t(`pkg.action.${g.a}`)} ({g.items.length})
               </h4>
-              <ul className="max-h-40 overflow-auto font-mono text-xs">
+              <ul className="max-h-40 overflow-auto font-mono text-mono">
                 {g.items.map((i) => (
                   <li key={`${i.name}|${i.version ?? ''}`}>
                     {i.name}
@@ -722,15 +922,17 @@ function PlanDialog({
           {groups.some((g) => g.a === 'remove') && (
             <Notice tone="warn">{t('pkg.plan.removeWarn')}</Notice>
           )}
-          <button
-            type="button"
-            className="self-start text-xs text-primary underline"
+          <Button
+            size="sm"
+            variant="ghost"
+            className="self-start"
+            aria-expanded={raw}
             onClick={() => setRaw((v) => !v)}
           >
             {raw ? t('pkg.plan.hideOutput') : t('pkg.plan.showOutput')}
-          </button>
+          </Button>
           {raw && (
-            <pre className="max-h-60 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
+            <pre className="max-h-60 overflow-auto rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap select-text">
               {p.output}
             </pre>
           )}

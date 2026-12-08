@@ -28,12 +28,12 @@ describe('background mode setting', () => {
   beforeEach(() => useSettings.setState({ settings: null }));
   afterEach(() => setOsForTesting(null));
 
-  it('is a switch in «Запуск и закрытие», off by default, saved at once', async () => {
+  it('is a switch in «Завершение работы», off by default, saved at once', async () => {
     setOsForTesting('windows');
     const core = generalPane();
     const toggle = screen.getByRole('switch', { name: RUN_IN_BACKGROUND_LABEL });
     expect(toggle).toHaveAttribute('aria-checked', 'false');
-    const section = screen.getByRole('region', { name: 'Запуск и закрытие' });
+    const section = screen.getByRole('region', { name: 'Завершение работы' });
     expect(section).toContainElement(toggle);
     await userEvent.setup().click(toggle);
     await waitFor(() => expect(core.settings().runInBackground).toBe(true));

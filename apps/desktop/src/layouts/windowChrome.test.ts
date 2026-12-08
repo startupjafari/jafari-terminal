@@ -2,11 +2,12 @@ import { act } from '@testing-library/react';
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import type { WindowControls } from '@jafari-terminal/shared-types';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import { setOsForTesting, type Os } from '../app/platform';
 import { buildMenuItems, type CtxCommand } from '../app/contextMenu';
 import {
+  installDeferredDrag,
   captionLabel,
   cornerButtonsWidth,
   DEFAULT_CONTROLS,
@@ -113,9 +114,9 @@ describe('title bar plan', () => {
     expect(cornerButtonsWidth(plan('linux', { controls: LEFT }).corner)).toBe(3 * 32 + 4);
   });
 
-  it('the row is 40 px on every OS (macOS: the lights are centred on it)', () => {
-    expect(titleBarHeight()).toBe('var(--h-lg)');
-    expect(MAC_TITLE_BAR_HEIGHT).toBe(40);
+  it('the row is 44 px on every OS (macOS: the lights are centred on it)', () => {
+    expect(titleBarHeight()).toBe('var(--h-header)');
+    expect(MAC_TITLE_BAR_HEIGHT).toBe(44);
   });
 });
 
@@ -292,5 +293,73 @@ describe('the window frame', () => {
       throw new Error('called');
     }, null);
     stop();
+  });
+});
+
+describe('installDeferredDrag (Linux)', () => {
+  const press = (target: Element, init: MouseEventInit) =>
+    target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, ...init }));
+  const moveTo = (x: number, y: number, buttons = 1) =>
+    window.dispatchEvent(new MouseEvent('mousemove', { screenX: x, screenY: y, buttons }));
+
+  let region: HTMLElement;
+  let button: HTMLElement;
+  let actions: {
+    startDragging: Mock<() => void>;
+    toggleMaximize: Mock<() => void>;
+  };
+  let tauriScript: Mock<(e: MouseEvent) => void>;
+  let remove: () => void;
+
+  beforeEach(() => {
+    region = document.createElement('div');
+    region.setAttribute('data-tauri-drag-region', 'true');
+    button = document.createElement('button');
+    region.append(button);
+    document.body.append(region);
+    actions = { startDragging: vi.fn<() => void>(), toggleMaximize: vi.fn<() => void>() };
+    // Stands for Tauri's drag script: a document listener.
+    tauriScript = vi.fn<(e: MouseEvent) => void>();
+    document.addEventListener('mousedown', tauriScript);
+    remove = installDeferredDrag(window, actions);
+  });
+  afterEach(() => {
+    remove();
+    document.removeEventListener('mousedown', tauriScript);
+    region.remove();
+  });
+
+  it('a click without movement never starts a window drag', () => {
+    press(region, { button: 0, detail: 1, screenX: 100, screenY: 10 });
+    moveTo(102, 11);
+    window.dispatchEvent(new MouseEvent('mouseup'));
+    moveTo(150, 40, 0);
+    expect(actions.startDragging).not.toHaveBeenCalled();
+    // Tauri's script never sees the press (it would drag at once).
+    expect(tauriScript).not.toHaveBeenCalled();
+  });
+
+  it('dragging past the threshold with the button held moves the window, once', () => {
+    press(region, { button: 0, detail: 1, screenX: 100, screenY: 10 });
+    moveTo(104, 10);
+    moveTo(130, 20);
+    expect(actions.startDragging).toHaveBeenCalledTimes(1);
+  });
+
+  it('a double click maximizes without a drag', () => {
+    press(region, { button: 0, detail: 1, screenX: 100, screenY: 10 });
+    window.dispatchEvent(new MouseEvent('mouseup'));
+    press(region, { button: 0, detail: 2, screenX: 100, screenY: 10 });
+    moveTo(140, 10);
+    expect(actions.toggleMaximize).toHaveBeenCalledTimes(1);
+    expect(actions.startDragging).not.toHaveBeenCalled();
+  });
+
+  it('buttons inside the title bar and other mouse buttons are left alone', () => {
+    press(button, { button: 0, detail: 1, screenX: 100, screenY: 10 });
+    press(region, { button: 2, detail: 1, screenX: 100, screenY: 10 });
+    moveTo(160, 10);
+    expect(actions.startDragging).not.toHaveBeenCalled();
+    expect(tauriScript).toHaveBeenCalledTimes(2);
   });
 });

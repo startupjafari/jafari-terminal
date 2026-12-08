@@ -10,17 +10,22 @@ import { EnvironmentBadge } from './environment';
 
 interface Pending {
   preview: ActionPreview;
+  /** What the action will do, in words (from the section that asked). */
+  notes?: readonly string[];
   resolve: (ok: boolean) => void;
 }
 
 const useConfirm = create<{ pending: Pending | null }>(() => ({ pending: null }));
 
 /** Shows the confirmation for an action the engine held back; true = run it. */
-export function confirmRemoteAction(preview: ActionPreview): Promise<boolean> {
+export function confirmRemoteAction(
+  preview: ActionPreview,
+  notes?: readonly string[],
+): Promise<boolean> {
   return new Promise((resolve) => {
     // A second request while one is open: the first is declined.
     useConfirm.getState().pending?.resolve(false);
-    useConfirm.setState({ pending: { preview, resolve } });
+    useConfirm.setState({ pending: { preview, notes, resolve } });
   });
 }
 
@@ -34,14 +39,18 @@ function isPreview(v: unknown): v is ActionPreview {
  * that needs confirmation (`remote.confirmation_required`, with the exact
  * command line and its targets); this shows them and, if the user agrees,
  * runs it again with `confirmed`. Resolves `null` when the user declined.
+ * `notes` — the consequences in words, shown under the command (optional).
  */
-export async function runConfirmed<T>(run: (confirmed: boolean) => Promise<T>): Promise<T | null> {
+export async function runConfirmed<T>(
+  run: (confirmed: boolean) => Promise<T>,
+  notes?: readonly string[],
+): Promise<T | null> {
   try {
     return await run(false);
   } catch (e) {
     const err = toIpcError(e);
     if (err.code !== 'remote.confirmation_required' || !isPreview(err.details)) throw err;
-    if (!(await confirmRemoteAction(err.details))) return null;
+    if (!(await confirmRemoteAction(err.details, notes))) return null;
     return run(true);
   }
 }
@@ -118,6 +127,16 @@ function ConfirmDialog({ pending }: { pending: Pending }) {
             {preview.preview}
           </pre>
         </div>
+        {pending.notes && pending.notes.length > 0 && (
+          <ul className="flex flex-col gap-1" data-slot="confirm-notes">
+            {pending.notes.map((n) => (
+              <li key={n} className="flex items-start gap-2">
+                <TriangleAlert size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+                <span>{n}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {destructive && (
           <p className="flex items-center gap-2 text-warning-foreground dark:text-warning">
             <TriangleAlert size={16} aria-hidden />

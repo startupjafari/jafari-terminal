@@ -88,9 +88,9 @@ test('the command palette opens with Ctrl+Shift+P and runs a command', async ({ 
   await expect(main(page).getByText('Перенаправление портов через SSH')).toBeVisible();
 });
 
-test('Settings → Вид: the theme switches at once and is saved', async ({ page }) => {
+test('Settings → Внешний вид: the theme switches at once and is saved', async ({ page }) => {
   await openApp(page, { window: 'settings' });
-  await page.getByRole('tab', { name: 'Вид' }).click();
+  await page.getByRole('tab', { name: 'Внешний вид' }).click();
   const themes = page.getByRole('radiogroup', { name: 'Тема' });
   await expect(themes.getByRole('radio', { name: 'Тёмная' })).toHaveAttribute(
     'aria-checked',
@@ -109,7 +109,7 @@ test('a changed setting persists: the window reopens with it, the main window fo
   page,
 }) => {
   await openApp(page, { window: 'settings' });
-  await page.getByRole('tab', { name: 'Вид' }).click();
+  await page.getByRole('tab', { name: 'Внешний вид' }).click();
   await page
     .getByRole('radiogroup', { name: 'Плотность интерфейса' })
     .getByRole('radio', { name: 'Обычная' })
@@ -122,7 +122,10 @@ test('a changed setting persists: the window reopens with it, the main window fo
 
   // Reopened: the last pane, the saved values.
   await page.reload();
-  await expect(page.getByRole('tab', { name: 'Вид' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Внешний вид' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await expect(
     page.getByRole('radiogroup', { name: 'Плотность интерфейса' }).getByRole('radio', {
       name: 'Обычная',

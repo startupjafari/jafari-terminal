@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import {
   ClipboardPaste,
   Copy,
   FilePlus2,
   History,
   Library,
+  PanelLeft,
   Save,
   Send,
   Trash2,
@@ -17,6 +18,7 @@ import type {
   SavedRequest,
 } from '@jafari-terminal/shared-types';
 
+import { confirmDestructive } from '../../../app/confirm';
 import { Button, IconButton } from '../../../components/Button';
 import { Choice } from '../../../components/Choice';
 import { Dialog, DialogActions } from '../../../components/Dialog';
@@ -24,19 +26,24 @@ import { Field, TextInput } from '../../../components/Field';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { Checkbox } from '../../../shared/ui/checkbox';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { ErrorState } from '../../../shared/ui/error-state';
 import { Input } from '../../../shared/ui/input';
+import { LoadingState } from '../../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
+import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { SplitPane } from '../../../shared/ui/split-pane';
 import { Textarea } from '../../../shared/ui/textarea';
+import { ToolbarActions, type ToolbarAction } from '../../../shared/ui/toolbar';
 import { toast } from '../../../stores/toasts';
-import { useLayout } from '../../../stores/layout';
-import { specLabel } from '../../workspace/titles';
 import { useCapabilities } from '../capabilities';
 import type { SectionViewProps } from '../sections';
 import { netApi } from './api';
 import { HttpRequestEditor } from './HttpRequestEditor';
 import { HttpResponseView } from './HttpResponseView';
 import { TONE_TEXT, emptySpec, statusTone } from './model';
-import { SourcePicker, errorText } from './parts';
+import { SourceBadge, SourcePicker, errorText, useServerName } from './parts';
 import { EMPTY_DRAFT, useNetUi } from './store';
 import { useLoader } from './useLoader';
 // ── s7a: links ──
@@ -47,12 +54,27 @@ const METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 
 
 type SideTab = 'saved' | 'history';
 
+const shortWhen = (at: number) =>
+  new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+
+/** Every word of `q` is found in one of `fields` (case ignored). */
+function matches(q: string, fields: (string | null | undefined)[]): boolean {
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const hay = fields.filter(Boolean).join(' ').toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+
 /**
- * HTTP / API client (ТЗ §11), a simple Postman: any method, JSON/XML/SOAP/
- * form bodies, headers, Bearer/Basic auth, client certificates, timeout,
- * proxy; sent from this computer (every stage timed, TLS described) or from
- * the connected server (its curl). Saved requests keep their secrets in the
- * secret store; the history and cURL exports leave them out by default.
+ * HTTP / API client (ТЗ §28): collections, saved requests and the history
+ * (searchable) on the left; the request — name, method, URL, where it is sent
+ * from, Send, cURL import/export, save — with Headers / Query / Body /
+ * Authorization / Settings; the response under it (resizable): status, time,
+ * size, body (pretty or raw: JSON, XML/SOAP, text), headers, cookies, stages,
+ * TLS. Sent from this computer (every stage timed, TLS described) or from the
+ * connected server (its curl). TLS is verified unless switched off for the
+ * request. Saved requests keep their secrets in the secret store; the history
+ * and cURL exports leave them out by default.
  */
 export default function HttpSection({ sessionId, tabId, compact }: SectionViewProps) {
   const draft = useNetUi((s) => s.http[tabId] ?? EMPTY_DRAFT);
@@ -61,10 +83,7 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
     const e = s.bySession[sessionId];
     return e && 'caps' in e ? e.caps : undefined;
   });
-  const serverName = useLayout((s) => {
-    const pane = Object.values(s.layout.panes).find((p) => p.sessionId === sessionId);
-    return pane?.spec ? specLabel(pane.spec) : '';
-  });
+  const serverName = useServerName(sessionId);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // ── s7a: links ── a URL to request (the user sends it)
@@ -75,12 +94,13 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
   });
   // ── end s7a ──
   const [side, setSide] = useState<SideTab>('saved');
+  const [query, setQuery] = useState('');
   const [dialog, setDialog] = useState<'import' | 'export' | 'save' | null>(null);
   const [showSide, setShowSide] = useState(!compact);
   const savedLoader = useLoader<SavedRequest[]>(netApi.saved);
   const historyLoader = useLoader<HttpHistoryEntry[]>(netApi.history);
   const saved = useMemo(() => savedLoader.data ?? [], [savedLoader.data]);
-  const history = historyLoader.data ?? [];
+  const history = useMemo(() => historyLoader.data ?? [], [historyLoader.data]);
   const listError = savedLoader.error ?? historyLoader.error;
 
   const spec = draft.spec;
@@ -93,15 +113,16 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
     e?.preventDefault();
     setSending(true);
     setError(null);
+    const source = draft.source;
     try {
       const response = await netApi.send({
-        source: draft.source,
-        sessionId: draft.source === 'server' ? sessionId : null,
+        source,
+        sessionId: source === 'server' ? sessionId : null,
         spec,
         savedId: draft.savedId,
         recordHistory: true,
       });
-      patch(tabId, { response, respondedAt: Date.now() });
+      patch(tabId, { response, sentFrom: source, respondedAt: Date.now() });
       historyLoader.reload();
     } catch (err) {
       setError(errorText(err));
@@ -111,7 +132,14 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
   };
 
   const open = (s: HttpSpec, savedId: string | null, savedName = '') =>
-    patch(tabId, { spec: s, savedId, savedName, response: null, respondedAt: null });
+    patch(tabId, {
+      spec: s,
+      savedId,
+      savedName,
+      response: null,
+      sentFrom: null,
+      respondedAt: null,
+    });
 
   const collections = useMemo(() => {
     const m = new Map<string, SavedRequest[]>();
@@ -121,266 +149,418 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
     }
     return [...m.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [saved]);
+  const shownCollections = useMemo(
+    () =>
+      collections
+        .map(
+          ([name, items]) =>
+            [
+              name,
+              items.filter((r) => matches(query, [r.name, r.spec.url, r.spec.method, name])),
+            ] as const,
+        )
+        .filter(([, items]) => items.length > 0),
+    [collections, query],
+  );
+  const shownHistory = useMemo(
+    () =>
+      history.filter((h) =>
+        matches(query, [h.spec.url, h.spec.method, h.server, String(h.status ?? '')]),
+      ),
+    [history, query],
+  );
 
-  return (
-    <div className={cn('flex h-full min-h-0', compact ? 'flex-col' : 'flex-row')}>
-      {showSide && (
-        <aside
-          className={cn(
-            'flex min-h-0 shrink-0 flex-col gap-2 border-border p-2',
-            compact ? 'max-h-64 border-b' : 'w-64 border-r',
-          )}
-        >
-          <SegmentedTabs<SideTab>
-            compact
-            stretch
-            aria-label={t('http.sidebar')}
-            value={side}
-            onChange={setSide}
-            items={[
-              { value: 'saved', label: t('http.saved'), icon: Library, count: saved.length },
-              { value: 'history', label: t('http.history'), icon: History, count: history.length },
-            ]}
+  const deleteSaved = async (r: SavedRequest) => {
+    const ok = await confirmDestructive({
+      title: t('ui3.net.http.deleteSavedQ', { name: r.name }),
+      message: r.hasSecrets
+        ? t('ui3.net.http.deleteSavedSecrets')
+        : t('ui3.net.http.deleteSavedMsg'),
+      action: t('ui3.net.http.delete'),
+    });
+    if (!ok) return;
+    netApi.savedDelete(r.id).then(
+      () => {
+        if (draft.savedId === r.id) patch(tabId, { savedId: null });
+        savedLoader.reload();
+      },
+      (e: unknown) => toast.error(errorText(e)),
+    );
+  };
+
+  const clearHistory = async () => {
+    const ok = await confirmDestructive({
+      title: t('ui3.net.http.clearHistoryQ'),
+      message: t('ui3.net.http.clearHistoryMsg', { n: history.length }),
+      action: t('http.historyClear'),
+    });
+    if (!ok) return;
+    netApi.historyDelete(null).then(
+      () => historyLoader.reload(),
+      (e: unknown) => toast.error(errorText(e)),
+    );
+  };
+
+  const sidebar = (
+    <Panel
+      aria-label={t('http.sidebar')}
+      className={compact ? 'max-h-64 shrink-0' : 'flex-1'}
+      bodyClassName="gap-2 p-2"
+      footer={
+        side === 'history' && history.length > 0 ? (
+          <Button
+            size="sm"
+            variant="danger"
+            className="ml-auto"
+            icon={<Trash2 className="size-(--icon-sm)" />}
+            onClick={() => void clearHistory()}
+          >
+            {t('http.historyClear')}
+          </Button>
+        ) : undefined
+      }
+    >
+      <SearchInput
+        size="sm"
+        value={query}
+        onValueChange={setQuery}
+        placeholder={t('ui3.net.http.search')}
+      />
+      <SegmentedTabs<SideTab>
+        compact
+        stretch
+        aria-label={t('http.sidebar')}
+        value={side}
+        onChange={setSide}
+        items={[
+          { value: 'saved', label: t('http.saved'), icon: Library, count: saved.length },
+          { value: 'history', label: t('http.history'), icon: History, count: history.length },
+        ]}
+      />
+      <div className="min-h-0 flex-1 overflow-auto">
+        {listError ? (
+          <ErrorState
+            variant="inline"
+            message={errorText(listError)}
+            onRetry={() => {
+              savedLoader.reload();
+              historyLoader.reload();
+            }}
+            retryLabel={t('net.retry')}
           />
-          <div className="min-h-0 flex-1 overflow-auto">
-            {listError ? (
-              <p role="alert" className="p-2 text-caption text-destructive">
-                {errorText(listError)}
+        ) : null}
+        {side === 'saved' &&
+          (saved.length === 0 ? (
+            <p className="p-2 text-caption text-muted-foreground">{t('http.savedEmpty')}</p>
+          ) : shownCollections.length === 0 ? (
+            <p className="p-2 text-caption text-muted-foreground">{t('ui3.net.http.noMatch')}</p>
+          ) : (
+            shownCollections.map(([name, items]) => (
+              <div
+                key={name || '-'}
+                className="mb-2"
+                role="group"
+                aria-label={name || t('http.noCollection')}
+              >
+                <p className="flex items-center gap-2 px-2 py-1 text-caption font-medium text-muted-foreground">
+                  <span className="min-w-0 flex-1 truncate">{name || t('http.noCollection')}</span>
+                  <span className="tabular-nums">{items.length}</span>
+                </p>
+                {items.map((r) => (
+                  <SideRow
+                    key={r.id}
+                    active={draft.savedId === r.id}
+                    method={r.spec.method}
+                    title={r.name}
+                    subtitle={r.spec.url}
+                    onOpen={() => open(r.spec, r.id, r.name)}
+                    action={
+                      <IconButton
+                        label={t('http.deleteSaved')}
+                        icon={<Trash2 className="size-(--icon-sm)" />}
+                        onClick={() => void deleteSaved(r)}
+                      />
+                    }
+                  />
+                ))}
+              </div>
+            ))
+          ))}
+        {side === 'history' &&
+          (history.length === 0 ? (
+            <p className="p-2 text-caption text-muted-foreground">{t('http.historyEmpty')}</p>
+          ) : (
+            <>
+              <p className="px-2 pb-1 text-caption text-muted-foreground">
+                {t('http.historyNoSecrets')}
               </p>
-            ) : null}
-            {side === 'saved' &&
-              (saved.length === 0 ? (
-                <p className="p-2 text-caption text-muted-foreground">{t('http.savedEmpty')}</p>
-              ) : (
-                collections.map(([name, items]) => (
-                  <div key={name || '-'} className="mb-2">
-                    <p className="px-2 py-1 text-caption font-medium text-muted-foreground">
-                      {name || t('http.noCollection')}
-                    </p>
-                    {items.map((r) => (
-                      <div
-                        key={r.id}
-                        className={cn(
-                          'group flex items-center gap-1 rounded-sm px-2 hover:bg-muted/60',
-                          draft.savedId === r.id && 'bg-primary/10',
-                        )}
-                      >
-                        <button
-                          type="button"
-                          className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-body"
-                          onClick={() => open(r.spec, r.id, r.name)}
-                          title={r.spec.url}
-                        >
-                          <span className="w-14 shrink-0 font-mono text-mono text-muted-foreground">
-                            {r.spec.method}
-                          </span>
-                          <span className="truncate">{r.name}</span>
-                        </button>
-                        <IconButton
-                          label={t('http.deleteSaved')}
-                          icon={<Trash2 size={14} />}
-                          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                          onClick={() =>
-                            void netApi.savedDelete(r.id).then(
-                              () => {
-                                if (draft.savedId === r.id) patch(tabId, { savedId: null });
-                                savedLoader.reload();
-                              },
-                              (e: unknown) => toast.error(errorText(e)),
-                            )
-                          }
-                        />
-                      </div>
-                    ))}
-                  </div>
-                ))
-              ))}
-            {side === 'history' && (
-              <>
-                {history.length === 0 ? (
-                  <p className="p-2 text-caption text-muted-foreground">{t('http.historyEmpty')}</p>
-                ) : (
-                  <>
-                    <p className="px-2 pb-1 text-caption text-muted-foreground">
-                      {t('http.historyNoSecrets')}
-                    </p>
-                    {history.map((h) => (
-                      <div
-                        key={h.id}
-                        className="group flex items-center gap-1 rounded-sm px-2 hover:bg-muted/60"
-                      >
-                        <button
-                          type="button"
-                          className="flex min-w-0 flex-1 flex-col py-1 text-left"
-                          onClick={() => open(h.spec, null)}
-                          title={h.spec.url}
-                        >
-                          <span className="flex w-full items-center gap-2 text-body">
-                            <span className="w-14 shrink-0 font-mono text-mono text-muted-foreground">
-                              {h.spec.method}
-                            </span>
-                            <span className="truncate">{h.spec.url}</span>
-                          </span>
-                          <span className="text-caption text-muted-foreground">
-                            <span className={TONE_TEXT[statusTone(h.status)]}>
-                              {h.status ?? h.failure ?? '—'}
-                            </span>
-                            {' · '}
-                            {h.source === 'local'
-                              ? t('net.source.local')
-                              : (h.server ?? t('net.source.server'))}
-                            {' · '}
-                            {new Date(h.at).toLocaleString([], {
-                              dateStyle: 'short',
-                              timeStyle: 'short',
-                            })}
-                          </span>
-                        </button>
-                        <IconButton
-                          label={t('http.deleteHistory')}
-                          icon={<X size={14} />}
-                          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                          onClick={() =>
-                            void netApi.historyDelete(h.id).then(
-                              () => historyLoader.reload(),
-                              (e: unknown) => toast.error(errorText(e)),
-                            )
-                          }
-                        />
-                      </div>
-                    ))}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<Trash2 size={14} />}
+              {shownHistory.length === 0 && (
+                <p className="p-2 text-caption text-muted-foreground">
+                  {t('ui3.net.http.noMatch')}
+                </p>
+              )}
+              {shownHistory.map((h) => (
+                <SideRow
+                  key={h.id}
+                  method={h.spec.method}
+                  title={h.spec.url}
+                  subtitle={
+                    <>
+                      <span className={TONE_TEXT[statusTone(h.status)]}>
+                        {h.status ?? h.failure ?? '—'}
+                      </span>
+                      {' · '}
+                      {h.source === 'local'
+                        ? t('net.source.local')
+                        : (h.server ?? t('net.source.server'))}
+                      {' · '}
+                      {shortWhen(h.at)}
+                    </>
+                  }
+                  onOpen={() => open(h.spec, null)}
+                  action={
+                    <IconButton
+                      label={t('http.deleteHistory')}
+                      icon={<X className="size-(--icon-sm)" />}
                       onClick={() =>
-                        void netApi.historyDelete(null).then(
+                        void netApi.historyDelete(h.id).then(
                           () => historyLoader.reload(),
                           (e: unknown) => toast.error(errorText(e)),
                         )
                       }
-                    >
-                      {t('http.historyClear')}
-                    </Button>
-                  </>
-                )}
-              </>
-            )}
-          </div>
-        </aside>
-      )}
+                    />
+                  }
+                />
+              ))}
+            </>
+          ))}
+      </div>
+    </Panel>
+  );
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-auto p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <IconButton
-            label={showSide ? t('http.hideSidebar') : t('http.showSidebar')}
-            icon={<Library size={16} />}
-            aria-pressed={showSide}
-            onClick={() => setShowSide((v) => !v)}
-          />
-          <span className="min-w-0 flex-1 truncate text-heading">
-            {draft.savedId ? draft.savedName : t('http.newRequest')}
-          </span>
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<FilePlus2 size={16} />}
-            onClick={() => open(emptySpec(), null)}
-          >
-            {t('http.new')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<ClipboardPaste size={16} />}
-            onClick={() => setDialog('import')}
-          >
-            {t('http.import')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<Copy size={16} />}
-            disabled={!spec.url.trim()}
-            onClick={() => setDialog('export')}
-          >
-            {t('http.export')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<Save size={16} />}
-            disabled={!spec.url.trim()}
-            onClick={() => setDialog('save')}
-          >
-            {t('http.save')}
-          </Button>
-        </div>
+  // Request panel header (ADR-0035 §8): «Отправить» is the primary in the URL row;
+  // Save is secondary with text; New / Import / Export and the collections toggle are
+  // tertiary icons (into «…» when narrow).
+  const actions: ToolbarAction[] = [
+    {
+      id: 'save',
+      label: t('http.save'),
+      icon: <Save className="size-(--icon)" />,
+      variant: 'secondary',
+      disabled: !spec.url.trim(),
+      onSelect: () => setDialog('save'),
+    },
+    {
+      id: 'new',
+      label: t('http.new'),
+      icon: <FilePlus2 className="size-(--icon)" />,
+      variant: 'ghost',
+      iconOnly: true,
+      onSelect: () => open(emptySpec(), null),
+    },
+    {
+      id: 'import',
+      label: t('http.import'),
+      icon: <ClipboardPaste className="size-(--icon)" />,
+      variant: 'ghost',
+      iconOnly: true,
+      onSelect: () => setDialog('import'),
+    },
+    {
+      id: 'export',
+      label: t('http.export'),
+      icon: <Copy className="size-(--icon)" />,
+      variant: 'ghost',
+      iconOnly: true,
+      disabled: !spec.url.trim(),
+      onSelect: () => setDialog('export'),
+    },
+    {
+      id: 'side',
+      label: showSide ? t('http.hideSidebar') : t('http.showSidebar'),
+      icon: <PanelLeft className="size-(--icon)" />,
+      variant: 'ghost',
+      iconOnly: true,
+      pressed: showSide,
+      separatorBefore: true,
+      onSelect: () => setShowSide((v) => !v),
+    },
+  ];
 
-        <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => void send(e)}>
-          <Choice<HttpMethod>
-            label={t('http.method')}
-            size="md"
-            className="w-28 font-mono"
-            value={spec.method}
-            onChange={(method) => setSpec({ ...spec, method })}
-            options={METHODS.map((m) => ({ value: m, label: m }))}
-          />
-          <Input
-            size="md"
-            className="min-w-64 flex-1 font-mono"
-            value={spec.url}
-            placeholder="https://api.example.com/v1/items"
-            aria-label={t('http.url')}
-            spellCheck={false}
-            autoCapitalize="off"
-            onChange={(e) => setSpec({ ...spec, url: e.target.value })}
-          />
-          <SourcePicker
-            value={draft.source}
-            serverName={serverName}
-            onChange={(source) => patch(tabId, { source })}
-          />
-          <Button
-            type="submit"
-            variant="primary"
-            icon={<Send size={16} />}
-            busy={sending}
-            disabled={sending || !spec.url.trim() || !!serverBlocked}
-          >
-            {t('http.send')}
-          </Button>
-        </form>
-        {serverBlocked && (
-          <p className="text-caption text-warning">
-            {caps && !caps.posix ? t('reason.notPosix') : t('net.toolMissing', { tool: 'curl' })}
-          </p>
-        )}
-        {draft.source === 'server' && !serverBlocked && (
-          <p className="text-caption text-muted-foreground">{t('http.serverHint')}</p>
-        )}
-
-        <HttpRequestEditor
-          spec={spec}
-          onChange={setSpec}
-          source={draft.source}
-          hasStoredSecrets={!!savedEntry?.hasSecrets}
+  const response = (
+    <Panel
+      aria-label={t('http.response')}
+      title={t('http.response')}
+      className={compact ? 'min-h-80 shrink-0' : 'flex-1'}
+      padded
+      scroll
+      bodyClassName="gap-2"
+    >
+      {sending ? (
+        <LoadingState
+          variant="block"
+          label={t('ui3.net.http.sending', {
+            where:
+              draft.source === 'local'
+                ? t('net.source.local')
+                : serverName || t('net.source.server'),
+          })}
         />
+      ) : (
+        <>
+          {error && (
+            <ErrorState variant="inline" title={t('ui3.net.http.sendFailed')} message={error} />
+          )}
+          {draft.response ? (
+            <HttpResponseView
+              response={draft.response}
+              sentFrom={draft.sentFrom}
+              server={serverName}
+            />
+          ) : (
+            !error && (
+              <EmptyState
+                icon={<Send />}
+                title={t('http.noResponseYet')}
+                description={t('ui3.net.http.noResponseHint')}
+              />
+            )
+          )}
+        </>
+      )}
+    </Panel>
+  );
 
-        {error && (
-          <p role="alert" className="text-body text-destructive">
-            {error}
-          </p>
-        )}
-        {draft.response ? (
-          <div className="border-t border-border pt-3">
-            <HttpResponseView response={draft.response} />
-          </div>
+  const urlBar = (
+    <form className="flex flex-col gap-1.5 px-(--pad-x) py-2" onSubmit={(e) => void send(e)}>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Choice<HttpMethod>
+          label={t('http.method')}
+          size="md"
+          className="w-28 font-mono"
+          value={spec.method}
+          onChange={(method) => setSpec({ ...spec, method })}
+          options={METHODS.map((m) => ({ value: m, label: m }))}
+        />
+        <Input
+          size="md"
+          className="min-w-48 flex-1 basis-64 font-mono"
+          value={spec.url}
+          placeholder="https://api.example.com/v1/items"
+          aria-label={t('http.url')}
+          spellCheck={false}
+          autoCapitalize="off"
+          onChange={(e) => setSpec({ ...spec, url: e.target.value })}
+        />
+        <SourcePicker
+          className="w-48"
+          value={draft.source}
+          serverName={serverName}
+          onChange={(source) => patch(tabId, { source })}
+        />
+        <Button
+          type="submit"
+          variant="primary"
+          icon={<Send className="size-(--icon)" />}
+          busy={sending}
+          disabled={sending || !spec.url.trim() || !!serverBlocked}
+        >
+          {t('http.send')}
+        </Button>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
+        <span>{t('ui3.net.http.sentFrom')}</span>
+        <SourceBadge source={draft.source} server={serverName} />
+        {!spec.verifyTls && <span className="text-warning">{t('ui3.net.http.tlsOff')}</span>}
+        {serverBlocked ? (
+          <span className="text-warning">
+            {caps && !caps.posix ? t('reason.notPosix') : t('net.toolMissing', { tool: 'curl' })}
+          </span>
         ) : (
-          !error &&
-          !sending && <p className="text-body text-muted-foreground">{t('http.noResponseYet')}</p>
+          draft.source === 'server' && <span className="min-w-0">{t('http.serverHint')}</span>
         )}
       </div>
+    </form>
+  );
+
+  const request = (
+    <Panel
+      aria-label={t('ui3.net.http.toolbar')}
+      className={compact ? 'shrink-0' : 'flex-1'}
+      title={
+        <span title={draft.savedId ? draft.savedName : undefined}>
+          {draft.savedId ? draft.savedName : t('http.newRequest')}
+        </span>
+      }
+      description={savedEntry?.collection || undefined}
+      actions={<ToolbarActions align="end" actions={actions} />}
+      toolbar={urlBar}
+      padded
+      scroll={!compact}
+    >
+      <HttpRequestEditor
+        spec={spec}
+        onChange={setSpec}
+        source={draft.source}
+        hasStoredSecrets={!!savedEntry?.hasSecrets}
+      />
+    </Panel>
+  );
+
+  const main = compact ? (
+    <>
+      {request}
+      {response}
+    </>
+  ) : (
+    <SplitPane
+      direction="vertical"
+      gap
+      id="net.http.request"
+      defaultSize={360}
+      minSize={200}
+      minOtherSize={160}
+      label={t('ui3.net.http.splitLabel')}
+      className="min-h-0 flex-1"
+      firstClassName="flex flex-col"
+      secondClassName="flex flex-col"
+    >
+      {request}
+      {response}
+    </SplitPane>
+  );
+
+  return (
+    <>
+      {compact ? (
+        <PanelLayout className="overflow-y-auto">
+          {showSide && sidebar}
+          {main}
+        </PanelLayout>
+      ) : (
+        <PanelLayout>
+          {showSide ? (
+            <SplitPane
+              direction="horizontal"
+              gap
+              id="net.http.sidebar"
+              defaultSize={256}
+              minSize={200}
+              maxSize={420}
+              minOtherSize={420}
+              label={t('ui3.net.http.sidebarResize')}
+              className="min-h-0 flex-1"
+              firstClassName="flex flex-col"
+              secondClassName="flex flex-col"
+            >
+              {sidebar}
+              {main}
+            </SplitPane>
+          ) : (
+            main
+          )}
+        </PanelLayout>
+      )}
 
       <ImportDialog
         open={dialog === 'import'}
@@ -404,6 +584,49 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
           savedLoader.reload();
         }}
       />
+    </>
+  );
+}
+
+/** One saved request or history entry: method, title, a second line, an action on hover. */
+function SideRow({
+  method,
+  title,
+  subtitle,
+  active,
+  onOpen,
+  action,
+}: {
+  method: string;
+  title: string;
+  subtitle: ReactNode;
+  active?: boolean;
+  onOpen: () => void;
+  action: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        'group flex items-center gap-1 rounded-md pr-1 hover:bg-accent',
+        active && 'bg-selection',
+      )}
+    >
+      <button
+        type="button"
+        aria-current={active ? 'true' : undefined}
+        className="flex min-w-0 flex-1 flex-col px-2 py-1 text-left"
+        onClick={onOpen}
+        title={typeof subtitle === 'string' ? subtitle : title}
+      >
+        <span className="flex w-full min-w-0 items-center gap-2 text-body">
+          <span className="w-14 shrink-0 font-mono text-mono text-muted-foreground">{method}</span>
+          <span className="truncate">{title}</span>
+        </span>
+        <span className="truncate text-caption text-muted-foreground">{subtitle}</span>
+      </button>
+      <span className="shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+        {action}
+      </span>
     </div>
   );
 }

@@ -1,3 +1,6 @@
+// ── ui3-ds ──
+import { ui3DsEn } from './ui3.ds.en';
+// ── end ui3-ds ──
 // ── st4a: net/http ──
 import { netEn } from './net';
 // ── end st4a ──
@@ -33,8 +36,36 @@ import { firewallEn } from './en.firewall';
 import { sudoEn } from './en.sudo';
 import { tunnelsEn } from './en.tunnels';
 // ── end st4b ──
+// ── ui3-layout ──
+import { ui3LayoutEn } from './ui3.layout.en';
+// ── end ui3-layout ──
+// ── ui3-monitoring ──
+import { ui3MonitoringEn } from './ui3.monitoring.en';
+// ── end ui3-monitoring ──
+// ── ui3-terminal ──
+import { ui3TerminalEn } from './ui3.terminal.en';
+// ── end ui3-terminal ──
+// ── ui3-docker ──
+import { ui3DockerEn } from './ui3.docker.en';
+// ── end ui3-docker ──
+// ── ui3-system ──
+import { ui3SystemEn } from './ui3.system.en';
+// ── end ui3-system ──
+// ── ui3-net ──
+import { ui3NetEn } from './ui3.net.en';
+// ── end ui3-net ──
+// ── ui3-security ──
+import { ui3SecurityEn } from './ui3.security.en';
+// ── end ui3-security ──
+// ── ui3-modules ──
+import { ui3ModulesEn } from './ui3.modules.en';
+// ── end ui3-modules ──
 
 /** English strings: the same keys as `ru.ts` (the compiler checks it). */
+// ── ui3-settings ──
+import { ui3SettingsEn } from './ui3.settings.en';
+// ── end ui3-settings ──
+
 export const en: Record<MessageKey, string> = {
   // ── st4a: net/http ──
   ...netEn,
@@ -298,7 +329,6 @@ export const en: Record<MessageKey, string> = {
   'git.stagedCount': 'Staged: {n}',
   'git.commit': 'Commit',
   'git.showStaged': 'Show the staged version',
-  'git.pickFile': 'Pick a file to see its changes',
   'git.col.status': 'Status',
   'git.col.path': 'File',
   'git.col.subject': 'Message',
@@ -312,7 +342,6 @@ export const en: Record<MessageKey, string> = {
   'git.commitsShown': 'Commits: {n}',
   'git.noCommits': 'No commits yet',
   'git.loadMore': 'Load more',
-  'git.pickCommit': 'Pick a commit to see its changes',
   'git.current': 'Current',
   'git.remote': 'remote',
   'git.gone': 'gone on the remote',
@@ -487,7 +516,6 @@ export const en: Record<MessageKey, string> = {
   'db.filterTables': 'Filter tables',
   'db.objectsTruncated': 'More than 5000 objects: the first are shown',
   'db.noObjects': 'No tables',
-  'db.pickTable': 'Pick a table',
   'db.data': 'Data',
   'db.columns': 'Columns',
   'db.indexes': 'Indexes',
@@ -549,13 +577,11 @@ export const en: Record<MessageKey, string> = {
   'db.moreKeys': 'first 1000 shown',
   'db.noKeys': 'No keys found',
   'db.key': 'Key',
-  'db.pickKey': 'Pick a key',
   'db.noExpiry': 'no expiry',
   'db.length': 'length {n}',
   'db.mongoFilter': 'Filter (JSON)',
   'db.mongoHint': 'A filter in Extended JSON, e.g. {"age": {"$gt": 30}}. Read-only.',
   'db.find': 'Find',
-  'db.pickCollection': 'Pick a collection',
   'db.err.noClient': 'The database client is not installed on the server.',
   'db.err.connectFailed': 'Could not connect to the database.',
   'db.err.authFailed': 'The database rejected the user name or password.',
@@ -586,4 +612,34 @@ export const en: Record<MessageKey, string> = {
   // ── s7a: links ──
   ...linksEn,
   // ── end s7a ──
+  // ── ui3-settings ──
+  ...ui3SettingsEn,
+  // ── end ui3-settings ──
+  // ── ui3-layout ──
+  ...ui3LayoutEn,
+  // ── end ui3-layout ──
+  // ── ui3-monitoring ──
+  ...ui3MonitoringEn,
+  // ── end ui3-monitoring ──
+  // ── ui3-terminal ──
+  ...ui3TerminalEn,
+  // ── end ui3-terminal ──
+  // ── ui3-docker ──
+  ...ui3DockerEn,
+  // ── end ui3-docker ──
+  // ── ui3-system ──
+  ...ui3SystemEn,
+  // ── end ui3-system ──
+  // ── ui3-net ──
+  ...ui3NetEn,
+  // ── end ui3-net ──
+  // ── ui3-security ──
+  ...ui3SecurityEn,
+  // ── end ui3-security ──
+  // ── ui3-modules ──
+  ...ui3ModulesEn,
+  // ── end ui3-modules ──
+  // ── ui3-ds ──
+  ...ui3DsEn,
+  // ── end ui3-ds ──
 };

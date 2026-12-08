@@ -21,6 +21,7 @@ pub mod ops;
 pub mod paths;
 pub mod queue;
 pub mod remote;
+pub mod same_side;
 
 pub use local::LocalFs;
 pub use queue::{ConflictPolicy, Direction, TransferInfo, TransferQueue, TransferState};
@@ -82,6 +83,9 @@ pub enum SftpError {
     NotText(String),
     #[error("the file changed since it was opened: {0}")]
     Changed(String),
+    /// A copy would be too big to do at once (files, folders or bytes).
+    #[error("too much to copy at once: {0}")]
+    Limit(String),
     #[error("{0}")]
     Other(String),
 }
@@ -99,6 +103,7 @@ impl SftpError {
             Self::TooLarge(_) => "sftp.too_large",
             Self::NotText(_) => "sftp.not_text",
             Self::Changed(_) => "sftp.changed",
+            Self::Limit(_) => "sftp.limit",
             Self::Other(_) => "sftp.failure",
         }
     }

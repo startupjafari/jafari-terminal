@@ -13,6 +13,7 @@
     "core:window:allow-set-title",
     "core:window:allow-destroy",
     "core:window:allow-close",
+    "core:webview:allow-set-webview-zoom",
     "core:window:allow-minimize",
     "core:window:allow-is-fullscreen",
     "core:window:allow-set-fullscreen",
@@ -94,6 +95,9 @@
     "allow-files-chmod-recursive",
     "allow-files-read-text",
     "allow-files-write-text",
+    "allow-files-create-file",
+    "allow-files-copy",
+    "allow-files-move",
     "allow-tunnels-list",
     "allow-tunnel-statuses",
     "allow-tunnel-create",
@@ -298,6 +302,9 @@
     "allow-automation-start",
     "allow-automation-cancel",
     "allow-automation-runs",
-    "allow-automation-runs-clear"
+    "allow-automation-runs-clear",
+    "allow-update-check",
+    "allow-update-install",
+    "allow-update-open-releases"
   ]
 }

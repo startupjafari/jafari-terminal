@@ -6,12 +6,14 @@ import { Button } from '../../components/Button';
 import { describeError } from '../../ipc/errors';
 import { t } from '../../shared/i18n';
 import { Badge } from '../../shared/ui/badge';
+import { StatusIndicator } from '../../shared/ui/status-indicator';
 import { toast } from '../../stores/toasts';
 import { EnvironmentBadge } from '../server/environment';
 import { automationApi } from './api';
 import { commandLabel, reasonLabel, runStatusLabel } from './labels';
 import { formatValue, runCounts, runDuration } from './model';
 import { FactChips, RunStatusBadge, StepStatusIcon, formatMs, formatTime } from './parts';
+import { RUN_STATUS } from './RunsList';
 import { useAutomation } from './store';
 
 /**
@@ -73,7 +75,7 @@ export function RunProgress({
             <Button
               variant="danger"
               size="sm"
-              icon={<Square size={16} />}
+              icon={<Square className="size-(--icon)" />}
               busy={cancelling}
               onClick={() => void cancel()}
             >
@@ -84,7 +86,7 @@ export function RunProgress({
             <Button
               variant="secondary"
               size="sm"
-              icon={<RotateCw size={16} />}
+              icon={<RotateCw className="size-(--icon)" />}
               onClick={() => onRerun(run)}
             >
               {t('auto.rerun')}
@@ -100,24 +102,28 @@ export function RunProgress({
       {targets.map((x) => (
         <div
           key={x.target.sessionId + x.target.profileId}
-          className="rounded-md border border-border"
+          className="rounded-lg border border-border bg-card"
         >
-          <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+          <div className="flex min-h-(--h-md) flex-wrap items-center gap-2 border-b border-border px-3 py-1">
             <span className="font-medium">{x.target.profileName}</span>
-            <span className="text-caption text-muted-foreground">{x.target.address}</span>
+            <span className="font-mono text-mono text-muted-foreground" data-selectable>
+              {x.target.address}
+            </span>
             <EnvironmentBadge env={x.target.environment} />
             {x.sudo !== 'none' && <Badge variant="secondary">sudo</Badge>}
-            <span className="ml-auto text-caption" aria-label={t('auto.serverStatus')}>
-              {runStatusLabel(x.status)}
+            <span className="ml-auto flex min-w-0" aria-label={t('auto.serverStatus')}>
+              <StatusIndicator status={RUN_STATUS[x.status]} label={runStatusLabel(x.status)} />
             </span>
           </div>
           <ol className="flex flex-col">
             {x.steps.map((s) => (
               <li
                 key={s.stepId}
-                className="grid grid-cols-[20px_16px_minmax(0,14rem)_minmax(0,1fr)_auto] items-start gap-2 px-3 py-1.5"
+                className="grid grid-cols-[var(--s-5)_var(--icon)_minmax(0,14rem)_minmax(0,1fr)_auto] items-start gap-2 px-3 py-1.5"
               >
-                <span className="text-caption text-muted-foreground">{s.index + 1}</span>
+                <span className="text-caption text-muted-foreground tabular-nums">
+                  {s.index + 1}
+                </span>
                 <StepStatusIcon status={s.status} />
                 <span className="truncate" title={s.resolved ?? s.command}>
                   {commandLabel(s.command, catalog)}
@@ -132,8 +138,8 @@ export function RunProgress({
                     <span
                       className={
                         s.status === 'failed'
-                          ? 'font-mono text-xs break-all whitespace-pre-wrap text-destructive'
-                          : 'font-mono text-xs break-all whitespace-pre-wrap text-muted-foreground'
+                          ? 'font-mono text-mono break-all whitespace-pre-wrap text-destructive'
+                          : 'font-mono text-mono break-all whitespace-pre-wrap text-muted-foreground'
                       }
                     >
                       {s.message}
@@ -146,7 +152,7 @@ export function RunProgress({
                   )}
                   <FactChips facts={s.facts} />
                 </span>
-                <span className="text-caption text-muted-foreground">
+                <span className="text-caption text-muted-foreground tabular-nums">
                   {s.durationMs > 0 ? formatMs(s.durationMs) : ''}
                 </span>
               </li>

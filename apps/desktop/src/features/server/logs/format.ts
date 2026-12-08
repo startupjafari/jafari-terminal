@@ -2,18 +2,23 @@ import type { LogLevel } from '@jafari-terminal/shared-types';
 
 import type { UiLine } from './buffer';
 
-/** ТЗ §12 colours: TRACE muted, DEBUG grey, INFO blue, WARN yellow, ERROR red, FATAL marked red. */
+/**
+ * Level colours, restrained (UI v3 §21): TRACE/DEBUG muted, INFO in the normal text
+ * colour (most lines are INFO: they stay plain); only WARN, ERROR and FATAL are tinted,
+ * and the word is always there, so colour is never the only signal.
+ */
 export const LEVEL_CLASS: Record<LogLevel, string> = {
-  trace: 'text-muted-foreground/60',
+  trace: 'text-subtle-foreground',
   debug: 'text-muted-foreground',
-  info: 'text-info dark:text-chart-1',
-  warn: 'text-warning-foreground dark:text-warning',
+  info: 'text-foreground',
+  warn: 'text-warning',
   error: 'text-destructive',
-  fatal: 'rounded-sm bg-destructive px-1 font-semibold text-white',
+  fatal: 'font-semibold text-destructive',
 };
 
-/** The row tint for the worst levels (the text keeps its colour). */
+/** The row tint of the levels that need attention (the text keeps its colour). */
 export const LEVEL_ROW: Partial<Record<LogLevel, string>> = {
+  warn: 'bg-warning/5',
   error: 'bg-destructive/5',
   fatal: 'bg-destructive/10',
 };

@@ -1,25 +1,43 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import type { ServerCapabilities } from '@jafari-terminal/shared-types';
+import type { ProcessInfo, ServerCapabilities } from '@jafari-terminal/shared-types';
 
-import { t, type MessageKey } from '../../shared/i18n';
+import { DataTable, type DataTableColumn } from '../../components/DataTable';
+import { getLocale, t, type MessageKey } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
+import { ChartCard } from '../../shared/ui/chart-card';
+import { EmptyState } from '../../shared/ui/empty-state';
+import { LoadingState } from '../../shared/ui/loading-state';
+import { MetricCard, type MetricTone } from '../../shared/ui/metric-card';
 import { SegmentedTabs } from '../../shared/ui/segmented-tabs';
-import { TONE_CLASS, TONE_BG, type ChartSpec } from '../metrics/chips';
+import { StatusIndicator } from '../../shared/ui/status-indicator';
+import { UsageBar } from '../../shared/ui/usage-bar';
+import type { AxisScale } from '../metrics/chart';
+import type { ChartSpec } from '../metrics/chips';
 import {
   bytes,
   CRIT_PCT,
   DASH,
   duration,
+  freshness,
   level,
   load,
   loadPct,
   pct,
   rate,
   WARN_PCT,
+  type Level,
 } from '../metrics/format';
-import { readout, TimeChart } from '../metrics/TimeChart';
-import { HISTORY_MS, monitorOf, startPolling, useMonitor, type Point } from './monitor';
+import { useNow } from '../metrics/summary';
+import { TimeChart } from '../metrics/TimeChart';
+import {
+  HISTORY_MS,
+  monitorOf,
+  startPolling,
+  useMonitor,
+  type Point,
+  type ServerMonitor,
+} from './monitor';
 // ── s7d ──
 import { monitorDef, setMonitorInterval, useMonitorInterval } from './perf/intervals';
 // ── end s7d ──
@@ -35,20 +53,30 @@ const finite = (xs: (number | null)[]) =>
   xs.filter((x): x is number => x !== null && Number.isFinite(x));
 
 /** The shortest span a chart shows: a fresh connection is not a dot at the edge. */
-export const MIN_WINDOW_MS = 5 * 60 * 1000;
+export const MIN_WINDOW_MS = 2 * 60 * 1000;
 
-/** How far back the charts reach: the history there is, 5 min to an hour. */
+/** How far back the charts reach: the history there is, 2 min to an hour. */
 export function chartWindow(times: readonly number[]): number {
   const span = (times[times.length - 1] ?? 0) - (times[0] ?? 0);
   return Math.min(HISTORY_MS, Math.max(MIN_WINDOW_MS, Math.ceil(span / 60_000) * 60_000));
 }
 
-/** The Overview's charts: one measure per chart, one axis each. */
-function specOf(id: ChartId, points: Point[], cpus: number | null): ChartSpec {
+/**
+ * The Overview's charts: one measure per chart, one axis each. Series
+ * colours come from TimeChart (`--chart-1…`, in order), labels and units
+ * from the catalog.
+ */
+export function specOf(id: ChartId, points: Point[], cpus: number | null): ChartSpec {
+  const series = (label: string, values: (number | null)[]) => ({ label, values, cls: '' });
   switch (id) {
     case 'cpu':
       return {
-        series: [{ label: t('live.cpu'), values: points.map((p) => p.cpu), cls: 'text-chart-1' }],
+        series: [
+          series(
+            t('ui3.monitoring.s.cpu'),
+            points.map((p) => p.cpu),
+          ),
+        ],
         max: 100,
         thresholds: PCT_LINES,
         fmt: pct,
@@ -56,23 +84,31 @@ function specOf(id: ChartId, points: Point[], cpus: number | null): ChartSpec {
     case 'mem':
       return {
         series: [
-          { label: t('live.ram'), values: points.map((p) => p.mem), cls: 'text-chart-1' },
-          {
-            label: t('live.swap'),
-            values: points.map((p) => p.swap),
-            cls: 'text-muted-foreground',
-            dashed: true,
-          },
+          series(
+            t('ui3.monitoring.s.ram'),
+            points.map((p) => p.mem),
+          ),
+          series(
+            t('ui3.monitoring.s.swap'),
+            points.map((p) => p.swap),
+          ),
         ],
         max: 100,
         thresholds: PCT_LINES,
         fmt: pct,
       };
     case 'load': {
-      const values = points.map((p) => p.load1);
+      const l1 = points.map((p) => p.load1);
+      const l5 = points.map((p) => p.load5 ?? null);
+      const l15 = points.map((p) => p.load15 ?? null);
       return {
-        series: [{ label: t('live.load'), values, cls: 'text-chart-1' }],
-        max: Math.max(cpus ?? 1, ...finite(values)),
+        series: [
+          series(t('ui3.monitoring.s.load1'), l1),
+          series(t('ui3.monitoring.s.load5'), l5),
+          series(t('ui3.monitoring.s.load15'), l15),
+        ],
+        // The CPU count is the «full» line: 1.0 per CPU is 100 %.
+        max: Math.max(cpus ?? 1, ...finite(l1), ...finite(l5), ...finite(l15)),
         thresholds: cpus ? PCT_LINES.map((x) => (x / 100) * cpus) : [],
         fmt: load,
       };
@@ -82,8 +118,8 @@ function specOf(id: ChartId, points: Point[], cpus: number | null): ChartSpec {
       const write = points.map((p) => p.write);
       return {
         series: [
-          { label: t('live.read'), values: read, cls: 'text-chart-1' },
-          { label: t('live.write'), values: write, cls: 'text-muted-foreground', dashed: true },
+          series(t('ui3.monitoring.s.read'), read),
+          series(t('ui3.monitoring.s.write'), write),
         ],
         // A floor keeps an idle disk from drawing noise across the height.
         max: Math.max(64 * 1024, ...finite(read), ...finite(write)),
@@ -95,10 +131,7 @@ function specOf(id: ChartId, points: Point[], cpus: number | null): ChartSpec {
       const rx = points.map((p) => p.rx);
       const tx = points.map((p) => p.tx);
       return {
-        series: [
-          { label: t('live.rx'), values: rx, cls: 'text-chart-1' },
-          { label: t('live.tx'), values: tx, cls: 'text-muted-foreground', dashed: true },
-        ],
+        series: [series(t('ui3.monitoring.s.rx'), rx), series(t('ui3.monitoring.s.tx'), tx)],
         max: Math.max(1024, ...finite(rx), ...finite(tx)),
         thresholds: [],
         fmt: rate,
@@ -107,13 +140,32 @@ function specOf(id: ChartId, points: Point[], cpus: number | null): ChartSpec {
   }
 }
 
-const CHARTS: { id: ChartId; title: MessageKey }[] = [
-  { id: 'cpu', title: 'live.cpu' },
-  { id: 'mem', title: 'live.memory' },
-  { id: 'load', title: 'live.load' },
-  { id: 'disk', title: 'live.diskIo' },
-  { id: 'net', title: 'live.network' },
+const CHARTS: { id: ChartId; title: MessageKey; unit: MessageKey; scale: AxisScale }[] = [
+  { id: 'cpu', title: 'ui3.monitoring.ch.cpu', unit: 'ui3.monitoring.unit.pct', scale: 'fixed' },
+  { id: 'mem', title: 'ui3.monitoring.ch.mem', unit: 'ui3.monitoring.unit.pct', scale: 'fixed' },
+  {
+    id: 'load',
+    title: 'ui3.monitoring.ch.load',
+    unit: 'ui3.monitoring.unit.load',
+    scale: 'number',
+  },
+  { id: 'disk', title: 'ui3.monitoring.ch.disk', unit: 'ui3.monitoring.unit.rate', scale: 'bytes' },
+  { id: 'net', title: 'ui3.monitoring.ch.net', unit: 'ui3.monitoring.unit.rate', scale: 'bytes' },
 ];
+
+const TONE: Record<Level, MetricTone> = {
+  ok: 'default',
+  none: 'default',
+  warn: 'warning',
+  crit: 'danger',
+};
+
+/** Grid of equal cards that reflows with the width (ТЗ §11, §36). */
+/** Every gap on the page is the panel gap (ADR-0035 §8). */
+const CARD_GRID =
+  'grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-(--panel-gap)';
+const CHART_GRID =
+  'grid grid-cols-[repeat(auto-fill,minmax(min(100%,24rem),1fr))] gap-(--panel-gap)';
 
 // ── s7d ──
 /** The Overview's interval choices, ms: the configured one among them. */
@@ -124,10 +176,21 @@ function overviewChoices(currentMs: number): number[] {
 // ── end s7d ──
 
 /**
- * Live load of the server (ТЗ §4): tiles with the current values (a click
- * shows the chart behind it), an hour of history, per-core load, disks,
- * the busiest processes, logged-in users, services and containers. Polled
- * over the remote engine while this view is shown.
+ * Why a value is «—» (never 0): nothing measured yet, the server did not
+ * answer, a rate that needs a second sample, or the host does not report it.
+ */
+export function whyMissing(m: ServerMonitor, kind: 'level' | 'rate', reported = true): string {
+  if (!m.last) return m.error ? t('ui3.monitoring.why.failed') : t('ui3.monitoring.why.waiting');
+  if (!reported) return t('ui3.monitoring.why.absent');
+  return kind === 'rate' ? t('ui3.monitoring.why.rate') : t('ui3.monitoring.why.absent');
+}
+
+/**
+ * Live load of the server (ТЗ §11): compact cards with the current values (a
+ * click shows the chart behind it), an hour of history in charts with axes,
+ * legends and tooltips, file systems, the busiest processes, logged-in
+ * users, services and containers. Polled over the remote engine while this
+ * view is shown; the status bar reads the same polls (one collection).
  */
 export function OverviewLive({
   sessionId,
@@ -149,8 +212,30 @@ export function OverviewLive({
   useEffect(() => startPolling(sessionId, interval), [sessionId, interval]);
 
   const now = m.points[m.points.length - 1] ?? null;
-  const last = m.last;
-  const cpus = caps.cpus ?? last?.cores.length ?? null;
+  const cpus = caps.cpus ?? m.last?.cores.length ?? null;
+  const times = useMemo(() => m.points.map((p) => p.at), [m.points]);
+  const windowMs = chartWindow(times);
+  // Stable per poll: a chart re-renders when its data changed, not on every page render.
+  const specs = useMemo(
+    () =>
+      Object.fromEntries(CHARTS.map((c) => [c.id, specOf(c.id, m.points, cpus)])) as Record<
+        ChartId,
+        ChartSpec
+      >,
+    [m.points, cpus],
+  );
+  const anchors = useMemo(
+    () =>
+      Object.fromEntries(
+        CHARTS.map((c) => [
+          c.id,
+          (el: HTMLElement | null) => {
+            chartRefs.current[c.id] = el;
+          },
+        ]),
+      ) as Record<ChartId, (el: HTMLElement | null) => void>,
+    [],
+  );
 
   const show = (id: ChartId) => {
     setFocus(id);
@@ -158,438 +243,552 @@ export function OverviewLive({
   };
 
   return (
-    <section aria-label={t('live.title')} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-          {t('live.title')}
-        </h3>
+    <section aria-label={t('ui3.monitoring.title')} className="flex flex-col gap-(--panel-gap)">
+      <div className="flex min-h-(--h-md) flex-wrap items-center gap-x-3 gap-y-1">
+        <h3 className="text-heading">{t('ui3.monitoring.title')}</h3>
+        <Updated at={m.last?.at ?? null} />
         {m.error && (
-          <span role="status" className="flex items-center gap-1 text-xs text-warning">
-            <AlertTriangle size={16} aria-hidden />
-            {t('live.failed')}: {m.error}
+          <span role="status" className="flex min-w-0 items-center gap-1 text-caption text-warning">
+            <AlertTriangle className="size-(--icon) shrink-0" aria-hidden />
+            <span className="truncate" title={m.error}>
+              {t('ui3.monitoring.failed', { error: m.error })}
+            </span>
           </span>
         )}
-        <span className="text-xs text-muted-foreground">{t('live.interval')}</span>
-        <SegmentedTabs
-          compact
-          aria-label={t('live.interval')}
-          items={overviewChoices(interval).map((ms) => ({
-            value: String(ms),
-            label: `${ms / 1000} с`,
-          }))}
-          value={String(interval)}
-          onChange={(v) => void setMonitorInterval('overview', Number(v) / 1000)}
-        />
+        <span className="ml-auto flex items-center gap-2">
+          <span className="text-caption text-muted-foreground">{t('live.interval')}</span>
+          <SegmentedTabs
+            compact
+            aria-label={t('live.interval')}
+            items={overviewChoices(interval).map((ms) => ({
+              value: String(ms),
+              label: t('ui3.monitoring.secs', { n: ms / 1000 }),
+            }))}
+            value={String(interval)}
+            onChange={(v) => void setMonitorInterval('overview', Number(v) / 1000)}
+          />
+        </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-8">
-        <Tile
-          label={t('live.cpu')}
-          value={pct(now?.cpu)}
-          tone={level(now?.cpu)}
-          onClick={() => show('cpu')}
-        />
-        <Tile
-          label={t('live.ram')}
-          value={pct(now?.mem)}
-          hint={
-            last?.mem
-              ? `${bytes(last.mem.total - last.mem.available)} / ${bytes(last.mem.total)}`
-              : undefined
-          }
-          tone={level(now?.mem)}
-          onClick={() => show('mem')}
-        />
-        <Tile
-          label={t('live.swap')}
-          value={last?.mem && last.mem.swapTotal === 0 ? t('live.noSwap') : pct(now?.swap)}
-          tone={level(now?.swap)}
-          onClick={() => show('mem')}
-        />
-        <Tile
-          label={t('live.load')}
-          value={load(now?.load1)}
-          hint={cpus ? t('live.ofCpus', { n: cpus }) : undefined}
-          tone={level(loadPct(now?.load1 ?? null, cpus))}
-          onClick={() => show('load')}
-        />
-        <Tile
-          label={t('live.diskTile')}
-          value={now?.read == null ? DASH : `↓${rate(now.read)}`}
-          hint={now?.write == null ? undefined : `↑${rate(now.write)}`}
-          onClick={() => show('disk')}
-        />
-        <Tile
-          label={t('live.network')}
-          value={now?.rx == null ? DASH : `↓${rate(now.rx)}`}
-          hint={now?.tx == null ? undefined : `↑${rate(now.tx)}`}
-          onClick={() => show('net')}
-        />
-        <Tile
-          label={t('live.processes')}
-          value={last?.procsTotal?.toString() ?? DASH}
-          hint={
-            last?.procsRunning != null ? t('live.running', { n: last.procsRunning }) : undefined
-          }
-        />
-        <Tile label={t('live.uptime')} value={duration(last?.uptimeSecs)} />
-      </div>
+      <Kpis m={m} now={now} cpus={cpus} onShow={show} />
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      <div role="group" aria-label={t('ui3.monitoring.charts')} className={CHART_GRID}>
         {CHARTS.map((c) => (
-          <ChartPanel
+          <LiveChart
             key={c.id}
-            ref={(el) => {
-              chartRefs.current[c.id] = el;
-            }}
+            anchor={anchors[c.id]}
             title={t(c.title)}
-            spec={specOf(c.id, m.points, cpus)}
-            points={m.points}
+            unit={t(c.unit)}
+            spec={specs[c.id]}
+            scale={c.scale}
+            times={times}
+            windowMs={windowMs}
             focused={focus === c.id}
           >
             {c.id === 'cpu' && now && now.cores.length > 0 && <Cores cores={now.cores} />}
-          </ChartPanel>
+          </LiveChart>
         ))}
-        <MountsPanel sessionId={sessionId} tabId={tabId} />
+        <MountsCard sessionId={sessionId} tabId={tabId} />
       </div>
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-        <ProcessesPanel sessionId={sessionId} tabId={tabId} />
-        <InventoryPanel sessionId={sessionId} tabId={tabId} />
+      <div className="grid grid-cols-1 gap-(--panel-gap) xl:grid-cols-3">
+        <ProcessesCard sessionId={sessionId} tabId={tabId} />
+        <InventoryCard sessionId={sessionId} tabId={tabId} />
       </div>
     </section>
   );
 }
 
-function Tile({
-  label,
-  value,
-  hint,
-  tone = 'none',
-  onClick,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-  tone?: 'ok' | 'warn' | 'crit' | 'none';
-  onClick?: () => void;
-}) {
-  const body = (
-    <>
-      <span className="truncate text-xs text-muted-foreground">{label}</span>
-      <span className="flex items-center gap-2 text-lg font-semibold tabular-nums">
-        {tone !== 'none' && tone !== 'ok' && (
-          <span aria-hidden className={cn('size-2 shrink-0 rounded-full', TONE_BG[tone])} />
-        )}
-        <span className="truncate">{value}</span>
-      </span>
-      <span className="truncate text-xs text-muted-foreground tabular-nums">{hint ?? ' '}</span>
-    </>
-  );
-  const cls =
-    'flex min-w-0 flex-col items-start gap-0.5 rounded-lg border border-border bg-card p-3 text-left';
-  if (!onClick) return <div className={cls}>{body}</div>;
+/** «Обновлено 3 с назад» / «Данные 2 мин назад» — ticks on its own, not the whole page. */
+function Updated({ at }: { at: number | null }) {
+  const clock = useNow(1000);
+  const f = freshness(at, clock);
+  if (!f) return null;
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={t('live.showChart')}
+    <span
       className={cn(
-        cls,
-        'transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring',
+        'text-caption tabular-nums',
+        f.stale ? 'text-warning' : 'text-muted-foreground',
       )}
     >
-      {body}
-    </button>
+      {f.text}
+    </span>
   );
 }
 
-function ChartPanel({
-  ref,
-  title,
-  spec,
-  points,
-  focused,
-  children,
+/** The top row: one compact MetricCard per metric the engine collects. */
+function Kpis({
+  m,
+  now,
+  cpus,
+  onShow,
 }: {
-  ref: (el: HTMLElement | null) => void;
-  title: string;
-  spec: ChartSpec;
-  points: Point[];
-  focused: boolean;
-  children?: ReactNode;
+  m: ServerMonitor;
+  now: Point | null;
+  cpus: number | null;
+  onShow: (id: ChartId) => void;
 }) {
-  const times = useMemo(() => points.map((p) => p.at), [points]);
-  const [hoverAt, setHoverAt] = useState<number | null>(null);
-  const hover = hoverAt === null ? -1 : times.indexOf(hoverAt);
+  const last = m.last;
+  const mem = last?.mem ?? null;
+  const noSwap = mem !== null && mem.swapTotal === 0;
+  const realNets = last ? last.net.filter((n) => !n.virtual).length > 0 : true;
+  const round = (v: number | null | undefined) => (v == null ? null : Math.round(v));
+  const booted =
+    last && last.uptimeSecs !== null
+      ? new Date(last.at - last.uptimeSecs * 1000).toLocaleString(
+          getLocale() === 'en' ? 'en-GB' : 'ru-RU',
+          { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' },
+        )
+      : null;
   return (
-    <section
-      ref={ref}
-      aria-label={title}
-      className={cn(
-        'flex flex-col gap-2 rounded-lg border bg-card p-3 text-xs',
-        focused ? 'border-primary' : 'border-border',
-      )}
-    >
-      <div className="flex h-(--h-xs) items-center justify-between gap-2">
-        <h4 className="text-sm font-medium">{title}</h4>
-        <span className="truncate text-right text-muted-foreground tabular-nums">
-          {hover >= 0 ? readout(spec, hover, times[hover]!) : ''}
-        </span>
-      </div>
-      <TimeChart
-        spec={spec}
-        times={times}
-        windowMs={chartWindow(times)}
-        fresh={null}
-        hover={hover >= 0 ? hover : null}
-        onHover={(i) => setHoverAt(i === null ? null : (times[i] ?? null))}
+    <div role="group" aria-label={t('ui3.monitoring.kpis')} className={CARD_GRID}>
+      <MetricCard
+        label={t('ui3.monitoring.card.cpu')}
+        value={round(now?.cpu)}
+        unit="%"
+        tone={TONE[level(now?.cpu)]}
+        secondary={
+          now?.cpu == null
+            ? whyMissing(m, 'rate', !!last?.cpu)
+            : cpus
+              ? t('ui3.monitoring.sec.cores', { n: cpus })
+              : undefined
+        }
+        onClick={() => onShow('cpu')}
       />
-      {children}
-    </section>
-  );
-}
-
-/** Each core's load now: one thin bar per core, the value on hover. */
-function Cores({ cores }: { cores: (number | null)[] }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-muted-foreground">{t('live.cores', { n: cores.length })}</span>
-      <div
-        className="flex h-10 items-end gap-0.5"
-        role="list"
-        aria-label={t('live.cores', { n: cores.length })}
-      >
-        {cores.map((c, i) => (
-          <div
-            key={i}
-            role="listitem"
-            title={`${t('live.core')} ${i}: ${pct(c)}`}
-            aria-label={`${t('live.core')} ${i}: ${pct(c)}`}
-            className="flex h-full min-w-0 flex-1 items-end rounded-sm bg-muted"
-          >
-            <div
-              className={cn(
-                'w-full rounded-t-sm',
-                c !== null && c >= WARN_PCT ? TONE_BG[level(c)] : 'bg-chart-1',
-              )}
-              style={{ height: `${Math.max(2, c ?? 0)}%` }}
-            />
-          </div>
-        ))}
-      </div>
+      <MetricCard
+        label={t('ui3.monitoring.card.ram')}
+        value={round(now?.mem)}
+        unit="%"
+        tone={TONE[level(now?.mem)]}
+        secondary={
+          mem
+            ? t('ui3.monitoring.sec.memOf', {
+                used: bytes(mem.total - mem.available),
+                total: bytes(mem.total),
+              })
+            : whyMissing(m, 'level')
+        }
+        onClick={() => onShow('mem')}
+      />
+      <MetricCard
+        label={t('ui3.monitoring.card.swap')}
+        value={noSwap ? null : round(now?.swap)}
+        unit="%"
+        tone={TONE[level(now?.swap)]}
+        secondary={
+          noSwap
+            ? t('ui3.monitoring.why.noSwap')
+            : mem
+              ? t('ui3.monitoring.sec.memOf', {
+                  used: bytes(mem.swapTotal - mem.swapFree),
+                  total: bytes(mem.swapTotal),
+                })
+              : whyMissing(m, 'level')
+        }
+        onClick={() => onShow('mem')}
+      />
+      <MetricCard
+        label={t('ui3.monitoring.card.load')}
+        value={now?.load1 == null ? null : load(now.load1)}
+        tone={TONE[level(loadPct(now?.load1 ?? null, cpus))]}
+        secondary={
+          now?.load1 == null
+            ? whyMissing(m, 'level')
+            : cpus
+              ? t('ui3.monitoring.sec.loadOf', {
+                  a: load(now.load5),
+                  b: load(now.load15),
+                  n: cpus,
+                })
+              : t('ui3.monitoring.sec.load', { a: load(now.load5), b: load(now.load15) })
+        }
+        onClick={() => onShow('load')}
+      />
+      <MetricCard
+        label={t('ui3.monitoring.card.disk')}
+        value={now?.read == null ? null : bytes(now.read)}
+        unit={t('ui3.monitoring.unit.perSec')}
+        secondary={
+          now?.read == null
+            ? whyMissing(m, 'rate', !!last?.disks.length)
+            : t('ui3.monitoring.sec.write', { v: rate(now.write) })
+        }
+        onClick={() => onShow('disk')}
+      />
+      <MetricCard
+        label={t('ui3.monitoring.card.net')}
+        value={now?.rx == null ? null : bytes(now.rx)}
+        unit={t('ui3.monitoring.unit.perSec')}
+        secondary={
+          now?.rx == null
+            ? whyMissing(m, 'rate', realNets)
+            : t('ui3.monitoring.sec.tx', { v: rate(now.tx) })
+        }
+        onClick={() => onShow('net')}
+      />
+      <MetricCard
+        label={t('ui3.monitoring.card.procs')}
+        value={last?.procsTotal ?? null}
+        secondary={
+          last?.procsRunning != null
+            ? t('ui3.monitoring.sec.running', { n: last.procsRunning })
+            : whyMissing(m, 'level')
+        }
+      />
+      <MetricCard
+        label={t('ui3.monitoring.card.uptime')}
+        value={last?.uptimeSecs == null ? null : duration(last.uptimeSecs)}
+        valueChars={8}
+        secondary={
+          booted ? t('ui3.monitoring.sec.booted', { date: booted }) : whyMissing(m, 'level')
+        }
+      />
     </div>
   );
 }
 
-function PanelBox({
+/**
+ * One chart card. Memoised: a hover in one chart, or a re-render of the
+ * page for another reason, does not redraw the others; a new poll updates
+ * every chart in place (same elements, new path data).
+ */
+const LiveChart = memo(function LiveChart({
+  anchor,
   title,
+  unit,
+  spec,
+  scale,
+  times,
+  windowMs,
+  focused,
   children,
-  className,
 }: {
+  /** The card's element (a metric card scrolls it into view). */
+  anchor: (el: HTMLElement | null) => void;
   title: string;
-  children: ReactNode;
-  className?: string;
+  unit: string;
+  spec: ChartSpec;
+  scale: AxisScale;
+  times: readonly number[];
+  windowMs: number;
+  focused: boolean;
+  children?: ReactNode;
 }) {
+  // The sample under the pointer, by time: indices shift as old samples drop off.
+  const [hoverAt, setHoverAt] = useState<number | null>(null);
+  const hover = hoverAt === null ? -1 : times.indexOf(hoverAt);
   return (
-    <section
-      aria-label={title}
-      className={cn(
-        'flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3 text-sm',
-        className,
-      )}
-    >
-      <h4 className="text-sm font-medium">{title}</h4>
-      {children}
-    </section>
+    <div ref={anchor} className="flex min-w-0">
+      <ChartCard
+        title={title}
+        unit={unit}
+        className={cn('flex-1', focused && 'border-primary')}
+        bodyClassName="flex min-h-0 flex-col gap-2"
+      >
+        <div className="relative min-h-48 flex-1">
+          <TimeChart
+            fill
+            spec={spec}
+            scale={scale}
+            times={times}
+            windowMs={windowMs}
+            fresh={null}
+            hover={hover >= 0 ? hover : null}
+            onHover={(i) => setHoverAt(i === null ? null : (times[i] ?? null))}
+          />
+        </div>
+        {children}
+      </ChartCard>
+    </div>
+  );
+});
+
+/** Each core's load now: a compact grid of meters (the value next to each). */
+function Cores({ cores }: { cores: (number | null)[] }) {
+  return (
+    <div className="flex flex-col gap-1 border-t border-border pt-2">
+      <span className="text-caption text-muted-foreground">
+        {t('ui3.monitoring.cores', { n: cores.length })}
+      </span>
+      <ul
+        aria-label={t('ui3.monitoring.cores', { n: cores.length })}
+        className="grid max-h-24 grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-x-3 gap-y-1 overflow-auto"
+      >
+        {cores.map((c, i) => (
+          <li key={i} className="flex min-w-0 items-center gap-2">
+            <span className="w-[3ch] shrink-0 text-right text-caption text-muted-foreground tabular-nums">
+              {i}
+            </span>
+            <UsageBar
+              variant="inline"
+              className="flex-1"
+              label={t('ui3.monitoring.core', { i })}
+              value={c === null ? null : c / 100}
+              showValue
+            />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
-function MountsPanel({ sessionId, tabId }: { sessionId: string; tabId?: string }) {
+function MountsCard({ sessionId, tabId }: { sessionId: string; tabId?: string }) {
   const inv = useMonitor((s) => monitorOf(s, sessionId).inventory);
   const err = useMonitor((s) => monitorOf(s, sessionId).inventoryError);
   return (
-    <PanelBox title={t('live.disks')}>
+    <ChartCard
+      title={t('ui3.monitoring.ch.fs')}
+      unit={t('ui3.monitoring.unit.pct')}
+      bodyClassName="min-h-0 max-h-72 overflow-auto"
+    >
       {!inv ? (
-        <p className="text-muted-foreground">{err ?? t('live.loading')}</p>
+        err ? (
+          <p role="status" className="text-body text-warning">
+            {t('ui3.monitoring.fs.failed', { error: err })}
+          </p>
+        ) : (
+          <LoadingState />
+        )
       ) : inv.mounts.length === 0 ? (
-        <p className="text-muted-foreground">{t('live.noMounts')}</p>
+        <p className="text-body text-muted-foreground">{t('live.noMounts')}</p>
       ) : (
         <ul className="flex flex-col gap-2">
-          {inv.mounts.map((mnt) => {
-            const tone = level(mnt.pct);
-            return (
-              <li key={`${mnt.source}:${mnt.mount}`} className="flex flex-col gap-1">
-                <div className="flex items-baseline justify-between gap-2 text-xs">
-                  <span
-                    className="min-w-0 truncate font-mono"
-                    title={`${mnt.source} → ${mnt.mount}`}
+          {inv.mounts.map((mnt) => (
+            <li
+              key={`${mnt.source}:${mnt.mount}`}
+              className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-3"
+            >
+              <span
+                className="min-w-0 truncate font-mono text-mono"
+                title={`${mnt.source} → ${mnt.mount}`}
+              >
+                {/* ── s7a: links ── a mount → the disk analyzer on it */}
+                {tabId ? (
+                  <LinkButton
+                    look="text"
+                    tabId={tabId}
+                    sessionId={sessionId}
+                    label={t('links.analyze', { path: mnt.mount })}
+                    intent={{ section: 'storage', tab: 'analyze', path: mnt.mount }}
                   >
-                    {/* ── s7a: links ── a mount → the disk analyzer on it */}
-                    {tabId ? (
-                      <LinkButton
-                        look="text"
-                        tabId={tabId}
-                        sessionId={sessionId}
-                        label={t('links.analyze', { path: mnt.mount })}
-                        intent={{ section: 'storage', tab: 'analyze', path: mnt.mount }}
-                      >
-                        {mnt.mount}
-                      </LinkButton>
-                    ) : (
-                      mnt.mount
-                    )}
-                    {/* ── end s7a ── */}
-                  </span>
-                  <span className="shrink-0 text-muted-foreground tabular-nums">
-                    {bytes(mnt.used)} / {bytes(mnt.size)} ·{' '}
-                    <span className={cn(tone !== 'ok' && TONE_CLASS[tone])}>{mnt.pct}%</span>
-                  </span>
-                </div>
-                <div
-                  className="h-2 overflow-hidden rounded-full bg-muted"
-                  role="meter"
-                  aria-label={mnt.mount}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={mnt.pct}
-                >
-                  <div
-                    className={cn(
-                      'h-full rounded-full',
-                      tone === 'ok' || tone === 'none' ? 'bg-chart-1' : TONE_BG[tone],
-                    )}
-                    style={{ width: `${Math.min(100, mnt.pct)}%` }}
-                  />
-                </div>
-              </li>
-            );
-          })}
+                    {mnt.mount}
+                  </LinkButton>
+                ) : (
+                  mnt.mount
+                )}
+                {/* ── end s7a ── */}
+              </span>
+              <UsageBar
+                label={mnt.mount}
+                value={Number.isFinite(mnt.pct) ? mnt.pct / 100 : null}
+                valueText={`${pct(mnt.pct)} · ${t('ui3.monitoring.fs.used', {
+                  used: bytes(mnt.used),
+                  size: bytes(mnt.size),
+                })}`}
+              />
+            </li>
+          ))}
         </ul>
       )}
-    </PanelBox>
+    </ChartCard>
   );
 }
 
-function ProcessesPanel({ sessionId, tabId }: { sessionId: string; tabId?: string }) {
+const procColumns = (
+  sessionId: string,
+  tabId: string | undefined,
+  withCpu: boolean,
+): DataTableColumn<ProcessInfo>[] => [
+  {
+    id: 'pid',
+    header: t('ui3.monitoring.procs.pid'),
+    width: 72,
+    align: 'end',
+    cell: (p) =>
+      // ── s7a: links ──
+      tabId ? (
+        <LinkButton
+          look="text"
+          tabId={tabId}
+          sessionId={sessionId}
+          label={t('links.openProcess', { pid: p.pid })}
+          intent={{ section: 'processes', pid: p.pid }}
+        >
+          {p.pid}
+        </LinkButton>
+      ) : (
+        p.pid
+      ),
+    // ── end s7a ──
+    sortValue: (p) => p.pid,
+  },
+  {
+    id: 'user',
+    header: t('live.user'),
+    width: 96,
+    grow: 0.3,
+    maxWidth: 180,
+    cell: (p) => p.user,
+    sortValue: (p) => p.user,
+  },
+  ...(withCpu
+    ? [
+        {
+          id: 'cpu',
+          header: t('ui3.monitoring.procs.cpu'),
+          width: 64,
+          align: 'end' as const,
+          descFirst: true,
+          cell: (p: ProcessInfo) => p.cpu?.toFixed(1) ?? DASH,
+          sortValue: (p: ProcessInfo) => p.cpu ?? -1,
+        },
+        {
+          id: 'mem',
+          header: t('ui3.monitoring.procs.mem'),
+          width: 64,
+          align: 'end' as const,
+          descFirst: true,
+          cell: (p: ProcessInfo) => p.mem?.toFixed(1) ?? DASH,
+          sortValue: (p: ProcessInfo) => p.mem ?? -1,
+        },
+      ]
+    : []),
+  {
+    id: 'rss',
+    header: t('ui3.monitoring.procs.rss'),
+    width: 80,
+    align: 'end',
+    descFirst: true,
+    cell: (p) => (p.rssKb == null ? DASH : bytes(p.rssKb * 1024)),
+    sortValue: (p) => p.rssKb ?? -1,
+  },
+  {
+    id: 'elapsed',
+    header: t('live.elapsed'),
+    width: 96,
+    cell: (p) => p.elapsed ?? DASH,
+    sortValue: (p) => p.elapsed ?? '',
+  },
+  {
+    id: 'command',
+    header: t('live.command'),
+    width: 240,
+    grow: true,
+    maxWidth: 1200,
+    className: 'font-mono',
+    cell: (p) => p.command,
+    sortValue: (p) => p.command,
+  },
+];
+
+/** Rows the process table shows without scrolling (the engine sends up to 15). */
+const PROC_ROWS = 8;
+
+function ProcessesCard({ sessionId, tabId }: { sessionId: string; tabId?: string }) {
   const top = useMonitor((s) => monitorOf(s, sessionId).last?.top);
   const withCpu = !!top?.some((p) => p.cpu !== null);
+  const columns = useMemo(
+    () => procColumns(sessionId, tabId, withCpu),
+    [sessionId, tabId, withCpu],
+  );
   return (
-    <PanelBox title={t('live.topProcesses')} className="lg:col-span-2">
-      {/* ── s7a: links ── the process causing the load (ТЗ §32) */}
-      {tabId && (
-        <div className="flex flex-wrap gap-1.5">
-          <LinkButton
-            tabId={tabId}
-            sessionId={sessionId}
-            label={t('links.busiestCpu')}
-            intent={{ section: 'processes', sort: 'cpu' }}
-          />
-          <LinkButton
-            tabId={tabId}
-            sessionId={sessionId}
-            label={t('links.busiestMem')}
-            intent={{ section: 'processes', sort: 'memory' }}
-          />
-        </div>
-      )}
-      {/* ── end s7a ── */}
-      {!top ? (
-        <p className="text-muted-foreground">{t('live.loading')}</p>
-      ) : top.length === 0 ? (
-        <p className="text-muted-foreground">{t('live.noProcesses')}</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead className="text-left text-muted-foreground">
-              <tr>
-                <th className="py-1 pr-2 font-normal">PID</th>
-                <th className="py-1 pr-2 font-normal">{t('live.user')}</th>
-                {withCpu && <th className="py-1 pr-2 text-right font-normal">CPU</th>}
-                {withCpu && <th className="py-1 pr-2 text-right font-normal">MEM</th>}
-                <th className="py-1 pr-2 text-right font-normal">RSS</th>
-                <th className="py-1 pr-2 font-normal">{t('live.elapsed')}</th>
-                <th className="py-1 font-normal">{t('live.command')}</th>
-              </tr>
-            </thead>
-            <tbody className="tabular-nums">
-              {top.map((p) => (
-                <tr key={p.pid} className="border-t border-border">
-                  <td className="py-1 pr-2">
-                    {/* ── s7a: links ── */}
-                    {tabId ? (
-                      <LinkButton
-                        look="text"
-                        tabId={tabId}
-                        sessionId={sessionId}
-                        label={t('links.openProcess', { pid: p.pid })}
-                        intent={{ section: 'processes', pid: p.pid }}
-                      >
-                        {p.pid}
-                      </LinkButton>
-                    ) : (
-                      p.pid
-                    )}
-                    {/* ── end s7a ── */}
-                  </td>
-                  <td className="max-w-24 truncate py-1 pr-2">{p.user}</td>
-                  {withCpu && <td className="py-1 pr-2 text-right">{p.cpu?.toFixed(1) ?? DASH}</td>}
-                  {withCpu && <td className="py-1 pr-2 text-right">{p.mem?.toFixed(1) ?? DASH}</td>}
-                  <td className="py-1 pr-2 text-right">
-                    {p.rssKb == null ? DASH : bytes(p.rssKb * 1024)}
-                  </td>
-                  <td className="py-1 pr-2">{p.elapsed ?? DASH}</td>
-                  <td className="max-w-0 truncate py-1 font-mono" title={p.command}>
-                    {p.command}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </PanelBox>
+    <ChartCard
+      title={t('live.topProcesses')}
+      className="xl:col-span-2"
+      bodyClassName="min-h-0"
+      actions={
+        // ── s7a: links ── the process causing the load (ТЗ §32)
+        tabId && (
+          <>
+            <LinkButton
+              tabId={tabId}
+              sessionId={sessionId}
+              label={t('links.busiestCpu')}
+              intent={{ section: 'processes', sort: 'cpu' }}
+            />
+            <LinkButton
+              tabId={tabId}
+              sessionId={sessionId}
+              label={t('links.busiestMem')}
+              intent={{ section: 'processes', sort: 'memory' }}
+            />
+          </>
+        )
+        // ── end s7a ──
+      }
+    >
+      <div
+        className="flex min-h-0 flex-col"
+        style={{
+          height: `calc(var(--h-table-header) + ${PROC_ROWS} * var(--table-row-height) + var(--s-1))`,
+        }}
+      >
+        <DataTable
+          label={t('live.topProcesses')}
+          tableId="overview.top"
+          rows={top ?? []}
+          columns={columns}
+          getRowId={(p) => String(p.pid)}
+          loading={!top}
+          empty={<EmptyState fill={false} title={t('ui3.monitoring.procs.empty')} />}
+          className="min-h-0 flex-1 [--dt-bg:var(--card)]"
+        />
+      </div>
+    </ChartCard>
   );
 }
 
-function InventoryPanel({ sessionId, tabId }: { sessionId: string; tabId?: string }) {
+function InventoryCard({ sessionId, tabId }: { sessionId: string; tabId?: string }) {
   const inv = useMonitor((s) => monitorOf(s, sessionId).inventory);
+  const err = useMonitor((s) => monitorOf(s, sessionId).inventoryError);
   return (
-    <PanelBox title={t('live.inventory')}>
+    <ChartCard title={t('live.inventory')} bodyClassName="min-h-0">
       {!inv ? (
-        <p className="text-muted-foreground">{t('live.loading')}</p>
+        err ? (
+          <p role="status" className="text-body text-warning">
+            {err}
+          </p>
+        ) : (
+          <LoadingState />
+        )
       ) : (
-        <dl className="flex flex-col gap-2">
-          <div>
-            <dt className="text-xs text-muted-foreground">{t('live.users')}</dt>
-            <dd>
-              {inv.users.length === 0
-                ? t('live.noUsers')
-                : inv.users.map((u) => (
-                    <div key={`${u.name}:${u.tty}`} className="truncate text-xs" title={u.since}>
-                      <span className="font-medium">{u.name}</span>{' '}
-                      <span className="text-muted-foreground">
-                        {u.tty} · {u.since}
-                      </span>
-                    </div>
-                  ))}
+        <dl className="flex flex-col gap-3 text-body">
+          <div className="flex flex-col gap-0.5">
+            <dt className="text-caption text-muted-foreground">{t('live.users')}</dt>
+            <dd className="flex flex-col gap-0.5">
+              {inv.users.length === 0 ? (
+                <span className="text-muted-foreground">{t('live.noUsers')}</span>
+              ) : (
+                inv.users.map((u) => (
+                  <span key={`${u.name}:${u.tty}`} className="truncate" title={u.since}>
+                    <span className="font-medium">{u.name}</span>{' '}
+                    <span className="text-caption text-muted-foreground">
+                      {u.tty} · {u.since}
+                    </span>
+                  </span>
+                ))
+              )}
             </dd>
           </div>
-          <div>
-            <dt className="text-xs text-muted-foreground">{t('live.services')}</dt>
-            <dd>
+          <div className="flex flex-col gap-0.5">
+            <dt className="text-caption text-muted-foreground">{t('live.services')}</dt>
+            <dd className="flex flex-col gap-0.5">
               {inv.services === null ? (
                 <span className="text-muted-foreground">{t('live.noSystemd')}</span>
               ) : (
                 <>
-                  {t('live.servicesCount', {
-                    running: inv.services.running,
-                    total: inv.services.total,
-                  })}
+                  <StatusIndicator
+                    status={inv.services.failed > 0 ? 'error' : 'ok'}
+                    label={t('live.servicesCount', {
+                      running: inv.services.running,
+                      total: inv.services.total,
+                    })}
+                  />
                   {inv.services.failed > 0 && (
-                    <div className="mt-1 flex flex-col gap-0.5 text-xs">
-                      <span className="flex items-center gap-1 text-destructive">
-                        <AlertTriangle size={14} aria-hidden />
+                    <div className="flex flex-col gap-0.5 pl-4 text-caption">
+                      <span className="text-destructive">
                         {t('live.failedServices', { n: inv.services.failed })}
                       </span>
                       {inv.services.failedUnits.map((u) =>
@@ -619,18 +818,20 @@ function InventoryPanel({ sessionId, tabId }: { sessionId: string; tabId?: strin
               )}
             </dd>
           </div>
-          <div>
-            <dt className="text-xs text-muted-foreground">{t('live.containers')}</dt>
-            <dd>
+          <div className="flex flex-col gap-0.5">
+            <dt className="text-caption text-muted-foreground">{t('live.containers')}</dt>
+            <dd className="flex flex-wrap items-center gap-x-2">
               {inv.containers === null ? (
                 <span className="text-muted-foreground">{t('live.noDocker')}</span>
               ) : (
                 // ── s7a: links ──
                 <>
-                  {t('live.containersCount', {
-                    running: inv.containers.running,
-                    total: inv.containers.total,
-                  })}{' '}
+                  <span>
+                    {t('live.containersCount', {
+                      running: inv.containers.running,
+                      total: inv.containers.total,
+                    })}
+                  </span>
                   {tabId && (
                     <LinkButton
                       look="text"
@@ -647,6 +848,6 @@ function InventoryPanel({ sessionId, tabId }: { sessionId: string; tabId?: strin
           </div>
         </dl>
       )}
-    </PanelBox>
+    </ChartCard>
   );
 }

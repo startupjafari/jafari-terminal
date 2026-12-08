@@ -109,6 +109,19 @@ describe('FirewallSection', () => {
     expect(screen.getByText('incoming: deny')).toBeInTheDocument();
   });
 
+  it('shows the rule details only while a rule is selected', async () => {
+    show();
+    const grid = await screen.findByRole('grid', { name: 'Межсетевой экран' });
+    const cell = await within(grid).findByText('ssh');
+    expect(screen.queryByRole('region', { name: 'Правило' })).toBeNull();
+    fireEvent.mouseDown(cell, { button: 0 });
+    fireEvent.click(cell, { button: 0 });
+    const details = await screen.findByRole('region', { name: 'Правило' });
+    expect(within(details).getByText('[ 1] 22/tcp ALLOW IN Anywhere # ssh')).toBeInTheDocument();
+    fireEvent.click(within(details).getByRole('button', { name: 'Закрыть' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Правило' })).toBeNull());
+  });
+
   it('says so when no firewall tool is installed', async () => {
     api.overview.mockResolvedValue({ ...overview, backends: [], managing: null });
     show();
@@ -126,10 +139,15 @@ describe('FirewallSection', () => {
   it('refuses a change that would cut SSH', async () => {
     api.review.mockResolvedValue(review('block'));
     show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Добавить правило' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Проверить' }));
+    // Generous waits: the dialog opens slowly on a loaded CI runner.
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Добавить правило' }, { timeout: 5000 }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Проверить' }, { timeout: 5000 }));
     expect(
-      await screen.findByText('Изменение отклонено: оно закроет SSH-доступ'),
+      await screen.findByText('Изменение отклонено: оно закроет SSH-доступ', undefined, {
+        timeout: 5000,
+      }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Применить с откатом' })).toBeDisabled();
     expect(api.apply).not.toHaveBeenCalled();

@@ -12,8 +12,9 @@ import { useProfiles } from '../../stores/profiles';
 import { toast } from '../../stores/toasts';
 import { connectProfile } from '../palette/CommandPalette';
 import { EmptyState } from '../../shared/ui/empty-state';
-import { Badge } from '../../shared/ui/badge';
-import { ListSkeleton } from '../../components/ListSkeleton';
+import { LoadingState } from '../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../shared/ui/panel';
+import { StatusIndicator, type Status } from '../../shared/ui/status-indicator';
 
 const fail = (e: unknown) => toast.error(describeError(e));
 
@@ -26,13 +27,10 @@ export function formatDuration(ms: number): string {
   return `${h} ч ${m % 60} мин`;
 }
 
-const STATUS: Record<
-  HistoryEntry['status'],
-  { label: string; cls: string; badge: 'success' | 'secondary' | 'destructive' }
-> = {
-  connected: { label: 'подключено', cls: 'text-success', badge: 'success' },
-  disconnected: { label: 'завершено', cls: 'text-muted-foreground', badge: 'secondary' },
-  failed: { label: 'ошибка', cls: 'text-destructive', badge: 'destructive' },
+const STATUS: Record<HistoryEntry['status'], { label: string; status: Status }> = {
+  connected: { label: 'подключено', status: 'ok' },
+  disconnected: { label: 'завершено', status: 'stopped' },
+  failed: { label: 'ошибка', status: 'error' },
 };
 
 const historyId = (h: HistoryEntry) => h.id;
@@ -56,6 +54,8 @@ function historyColumns(now: number, known: ReadonlySet<string>): DataTableColum
       width: 150,
       minWidth: 80,
       grow: true,
+      maxWidth: 320,
+      pinned: true,
       className: 'font-medium',
       sortValue: (h) => h.profileName,
       cell: (h) => h.profileName,
@@ -64,8 +64,10 @@ function historyColumns(now: number, known: ReadonlySet<string>): DataTableColum
       id: 'address',
       header: 'Адрес',
       width: 200,
+      grow: 0.5,
+      maxWidth: 360,
       selectable: true,
-      className: 'font-mono text-xs text-muted-foreground',
+      className: 'font-mono text-mono text-muted-foreground',
       sortValue: address,
       cellTitle: address,
       cell: address,
@@ -75,7 +77,7 @@ function historyColumns(now: number, known: ReadonlySet<string>): DataTableColum
       header: 'Начало',
       width: 150,
       descFirst: true,
-      className: 'text-xs text-muted-foreground tabular-nums',
+      className: 'text-muted-foreground tabular-nums',
       sortValue: (h) => h.startedAt,
       cell: (h) => new Date(h.startedAt).toLocaleString('ru-RU'),
     },
@@ -85,7 +87,7 @@ function historyColumns(now: number, known: ReadonlySet<string>): DataTableColum
       width: 110,
       align: 'end',
       descFirst: true,
-      className: 'text-xs text-muted-foreground tabular-nums',
+      className: 'text-muted-foreground tabular-nums',
       sortValue: (h) => duration(h, now),
       cell: (h) => {
         const ms = duration(h, now);
@@ -96,13 +98,20 @@ function historyColumns(now: number, known: ReadonlySet<string>): DataTableColum
       id: 'status',
       header: 'Итог',
       width: 240,
+      grow: 0.5,
+      maxWidth: 480,
       sortValue: (h) => STATUS[h.status].label,
       cellTitle: (h) => h.errorCode ?? undefined,
       cell: (h) => (
-        <span className={`flex min-w-0 items-center gap-2 text-xs ${STATUS[h.status].cls}`}>
-          <Badge variant={STATUS[h.status].badge}>{STATUS[h.status].label}</Badge>
+        <span className="flex min-w-0 items-center gap-2">
+          <StatusIndicator
+            status={STATUS[h.status].status}
+            label={STATUS[h.status].label}
+            tone={h.status === 'failed'}
+            className="shrink-0"
+          />
           {h.errorCode && (
-            <span className="truncate">
+            <span className="truncate text-muted-foreground">
               {describeError({ code: h.errorCode, message: h.errorCode })}
             </span>
           )}
@@ -169,11 +178,12 @@ export function HistoryPanel() {
         subtitle="Когда, куда, сколько длилось и чем закончилось. Пароли не хранятся."
         actions={
           <>
-            <Button icon={<RotateCw size={16} />} onClick={() => void refresh()}>
+            <Button icon={<RotateCw className="size-(--icon)" />} onClick={() => void refresh()}>
               Обновить
             </Button>
             <Button
-              icon={<Trash2 size={16} />}
+              variant="danger"
+              icon={<Trash2 className="size-(--icon)" />}
               disabled={!rows?.length}
               onClick={() => void clearHistory()}
             >
@@ -182,18 +192,19 @@ export function HistoryPanel() {
           </>
         }
       />
-      <div className="flex min-h-0 flex-1 flex-col p-4">
-        {rows === null ? (
-          <ListSkeleton />
-        ) : rows.length === 0 ? (
-          <EmptyState
-            icon={<History size={24} />}
-            title="История пуста"
-            description="Здесь появятся подключения: к чему, когда и чем закончилось."
-          />
-        ) : (
-          <div className="flex min-h-0 flex-col overflow-hidden rounded-lg bg-card ring-1 ring-border">
+      <PanelLayout>
+        <Panel aria-label="История подключений" className="min-h-0 flex-1">
+          {rows === null ? (
+            <LoadingState variant="rows" />
+          ) : rows.length === 0 ? (
+            <EmptyState
+              icon={<History />}
+              title="История пуста"
+              description="Здесь появятся подключения: к чему, когда и чем закончилось."
+            />
+          ) : (
             <DataTable
+              className="min-h-0 flex-1"
               label="История подключений"
               tableId="history"
               rows={rows}
@@ -213,9 +224,9 @@ export function HistoryPanel() {
                 ];
               }}
             />
-          </div>
-        )}
-      </div>
+          )}
+        </Panel>
+      </PanelLayout>
     </>
   );
 }

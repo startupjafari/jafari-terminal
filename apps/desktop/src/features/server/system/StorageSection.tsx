@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight,
+  Database,
   File,
   Folder,
   HardDrive,
   Play,
   RefreshCw,
+  SearchX,
   Square,
   Trash2,
 } from 'lucide-react';
@@ -13,6 +15,7 @@ import type {
   ServerCapabilities,
   StorageDirUsage,
   StorageDockerUsage,
+  StorageFilesystem,
   StorageOverview,
   StorageScanKind,
   StorageScanResult,
@@ -21,13 +24,18 @@ import type {
 
 import { Button, IconButton } from '../../../components/Button';
 import { Choice } from '../../../components/Choice';
-import { DataTable, type DataTableColumn } from '../../../components/DataTable';
+import { DataTable, type DataTableColumn, type RowGroup } from '../../../components/DataTable';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
+import { EmptyState } from '../../../shared/ui/empty-state';
 import { Input } from '../../../shared/ui/input';
+import { LoadingState } from '../../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
-import { Skeleton } from '../../../shared/ui/skeleton';
+import { SplitPane } from '../../../shared/ui/split-pane';
 import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
+import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
+import { UsageBar } from '../../../shared/ui/usage-bar';
 import { toast } from '../../../stores/toasts';
 import { bytes, DASH, pct, rate } from '../../metrics/format';
 import { useOperations } from '../operations';
@@ -47,14 +55,20 @@ import {
   arcPath,
   cleanPath,
   crumbs,
+  deviceClass,
+  deviceGroup,
   deviceTree,
+  diskMedia,
   ioRates,
+  isAuxDevice,
   isProtected,
   pie,
   treemap,
+  type DeviceGroup,
+  type DeviceNode,
   type IoRate,
 } from './storage';
-import { dateTime, ErrorLine, Meter, Note, NotConnected, Panel, Toolbar } from './ui';
+import { dateTime, ErrorLine, Note, NotConnected } from './ui';
 // ── s7a: links ──
 import { FolderOpen, SquareTerminal } from 'lucide-react';
 import { LinkButton } from '../links/LinkButton';
@@ -77,12 +91,38 @@ const COLORS = [
   'color-mix(in oklab, var(--chart-2) 55%, transparent)',
   'var(--muted-foreground)',
 ];
+/** A bar of a share (biggest folders, Docker sizes): no warning colours, it is not «full». */
+const SHARE: readonly [number, number] = [Infinity, Infinity];
+
+/** «Show auxiliary devices and file systems» — remembered on this computer. */
+const AUX_KEY = 'jafari-terminal.storage.showAux';
+function readShowAux(): boolean {
+  try {
+    return localStorage.getItem(AUX_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+function useShowAux(): [boolean, (v: boolean) => void] {
+  const [v, setV] = useState(readShowAux);
+  const set = (next: boolean) => {
+    setV(next);
+    try {
+      localStorage.setItem(AUX_KEY, next ? '1' : '0');
+    } catch {
+      // Storage unavailable: the choice lasts for this run.
+    }
+  };
+  return [v, set];
+}
 
 /**
- * Storage Manager (ТЗ §13): disks, partitions, file systems with space and
- * inodes, live I/O; the disk analyzer on demand (biggest folders, files,
- * old logs, temp files, archives, Docker data) with a pie, bars and a
- * treemap; cancellable; nothing removed without the user picking it.
+ * Storage Manager (ТЗ §13, UI v3 §24): tabs Обзор / Анализ папки / Поиск файлов / Docker.
+ * The overview: file systems with space and inodes, disks and partitions as a tree
+ * (physical → partitions → LVM/LUKS; virtual, loop, zram apart), live I/O; auxiliary
+ * devices hidden by a remembered switch. The analyzer and the search run only when
+ * asked (a button, or a link the user followed), and can be cancelled; nothing is
+ * removed without the user picking it and confirming.
  */
 export default function StorageSection({ sessionId, tabId, compact }: SectionViewProps) {
   const caps = useCaps(sessionId);
@@ -100,13 +140,14 @@ export default function StorageSection({ sessionId, tabId, compact }: SectionVie
   // ── end s7a ──
   if (!connected) return <NotConnected />;
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
-      <Toolbar>
+    <div className="flex h-full min-h-0 flex-1 flex-col bg-background">
+      <Toolbar label={t('stor.title')}>
         <SegmentedTabs
           compact
           aria-label={t('stor.title')}
           value={tab}
           onChange={setTab}
+          className="shrink-0"
           items={[
             { value: 'overview', label: t('stor.tab.overview') },
             { value: 'analyze', label: t('stor.tab.analyze') },
@@ -116,10 +157,12 @@ export default function StorageSection({ sessionId, tabId, compact }: SectionVie
               : []),
           ]}
         />
-        <span className="flex-1" />
-        <SudoSwitch sessionId={sessionId} caps={caps} />
+        <ToolbarSpacer />
+        <div className="shrink-0">
+          <SudoSwitch sessionId={sessionId} caps={caps} />
+        </div>
       </Toolbar>
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="flex min-h-0 flex-1 flex-col">
         {tab === 'overview' && <Overview sessionId={sessionId} compact={compact ?? false} />}
         {tab === 'analyze' && (
           <Analyzer
@@ -142,6 +185,22 @@ export default function StorageSection({ sessionId, tabId, compact }: SectionVie
 
 // ---- overview ------------------------------------------------------------------------
 
+const GROUP_ORDER: Record<DeviceGroup, string> = {
+  physical: '1',
+  virtual: '2',
+  other: '3',
+  aux: '4',
+};
+const groupOf = (n: DeviceNode): RowGroup<string> => {
+  const g = deviceGroup(n.root);
+  return {
+    id: g,
+    label: t(`ui3.system.stor.group.${g}` as MessageKey),
+    sortKey: GROUP_ORDER[g],
+  };
+};
+const deviceId = (n: DeviceNode) => `${n.dev.parent ?? ''}/${n.dev.name}`;
+
 function Overview({ sessionId, compact }: { sessionId: string; compact: boolean }) {
   const load = useCallback(() => systemApi.storage(sessionId), [sessionId]);
   // ── s7d ──
@@ -150,182 +209,362 @@ function Overview({ sessionId, compact }: { sessionId: string; compact: boolean 
   // ── end s7d ──
   const prev = useRef<StorageOverview | null>(null);
   const [io, setIo] = useState<IoRate[]>([]);
-  const [pseudo, setPseudo] = useState(false);
+  const [showAux, setShowAux] = useShowAux();
   useEffect(() => {
     if (!data || prev.current === data) return;
     setIo(ioRates(prev.current, data));
     prev.current = data;
   }, [data]);
 
-  if (!data) {
-    return error ? (
-      <ErrorLine
-        text={error}
-        action={
-          <Button size="sm" onClick={refresh}>
-            {t('caps.retry')}
-          </Button>
-        }
-      />
-    ) : (
-      <div className="grid gap-3 p-3" aria-busy="true" aria-label={t('stor.loading')}>
-        <Skeleton className="h-40" />
-        <Skeleton className="h-40" />
-      </div>
-    );
-  }
-  const fs = data.filesystems.filter((f) => pseudo || !f.pseudo);
-  const ioBy = new Map(io.map((r) => [r.name, r]));
-  const tree = deviceTree(data.devices);
-  return (
-    <div className="flex flex-col gap-3 p-3">
-      {error && <ErrorLine text={error} />}
-      <Panel
-        title={t('stor.filesystems')}
-        actions={
-          <>
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <ToggleSwitch checked={pseudo} onChange={setPseudo} label={t('stor.pseudo')} />
-              {t('stor.pseudo')}
-            </label>
-            <IconButton
-              label={t('caps.refresh')}
-              icon={<RefreshCw size={16} className={cn(loading && 'animate-spin')} />}
-              onClick={refresh}
-            />
-          </>
-        }
-      >
-        {fs.length === 0 ? (
-          <p className="text-xs text-muted-foreground">{t('stor.noFs')}</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs tabular-nums">
-              <thead className="text-left text-muted-foreground">
-                <tr>
-                  <th className="py-1 pr-2 font-normal">{t('stor.mount')}</th>
-                  {!compact && <th className="py-1 pr-2 font-normal">{t('stor.source')}</th>}
-                  {!compact && <th className="py-1 pr-2 font-normal">{t('stor.fstype')}</th>}
-                  <th className="py-1 pr-2 text-right font-normal">{t('stor.size')}</th>
-                  <th className="py-1 pr-2 text-right font-normal">{t('stor.used')}</th>
-                  <th className="py-1 pr-2 text-right font-normal">{t('stor.free')}</th>
-                  <th className="w-40 py-1 pr-2 font-normal">{t('stor.usage')}</th>
-                  {!compact && <th className="w-32 py-1 font-normal">{t('stor.inodes')}</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {fs.map((f) => (
-                  <tr key={`${f.source}:${f.mount}`} className="border-t border-border">
-                    <td className="max-w-48 truncate py-1 pr-2 font-mono" title={f.mount}>
-                      {f.mount}
-                      {f.readOnly && <span className="ml-1 text-muted-foreground">(ro)</span>}
-                    </td>
-                    {!compact && (
-                      <td className="max-w-48 truncate py-1 pr-2 font-mono" title={f.source}>
-                        {f.source}
-                      </td>
-                    )}
-                    {!compact && <td className="py-1 pr-2">{f.fstype ?? DASH}</td>}
-                    <td className="py-1 pr-2 text-right">{bytes(f.size)}</td>
-                    <td className="py-1 pr-2 text-right">{bytes(f.used)}</td>
-                    <td className="py-1 pr-2 text-right">{bytes(f.avail)}</td>
-                    <td className="py-1 pr-2">
-                      <div className="flex items-center gap-2">
-                        <Meter pct={f.pct} label={`${f.mount}: ${pct(f.pct)}`} className="flex-1" />
-                        <span className="w-9 text-right">{pct(f.pct)}</span>
-                      </div>
-                    </td>
-                    {!compact && (
-                      <td className="py-1">
-                        {f.inodesPct == null ? (
-                          <span className="text-muted-foreground">{DASH}</span>
-                        ) : (
-                          <div
-                            className="flex items-center gap-2"
-                            title={`${f.inodesUsed ?? DASH} / ${f.inodes ?? DASH}`}
-                          >
-                            <Meter
-                              pct={f.inodesPct}
-                              label={`${f.mount} inodes: ${pct(f.inodesPct)}`}
-                              className="flex-1"
-                            />
-                            <span className="w-9 text-right">{pct(f.inodesPct)}</span>
-                          </div>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Panel>
-
-      <Panel title={t('stor.devices')}>
-        {data.blockSource === 'none' || tree.length === 0 ? (
-          <p className="text-xs text-muted-foreground">{t('stor.noDevices')}</p>
-        ) : (
-          <>
-            {data.blockSource === 'partitions' && <Note>{t('stor.noLsblk')}</Note>}
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs tabular-nums">
-                <thead className="text-left text-muted-foreground">
-                  <tr>
-                    <th className="py-1 pr-2 font-normal">{t('stor.device')}</th>
-                    <th className="py-1 pr-2 font-normal">{t('stor.kind')}</th>
-                    <th className="py-1 pr-2 text-right font-normal">{t('stor.size')}</th>
-                    {!compact && <th className="py-1 pr-2 font-normal">{t('stor.fstype')}</th>}
-                    <th className="py-1 pr-2 font-normal">{t('stor.mount')}</th>
-                    {!compact && <th className="py-1 pr-2 font-normal">{t('stor.model')}</th>}
-                    <th className="py-1 pr-2 text-right font-normal">{t('stor.read')}</th>
-                    <th className="py-1 pr-2 text-right font-normal">{t('stor.write')}</th>
-                    {!compact && <th className="py-1 text-right font-normal">{t('stor.busy')}</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {tree.map(({ dev, depth }) => {
-                    const r = ioBy.get(dev.name);
-                    return (
-                      <tr
-                        key={`${dev.parent ?? ''}/${dev.name}`}
-                        className="border-t border-border"
-                      >
-                        <td className="py-1 pr-2 font-mono" style={{ paddingLeft: depth * 14 }}>
-                          {depth > 0 && <span className="text-muted-foreground">└ </span>}
-                          {dev.name}
-                        </td>
-                        <td className="py-1 pr-2">
-                          {dev.kind}
-                          {dev.rotational === true && ` · ${t('stor.hdd')}`}
-                          {dev.rotational === false && dev.kind === 'disk' && ` · SSD`}
-                          {dev.transport && ` · ${dev.transport}`}
-                        </td>
-                        <td className="py-1 pr-2 text-right">{bytes(dev.size)}</td>
-                        {!compact && <td className="py-1 pr-2">{dev.fstype ?? ''}</td>}
-                        <td className="max-w-40 truncate py-1 pr-2 font-mono">
-                          {dev.mountpoint ?? ''}
-                        </td>
-                        {!compact && (
-                          <td className="max-w-40 truncate py-1 pr-2" title={dev.uuid ?? undefined}>
-                            {dev.model ?? dev.label ?? ''}
-                          </td>
-                        )}
-                        <td className="py-1 pr-2 text-right">{r ? rate(r.read) : ''}</td>
-                        <td className="py-1 pr-2 text-right">{r ? rate(r.write) : ''}</td>
-                        {!compact && <td className="py-1 text-right">{r ? pct(r.busy) : ''}</td>}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            {io.length === 0 && <p className="text-xs text-muted-foreground">{t('stor.ioWait')}</p>}
-          </>
-        )}
-      </Panel>
-    </div>
+  const ioBy = useMemo(() => new Map(io.map((r) => [r.name, r])), [io]);
+  const fs = useMemo(
+    () => (data?.filesystems ?? []).filter((f) => showAux || !f.pseudo),
+    [data, showAux],
   );
+  const hiddenFs = (data?.filesystems.length ?? 0) - fs.length;
+  const allNodes = useMemo(() => deviceTree(data?.devices ?? []), [data]);
+  const nodes = useMemo(
+    () => allNodes.filter((n) => showAux || !isAuxDevice(n.root)),
+    [allNodes, showAux],
+  );
+  const hiddenDev = allNodes.length - nodes.length;
+  const fsColumns = useFsColumns(compact);
+  const devColumns = useDeviceColumns(ioBy, compact);
+
+  const fsTable = (
+    <DataTable
+      label={t('stor.filesystems')}
+      tableId="server.storage.fs"
+      rows={fs}
+      columns={fsColumns}
+      getRowId={(f) => `${f.source}:${f.mount}`}
+      typeahead={(f) => f.mount}
+      defaultSort={{ column: 'mount', direction: 'asc' }}
+      loading={loading && !data}
+      error={data ? null : error}
+      onRetry={refresh}
+      empty={<EmptyState icon={<HardDrive />} title={t('stor.noFs')} fill={false} />}
+      className="min-h-0 flex-1"
+    />
+  );
+
+  const devBody =
+    data && (data.blockSource === 'none' || allNodes.length === 0) ? (
+      <EmptyState icon={<HardDrive />} title={t('stor.noDevices')} />
+    ) : (
+      <DataTable
+        label={t('stor.devices')}
+        tableId="server.storage.devices"
+        rows={nodes}
+        columns={devColumns}
+        getRowId={deviceId}
+        groupBy={groupOf}
+        typeahead={(n) => n.dev.name}
+        loading={loading && !data}
+        empty={<EmptyState icon={<HardDrive />} title={t('stor.noDevices')} fill={false} />}
+        className="min-h-0 flex-1"
+      />
+    );
+
+  const auxToggle = (
+    <label className="flex min-w-0 items-center gap-2 text-caption text-muted-foreground">
+      <ToggleSwitch checked={showAux} onChange={setShowAux} label={t('ui3.system.stor.showAux')} />
+      <span className="truncate">{t('ui3.system.stor.showAux')}</span>
+    </label>
+  );
+
+  return (
+    <PanelLayout>
+      <SplitPane
+        direction="vertical"
+        gap
+        id="server.storage.overview"
+        defaultSize={260}
+        minSize={120}
+        minOtherSize={140}
+        label={t('ui3.system.stor.resize')}
+        className="min-h-0 flex-1"
+        firstClassName="flex flex-col"
+        secondClassName="flex flex-col"
+      >
+        <Panel
+          aria-label={t('stor.filesystems')}
+          title={t('stor.filesystems')}
+          description={data ? String(fs.length) : undefined}
+          actions={
+            <>
+              {auxToggle}
+              <IconButton
+                label={t('caps.refresh')}
+                icon={<RefreshCw className={cn(loading && 'animate-spin')} />}
+                onClick={refresh}
+              />
+            </>
+          }
+          footer={
+            !showAux && hiddenFs + hiddenDev > 0 ? (
+              <span className="truncate">
+                {t('ui3.system.stor.hidden', { fs: hiddenFs, dev: hiddenDev })}
+              </span>
+            ) : undefined
+          }
+          className="flex-1"
+        >
+          {error && data && <ErrorLine text={error} />}
+          {fsTable}
+        </Panel>
+        <Panel
+          aria-label={t('stor.devices')}
+          title={t('stor.devices')}
+          description={
+            [
+              data?.blockSource === 'partitions' && t('stor.noLsblk'),
+              data && data.blockSource !== 'none' && io.length === 0 && t('stor.ioWait'),
+            ]
+              .filter(Boolean)
+              .join(' · ') || undefined
+          }
+          className="flex-1"
+        >
+          {devBody}
+        </Panel>
+      </SplitPane>
+    </PanelLayout>
+  );
+}
+
+const share = (pctValue: number | null | undefined) => (pctValue == null ? null : pctValue / 100);
+
+function useFsColumns(compact: boolean): DataTableColumn<StorageFilesystem>[] {
+  return useMemo(() => {
+    const cols: DataTableColumn<StorageFilesystem>[] = [
+      {
+        id: 'mount',
+        header: t('stor.mount'),
+        width: 180,
+        grow: true,
+        maxWidth: 360,
+        pinned: true,
+        cell: (f) => (
+          <span className="font-mono">
+            {f.mount}
+            {f.readOnly && <span className="ml-1 text-muted-foreground">(ro)</span>}
+          </span>
+        ),
+        cellTitle: (f) => f.mount,
+        sortValue: (f) => f.mount,
+      },
+      {
+        id: 'source',
+        header: t('stor.source'),
+        width: 160,
+        grow: 0.5,
+        maxWidth: 320,
+        optional: true,
+        cell: (f) => <span className="font-mono">{f.source}</span>,
+        cellTitle: (f) => f.source,
+        sortValue: (f) => f.source,
+      },
+      {
+        id: 'fstype',
+        header: t('stor.fstype'),
+        width: 80,
+        optional: true,
+        cell: (f) => f.fstype ?? DASH,
+        sortValue: (f) => f.fstype ?? '',
+      },
+      {
+        id: 'size',
+        header: t('stor.size'),
+        width: 90,
+        align: 'end',
+        cell: (f) => bytes(f.size),
+        sortValue: (f) => f.size,
+        descFirst: true,
+      },
+      {
+        id: 'used',
+        header: t('stor.used'),
+        width: 90,
+        align: 'end',
+        optional: true,
+        cell: (f) => bytes(f.used),
+        sortValue: (f) => f.used,
+        descFirst: true,
+      },
+      {
+        id: 'free',
+        header: t('stor.free'),
+        width: 90,
+        align: 'end',
+        cell: (f) => bytes(f.avail),
+        sortValue: (f) => f.avail,
+      },
+      {
+        id: 'usage',
+        header: t('stor.usage'),
+        width: 150,
+        cell: (f) => (
+          <UsageBar
+            variant="inline"
+            value={share(f.pct)}
+            label={`${f.mount}: ${pct(f.pct)}`}
+            showValue
+            className="w-full"
+          />
+        ),
+        sortValue: (f) => f.pct ?? -1,
+        descFirst: true,
+      },
+    ];
+    if (compact) return cols;
+    cols.push({
+      id: 'inodes',
+      header: t('stor.inodes'),
+      width: 150,
+      optional: true,
+      cell: (f) => (
+        <UsageBar
+          variant="inline"
+          value={share(f.inodesPct)}
+          label={`${f.mount} inodes: ${pct(f.inodesPct)}`}
+          showValue
+          className="w-full"
+        />
+      ),
+      cellTitle: (f) =>
+        f.inodes == null
+          ? t('ui3.system.stor.noInodes')
+          : `${f.inodesUsed ?? DASH} / ${f.inodes} (${t('stor.free')}: ${f.inodesFree ?? DASH})`,
+      sortValue: (f) => f.inodesPct ?? -1,
+      descFirst: true,
+    });
+    return cols;
+  }, [compact]);
+}
+
+/** «Физический диск · SSD · nvme», «Раздел», «Loop» … */
+function kindText(n: DeviceNode): string {
+  const d = n.dev;
+  const parts = [t(`ui3.system.stor.class.${deviceClass(d)}` as MessageKey)];
+  const media = diskMedia(d);
+  if (media) parts.push(media === 'hdd' ? t('stor.hdd') : 'SSD');
+  if (d.transport) parts.push(d.transport);
+  return parts.join(' · ');
+}
+
+function useDeviceColumns(
+  ioBy: Map<string, IoRate>,
+  compact: boolean,
+): DataTableColumn<DeviceNode>[] {
+  return useMemo(() => {
+    // The tree's own order (disk, its partitions, the volumes on them): no sorting.
+    const cols: DataTableColumn<DeviceNode>[] = [
+      {
+        id: 'name',
+        header: t('stor.device'),
+        width: 160,
+        grow: true,
+        maxWidth: 280,
+        pinned: true,
+        cell: (n) => (
+          <span
+            className="font-mono"
+            style={
+              n.depth > 0
+                ? { paddingInlineStart: `calc(var(--indent) * ${Math.min(n.depth, 12)})` }
+                : undefined
+            }
+          >
+            {n.depth > 0 && (
+              <span aria-hidden className="text-subtle-foreground">
+                └{' '}
+              </span>
+            )}
+            {n.dev.name}
+          </span>
+        ),
+        cellTitle: (n) => (n.dev.uuid ? `${n.dev.name} · UUID ${n.dev.uuid}` : n.dev.name),
+      },
+      {
+        id: 'kind',
+        header: t('stor.kind'),
+        width: 170,
+        cell: (n) => kindText(n),
+      },
+      {
+        id: 'size',
+        header: t('stor.size'),
+        width: 90,
+        align: 'end',
+        cell: (n) => bytes(n.dev.size),
+      },
+      {
+        id: 'mount',
+        header: t('stor.mount'),
+        width: 160,
+        grow: 0.5,
+        maxWidth: 320,
+        cell: (n) => <span className="font-mono">{n.dev.mountpoint ?? DASH}</span>,
+      },
+    ];
+    if (!compact) {
+      cols.push(
+        {
+          id: 'fstype',
+          header: t('stor.fstype'),
+          width: 90,
+          optional: true,
+          cell: (n) => n.dev.fstype ?? DASH,
+        },
+        {
+          id: 'model',
+          header: t('stor.model'),
+          width: 160,
+          optional: true,
+          cell: (n) => n.dev.model ?? n.dev.label ?? DASH,
+        },
+      );
+    }
+    cols.push(
+      {
+        id: 'read',
+        header: t('stor.read'),
+        width: 90,
+        align: 'end',
+        optional: true,
+        cell: (n) => {
+          const r = ioBy.get(n.dev.name);
+          return r ? rate(r.read) : DASH;
+        },
+      },
+      {
+        id: 'write',
+        header: t('stor.write'),
+        width: 90,
+        align: 'end',
+        optional: true,
+        cell: (n) => {
+          const r = ioBy.get(n.dev.name);
+          return r ? rate(r.write) : DASH;
+        },
+      },
+    );
+    if (!compact) {
+      cols.push({
+        id: 'busy',
+        header: t('stor.busy'),
+        width: 80,
+        align: 'end',
+        optional: true,
+        cell: (n) => {
+          const r = ioBy.get(n.dev.name);
+          return r ? pct(r.busy) : DASH;
+        },
+      });
+    }
+    return cols;
+  }, [ioBy, compact]);
 }
 
 // ---- running a long read with cancel -------------------------------------------------------
@@ -429,21 +668,20 @@ function Analyzer({
   }, []);
   // ── end s7a ──
 
-  return (
-    <div className="flex flex-col gap-3 p-3">
-      <form
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          analyze(draft);
-        }}
-      >
+  const form = (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        analyze(draft);
+      }}
+    >
+      <Toolbar label={t('stor.tab.analyze')} bordered={false}>
         <Input
           size="md"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           aria-label={t('stor.path')}
-          className="min-w-48 flex-1 font-mono"
+          className="min-w-32 flex-1 font-mono"
           spellCheck={false}
         />
         <RunButtons
@@ -453,99 +691,136 @@ function Analyzer({
           onCancel={job.cancel}
           label={t('stor.analyze')}
         />
-      </form>
-      <Note>{t('stor.analyzeNote')}</Note>
-      {job.error && <ErrorLine text={job.error} />}
-      {job.running && !u && <Skeleton className="h-48" />}
-      {u && (
-        <div className={cn('flex flex-col gap-3', job.running && 'opacity-60')}>
-          <nav
-            aria-label={t('stor.path')}
-            className="flex flex-wrap items-center gap-1 font-mono text-xs"
-          >
-            {crumbs(u.path).map(([name, path], i) => (
-              <span key={path} className="flex items-center gap-1">
-                {i > 1 && <ChevronRight size={12} className="text-muted-foreground" aria-hidden />}
-                <button
-                  type="button"
-                  className="rounded px-1 hover:bg-muted"
-                  onClick={() => analyze(path)}
-                  disabled={job.running}
-                >
-                  {name}
-                </button>
+      </Toolbar>
+    </form>
+  );
+  const charts = !!u && u.entries.length > 0;
+
+  return (
+    <PanelLayout>
+      <Panel
+        aria-label={t('stor.tab.analyze')}
+        toolbar={form}
+        padded
+        scroll
+        className={charts ? 'max-h-[45%] shrink-0' : 'flex-1'}
+        bodyClassName="gap-3"
+      >
+        <Note>{t('stor.analyzeNote')}</Note>
+        {job.error && <ErrorLine text={job.error} className="rounded-lg border" />}
+        {job.running && !u && (
+          <LoadingState variant="block" label={t('ui3.system.stor.analyzing')} />
+        )}
+        {!u && !job.running && !job.error && (
+          <EmptyState
+            icon={<Folder />}
+            title={t('ui3.system.stor.analyzeIdle')}
+            description={t('ui3.system.stor.analyzeIdleHint')}
+          />
+        )}
+        {u && (
+          <div className={cn('flex flex-col gap-3', job.running && 'opacity-60')}>
+            <nav
+              aria-label={t('stor.path')}
+              className="flex flex-wrap items-center gap-1 font-mono text-mono"
+            >
+              {crumbs(u.path).map(([name, path], i) => (
+                <span key={path} className="flex items-center gap-1">
+                  {i > 1 && (
+                    <ChevronRight size={12} className="text-muted-foreground" aria-hidden />
+                  )}
+                  <button
+                    type="button"
+                    className="rounded px-1 hover:bg-muted"
+                    onClick={() => analyze(path)}
+                    disabled={job.running}
+                  >
+                    {name}
+                  </button>
+                </span>
+              ))}
+              <span className="ml-2 font-sans text-muted-foreground tabular-nums">
+                {t('stor.totalIn', { size: bytes(u.totalBytes), ms: u.durationMs })}
               </span>
-            ))}
-            <span className="ml-2 font-sans text-muted-foreground tabular-nums">
-              {t('stor.totalIn', { size: bytes(u.totalBytes), ms: u.durationMs })}
-            </span>
-          </nav>
-          {/* ── s7a: links ── the folder in «Файлы», a shell there, Docker's own cleanup */}
-          <div className="flex flex-wrap gap-1.5">
-            <LinkButton
-              tabId={tabId}
-              sessionId={sessionId}
-              icon={<FolderOpen size={16} />}
-              label={t('links.openInFiles')}
-              intent={{ section: 'files', path: u.path }}
-            />
-            <LinkButton
-              tabId={tabId}
-              sessionId={sessionId}
-              icon={<SquareTerminal size={16} />}
-              label={t('links.terminalHere')}
-              dir={u.path}
-            />
-            {(isDockerData(u.path) || u.entries.some((e) => isDockerData(e.path))) && (
+            </nav>
+            {/* ── s7a: links ── the folder in «Файлы», a shell there, Docker's own cleanup */}
+            <div className="flex flex-wrap gap-1.5">
               <LinkButton
                 tabId={tabId}
                 sessionId={sessionId}
-                label={t('links.dockerCleanup')}
-                intent={{ section: 'docker', tab: 'cleanup' }}
+                icon={<FolderOpen size={16} />}
+                label={t('links.openInFiles')}
+                intent={{ section: 'files', path: u.path }}
               />
+              <LinkButton
+                tabId={tabId}
+                sessionId={sessionId}
+                icon={<SquareTerminal size={16} />}
+                label={t('links.terminalHere')}
+                dir={u.path}
+              />
+              {(isDockerData(u.path) || u.entries.some((e) => isDockerData(e.path))) && (
+                <LinkButton
+                  tabId={tabId}
+                  sessionId={sessionId}
+                  label={t('links.dockerCleanup')}
+                  intent={{ section: 'docker', tab: 'cleanup' }}
+                />
+              )}
+            </div>
+            {/* ── end s7a ── */}
+            {u.denied > 0 && <Note tone="warn">{t('stor.denied', { n: u.denied })}</Note>}
+            {u.truncated && <Note tone="warn">{t('stor.truncated')}</Note>}
+            {u.entries.length === 0 && (
+              <EmptyState icon={<Folder />} title={t('stor.emptyDir')} fill={false} />
             )}
           </div>
-          {/* ── end s7a ── */}
-          {u.denied > 0 && <Note tone="warn">{t('stor.denied', { n: u.denied })}</Note>}
-          {u.truncated && <Note tone="warn">{t('stor.truncated')}</Note>}
-          {u.entries.length === 0 ? (
-            <p className="text-xs text-muted-foreground">{t('stor.emptyDir')}</p>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_260px]">
-              <Panel
-                title={t('stor.biggest')}
-                actions={
-                  <SegmentedTabs
-                    compact
-                    aria-label={t('stor.chartKind')}
-                    value={view}
-                    onChange={setView}
-                    items={[
-                      { value: 'bars', label: t('stor.bars') },
-                      { value: 'treemap', label: t('stor.treemap') },
-                    ]}
-                  />
-                }
-              >
-                {view === 'bars' ? (
-                  <UsageBars usage={u} onOpen={(p) => analyze(p)} busy={job.running} />
-                ) : (
-                  <Treemap usage={u} onOpen={(p) => analyze(p)} />
-                )}
-                {u.entriesTotal > u.entries.length && (
-                  <p className="text-xs text-muted-foreground">
-                    {t('stor.moreEntries', { n: u.entriesTotal - u.entries.length })}
-                  </p>
-                )}
-              </Panel>
-              <Panel title={t('stor.share')}>
-                <Donut usage={u} />
-              </Panel>
-            </div>
+        )}
+      </Panel>
+      {u && charts && (
+        <div
+          className={cn(
+            'flex min-h-0 flex-1 flex-col gap-(--panel-gap) xl:flex-row',
+            job.running && 'opacity-60',
           )}
+        >
+          <Panel
+            title={t('stor.biggest')}
+            actions={
+              <SegmentedTabs
+                compact
+                aria-label={t('stor.chartKind')}
+                value={view}
+                onChange={setView}
+                items={[
+                  { value: 'bars', label: t('stor.bars') },
+                  { value: 'treemap', label: t('stor.treemap') },
+                ]}
+              />
+            }
+            footer={
+              u.entriesTotal > u.entries.length ? (
+                <span className="truncate">
+                  {t('stor.moreEntries', { n: u.entriesTotal - u.entries.length })}
+                </span>
+              ) : undefined
+            }
+            padded
+            scroll
+            className="min-h-48 flex-1"
+          >
+            {view === 'bars' ? (
+              <UsageBars usage={u} onOpen={(p) => analyze(p)} busy={job.running} />
+            ) : (
+              <Treemap usage={u} onOpen={(p) => analyze(p)} />
+            )}
+          </Panel>
+          <Panel title={t('stor.share')} padded scroll className="min-h-48 shrink-0 xl:w-68">
+            <Donut usage={u} />
+          </Panel>
         </div>
       )}
-    </div>
+    </PanelLayout>
   );
 }
 
@@ -562,29 +837,29 @@ function UsageBars({
   return (
     <ul className="flex flex-col gap-1">
       {usage.entries.slice(0, 200).map((e) => (
-        <li key={e.path} className="flex items-center gap-2 text-xs">
+        <li key={e.path} className="flex h-(--h-xs) items-center gap-2 text-caption">
           <button
             type="button"
             disabled={!e.dir || busy}
             onClick={() => onOpen(e.path)}
-            className="flex w-56 min-w-0 shrink-0 items-center gap-1.5 truncate rounded px-1 text-left font-mono enabled:hover:bg-muted"
+            className="flex w-56 min-w-0 shrink-0 items-center gap-1.5 truncate rounded-sm px-1 text-left font-mono enabled:hover:bg-accent"
             title={e.path}
           >
             {e.dir ? (
-              <Folder size={14} className="shrink-0 text-primary" aria-hidden />
+              <Folder className="size-(--icon-sm) shrink-0 text-primary" aria-hidden />
             ) : (
-              <File size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+              <File className="size-(--icon-sm) shrink-0 text-muted-foreground" aria-hidden />
             )}
             <span className="truncate">{e.name}</span>
           </button>
-          <div className="h-3 min-w-0 flex-1 overflow-hidden rounded-sm bg-muted">
-            <div
-              className="h-full rounded-sm bg-chart-1"
-              style={{ width: `${(e.bytes / max) * 100}%` }}
-            />
-          </div>
-          <span className="w-20 shrink-0 text-right tabular-nums">{bytes(e.bytes)}</span>
-          <span className="w-10 shrink-0 text-right text-muted-foreground tabular-nums">
+          <UsageBar
+            value={e.bytes / max}
+            thresholds={SHARE}
+            label={`${e.name}: ${bytes(e.bytes)}`}
+            valueText={bytes(e.bytes)}
+            className="flex-1 [&>span]:w-20"
+          />
+          <span className="w-12 shrink-0 text-right text-muted-foreground tabular-nums">
             {usage.totalBytes ? pct((e.bytes / usage.totalBytes) * 100) : DASH}
           </span>
         </li>
@@ -655,7 +930,7 @@ function Treemap({ usage, onOpen }: { usage: StorageDirUsage; onOpen: (path: str
 
 function Donut({ usage }: { usage: StorageDirUsage }) {
   const slices = pie(usage.entries, (e) => e.bytes, 8);
-  if (slices.length === 0) return <p className="text-xs text-muted-foreground">{DASH}</p>;
+  if (slices.length === 0) return <p className="text-caption text-muted-foreground">{DASH}</p>;
   return (
     <div className="flex flex-col items-center gap-3">
       <svg viewBox="0 0 160 160" className="size-40" role="img" aria-label={t('stor.share')}>
@@ -669,7 +944,7 @@ function Donut({ usage }: { usage: StorageDirUsage }) {
           </path>
         ))}
       </svg>
-      <ul className="flex w-full flex-col gap-1 text-xs">
+      <ul className="flex w-full flex-col gap-1 text-caption">
         {slices.map((s, i) => (
           <li key={i} className="flex items-center gap-2">
             <span
@@ -784,15 +1059,14 @@ function Finder({
     [],
   );
 
-  return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-3">
-      <form
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          scan();
-        }}
-      >
+  const form = (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        scan();
+      }}
+    >
+      <Toolbar label={t('stor.tab.find')} bordered={false}>
         <Choice
           size="md"
           label={t('stor.scanKind')}
@@ -802,7 +1076,7 @@ function Finder({
             job.setResult(null);
           }}
           options={KINDS.map((k) => ({ value: k, label: t(`stor.scan.${k}` as MessageKey) }))}
-          className="w-56"
+          className="w-52 shrink-0"
         />
         {withPath(kind) && (
           <Input
@@ -810,12 +1084,12 @@ function Finder({
             value={path}
             onChange={(e) => setPath(e.target.value)}
             aria-label={t('stor.path')}
-            className="min-w-40 flex-1 font-mono"
+            className="min-w-32 flex-1 font-mono"
             spellCheck={false}
           />
         )}
         {kind === 'largeFiles' && (
-          <label className="flex items-center gap-1 text-xs text-muted-foreground">
+          <label className="flex shrink-0 items-center gap-1 text-caption text-muted-foreground">
             {t('stor.minMb')}
             <Input
               size="md"
@@ -827,6 +1101,7 @@ function Finder({
             />
           </label>
         )}
+        {!withPath(kind) && <ToolbarSpacer />}
         <RunButtons
           running={job.running}
           canCancel={job.canCancel}
@@ -834,21 +1109,43 @@ function Finder({
           onCancel={job.cancel}
           label={t('stor.find')}
         />
-      </form>
-      <Note>{t(`stor.scanNote.${kind}` as MessageKey)}</Note>
-      {job.error && <ErrorLine text={job.error} />}
-      {job.running && !r && <Skeleton className="h-32" />}
+      </Toolbar>
+    </form>
+  );
+
+  return (
+    <PanelLayout>
+      <Panel
+        aria-label={t('stor.tab.find')}
+        toolbar={form}
+        padded
+        className={r ? 'shrink-0' : 'flex-1'}
+        bodyClassName="gap-3"
+      >
+        <Note>{t(`stor.scanNote.${kind}` as MessageKey)}</Note>
+        {job.error && <ErrorLine text={job.error} className="rounded-lg border" />}
+        {job.running && !r && (
+          <LoadingState variant="block" label={t('ui3.system.stor.searching')} />
+        )}
+        {!r && !job.running && !job.error && (
+          <EmptyState
+            icon={<SearchX />}
+            title={t('ui3.system.stor.findIdle')}
+            description={t('ui3.system.stor.findIdleHint')}
+          />
+        )}
+      </Panel>
       {r && (
-        <div className="flex min-h-0 flex-1 flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground tabular-nums">
-            <span>
-              {t('stor.foundSummary', { n: r.count, size: bytes(r.totalBytes), ms: r.durationMs })}
-            </span>
-            {r.count > r.files.length && <span>{t('stor.foundShown', { n: r.files.length })}</span>}
-            {r.denied > 0 && (
-              <span className="text-warning">{t('stor.denied', { n: r.denied })}</span>
-            )}
-            <span className="flex-1" />
+        <Panel
+          aria-label={t('stor.found')}
+          title={t('stor.found')}
+          description={t('stor.foundSummary', {
+            n: r.count,
+            size: bytes(r.totalBytes),
+            ms: r.durationMs,
+          })}
+          // The one action here removes files: the danger tone, confirmed by the engine.
+          actions={
             <Button
               size="sm"
               variant="danger"
@@ -859,10 +1156,28 @@ function Finder({
             >
               {t('stor.removeSelected', { n: removable.length })}
             </Button>
-          </div>
-          {selected.length > removable.length && (
-            <Note tone="warn">{t('stor.protectedSkipped')}</Note>
-          )}
+          }
+          toolbar={
+            selected.length > removable.length ? (
+              <div className="p-2">
+                <Note tone="warn">{t('stor.protectedSkipped')}</Note>
+              </div>
+            ) : undefined
+          }
+          footer={
+            r.count > r.files.length || r.denied > 0 ? (
+              <>
+                {r.count > r.files.length && (
+                  <span>{t('stor.foundShown', { n: r.files.length })}</span>
+                )}
+                {r.denied > 0 && (
+                  <span className="text-warning">{t('stor.denied', { n: r.denied })}</span>
+                )}
+              </>
+            ) : undefined
+          }
+          className="min-h-64 flex-1"
+        >
           <DataTable
             label={t('stor.found')}
             tableId="server.storage.found"
@@ -893,12 +1208,12 @@ function Finder({
             }}
             // ── end s7a ──
             defaultSort={{ column: 'size', direction: 'desc' }}
-            empty={<p className="p-4 text-sm text-muted-foreground">{t('stor.nothingFound')}</p>}
-            className="min-h-64 flex-1"
+            empty={<EmptyState icon={<SearchX />} title={t('stor.nothingFound')} />}
+            className="min-h-0 flex-1"
           />
-        </div>
+        </Panel>
       )}
-    </div>
+    </PanelLayout>
   );
 }
 
@@ -926,76 +1241,118 @@ function DockerUsage({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(load, [sessionId]);
   const rows = job.result ?? [];
-  const max = Math.max(1, ...rows.map((r) => r.size));
+  const columns = useMemo(() => dockerColumns(), []);
   return (
-    <div className="flex flex-col gap-3 p-3">
-      <div className="flex items-center gap-2">
-        <HardDrive size={16} className="text-muted-foreground" aria-hidden />
-        <span className="flex-1 text-sm">
-          {caps.docker.serverVersion ? `Docker ${caps.docker.serverVersion}` : 'Docker'}
-        </span>
-        <IconButton
-          label={t('caps.refresh')}
-          icon={<RefreshCw size={16} className={cn(job.running && 'animate-spin')} />}
-          onClick={load}
+    <PanelLayout>
+      <Panel
+        aria-label={t('stor.tab.docker')}
+        title={
+          <span className="flex min-w-0 items-center gap-2">
+            <HardDrive className="size-(--icon) shrink-0 text-muted-foreground" aria-hidden />
+            <span className="truncate">
+              {caps.docker.serverVersion ? `Docker ${caps.docker.serverVersion}` : 'Docker'}
+            </span>
+          </span>
+        }
+        actions={
+          <>
+            {/* ── s7a: links ── the cleanup itself lives in Docker (with its confirmation) */}
+            <LinkButton
+              tabId={tabId}
+              sessionId={sessionId}
+              label={t('links.dockerCleanup')}
+              intent={{ section: 'docker', tab: 'cleanup' }}
+            />
+            {/* ── end s7a ── */}
+            <IconButton
+              label={t('caps.refresh')}
+              icon={<RefreshCw className={cn(job.running && 'animate-spin')} />}
+              onClick={load}
+            />
+          </>
+        }
+        footer={<span className="truncate">{t('stor.dockerNote')}</span>}
+        className="shrink-0"
+      >
+        {!caps.docker.daemon && (
+          <div className="p-2">
+            <Note tone="warn">{caps.docker.problem ?? t('stor.dockerDown')}</Note>
+          </div>
+        )}
+        <DataTable
+          label={t('stor.tab.docker')}
+          tableId="server.storage.docker"
+          rows={rows}
+          columns={columns}
+          getRowId={(r) => r.kind}
+          loading={job.running && !job.result}
+          error={job.error}
+          onRetry={load}
+          empty={
+            <EmptyState icon={<Database />} title={t('ui3.system.stor.dockerEmpty')} fill={false} />
+          }
+          className="max-h-64 min-h-40"
         />
-      </div>
-      {!caps.docker.daemon && (
-        <Note tone="warn">{caps.docker.problem ?? t('stor.dockerDown')}</Note>
-      )}
-      {job.error && <ErrorLine text={job.error} />}
-      {job.running && !job.result && <Skeleton className="h-24" />}
-      {rows.length > 0 && (
-        <table className="w-full text-xs tabular-nums">
-          <thead className="text-left text-muted-foreground">
-            <tr>
-              <th className="py-1 pr-2 font-normal">{t('stor.dockerKind')}</th>
-              <th className="py-1 pr-2 text-right font-normal">{t('stor.dockerCount')}</th>
-              <th className="py-1 pr-2 text-right font-normal">{t('stor.size')}</th>
-              <th className="py-1 pr-2 text-right font-normal">{t('stor.reclaimable')}</th>
-              <th className="w-48 py-1 font-normal" />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.kind} className="border-t border-border">
-                <td className="py-1 pr-2">{r.kind}</td>
-                <td className="py-1 pr-2 text-right">
-                  {r.active} / {r.total}
-                </td>
-                <td className="py-1 pr-2 text-right">{bytes(r.size)}</td>
-                <td className="py-1 pr-2 text-right">{bytes(r.reclaimable)}</td>
-                <td className="py-1">
-                  <div
-                    className="relative h-2 overflow-hidden rounded-full bg-muted"
-                    title={`${bytes(r.reclaimable)} / ${bytes(r.size)}`}
-                  >
-                    <div
-                      className="absolute inset-y-0 left-0 rounded-full bg-chart-1"
-                      style={{ width: `${(r.size / max) * 100}%` }}
-                    />
-                    <div
-                      className="absolute inset-y-0 left-0 rounded-full bg-warning"
-                      style={{ width: `${(r.reclaimable / max) * 100}%` }}
-                    />
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <Note>{t('stor.dockerNote')}</Note>
-      {/* ── s7a: links ── the cleanup itself lives in Docker (with its confirmation) */}
-      <div>
-        <LinkButton
-          tabId={tabId}
-          sessionId={sessionId}
-          label={t('links.dockerCleanup')}
-          intent={{ section: 'docker', tab: 'cleanup' }}
-        />
-      </div>
-      {/* ── end s7a ── */}
-    </div>
+      </Panel>
+    </PanelLayout>
   );
+}
+
+function dockerColumns(): DataTableColumn<StorageDockerUsage>[] {
+  return [
+    {
+      id: 'kind',
+      header: t('stor.dockerKind'),
+      width: 160,
+      grow: true,
+      maxWidth: 240,
+      pinned: true,
+      cell: (r) => r.kind,
+      sortValue: (r) => r.kind,
+    },
+    {
+      id: 'count',
+      header: t('stor.dockerCount'),
+      width: 120,
+      align: 'end',
+      cell: (r) => `${r.active} / ${r.total}`,
+      sortValue: (r) => r.total,
+      descFirst: true,
+    },
+    {
+      id: 'size',
+      header: t('stor.size'),
+      width: 100,
+      align: 'end',
+      cell: (r) => bytes(r.size),
+      sortValue: (r) => r.size,
+      descFirst: true,
+    },
+    {
+      id: 'reclaimable',
+      header: t('stor.reclaimable'),
+      width: 120,
+      align: 'end',
+      cell: (r) => bytes(r.reclaimable),
+      sortValue: (r) => r.reclaimable,
+      descFirst: true,
+    },
+    {
+      id: 'share',
+      header: t('ui3.system.stor.reclaimShare'),
+      width: 160,
+      cell: (r) => (
+        <UsageBar
+          variant="inline"
+          value={r.size > 0 ? r.reclaimable / r.size : null}
+          thresholds={SHARE}
+          label={`${r.kind}: ${t('ui3.system.stor.reclaimShare')}`}
+          showValue
+          className="w-full"
+        />
+      ),
+      sortValue: (r) => (r.size > 0 ? r.reclaimable / r.size : -1),
+      descFirst: true,
+    },
+  ];
 }

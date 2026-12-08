@@ -207,7 +207,9 @@ impl Pty {
     ///    a repeated SIGHUP then kills bash *before* it hangs up its jobs —
     ///    background processes leaked in ~1 of 30–100 closes.);
     /// 2. wait up to 2 s for the shell to exit on its own (normally ~10–20 ms;
-    ///    no extra signal in between — see above);
+    ///    no extra signal in between — see above). Then SIGHUP whatever is
+    ///    left in its session (Linux): bash now and then exits without
+    ///    hanging up its background jobs (~1 of 100 closes);
     /// 3. then SIGHUP it directly once (Windows: no-op), wait 0.5 s;
     /// 4. then kill its whole process group (Windows: terminate).
     ///
@@ -215,8 +217,10 @@ impl Pty {
     /// (the session actor stops pumping first); otherwise the fd only closes
     /// when that operation finishes.
     ///
-    /// Processes the user detached on purpose (`nohup`, `setsid`, `disown`)
-    /// are left alone, as in any terminal; they no longer block the close.
+    /// Processes the user detached on purpose (`nohup`, `setsid`) are left
+    /// alone, as in any terminal; they no longer block the close. A job only
+    /// `disown`ed stays in the shell's session and gets the SIGHUP on Linux
+    /// (step 2); detach it with `nohup` or `setsid` instead.
     pub async fn close(mut self) -> CloseReport {
         let started = Instant::now();
         let report = self.close_inner(started).await;
@@ -241,6 +245,8 @@ impl Pty {
         // that arrives before it has processed the first makes bash die at
         // once *without* hanging up its background jobs.
         if let Ok(exit) = tokio::time::timeout(HANGUP_WINDOW, self.wait_exit()).await {
+            // bash does not always hang up its jobs (see step 2 above).
+            self.inner.hangup_session_leftovers();
             return CloseReport {
                 method: CloseMethod::Hangup,
                 elapsed_ms: elapsed(started),

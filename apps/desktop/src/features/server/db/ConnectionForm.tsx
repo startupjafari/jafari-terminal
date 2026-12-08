@@ -211,7 +211,7 @@ export function ConnectionForm({
           </Field>
         )}
         {existing?.hasPassword && !sqlite && (
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex items-center gap-2 text-body">
             <Checkbox
               checked={clearPassword}
               onCheckedChange={(v) => setClearPassword(v === true)}
@@ -219,7 +219,7 @@ export function ConnectionForm({
             {t('db.forgetPassword')}
           </label>
         )}
-        <label className="flex items-start gap-2 text-sm">
+        <label className="flex items-start gap-2 text-body">
           <Checkbox
             checked={readOnly}
             onCheckedChange={(v) => setReadOnly(v === true)}

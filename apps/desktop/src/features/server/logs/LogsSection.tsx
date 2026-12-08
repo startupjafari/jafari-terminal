@@ -9,18 +9,31 @@ import {
   RotateCw,
   ScrollText,
   Square,
+  WrapText,
   X,
 } from 'lucide-react';
 import type { LogLevel } from '@jafari-terminal/shared-types';
 
-import { Button, IconButton, Spinner } from '../../../components/Button';
+import { Button, IconButton } from '../../../components/Button';
 import { Choice } from '../../../components/Choice';
 import { saveFile } from '../../../ipc/dialog';
 import { describeError } from '../../../ipc/errors';
-import { t } from '../../../shared/i18n';
+import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
+import { ErrorState } from '../../../shared/ui/error-state';
 import { Input } from '../../../shared/ui/input';
+import { LoadingState } from '../../../shared/ui/loading-state';
+import { SearchInput } from '../../../shared/ui/search-input';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
+import { SplitPane } from '../../../shared/ui/split-pane';
+import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
+import {
+  Toolbar,
+  ToolbarActions,
+  ToolbarGroup,
+  type ToolbarAction,
+} from '../../../shared/ui/toolbar';
 import { toast } from '../../../stores/toasts';
 import { useCapabilities } from '../capabilities';
 import { SudoPicker } from '../docker/shared';
@@ -28,7 +41,7 @@ import type { SectionViewProps } from '../sections';
 import { logsApi } from './api';
 import { compileFilter, filterLines, LEVELS, type LevelKey, type UiLine } from './buffer';
 import { exportLine, LEVEL_CLASS, LEVEL_LABEL, stackAfter } from './format';
-import { LineDetails, LogView } from './LogView';
+import { forgetLogScroll, LineDetails, LogView } from './LogView';
 import { SourcePicker } from './SourcePicker';
 import { openLogTab, useLogs, type LogTab, type StreamState } from './store';
 // ── s7a: links ──
@@ -51,13 +64,61 @@ const rangeLabel = (r: Range): string =>
 /** `datetime-local` value → ms (the viewer's local time). */
 const fromLocal = (v: string): number | null => (v ? new Date(v).getTime() : null);
 
+/** Wrapping long lines: one choice for every tab, remembered on this computer. */
+const WRAP_KEY = 'jafari-terminal.logs.wrap';
+function readWrap(): boolean {
+  try {
+    return localStorage.getItem(WRAP_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** A tab's filters and pause, kept while another tab is shown (the view remounts). */
+interface TabUi {
+  text: string;
+  regex: boolean;
+  caseSensitive: boolean;
+  levels: ReadonlySet<LevelKey>;
+  hidden: ReadonlySet<number>;
+  range: Range;
+  from: string;
+  to: string;
+  paused: UiLine[] | null;
+  selected: string | null;
+}
+const tabUi = new Map<string, TabUi>();
+const freshUi = (): TabUi => ({
+  text: '',
+  regex: false,
+  caseSensitive: false,
+  levels: new Set(LEVELS),
+  hidden: new Set(),
+  range: '',
+  from: '',
+  to: '',
+  paused: null,
+  selected: null,
+});
+
+/** The stream state as a status mark: shape and colour, with its name as the title. */
+const STREAM_STATUS: Record<StreamState['status'], Status> = {
+  live: 'ok',
+  starting: 'connecting',
+  failed: 'error',
+  done: 'stopped',
+  stopped: 'stopped',
+};
+const streamLabel = (st: StreamState) => t(`logs.status.${st.status}` as MessageKey);
+
 /**
- * Log Viewer (ТЗ §12): sources on the left, tabs of live streams on the
- * right. Each tab reads one or more sources (merged by time), keeps a
- * bounded buffer and shows it virtualized, with search (text or regular
- * expression), level, time and source filters, pause, auto-scroll, JSON and
- * stack-trace highlighting and export. Streams keep running while the
- * section is hidden and stop when their tab closes (or the session does).
+ * Log Viewer (ТЗ §12, UI v3 §21): sources on the left (systemd journal, files, Docker;
+ * a search over them; the source options), tabs of live streams on the right. Each tab
+ * reads one or more sources (merged by time), keeps a bounded buffer (50 000 lines /
+ * 16 M characters, oldest first) and shows it virtualized, with search (text or regular
+ * expression), level, time and source filters, follow/pause, «new lines», wrapping and
+ * export. A tab keeps its filters and scroll position while another is shown. Streams
+ * keep running while the section is hidden and stop when their tab closes.
  */
 export default function LogsSection({ sessionId, tabId, compact }: SectionViewProps) {
   // ── s7a: links ── (a link opens its source, or the tab following it)
@@ -74,13 +135,17 @@ export default function LogsSection({ sessionId, tabId, compact }: SectionViewPr
   const active = activeId ? tabs[activeId] : undefined;
   const [showSources, setShowSources] = useState(true);
 
+  // A closed tab's view state and scroll position go with it.
+  useEffect(() => {
+    for (const id of tabUi.keys())
+      if (!tabs[id]) {
+        tabUi.delete(id);
+        forgetLogScroll(id);
+      }
+  }, [tabs]);
+
   if (!caps) {
-    return (
-      <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-        <Spinner />
-        {t('caps.detecting')}
-      </div>
-    );
+    return <LoadingState variant="block" label={t('caps.detecting')} />;
   }
 
   const picker = (
@@ -96,69 +161,96 @@ export default function LogsSection({ sessionId, tabId, compact }: SectionViewPr
     />
   );
 
-  return (
-    <div className="flex h-full min-h-0 bg-background">
-      {!compact && (
-        <aside
-          aria-label={t('logs.sources')}
-          className="flex w-72 shrink-0 flex-col border-r border-border"
-        >
-          <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-            <span className="flex-1 text-label">{t('logs.sources')}</span>
-            <SudoPicker sessionId={sessionId} />
-          </div>
-          {picker}
-        </aside>
+  const tabRow = (
+    <div
+      role="tablist"
+      aria-label={t('logs.tabs')}
+      className="flex h-(--h-toolbar) shrink-0 items-center gap-1 overflow-x-auto px-2"
+    >
+      {list.map((tab) => (
+        <TabButton
+          key={tab.id}
+          tab={tab}
+          active={tab.id === active?.id}
+          onSelect={() => useLogs.getState().setActive(sessionId, tab.id)}
+          onClose={() => useLogs.getState().close(tab.id)}
+        />
+      ))}
+      {list.length === 0 && (
+        <span className="px-1 text-caption text-subtle-foreground">
+          {t('ui3.system.logs.noTabs')}
+        </span>
       )}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div
-          role="tablist"
-          aria-label={t('logs.tabs')}
-          className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-2 py-1"
+      {compact && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="ml-auto"
+          onClick={() => setShowSources((v) => !v)}
         >
-          {list.map((tab) => (
-            <TabButton
-              key={tab.id}
-              tab={tab}
-              active={tab.id === active?.id}
-              onSelect={() => useLogs.getState().setActive(sessionId, tab.id)}
-              onClose={() => useLogs.getState().close(tab.id)}
-            />
-          ))}
-          {compact && (
-            <Button size="sm" variant="ghost" onClick={() => setShowSources((v) => !v)}>
-              {showSources ? t('logs.hideSources') : t('logs.addSource')}
-            </Button>
-          )}
-        </div>
-        {compact && (showSources || !active) ? (
-          <div className="min-h-0 flex-1">{picker}</div>
-        ) : active ? (
-          <TabView key={active.id} tab={active} />
-        ) : (
-          <EmptyState
-            className="m-4"
-            icon={<ScrollText size={24} />}
-            title={t('logs.empty')}
-            description={t('logs.emptyHint')}
-          />
-        )}
-      </div>
+          {showSources ? t('logs.hideSources') : t('logs.addSource')}
+        </Button>
+      )}
     </div>
   );
-}
 
-function statusDot(st: StreamState): string {
-  switch (st.status) {
-    case 'live':
-      return 'bg-success animate-pulse';
-    case 'starting':
-      return 'bg-warning';
-    case 'failed':
-      return 'bg-destructive';
-    default:
-      return 'bg-muted-foreground/50';
+  const main =
+    compact && (showSources || !active) ? (
+      <div className="flex min-h-0 flex-1 flex-col">{picker}</div>
+    ) : active ? (
+      <TabView key={active.id} tab={active} />
+    ) : (
+      <EmptyState icon={<ScrollText />} title={t('logs.empty')} description={t('logs.emptyHint')} />
+    );
+
+  // The log view: its tabs on top, the lines edge to edge in the panel.
+  const view = (
+    <Panel aria-label={t('ui3.system.logs.view')} toolbar={tabRow} className="flex-1">
+      {main}
+    </Panel>
+  );
+
+  if (compact) {
+    return (
+      <div className="flex h-full min-h-0 flex-1 flex-col bg-background">
+        <PanelLayout>{view}</PanelLayout>
+      </div>
+    );
   }
+
+  return (
+    <div className="flex h-full min-h-0 flex-1 flex-col bg-background">
+      <PanelLayout>
+        <SplitPane
+          direction="horizontal"
+          gap
+          id="server.logs.sources"
+          defaultSize={288}
+          minSize={220}
+          maxSize={480}
+          minOtherSize={360}
+          label={t('logs.sources')}
+          className="min-h-0 flex-1"
+          firstClassName="flex flex-col"
+          secondClassName="flex flex-col"
+        >
+          <Panel
+            aria-label={t('logs.sources')}
+            title={t('logs.sources')}
+            toolbar={
+              <div className="px-3 py-2">
+                <SudoPicker sessionId={sessionId} />
+              </div>
+            }
+            className="flex-1"
+          >
+            {picker}
+          </Panel>
+          {view}
+        </SplitPane>
+      </PanelLayout>
+    </div>
+  );
 }
 
 function TabButton({
@@ -175,8 +267,8 @@ function TabButton({
   return (
     <div
       className={cn(
-        'flex h-(--control-sm) shrink-0 items-center gap-1 rounded-md pr-1 pl-2 text-sm',
-        active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted',
+        'flex h-(--control-sm) max-w-64 shrink-0 items-center gap-1 rounded-lg pr-0.5 pl-2 text-body',
+        active ? 'bg-selection text-foreground' : 'text-muted-foreground hover:bg-accent',
       )}
     >
       <button
@@ -184,15 +276,23 @@ function TabButton({
         role="tab"
         aria-selected={active}
         onClick={onSelect}
-        className="flex max-w-56 items-center gap-2"
+        className="flex min-w-0 items-center gap-1.5"
         title={tab.sources.map((s) => s.title).join(' + ')}
       >
         {tab.streams.map((st, i) => (
-          <span key={i} aria-hidden className={cn('size-2 shrink-0 rounded-full', statusDot(st))} />
+          <StatusIndicator
+            key={i}
+            status={STREAM_STATUS[st.status]}
+            title={`${tab.sources[i]?.title ?? ''}: ${streamLabel(st)}`}
+          />
         ))}
         <span className="truncate">{tab.title}</span>
       </button>
-      <IconButton label={t('logs.closeTab')} icon={<X size={14} />} onClick={onClose} />
+      <IconButton
+        label={t('logs.closeTab')}
+        icon={<X className="size-(--icon-sm)" />}
+        onClick={onClose}
+      />
     </div>
   );
 }
@@ -200,16 +300,23 @@ function TabButton({
 function TabView({ tab }: { tab: LogTab }) {
   // Re-render on every buffer change of this tab.
   const version = useLogs((s) => s.tabs[tab.id]?.version ?? 0);
-  const [text, setText] = useState('');
-  const [regex, setRegex] = useState(false);
-  const [caseSensitive, setCaseSensitive] = useState(false);
-  const [levels, setLevels] = useState<ReadonlySet<LevelKey>>(new Set(LEVELS));
-  const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
-  const [range, setRange] = useState<Range>('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [paused, setPaused] = useState<UiLine[] | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [ui, setUi] = useState<TabUi>(() => tabUi.get(tab.id) ?? freshUi());
+  const patch = (p: Partial<TabUi> | ((u: TabUi) => Partial<TabUi>)) =>
+    setUi((u) => {
+      const next = { ...u, ...(typeof p === 'function' ? p(u) : p) };
+      tabUi.set(tab.id, next);
+      return next;
+    });
+  const { text, regex, caseSensitive, levels, hidden, range, from, to, paused, selected } = ui;
+  const [wrap, setWrapState] = useState(readWrap);
+  const setWrap = (v: boolean) => {
+    setWrapState(v);
+    try {
+      localStorage.setItem(WRAP_KEY, v ? '1' : '0');
+    } catch {
+      // Storage unavailable: the choice lasts for this run.
+    }
+  };
   const [now, setNow] = useState(() => Date.now());
 
   // A relative range moves with the clock.
@@ -245,7 +352,7 @@ function TabView({ tab }: { tab: LogTab }) {
   const newWhilePaused = paused ? Math.max(0, all.length - paused.length) : 0;
 
   const multi = tab.sources.length > 1;
-  const titles = tab.sources.map((s) => s.title);
+  const titles = useMemo(() => tab.sources.map((s) => s.title), [tab.sources]);
   const selIndex = selected ? all.findIndex((l) => l.key === selected) : -1;
   const selLine = selIndex >= 0 ? all[selIndex]! : null;
   const running = tab.streams.some((s) => s.status === 'live' || s.status === 'starting');
@@ -253,11 +360,11 @@ function TabView({ tab }: { tab: LogTab }) {
   const failed = tab.streams.find((s) => s.status === 'failed');
 
   const toggleLevel = (l: LevelKey) =>
-    setLevels((s) => {
-      const n = new Set(s);
+    patch((u) => {
+      const n = new Set(u.levels);
       if (n.has(l)) n.delete(l);
       else n.add(l);
-      return n;
+      return { levels: n };
     });
 
   const doExport = async () => {
@@ -279,38 +386,131 @@ function TabView({ tab }: { tab: LogTab }) {
     }
   };
 
+  const actions: ToolbarAction[] = [
+    {
+      id: 'pause',
+      label: paused ? t('logs.resume') : t('logs.pause'),
+      icon: paused ? <Play /> : <Pause />,
+      iconOnly: true,
+      pinned: true,
+      pressed: !!paused,
+      onSelect: () => patch((u) => ({ paused: u.paused ? null : [...tab.buffer.lines] })),
+    },
+    running
+      ? {
+          id: 'stop',
+          label: t('logs.stop'),
+          icon: <Square />,
+          iconOnly: true,
+          onSelect: () => useLogs.getState().stop(tab.id),
+        }
+      : {
+          id: 'restart',
+          label: t('logs.restart'),
+          icon: <RotateCw />,
+          iconOnly: true,
+          onSelect: () => {
+            patch({ paused: null });
+            useLogs.getState().restart(tab.id);
+          },
+        },
+    {
+      id: 'wrap',
+      label: t('ui3.system.logs.wrap'),
+      icon: <WrapText />,
+      iconOnly: true,
+      pressed: wrap,
+      onSelect: () => setWrap(!wrap),
+    },
+    {
+      id: 'clear',
+      label: t('logs.clear'),
+      icon: <Eraser />,
+      iconOnly: true,
+      onSelect: () => {
+        patch({ paused: null });
+        useLogs.getState().clear(tab.id);
+      },
+    },
+    {
+      id: 'export',
+      label: t('logs.export'),
+      icon: <Download />,
+      iconOnly: true,
+      disabled: !shown.length,
+      onSelect: () => void doExport(),
+    },
+  ];
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-        <div className="flex items-center gap-1">
-          <Input
-            size="sm"
-            type="search"
-            className={cn('w-64', filter.error && 'border-destructive')}
-            placeholder={regex ? t('logs.searchRegex') : t('logs.search')}
-            aria-label={t('logs.search')}
-            aria-invalid={!!filter.error}
-            title={filter.error ?? undefined}
-            spellCheck={false}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
+      <Toolbar label={t('ui3.system.logs.toolbar')}>
+        <SearchInput
+          value={text}
+          onValueChange={(v) => patch({ text: v })}
+          placeholder={regex ? t('logs.searchRegex') : t('logs.search')}
+          aria-label={t('logs.search')}
+          aria-invalid={!!filter.error}
+          title={filter.error ?? undefined}
+          spellCheck={false}
+          className={cn('w-64 min-w-32 shrink', filter.error && '[&_input]:border-destructive')}
+        />
+        <ToolbarGroup className="shrink-0">
           <IconButton
             label={t('logs.regex')}
-            aria-pressed={regex}
-            className={cn(regex && 'bg-primary/10 text-primary')}
-            icon={<Regex size={16} />}
-            onClick={() => setRegex((v) => !v)}
+            pressed={regex}
+            icon={<Regex />}
+            onClick={() => patch((u) => ({ regex: !u.regex }))}
           />
           <IconButton
             label={t('logs.caseSensitive')}
-            aria-pressed={caseSensitive}
-            className={cn(caseSensitive && 'bg-primary/10 text-primary')}
-            icon={<CaseSensitive size={16} />}
-            onClick={() => setCaseSensitive((v) => !v)}
+            pressed={caseSensitive}
+            icon={<CaseSensitive />}
+            onClick={() => patch((u) => ({ caseSensitive: !u.caseSensitive }))}
           />
-        </div>
-        <div className="flex items-center gap-0.5" role="group" aria-label={t('logs.levels')}>
+        </ToolbarGroup>
+        <Choice<Range>
+          size="md"
+          className="w-36 shrink-0"
+          label={t('logs.range')}
+          value={range}
+          onChange={(v) => patch({ range: v })}
+          options={RANGES.map((r) => ({ value: r, label: rangeLabel(r) }))}
+        />
+        {range === 'custom' && (
+          <>
+            <Input
+              size="md"
+              type="datetime-local"
+              step={1}
+              className="w-48 shrink-0"
+              aria-label={t('logs.from')}
+              value={from}
+              onChange={(e) => patch({ from: e.target.value })}
+            />
+            <Input
+              size="md"
+              type="datetime-local"
+              step={1}
+              className="w-48 shrink-0"
+              aria-label={t('logs.to')}
+              value={to}
+              onChange={(e) => patch({ to: e.target.value })}
+            />
+          </>
+        )}
+        <ToolbarActions align="end" actions={actions} />
+      </Toolbar>
+      <div
+        className="flex h-(--h-md) shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-(--pad-x)"
+        role="group"
+        aria-label={t('ui3.system.logs.filters')}
+      >
+        <div
+          className="flex shrink-0 items-center gap-0.5"
+          role="group"
+          aria-label={t('logs.levels')}
+        >
           {LEVELS.map((l) => (
             <button
               key={l}
@@ -318,160 +518,96 @@ function TabView({ tab }: { tab: LogTab }) {
               aria-pressed={levels.has(l)}
               onClick={() => toggleLevel(l)}
               className={cn(
-                'rounded px-1.5 py-0.5 font-mono text-[11px] transition-opacity',
-                l !== 'none' && LEVEL_CLASS[l as LogLevel],
-                l === 'none' && 'text-muted-foreground',
-                !levels.has(l) && 'line-through opacity-35',
+                'h-(--h-xs) rounded-sm px-1.5 font-mono text-caption',
+                levels.has(l) ? 'bg-muted' : 'text-subtle-foreground line-through',
+                levels.has(l) &&
+                  (l === 'none' ? 'text-muted-foreground' : LEVEL_CLASS[l as LogLevel]),
               )}
             >
               {l === 'none' ? t('logs.noLevel') : LEVEL_LABEL[l as LogLevel]}
             </button>
           ))}
         </div>
-        <Choice<Range>
-          size="sm"
-          className="w-36"
-          label={t('logs.range')}
-          value={range}
-          onChange={setRange}
-          options={RANGES.map((r) => ({ value: r, label: rangeLabel(r) }))}
-        />
-        {range === 'custom' && (
-          <>
-            <Input
-              size="sm"
-              type="datetime-local"
-              step={1}
-              className="w-48"
-              aria-label={t('logs.from')}
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-            />
-            <Input
-              size="sm"
-              type="datetime-local"
-              step={1}
-              className="w-48"
-              aria-label={t('logs.to')}
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-            />
-          </>
+        {multi && (
+          <div
+            className="ml-2 flex min-w-0 items-center gap-1 border-l border-border pl-2"
+            role="group"
+            aria-label={t('logs.sourceFilter')}
+          >
+            {tab.sources.map((s, i) => (
+              <button
+                key={i}
+                type="button"
+                aria-pressed={!hidden.has(i)}
+                onClick={() =>
+                  patch((u) => {
+                    const n = new Set(u.hidden);
+                    if (n.has(i)) n.delete(i);
+                    else n.add(i);
+                    return { hidden: n };
+                  })
+                }
+                className={cn(
+                  'flex h-(--h-xs) shrink-0 items-center gap-1.5 rounded-sm border border-border px-2 text-caption',
+                  hidden.has(i) && 'text-subtle-foreground line-through',
+                )}
+              >
+                <StatusIndicator
+                  status={STREAM_STATUS[tab.streams[i]!.status]}
+                  title={streamLabel(tab.streams[i]!)}
+                />
+                {s.title}
+              </button>
+            ))}
+          </div>
         )}
-        <div className="ml-auto flex items-center gap-1">
-          <IconButton
-            label={paused ? t('logs.resume') : t('logs.pause')}
-            icon={paused ? <Play size={16} /> : <Pause size={16} />}
-            onClick={() => setPaused((p) => (p ? null : [...tab.buffer.lines]))}
-          />
-          {running ? (
-            <IconButton
-              label={t('logs.stop')}
-              icon={<Square size={16} />}
-              onClick={() => useLogs.getState().stop(tab.id)}
-            />
-          ) : (
-            <IconButton
-              label={t('logs.restart')}
-              icon={<RotateCw size={16} />}
-              onClick={() => {
-                setPaused(null);
-                useLogs.getState().restart(tab.id);
-              }}
-            />
-          )}
-          <IconButton
-            label={t('logs.clear')}
-            icon={<Eraser size={16} />}
-            onClick={() => {
-              setPaused(null);
-              useLogs.getState().clear(tab.id);
-            }}
-          />
-          <IconButton
-            label={t('logs.export')}
-            icon={<Download size={16} />}
-            disabled={!shown.length}
-            onClick={() => void doExport()}
-          />
-        </div>
       </div>
-      {multi && (
-        <div
-          className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-3 py-1"
-          role="group"
-          aria-label={t('logs.sourceFilter')}
-        >
-          {tab.sources.map((s, i) => (
-            <button
-              key={i}
-              type="button"
-              aria-pressed={!hidden.has(i)}
-              onClick={() =>
-                setHidden((h) => {
-                  const n = new Set(h);
-                  if (n.has(i)) n.delete(i);
-                  else n.add(i);
-                  return n;
-                })
-              }
-              className={cn(
-                'flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-caption',
-                hidden.has(i) && 'opacity-40',
-              )}
-            >
-              <span aria-hidden className={cn('size-2 rounded-full', statusDot(tab.streams[i]!))} />
-              {s.title}
-            </button>
-          ))}
-        </div>
-      )}
       {paused && (
         <p
           role="status"
-          className="shrink-0 border-b border-border bg-muted px-3 py-1 text-caption"
+          className="flex h-(--h-xs) shrink-0 items-center border-b border-border bg-muted px-(--pad-x) text-caption"
         >
           {t('logs.pausedNote', { n: newWhilePaused })}
         </p>
       )}
       {failed && (
-        <p
-          role="alert"
-          className="shrink-0 truncate border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-caption text-destructive"
-          title={failed.error ?? undefined}
-        >
-          {t('logs.streamFailed')}: {failed.error}
-          {failed.errorCode === 'remote.permission_denied' ||
-          failed.errorCode === 'remote.sudo_denied'
-            ? ` — ${t('logs.trySudo')}`
-            : ''}
-        </p>
+        <ErrorState
+          variant="inline"
+          title={t('logs.streamFailed')}
+          message={
+            (failed.error ?? '') +
+            (failed.errorCode === 'remote.permission_denied' ||
+            failed.errorCode === 'remote.sudo_denied'
+              ? ` — ${t('logs.trySudo')}`
+              : '')
+          }
+          className="shrink-0 rounded-none border-x-0 border-t-0"
+        />
       )}
       <LogView
         lines={shown}
         matcher={filter.matcher}
         sourceTitles={multi ? titles : null}
         selected={selected}
-        onSelect={(k) => setSelected((s) => (s === k ? null : k))}
+        onSelect={(k) => patch((u) => ({ selected: u.selected === k ? null : k }))}
+        wrap={wrap}
+        scrollKey={tab.id}
       />
       {selLine && (
         <LineDetails
           line={selLine}
           stack={stackAfter(all, selIndex)}
           source={multi ? (titles[selLine.src] ?? null) : null}
-          onClose={() => setSelected(null)}
+          onClose={() => patch({ selected: null })}
         />
       )}
-      <footer className="flex h-(--control-sm) shrink-0 items-center gap-3 border-t border-border px-3 text-caption text-muted-foreground tabular-nums">
+      {/* The panel's footer row: the counters of this tab. */}
+      <footer className="flex min-h-(--h-md) shrink-0 items-center gap-3 overflow-hidden border-t border-border px-3 text-caption whitespace-nowrap text-muted-foreground tabular-nums">
         <span>{t('logs.count', { shown: shown.length, total: all.length })}</span>
         {tab.buffer.evicted > 0 && <span>{t('logs.evicted', { n: tab.buffer.evicted })}</span>}
-        {dropped > 0 && (
-          <span className="text-warning-foreground dark:text-warning">
-            {t('logs.dropped', { n: dropped })}
-          </span>
-        )}
+        {dropped > 0 && <span className="text-warning">{t('logs.dropped', { n: dropped })}</span>}
         {range !== '' && <span>{t('logs.timeNote')}</span>}
-        <span className="ml-auto">{streamSummary(tab)}</span>
+        <span className="ml-auto flex items-center gap-1.5">{streamSummary(tab)}</span>
       </footer>
     </div>
   );

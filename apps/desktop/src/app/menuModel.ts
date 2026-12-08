@@ -85,8 +85,6 @@ export interface MenuContext {
   snippetsPane?: boolean;
   /** The main window shows its status bar (`layouts/statusBarStore.ts`). */
   statusBar?: boolean;
-  /** The sidebar is shown, not collapsed (`layouts/sidebarStore.ts`). */
-  sidebar?: boolean;
 }
 
 export const IDLE_CONTEXT: MenuContext = {
@@ -221,10 +219,8 @@ export function buildMenuModel(
     sep,
     act('home', 'Домой'),
     act('debugGrid', 'Отладочная сетка 4 px'),
-    act('toggleInspector', 'Скрыть/показать инспектор'),
     act('toggleSnippetsPane', 'Панель сниппетов', { checked: ctx.snippetsPane === true }),
     act('toggleStatusBar', 'Строка состояния', { checked: ctx.statusBar === true }),
-    act('toggleSidebar', 'Боковая панель', { checked: ctx.sidebar !== false }),
     sep,
     act('nav.terminals', 'Терминалы'),
     act('nav.servers', 'Серверы'),

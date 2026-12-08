@@ -1,0 +1,7 @@
+drwxr-xr-x  0 deploy staff       0 Dec  8 09:28 site/
+-rw-r--r--  0 deploy staff       6 Nov 30  2025 site/index.html
+drwxr-xr-x  0 deploy staff       0 Dec  8 09:28 site/assets/
+-rw-r--r--  0 deploy staff   20000 Dec  8 09:28 site/assets/app.bin
+lrwxr-xr-x  0 deploy staff       0 Dec  8 09:28 site/home.html -> index.html
+drwxr-xr-x  0 deploy staff       0 Dec  8 09:28 site/my docs/
+-rw-r--r--  0 deploy staff      13 Dec  8 09:28 site/my docs/\320\276\321\202\321\207\321\221\321\202 2026.txt

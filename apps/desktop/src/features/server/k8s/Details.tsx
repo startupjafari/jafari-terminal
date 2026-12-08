@@ -1,12 +1,10 @@
 import { lazy, Suspense, useRef, useState } from 'react';
 import {
   Check,
-  CircleSlash,
   Copy,
   Eye,
   EyeOff,
   FileDiff,
-  Loader2,
   RefreshCw,
   RotateCcw,
   Undo2,
@@ -26,8 +24,11 @@ import { Choice } from '../../../components/Choice';
 import { Dialog, DialogActions } from '../../../components/Dialog';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
+import { Panel } from '../../../shared/ui/panel';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
-import { Skeleton } from '../../../shared/ui/skeleton';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { ErrorState } from '../../../shared/ui/error-state';
+import { LoadingState } from '../../../shared/ui/loading-state';
 import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
 import { toast } from '../../../stores/toasts';
 import type { CodeEditorHandle } from '../../files/editor/CodeEditor';
@@ -77,39 +78,39 @@ interface DetailsProps {
 
 /** The chosen object: describe, YAML (view and edit), logs, rollouts, secret keys. */
 export function Details(props: DetailsProps) {
-  const { kind, row, tab, onTab, onClose, compact } = props;
+  const { kind, row, tab, onTab, onClose } = props;
   if (!('name' in row)) return null;
   const tabs = detailTabs(kind);
   return (
-    <section
+    <Panel
       aria-label={t('k8s.details', { name: row.name })}
-      className={cn(
-        'flex min-h-0 flex-col border-t border-border',
-        compact ? 'flex-1' : 'basis-1/2',
-      )}
+      className="min-h-0 flex-1"
+      title={<span title={row.name}>{row.name}</span>}
+      actions={
+        <>
+          <SegmentedTabs
+            compact
+            aria-label={t('k8s.detailTabs')}
+            items={tabs.map((x) => ({ value: x, label: t(`k8s.tab.${x}`) }))}
+            value={tab}
+            onChange={onTab}
+            className="min-w-0"
+          />
+          {/* Clears the selection: the details follow it (ADR-0035 §8). */}
+          <IconButton
+            label={t('k8s.closeDetails')}
+            icon={<X className="size-(--icon)" />}
+            onClick={onClose}
+          />
+        </>
+      }
     >
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1">
-        <span className="min-w-0 truncate text-sm font-semibold" title={row.name}>
-          {row.name}
-        </span>
-        <SegmentedTabs
-          compact
-          aria-label={t('k8s.detailTabs')}
-          items={tabs.map((x) => ({ value: x, label: t(`k8s.tab.${x}`) }))}
-          value={tab}
-          onChange={onTab}
-          className="min-w-0 flex-1"
-        />
-        <IconButton label={t('k8s.closeDetails')} icon={<X size={16} />} onClick={onClose} />
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col">
-        {tab === 'describe' && <DescribeTab {...props} />}
-        {tab === 'yaml' && <YamlTab {...props} />}
-        {tab === 'logs' && <LogsTab {...props} />}
-        {tab === 'history' && <HistoryTab {...props} />}
-        {tab === 'keys' && <KeysTab {...props} />}
-      </div>
-    </section>
+      {tab === 'describe' && <DescribeTab {...props} />}
+      {tab === 'yaml' && <YamlTab {...props} />}
+      {tab === 'logs' && <LogsTab {...props} />}
+      {tab === 'history' && <HistoryTab {...props} />}
+      {tab === 'keys' && <KeysTab {...props} />}
+    </Panel>
   );
 }
 
@@ -121,13 +122,7 @@ const refOf = (kind: K8sKind, row: Row) =>
 // ---- shared pieces ------------------------------------------------------------------
 
 function Loading() {
-  return (
-    <div className="flex flex-col gap-2 p-3" aria-busy="true">
-      <Skeleton className="h-4 w-2/3" />
-      <Skeleton className="h-4 w-1/2" />
-      <Skeleton className="h-4 w-3/5" />
-    </div>
-  );
+  return <LoadingState variant="rows" rows={3} />;
 }
 
 function Failed({
@@ -138,16 +133,14 @@ function Failed({
   onRetry: () => void;
 }) {
   return (
-    <div role="alert" className="flex flex-col items-start gap-2 p-3 text-sm">
-      <p className="flex items-center gap-2 font-medium">
-        <CircleSlash size={16} aria-hidden />
-        {load.error.title}
-      </p>
-      <p className="text-muted-foreground">{load.error.detail}</p>
-      <Button size="sm" icon={<RefreshCw size={16} />} onClick={onRetry}>
-        {t('caps.retry')}
-      </Button>
-    </div>
+    <ErrorState
+      variant="inline"
+      title={load.error.title}
+      message={load.error.detail}
+      onRetry={onRetry}
+      retryLabel={t('caps.retry')}
+      className="m-3"
+    />
   );
 }
 
@@ -177,13 +170,7 @@ function TextView({
   const own = useRef<CodeEditorHandle | null>(null);
   return (
     <div className="min-h-0 flex-1">
-      <Suspense
-        fallback={
-          <div className="flex h-full items-center justify-center text-muted-foreground">
-            <Loader2 size={16} className="animate-spin" />
-          </div>
-        }
-      >
+      <Suspense fallback={<LoadingState variant="block" />}>
         <CodeEditor
           key={version}
           initial={text}
@@ -203,7 +190,7 @@ function TextView({
 
 function Bar({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1 text-sm">
+    <div className="flex min-h-(--h-toolbar) shrink-0 flex-wrap items-center gap-2 border-b border-border px-(--pad-x) py-1 text-body">
       {children}
     </div>
   );
@@ -211,7 +198,7 @@ function Bar({ children }: { children: React.ReactNode }) {
 
 function Truncated({ on }: { on: boolean }) {
   if (!on) return null;
-  return <span className="text-xs text-warning">{t('k8s.truncated')}</span>;
+  return <span className="text-caption text-warning">{t('k8s.truncated')}</span>;
 }
 
 // ---- describe --------------------------------------------------------------------
@@ -230,7 +217,7 @@ function DescribeTab({ sessionId, target, kind, row }: DetailsProps) {
         <IconButton
           label={t('k8s.refresh')}
           busy={load.status === 'loading' && !!load.data}
-          icon={<RefreshCw size={16} />}
+          icon={<RefreshCw className="size-(--icon)" />}
           onClick={() => setTick((n) => n + 1)}
         />
       </Bar>
@@ -305,7 +292,7 @@ function YamlTab({ sessionId, target, kind, row, actions, onChanged }: DetailsPr
           <>
             <Button
               size="sm"
-              icon={<FileDiff size={16} />}
+              icon={<FileDiff className="size-(--icon)" />}
               busy={busy === 'diff'}
               disabled={!dirty || busy !== null}
               onClick={() => void showDiff()}
@@ -315,7 +302,7 @@ function YamlTab({ sessionId, target, kind, row, actions, onChanged }: DetailsPr
             <Button
               size="sm"
               variant="primary"
-              icon={<Upload size={16} />}
+              icon={<Upload className="size-(--icon)" />}
               busy={busy === 'apply'}
               disabled={!dirty || busy !== null}
               onClick={() => void apply()}
@@ -327,7 +314,13 @@ function YamlTab({ sessionId, target, kind, row, actions, onChanged }: DetailsPr
         <IconButton
           label={dirty ? t('k8s.yaml.discard') : t('k8s.refresh')}
           busy={load.status === 'loading' && !!load.data}
-          icon={dirty ? <RotateCcw size={16} /> : <RefreshCw size={16} />}
+          icon={
+            dirty ? (
+              <RotateCcw className="size-(--icon)" />
+            ) : (
+              <RefreshCw className="size-(--icon)" />
+            )
+          }
           onClick={reload}
         />
       </Bar>
@@ -366,7 +359,7 @@ function YamlTab({ sessionId, target, kind, row, actions, onChanged }: DetailsPr
           }
         >
           {diff.trim() && (
-            <pre className="max-h-[50vh] overflow-auto rounded-md bg-muted p-2 font-mono text-xs leading-5">
+            <pre className="max-h-[50vh] overflow-auto rounded-md bg-muted p-2 font-mono text-mono leading-5">
               {diff.split('\n').map((line, i) => (
                 <span
                   key={i}
@@ -454,13 +447,13 @@ function LogsTab({ sessionId, target, row }: DetailsProps) {
         <IconButton
           label={wrap ? t('k8s.logs.noWrap') : t('k8s.logs.wrap')}
           aria-pressed={wrap}
-          icon={<WrapText size={16} />}
+          icon={<WrapText className="size-(--icon)" />}
           onClick={() => setWrap(!wrap)}
         />
         <IconButton
           label={t('k8s.refresh')}
           busy={load.status === 'loading' && !!load.data}
-          icon={<RefreshCw size={16} />}
+          icon={<RefreshCw className="size-(--icon)" />}
           onClick={() => setTick((n) => n + 1)}
         />
       </Bar>
@@ -469,7 +462,7 @@ function LogsTab({ sessionId, target, row }: DetailsProps) {
       ) : !load.data ? (
         <Loading />
       ) : load.data.text.length === 0 ? (
-        <p className="p-3 text-sm text-muted-foreground">{t('k8s.logs.empty')}</p>
+        <EmptyState title={t('k8s.logs.empty')} />
       ) : (
         <TextView
           text={load.data.text}
@@ -507,7 +500,7 @@ function HistoryTab({ sessionId, target, kind, row, actions, onChanged }: Detail
         <IconButton
           label={t('k8s.refresh')}
           busy={load.status === 'loading' && !!load.data}
-          icon={<RefreshCw size={16} />}
+          icon={<RefreshCw className="size-(--icon)" />}
           onClick={() => setTick((n) => n + 1)}
         />
       </Bar>
@@ -516,27 +509,27 @@ function HistoryTab({ sessionId, target, kind, row, actions, onChanged }: Detail
       ) : !load.data ? (
         <Loading />
       ) : revisions.length === 0 ? (
-        <p className="p-3 text-sm text-muted-foreground">{t('k8s.history.empty')}</p>
+        <EmptyState title={t('k8s.history.empty')} />
       ) : (
         <ul className="min-h-0 flex-1 overflow-auto" aria-label={t('k8s.tab.history')}>
           {revisions.map((r) => (
             <li
               key={r.revision}
-              className="flex items-center gap-3 border-b border-border px-3 py-1.5 text-sm"
+              className="flex items-center gap-3 border-b border-border px-3 py-1.5 text-body"
             >
               <span className="w-12 shrink-0 text-right font-mono tabular-nums">{r.revision}</span>
               <span className="min-w-0 flex-1 truncate" title={r.changeCause ?? undefined}>
                 {r.changeCause ?? <span className="text-muted-foreground">—</span>}
               </span>
               {r.revision === current ? (
-                <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <Check size={14} aria-hidden />
+                <span className="flex items-center gap-1 text-caption text-muted-foreground">
+                  <Check className="size-(--icon)" aria-hidden />
                   {t('k8s.history.current')}
                 </span>
               ) : (
                 <Button
                   size="sm"
-                  icon={<Undo2 size={16} />}
+                  icon={<Undo2 className="size-(--icon)" />}
                   onClick={() => void rollback(r.revision)}
                 >
                   {t('k8s.history.rollback')}
@@ -582,16 +575,16 @@ function KeysTab({ sessionId, target, row }: DetailsProps) {
         <span className="text-muted-foreground">{t('k8s.keys.hint')}</span>
       </Bar>
       {keys.length === 0 ? (
-        <p className="p-3 text-sm text-muted-foreground">{t('k8s.keys.empty')}</p>
+        <EmptyState title={t('k8s.keys.empty')} />
       ) : (
         <ul className="min-h-0 flex-1 overflow-auto" aria-label={t('k8s.tab.keys')}>
           {keys.map((k) => {
             const v = shown[k.name];
             return (
               <li key={k.name} className="flex flex-col gap-1 border-b border-border px-3 py-1.5">
-                <div className="flex items-center gap-3 text-sm">
+                <div className="flex items-center gap-3 text-body">
                   <span className="min-w-0 flex-1 truncate font-mono">{k.name}</span>
-                  <span className="text-xs text-muted-foreground tabular-nums">
+                  <span className="text-caption text-muted-foreground tabular-nums">
                     {bytes(k.size)}
                   </span>
                   {v ? (
@@ -599,7 +592,7 @@ function KeysTab({ sessionId, target, row }: DetailsProps) {
                       {v.text !== null && (
                         <IconButton
                           label={t('k8s.keys.copy')}
-                          icon={<Copy size={16} />}
+                          icon={<Copy className="size-(--icon)" />}
                           onClick={() =>
                             void navigator.clipboard
                               .writeText(v.text ?? '')
@@ -607,14 +600,18 @@ function KeysTab({ sessionId, target, row }: DetailsProps) {
                           }
                         />
                       )}
-                      <Button size="sm" icon={<EyeOff size={16} />} onClick={() => hide(k.name)}>
+                      <Button
+                        size="sm"
+                        icon={<EyeOff className="size-(--icon)" />}
+                        onClick={() => hide(k.name)}
+                      >
                         {t('k8s.keys.hide')}
                       </Button>
                     </>
                   ) : (
                     <Button
                       size="sm"
-                      icon={<Eye size={16} />}
+                      icon={<Eye className="size-(--icon)" />}
                       busy={busy === k.name}
                       onClick={() => void reveal(k.name)}
                     >
@@ -623,7 +620,7 @@ function KeysTab({ sessionId, target, row }: DetailsProps) {
                   )}
                 </div>
                 {v && (
-                  <pre className="max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap select-text">
+                  <pre className="max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-mono whitespace-pre-wrap select-text">
                     {v.text ?? t('k8s.keys.binary', { size: bytes(v.size) })}
                   </pre>
                 )}

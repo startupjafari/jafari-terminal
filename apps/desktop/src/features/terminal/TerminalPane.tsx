@@ -35,10 +35,12 @@ export function TerminalPane({ sessionId, focused }: { sessionId: string; focuse
   // addon measures the host (its parent's content box), so cols/rows still fill it
   // exactly. `bg-terminal` is the xterm theme background (`--terminal-bg`, theme.ts):
   // the padding reads as part of the terminal, with no frame of another colour.
+  // 12 px at the sides (`--pad-x`, as every strip of the app) and 8 px above and
+  // below: room around the text without giving up a row or two of output.
   return (
     <div
       ref={ref}
-      className="nx-terminal h-full w-full overflow-hidden bg-terminal p-(--content-pad)"
+      className="nx-terminal h-full w-full overflow-hidden bg-terminal px-(--pad-x) py-(--s-2)"
       data-testid={`terminal-${sessionId}`}
     />
   );

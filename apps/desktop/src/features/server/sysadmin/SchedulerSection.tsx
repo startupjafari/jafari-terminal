@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pause, Pencil, Play, Plus, Power, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  CalendarClock,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Power,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type {
   CalendarRuns,
   CommandOutput,
@@ -15,15 +25,22 @@ import { Choice } from '../../../components/Choice';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { Dialog, DialogActions } from '../../../components/Dialog';
 import { Field, TextInput } from '../../../components/Field';
-import { ListSkeleton } from '../../../components/ListSkeleton';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { Badge } from '../../../shared/ui/badge';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { LoadingState } from '../../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
+import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { SplitPane } from '../../../shared/ui/split-pane';
+import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
+import { ToolbarSpacer } from '../../../shared/ui/toolbar';
 import type { SectionViewProps } from '../sections';
 import { sysadminApi } from './api';
-import { describeCron, presetExpression, type Preset } from './cronText';
+import { describeCron, describeTimerRule, presetExpression, type Preset } from './cronText';
 import {
+  Detail,
   ErrorPanel,
   Notice,
   SudoControl,
@@ -50,10 +67,19 @@ export interface JobRow {
   description: string;
   command: string;
   user: string;
+  /** The schedule in words ('' when it cannot be put in words: the raw text is shown). */
+  human: string;
+  /** The next run, only when the server computes it reliably (else null, shown «—»). */
   next: number | null;
+  /** Why there is no next run (shown in the cell's tooltip / instead of «—»). */
+  nextNote: string | null;
   last: number | null;
   enabled: boolean;
+  /** Raw state words (systemd `active · enabled`, cron enabled/disabled). */
   state: string;
+  status: Status;
+  /** The last run's result (systemd only; cron keeps none). */
+  result: { status: Status; text: string } | null;
   table?: CronTable;
   entry?: CronEntry;
   timer?: TimerUnit;
@@ -70,11 +96,32 @@ function sourceLabel(table: CronTable): string {
   }
 }
 
-/** Cron tables and timers as one list (ТЗ §17: name, command, schedule, user, next/last run, state). */
+function timerStatus(tm: TimerUnit, enabled: boolean): Status {
+  if (tm.activeState === 'failed' || tm.lastResult === 'failed') return 'error';
+  if (!enabled) return 'stopped';
+  if (tm.activeState === 'active') return 'ok';
+  if (tm.activeState === 'activating' || tm.activeState === 'reloading') return 'connecting';
+  return 'stopped';
+}
+
+function timerResult(tm: TimerUnit): JobRow['result'] {
+  if (!tm.lastRun || !tm.lastResult) return null;
+  return tm.lastResult === 'success'
+    ? { status: 'ok', text: t('ui3.security.sched.result.success') }
+    : { status: 'error', text: tm.lastResult };
+}
+
+/**
+ * Cron tables and timers as one list (ТЗ §17, §32: name, command, schedule in
+ * words and raw, user, state, last run and result, next run). The next run is
+ * shown only when it is known for sure: cron's from the core (an enabled entry
+ * and a cron daemon present), a timer's from systemd while the timer is active.
+ */
 export function jobRows(ov: SchedulerOverview): JobRow[] {
   const rows: JobRow[] = [];
   for (const table of ov.tables) {
     for (const e of table.entries) {
+      const next = e.enabled && ov.cronAvailable ? (e.nextRuns[0] ?? null) : null;
       rows.push({
         id: `cron|${JSON.stringify(table.source)}|${e.line}`,
         kind: 'cron',
@@ -82,12 +129,24 @@ export function jobRows(ov: SchedulerOverview): JobRow[] {
         name: e.comment ?? e.command.split(/\s+/)[0]?.split('/').pop() ?? '',
         schedule: e.schedule,
         description: describeCron(e.schedule),
+        human: describeCron(e.schedule),
         command: e.command,
         user: e.user,
-        next: e.nextRuns[0] ?? null,
+        next,
+        nextNote: !e.enabled
+          ? t('ui3.security.sched.next.disabled')
+          : e.atBoot
+            ? t('ui3.security.sched.next.atBoot')
+            : !ov.cronAvailable
+              ? t('ui3.security.sched.next.noCron')
+              : next === null
+                ? t('ui3.security.sched.next.unknown')
+                : null,
         last: null,
         enabled: e.enabled,
         state: e.enabled ? t('sched.enabled') : t('sched.disabled'),
+        status: e.enabled ? 'ok' : 'stopped',
+        result: null,
         table,
         entry: e,
       });
@@ -95,6 +154,7 @@ export function jobRows(ov: SchedulerOverview): JobRow[] {
   }
   for (const tm of ov.timers) {
     const enabled = tm.unitFileState !== 'disabled' && tm.unitFileState !== 'masked';
+    const next = tm.activeState === 'active' ? tm.nextRun : null;
     rows.push({
       id: `timer|${tm.name}`,
       kind: 'timer',
@@ -102,12 +162,21 @@ export function jobRows(ov: SchedulerOverview): JobRow[] {
       name: tm.name,
       schedule: tm.schedule.join('; '),
       description: tm.description,
+      human: tm.schedule.map(describeTimerRule).filter(Boolean).join('; '),
       command: tm.command,
       user: tm.user || 'root',
-      next: tm.nextRun,
+      next,
+      nextNote:
+        next !== null
+          ? null
+          : tm.activeState !== 'active'
+            ? t('ui3.security.sched.next.inactive')
+            : t('ui3.security.sched.next.unknown'),
       last: tm.lastRun,
       enabled,
       state: `${tm.activeState} · ${tm.unitFileState}${tm.lastResult && tm.lastResult !== 'success' ? ` · ${tm.lastResult}` : ''}`,
+      status: timerStatus(tm, enabled),
+      result: timerResult(tm),
       timer: tm,
     });
   }
@@ -232,7 +301,7 @@ export default function SchedulerSection({ sessionId, tabId }: SectionViewProps)
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <Toolbar>
+      <Toolbar label={t('section.scheduler')}>
         <SegmentedTabs<View>
           compact
           aria-label={t('section.scheduler')}
@@ -243,7 +312,7 @@ export default function SchedulerSection({ sessionId, tabId }: SectionViewProps)
             { value: 'calendar', label: t('sched.view.calendar') },
           ]}
         />
-        <div className="flex-1" />
+        <ToolbarSpacer />
         <SudoControl sessionId={sessionId} />
         <Button
           size="sm"
@@ -255,39 +324,46 @@ export default function SchedulerSection({ sessionId, tabId }: SectionViewProps)
         >
           {t('sched.newJob')}
         </Button>
-        <Button
-          size="sm"
-          icon={<RefreshCw size={16} />}
+        <IconButton
+          label={t('sa.refresh')}
+          icon={<RefreshCw />}
           busy={data.status === 'loading'}
           onClick={reload}
-        >
-          {t('sa.refresh')}
-        </Button>
+        />
       </Toolbar>
-      {data.status === 'error' && !ov ? (
-        <ErrorPanel error={data.error} onRetry={reload} />
-      ) : !ov ? (
-        <ListSkeleton rows={8} className="p-4" />
-      ) : (
-        <>
-          <Notes ov={ov} />
-          {view === 'table' ? (
-            <JobsTable
-              key={seed.n}
-              initialFilter={seed.filter}
-              initialSelect={seed.select}
-              links={jobLinks}
-              rows={rows}
-              onRun={(r) => void run(r)}
-              onToggle={(r) => void toggle(r)}
-              onEdit={(r) => setEditing({ table: r.table, entry: r.entry })}
-              onDelete={remove}
-            />
-          ) : (
-            <CalendarView sessionId={sessionId} ov={ov} rows={rows} />
-          )}
-        </>
-      )}
+      <PanelLayout>
+        {data.status === 'error' && !ov ? (
+          <Panel className="flex-1">
+            <ErrorPanel error={data.error} onRetry={reload} />
+          </Panel>
+        ) : !ov ? (
+          <Panel className="flex-1">
+            <LoadingState variant="rows" rows={8} />
+          </Panel>
+        ) : (
+          <>
+            {data.status === 'error' && (
+              <ErrorPanel variant="inline" error={data.error} onRetry={reload} />
+            )}
+            <Notes ov={ov} />
+            {view === 'table' ? (
+              <JobsTable
+                key={seed.n}
+                initialFilter={seed.filter}
+                initialSelect={seed.select}
+                links={jobLinks}
+                rows={rows}
+                onRun={(r) => void run(r)}
+                onToggle={(r) => void toggle(r)}
+                onEdit={(r) => setEditing({ table: r.table, entry: r.entry })}
+                onDelete={remove}
+              />
+            ) : (
+              <CalendarView sessionId={sessionId} ov={ov} rows={rows} />
+            )}
+          </>
+        )}
+      </PanelLayout>
       {editing && ov && (
         <CronDialog
           ov={ov}
@@ -312,10 +388,10 @@ export default function SchedulerSection({ sessionId, tabId }: SectionViewProps)
             />
           }
         >
-          <p className="mb-2 text-sm">
+          <p className="mb-2 text-body">
             {t('sched.exitCode', { code: output.out.exitCode ?? '—', ms: output.out.durationMs })}
           </p>
-          <pre className="max-h-80 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
+          <pre className="max-h-80 overflow-auto rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap select-text">
             {output.out.stdout || output.out.stderr
               ? `${output.out.stdout}${output.out.stderr}`
               : t('sched.noOutput')}
@@ -331,7 +407,7 @@ function Notes({ ov }: { ov: SchedulerOverview }) {
   const errors = ov.tables.filter((tb) => tb.error);
   if (ov.cronAvailable && ov.timersAvailable && errors.length === 0 && !ov.truncated) return null;
   return (
-    <div className="flex flex-col gap-1 px-4 pt-2">
+    <div className="flex shrink-0 flex-col gap-1">
       {!ov.cronAvailable && <Notice>{t('sched.noCron')}</Notice>}
       {!ov.timersAvailable && <Notice>{t('sched.noTimers')}</Notice>}
       {errors.map((tb) => (
@@ -379,37 +455,51 @@ function JobsTable({
         id: 'name',
         header: t('sched.col.name'),
         width: 200,
+        grow: 0.5,
+        maxWidth: 320,
+        pinned: true,
         cell: (r) => (
-          <span className={cn(!r.enabled && 'text-muted-foreground line-through')}>
-            <Badge variant="secondary" className="mr-1">
+          <span className="flex min-w-0 items-center gap-1">
+            <Badge variant="secondary" className="shrink-0">
               {r.kind === 'timer' ? 'timer' : 'cron'}
             </Badge>
-            {r.name}
+            <span className={cn('truncate', !r.enabled && 'text-muted-foreground')}>{r.name}</span>
           </span>
         ),
         sortValue: (r) => r.name,
-        cellTitle: (r) => r.source,
+        filterValue: (r) => `${r.name} ${r.source} ${r.description}`,
+        cellTitle: (r) => `${r.name} — ${r.source}`,
+      },
+      {
+        id: 'when',
+        header: t('ui3.security.sched.col.when'),
+        width: 200,
+        grow: 0.5,
+        maxWidth: 340,
+        cell: (r) => r.human || <span className="font-mono text-mono">{r.schedule}</span>,
+        sortValue: (r) => r.human || r.schedule,
+        cellTitle: (r) => (r.human ? `${r.human}\n${r.schedule}` : r.schedule),
       },
       {
         id: 'schedule',
-        header: t('sched.col.schedule'),
-        width: 220,
-        cell: (r) => (
-          <span>
-            <span className="font-mono text-xs">{r.schedule}</span>
-            {r.kind === 'cron' && r.description && (
-              <span className="ml-2 text-xs text-muted-foreground">{r.description}</span>
-            )}
-          </span>
-        ),
-        cellTitle: (r) => (r.kind === 'cron' ? r.description : r.schedule),
+        header: t('ui3.security.sched.col.raw'),
+        width: 140,
+        maxWidth: 280,
+        className: 'font-mono text-mono',
+        selectable: true,
+        cell: (r) => r.schedule,
+        sortValue: (r) => r.schedule,
       },
       {
         id: 'command',
         header: t('sched.col.command'),
-        width: 260,
-        grow: true,
-        cell: (r) => <span className="font-mono text-xs">{r.command}</span>,
+        width: 240,
+        grow: 1,
+        maxWidth: 560,
+        className: 'font-mono text-mono',
+        selectable: true,
+        cell: (r) => r.command,
+        sortValue: (r) => r.command,
         cellTitle: (r) => r.command,
       },
       {
@@ -420,11 +510,11 @@ function JobsTable({
         sortValue: (r) => r.user,
       },
       {
-        id: 'next',
-        header: t('sched.col.next'),
+        id: 'state',
+        header: t('sched.col.state'),
         width: 150,
-        cell: (r) => formatTime(r.next),
-        sortValue: (r) => r.next ?? Number.MAX_SAFE_INTEGER,
+        cell: (r) => <StatusIndicator status={r.status} label={r.state} />,
+        sortValue: (r) => r.state,
       },
       {
         id: 'last',
@@ -432,15 +522,44 @@ function JobsTable({
         width: 150,
         optional: true,
         cell: (r) => formatTime(r.last),
+        cellTitle: (r) =>
+          r.last === null && r.kind === 'cron' ? t('ui3.security.sched.last.cron') : undefined,
         sortValue: (r) => r.last ?? 0,
         descFirst: true,
       },
       {
-        id: 'state',
-        header: t('sched.col.state'),
-        width: 140,
+        id: 'result',
+        header: t('ui3.security.sched.col.result'),
+        width: 120,
         optional: true,
-        cell: (r) => r.state,
+        cell: (r) =>
+          r.result ? (
+            <StatusIndicator status={r.result.status} label={r.result.text} />
+          ) : (
+            <span className="text-subtle-foreground">—</span>
+          ),
+        cellTitle: (r) =>
+          r.result
+            ? undefined
+            : r.kind === 'cron'
+              ? t('ui3.security.sched.last.cron')
+              : t('ui3.security.sched.result.never'),
+        sortValue: (r) => r.result?.text ?? '',
+      },
+      {
+        id: 'next',
+        header: t('sched.col.next'),
+        width: 150,
+        cell: (r) =>
+          r.next !== null ? (
+            formatTime(r.next)
+          ) : (
+            <span className="text-subtle-foreground">
+              {r.entry?.atBoot && r.enabled ? t('ui3.security.sched.next.atBootShort') : '—'}
+            </span>
+          ),
+        cellTitle: (r) => r.nextNote ?? undefined,
+        sortValue: (r) => r.next ?? Number.MAX_SAFE_INTEGER,
       },
       {
         id: 'source',
@@ -449,6 +568,7 @@ function JobsTable({
         optional: true,
         defaultHidden: true,
         cell: (r) => r.source,
+        sortValue: (r) => r.source,
       },
       {
         id: 'actions',
@@ -457,28 +577,21 @@ function JobsTable({
         resizable: false,
         cell: (r) => (
           <span className="flex items-center gap-0.5">
-            <IconButton
-              label={t('sched.runNow')}
-              icon={<Play size={16} />}
-              onClick={() => onRun(r)}
-            />
+            <IconButton label={t('sched.runNow')} icon={<Play />} onClick={() => onRun(r)} />
             {(r.kind === 'timer' || r.table?.editable) && (
               <IconButton
                 label={r.enabled ? t('sched.disable') : t('sched.enable')}
-                icon={r.enabled ? <Pause size={16} /> : <Power size={16} />}
+                icon={r.enabled ? <Pause /> : <Power />}
                 onClick={() => onToggle(r)}
               />
             )}
             {r.table?.editable && (
               <>
-                <IconButton
-                  label={t('sched.edit')}
-                  icon={<Pencil size={16} />}
-                  onClick={() => onEdit(r)}
-                />
+                <IconButton label={t('sched.edit')} icon={<Pencil />} onClick={() => onEdit(r)} />
                 <IconButton
                   label={t('sched.delete')}
-                  icon={<Trash2 size={16} />}
+                  icon={<Trash2 />}
+                  variant="danger"
                   onClick={() => onDelete(r)}
                 />
               </>
@@ -489,28 +602,50 @@ function JobsTable({
     ],
     [onRun, onToggle, onEdit, onDelete],
   );
-  const q = filter.trim().toLowerCase();
-  const shown = q
-    ? rows.filter((r) => `${r.name} ${r.command} ${r.user} ${r.source}`.toLowerCase().includes(q))
-    : rows;
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="px-4 py-2">
-        <TextInput
-          className="max-w-xs"
-          placeholder={t('sa.filter')}
-          aria-label={t('sa.filter')}
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
-      </div>
+  const menu = (rs: JobRow[]): CtxItem[] => {
+    const r = rs[0];
+    if (!r || rs.length !== 1) return [];
+    const editable = !!r.table?.editable;
+    return [
+      { label: t('sched.runNow'), action: () => onRun(r) },
+      (r.kind === 'timer' || editable) && {
+        label: r.enabled ? t('sched.disable') : t('sched.enable'),
+        action: () => onToggle(r),
+      },
+      editable && { label: t('sched.edit'), action: () => onEdit(r) },
+      ...(links ? ['separator' as const, ...links(r)] : []),
+      editable && 'separator',
+      editable && { label: t('sched.delete'), action: () => onDelete(r) },
+    ];
+  };
+  // The details follow the selection: one job selected — its pane; none or several — none.
+  const current = selected.length === 1 ? (rows.find((r) => r.id === selected[0]) ?? null) : null;
+  const clear = () => {
+    setSelected([]);
+    setFocused(null);
+  };
+  const table = (
+    <Panel
+      className="flex-1"
+      toolbar={
+        <Toolbar label={t('sched.view.table')} bordered={false}>
+          <SearchInput
+            value={filter}
+            onValueChange={setFilter}
+            placeholder={t('sa.filter')}
+            className="w-64 min-w-32 shrink"
+          />
+        </Toolbar>
+      }
+    >
       <DataTable
         className="min-h-0 flex-1"
         label={t('sched.view.table')}
         tableId="sysadmin-jobs"
-        rows={shown}
+        rows={rows}
         columns={columns}
         getRowId={(r) => r.id}
+        filterText={filter}
         // ── s7a: links ──
         selected={selected}
         focused={focused}
@@ -518,12 +653,134 @@ function JobsTable({
           setSelected(sel);
           setFocused(f);
         }}
-        contextMenu={links ? (rs) => (rs.length === 1 ? links(rs[0]!) : []) : undefined}
+        contextMenu={menu}
         // ── end s7a ──
         typeahead={(r) => r.name}
-        empty={<p className="p-4 text-sm text-muted-foreground">{t('sched.noJobs')}</p>}
+        empty={<EmptyState icon={<CalendarClock />} title={t('sched.noJobs')} />}
       />
-    </div>
+    </Panel>
+  );
+  if (!current) return table;
+  return (
+    <SplitPane
+      gap
+      direction="horizontal"
+      primary="second"
+      id="sysadmin-job-details"
+      defaultSize={340}
+      minSize={280}
+      maxSize={560}
+      minOtherSize={420}
+      className="min-h-0 flex-1"
+      firstClassName="flex flex-col"
+      secondClassName="flex flex-col"
+    >
+      {table}
+      <JobDetails
+        key={current.id}
+        row={current}
+        onRun={onRun}
+        onToggle={onToggle}
+        onEdit={onEdit}
+        onDelete={onDelete}
+        onClose={clear}
+      />
+    </SplitPane>
+  );
+}
+
+/** One job in full: when, what, as whom, the last and next runs, and its actions. */
+function JobDetails({
+  row,
+  onRun,
+  onToggle,
+  onEdit,
+  onDelete,
+  onClose,
+}: {
+  row: JobRow;
+  onRun: (r: JobRow) => void;
+  onToggle: (r: JobRow) => void;
+  onEdit: (r: JobRow) => void;
+  onDelete: (r: JobRow) => void;
+  onClose: () => void;
+}) {
+  const editable = !!row.table?.editable;
+  const toggleable = row.kind === 'timer' || editable;
+  return (
+    <Panel
+      className="flex-1"
+      aria-label={t('ui3.security.sched.details')}
+      title={row.name}
+      description={<Badge variant="secondary">{row.kind === 'timer' ? 'timer' : 'cron'}</Badge>}
+      actions={<IconButton label={t('sa.close')} icon={<X />} onClick={onClose} />}
+      padded
+      scroll
+      bodyClassName="gap-3"
+    >
+      <StatusIndicator status={row.status} label={row.state} />
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="primary" icon={<Play size={16} />} onClick={() => onRun(row)}>
+          {t('sched.runNow')}
+        </Button>
+        {editable && (
+          <Button size="sm" icon={<Pencil size={16} />} onClick={() => onEdit(row)}>
+            {t('sched.edit')}
+          </Button>
+        )}
+        {toggleable && (
+          <Button
+            size="sm"
+            variant={row.enabled ? 'danger' : 'secondary'}
+            icon={row.enabled ? <Pause size={16} /> : <Power size={16} />}
+            onClick={() => onToggle(row)}
+          >
+            {row.enabled ? t('sched.disable') : t('sched.enable')}
+          </Button>
+        )}
+        {editable && (
+          <Button
+            size="sm"
+            variant="danger"
+            icon={<Trash2 size={16} />}
+            onClick={() => onDelete(row)}
+          >
+            {t('sched.delete')}
+          </Button>
+        )}
+      </div>
+      <dl className="flex flex-col gap-1">
+        <Detail k={t('ui3.security.sched.col.when')}>{row.human || '—'}</Detail>
+        <Detail k={t('ui3.security.sched.col.raw')}>
+          <span className="font-mono text-mono">{row.schedule}</span>
+        </Detail>
+        <Detail k={t('sched.col.command')}>
+          <span className="font-mono text-mono">{row.command}</span>
+        </Detail>
+        <Detail k={t('sched.col.user')}>{row.user || '—'}</Detail>
+        <Detail k={t('sched.col.last')}>
+          {row.last === null && row.kind === 'cron'
+            ? t('ui3.security.sched.last.cron')
+            : formatTime(row.last)}
+        </Detail>
+        <Detail k={t('ui3.security.sched.col.result')}>
+          {row.result ? (
+            <StatusIndicator status={row.result.status} label={row.result.text} />
+          ) : row.kind === 'cron' ? (
+            '—'
+          ) : (
+            t('ui3.security.sched.result.never')
+          )}
+        </Detail>
+        <Detail k={t('sched.col.next')}>
+          {row.next !== null ? formatTime(row.next) : (row.nextNote ?? '—')}
+        </Detail>
+        <Detail k={t('sched.col.source')}>{row.source}</Detail>
+        {row.description && row.description !== row.name && (
+          <Detail k={t('ui3.security.sched.description')}>{row.description}</Detail>
+        )}
+      </dl>
+    </Panel>
   );
 }
 
@@ -583,94 +840,105 @@ function CalendarView({
   const dayStart = hour0 - localNow.getUTCHours();
   const days = Array.from({ length: 8 }, (_, d) => dayStart + d * 24);
   const max = Math.max(1, ...[...cells.values()].map((l) => l.length));
+  const inHour = picked !== null ? (cells.get(picked) ?? []) : [];
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4">
-      <p className="text-xs text-muted-foreground">
-        {t('sched.calendarNote', { offset: formatOffset(ov.utcOffsetMinutes) })}
-      </p>
-      {cal.status === 'error' && <Notice tone="warn">{t('sched.calendarTimersFailed')}</Notice>}
-      <table
-        className="border-separate border-spacing-0.5 text-xs"
-        aria-label={t('sched.view.calendar')}
-      >
-        <thead>
-          <tr>
-            <th />
-            {HOURS.map((h) => (
-              <th key={h} className="w-7 font-normal text-muted-foreground tabular-nums">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {days.map((start) => {
-            const date = new Date(start * 3_600_000);
-            return (
-              <tr key={start}>
-                <th className="pr-2 text-left font-normal whitespace-nowrap text-muted-foreground">
-                  {date.toLocaleDateString(undefined, {
-                    weekday: 'short',
-                    day: 'numeric',
-                    month: 'short',
-                    timeZone: 'UTC',
-                  })}
+    <>
+      <Panel className="flex-1" padded scroll bodyClassName="gap-3 overflow-auto">
+        <p className="text-caption text-muted-foreground">
+          {t('sched.calendarNote', { offset: formatOffset(ov.utcOffsetMinutes) })}
+        </p>
+        {cal.status === 'error' && <Notice tone="warn">{t('sched.calendarTimersFailed')}</Notice>}
+        <table
+          className="border-separate border-spacing-0.5 text-caption"
+          aria-label={t('sched.view.calendar')}
+        >
+          <thead>
+            <tr>
+              <th />
+              {HOURS.map((h) => (
+                <th key={h} className="w-7 font-normal text-muted-foreground tabular-nums">
+                  {h}
                 </th>
-                {HOURS.map((h) => {
-                  const idx = start + h - hour0;
-                  const list = cells.get(idx) ?? [];
-                  const past = idx < 0 || idx >= 168;
-                  return (
-                    <td key={h}>
-                      <button
-                        type="button"
-                        disabled={list.length === 0}
-                        aria-label={`${h}:00 — ${list.length}`}
-                        title={list.map((r) => r.name).join('\n')}
-                        onClick={() => setPicked(idx)}
-                        className={cn(
-                          'block h-6 w-7 rounded-sm',
-                          past
-                            ? 'bg-transparent'
-                            : list.length === 0
-                              ? 'bg-muted'
-                              : 'bg-primary text-primary-foreground',
-                          picked === idx && 'ring-2 ring-ring',
-                        )}
-                        style={
-                          list.length > 0
-                            ? { opacity: 0.35 + (0.65 * list.length) / max }
-                            : undefined
-                        }
-                      >
-                        {list.length > 1 ? list.length : ''}
-                      </button>
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {days.map((start) => {
+              const date = new Date(start * 3_600_000);
+              return (
+                <tr key={start}>
+                  <th className="pr-2 text-left font-normal whitespace-nowrap text-muted-foreground">
+                    {date.toLocaleDateString(undefined, {
+                      weekday: 'short',
+                      day: 'numeric',
+                      month: 'short',
+                      timeZone: 'UTC',
+                    })}
+                  </th>
+                  {HOURS.map((h) => {
+                    const idx = start + h - hour0;
+                    const list = cells.get(idx) ?? [];
+                    const past = idx < 0 || idx >= 168;
+                    return (
+                      <td key={h}>
+                        <button
+                          type="button"
+                          disabled={list.length === 0}
+                          aria-label={`${h}:00 — ${list.length}`}
+                          title={list.map((r) => r.name).join('\n')}
+                          onClick={() => setPicked(idx)}
+                          className={cn(
+                            'block h-6 w-7 rounded-sm',
+                            past
+                              ? 'bg-transparent'
+                              : list.length === 0
+                                ? 'bg-muted'
+                                : 'bg-primary text-primary-foreground',
+                            picked === idx && 'ring-2 ring-ring',
+                          )}
+                          style={
+                            list.length > 0
+                              ? { opacity: 0.35 + (0.65 * list.length) / max }
+                              : undefined
+                          }
+                        >
+                          {list.length > 1 ? list.length : ''}
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </Panel>
+      {/* The hour's jobs: only while an hour is picked. */}
       {picked !== null && (
-        <section aria-label={t('sched.inThisHour')} className="flex flex-col gap-1">
-          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            {t('sched.inThisHour')}
-          </h3>
-          <ul className="flex flex-col gap-1 text-sm">
-            {(cells.get(picked) ?? []).map((r) => (
+        <Panel
+          aria-label={t('sched.inThisHour')}
+          className="max-h-60 shrink-0"
+          title={t('sched.inThisHour')}
+          description={String(inHour.length)}
+          actions={
+            <IconButton label={t('sa.close')} icon={<X />} onClick={() => setPicked(null)} />
+          }
+          padded
+          scroll
+        >
+          <ul className="flex flex-col gap-1 text-body">
+            {inHour.map((r) => (
               <li key={r.id} className="flex gap-2">
                 <span className="font-medium">{r.name}</span>
-                <span className="truncate font-mono text-xs text-muted-foreground">
+                <span className="truncate font-mono text-mono text-muted-foreground">
                   {r.command}
                 </span>
               </li>
             ))}
           </ul>
-        </section>
+        </Panel>
       )}
-    </div>
+    </>
   );
 }
 
@@ -883,15 +1151,15 @@ function CronDialog({
             )}
           </div>
         )}
-        <div className="rounded-md bg-muted p-2 text-sm" aria-live="polite">
-          <div className="font-mono text-xs">{expr}</div>
+        <div className="rounded-lg bg-muted p-2 text-body" aria-live="polite">
+          <div className="font-mono text-mono">{expr}</div>
           {check && !check.valid ? (
             <div className="text-destructive">{check.error}</div>
           ) : (
             <>
               <div>{describeCron(expr)}</div>
               {check && check.nextRuns.length > 0 && (
-                <div className="text-xs text-muted-foreground">
+                <div className="text-caption text-muted-foreground">
                   {t('sched.nextRuns')}:{' '}
                   {check.nextRuns
                     .slice(0, 5)

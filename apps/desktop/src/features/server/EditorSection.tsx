@@ -1,30 +1,34 @@
 import { useState } from 'react';
-import { FilePlus2, FolderOpen, X } from 'lucide-react';
+import { FileCode2, FolderOpen, GitCompareArrows, SquareTerminal, X } from 'lucide-react';
 
-import { Button } from '../../components/Button';
+import { Button, IconButton } from '../../components/Button';
 import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { Input } from '../../shared/ui/input';
+import { Panel, PanelLayout } from '../../shared/ui/panel';
+import type { ToolbarAction } from '../../shared/ui/toolbar';
 import { useLayout } from '../../stores/layout';
 import { confirmDiscard, EditorDoc } from '../files/editor/TextEditor';
+import { FLAT } from '../files/panelHead';
 import { docKey, docsOf, useServerEditor, type EditTarget } from '../files/editor/store';
 import { specLabel } from '../workspace/titles';
 import { useServerFiles } from './files';
 import type { SectionViewProps } from './sections';
 // ── s7a: links ──
-import { GitCompareArrows, SquareTerminal } from 'lucide-react';
-import { LinkButton } from './links/LinkButton';
+import { followLink, openTerminalHere, useLinkReason, type LinkTarget } from './links/links';
 import { openRemoteFile, useIntent } from './links/links';
 import { dirOf } from './links/model';
 // ── end s7a ──
 
 /**
- * The server's code editor (ТЗ §6): files open as tabs, each keeps its text
- * and undo history while another is shown. Saving is the core's (version
- * check, owner and mode kept, links followed, local backup first).
+ * The server's code editor (ТЗ §6, §13): files open as tabs, each keeps its
+ * text and undo history while another is shown (hidden, not unmounted).
+ * Saving is the core's (version check, owner and mode kept, links followed,
+ * local backup first); a file changed on the server since it was opened is
+ * never overwritten without the user's «Перезаписать».
  */
-export default function EditorSection({ sessionId, tabId }: SectionViewProps) {
+export default function EditorSection({ sessionId, tabId, compact }: SectionViewProps) {
   const docs = useServerEditor((s) => docsOf(s, sessionId));
   const store = useServerEditor.getState;
   // ── s7a: links ── a file (at a line) another section points at
@@ -33,8 +37,10 @@ export default function EditorSection({ sessionId, tabId }: SectionViewProps) {
     return pane?.spec ? `Сервер «${specLabel(pane.spec)}»` : '';
   });
   useIntent(tabId, 'editor', (i) => void openRemoteFile(sessionId, i.path, where, i.line));
-  const activeDoc = docs.docs.find((d) => docKey(d) === docs.active);
   // ── end s7a ──
+  const reasonFiles = useLinkReason(sessionId, 'files');
+  const reasonTerminal = useLinkReason(sessionId, 'terminal');
+  const reasonGit = useLinkReason(sessionId, 'git');
 
   const close = async (doc: EditTarget) => {
     const key = docKey(doc);
@@ -42,14 +48,65 @@ export default function EditorSection({ sessionId, tabId }: SectionViewProps) {
     store().closeDoc(sessionId, key);
   };
 
-  if (docs.docs.length === 0) return <NoFiles sessionId={sessionId} tabId={tabId} />;
+  if (docs.docs.length === 0)
+    return <NoFiles sessionId={sessionId} tabId={tabId} compact={!!compact} />;
+
+  /** A link of the file's toolbar: greyed, with the reason, when it cannot open here. */
+  const link = (
+    id: string,
+    target: LinkTarget,
+    reason: ReturnType<typeof useLinkReason>,
+    label: string,
+    icon: React.ReactNode,
+    go: () => unknown,
+  ): ToolbarAction => ({
+    id,
+    label: reason ? t('links.unavailable', { label, reason: t(reason) }) : label,
+    icon,
+    iconOnly: true,
+    disabled: reason !== null,
+    onSelect: () => void go(),
+    ...(target === 'files' ? { separatorBefore: true } : {}),
+  });
+  // ── s7a: links ── the open file's folder, a shell there, its Git changes
+  const actionsFor = (doc: EditTarget): ToolbarAction[] =>
+    doc.side !== 'remote'
+      ? []
+      : [
+          link(
+            'files',
+            'files',
+            reasonFiles,
+            t('links.openInFiles'),
+            <FolderOpen size={16} />,
+            () =>
+              followLink(tabId, sessionId, {
+                section: 'files',
+                path: dirOf(doc.path),
+                select: doc.path,
+              }),
+          ),
+          // Types `cd -- <folder>` into this server's shell: the label says so.
+          link(
+            'terminal',
+            'terminal',
+            reasonTerminal,
+            t('ui3.terminal.editor.terminalCd', { dir: dirOf(doc.path) }),
+            <SquareTerminal size={16} />,
+            () => openTerminalHere(tabId, sessionId, dirOf(doc.path)),
+          ),
+          link('git', 'git', reasonGit, t('links.gitDiff'), <GitCompareArrows size={16} />, () =>
+            followLink(tabId, sessionId, { section: 'git', view: 'diff', path: doc.path }),
+          ),
+        ];
+  // ── end s7a ──
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div
         role="tablist"
         aria-label={t('editor.files')}
-        className="flex h-(--h-md) shrink-0 items-end gap-1 overflow-x-auto border-b border-border bg-sidebar px-2"
+        className="flex h-(--h-md) shrink-0 items-end gap-0.5 overflow-x-auto border-b border-border bg-sidebar px-2"
       >
         {docs.docs.map((doc) => {
           const key = docKey(doc);
@@ -59,10 +116,10 @@ export default function EditorSection({ sessionId, tabId }: SectionViewProps) {
             <div
               key={key}
               className={cn(
-                'group flex h-(--h-sm) shrink-0 items-center gap-1 rounded-t-md border border-b-0 pr-1 pl-2 text-sm',
+                'group flex h-(--h-sm) max-w-60 shrink-0 items-center gap-1 rounded-t-md border border-b-0 pr-0.5 pl-2 text-body',
                 selected
-                  ? 'border-border bg-background text-foreground'
-                  : 'border-transparent text-muted-foreground hover:bg-muted',
+                  ? cn('border-border text-foreground', compact ? 'bg-card' : 'bg-background')
+                  : 'border-transparent text-muted-foreground hover:bg-accent',
               )}
             >
               <button
@@ -72,55 +129,29 @@ export default function EditorSection({ sessionId, tabId }: SectionViewProps) {
                 title={`${doc.where}: ${doc.path}`}
                 onClick={() => store().activate(sessionId, key)}
                 onAuxClick={(e) => e.button === 1 && void close(doc)}
-                className="max-w-56 truncate outline-none focus-visible:underline"
+                className="flex min-w-0 items-center gap-1.5 outline-none focus-visible:underline"
               >
+                <span className="truncate">{doc.name}</span>
                 {dirty && (
-                  <span aria-label={t('editor.unsaved')} className="mr-1 text-primary">
-                    ●
-                  </span>
+                  <span
+                    role="img"
+                    aria-label={t('editor.unsaved')}
+                    className="size-2 shrink-0 rounded-full bg-primary"
+                  />
                 )}
-                {doc.name}
               </button>
-              <button
-                type="button"
-                aria-label={`${t('editor.close')}: ${doc.name}`}
+              <IconButton
+                label={`${t('editor.close')}: ${doc.name}`}
+                icon={<X size={14} />}
+                className={cn(!selected && 'opacity-60 group-hover:opacity-100')}
                 onClick={() => void close(doc)}
-                className="grid size-5 place-items-center rounded-sm opacity-60 hover:bg-accent hover:opacity-100"
-              >
-                <X size={14} />
-              </button>
+              />
             </div>
           );
         })}
-        {/* ── s7a: links ── the open file's folder, a shell there, its Git changes */}
-        {activeDoc?.side === 'remote' && (
-          <div className="ml-auto flex shrink-0 items-center gap-1 self-center">
-            <LinkButton
-              tabId={tabId}
-              sessionId={sessionId}
-              icon={<FolderOpen size={16} />}
-              label={t('links.openInFiles')}
-              intent={{ section: 'files', path: dirOf(activeDoc.path), select: activeDoc.path }}
-            />
-            <LinkButton
-              tabId={tabId}
-              sessionId={sessionId}
-              icon={<SquareTerminal size={16} />}
-              label={t('links.terminalHere')}
-              dir={dirOf(activeDoc.path)}
-            />
-            <LinkButton
-              tabId={tabId}
-              sessionId={sessionId}
-              icon={<GitCompareArrows size={16} />}
-              label={t('links.gitDiff')}
-              intent={{ section: 'git', view: 'diff', path: activeDoc.path }}
-            />
-          </div>
-        )}
-        {/* ── end s7a ── */}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col p-2">
+      {/* The open file on a card with insets (ADR-0035 §8); the tabs above stay a bar. */}
+      <Frame compact={!!compact}>
         {docs.docs.map((doc) => {
           const key = docKey(doc);
           return (
@@ -129,16 +160,43 @@ export default function EditorSection({ sessionId, tabId }: SectionViewProps) {
               target={doc}
               active={key === docs.active}
               onDirty={(d) => store().setDirty(sessionId, key, d)}
+              actions={actionsFor(doc)}
+              flat={compact}
+              onOpenDir={
+                doc.side === 'remote' && reasonFiles === null
+                  ? (dir) => followLink(tabId, sessionId, { section: 'files', path: dir })
+                  : undefined
+              }
             />
           );
         })}
-      </div>
+      </Frame>
     </div>
   );
 }
 
+/**
+ * Where the editor's cards go: insets around them (ADR-0035 §8); in the hybrid
+ * column, which is a card itself, the column's own frame is enough.
+ */
+function Frame({ compact, children }: { compact: boolean; children: React.ReactNode }) {
+  return compact ? (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+  ) : (
+    <PanelLayout>{children}</PanelLayout>
+  );
+}
+
 /** No file open: open one by path, or go to the files. */
-function NoFiles({ sessionId, tabId }: { sessionId: string; tabId: string }) {
+function NoFiles({
+  sessionId,
+  tabId,
+  compact,
+}: {
+  sessionId: string;
+  tabId: string;
+  compact: boolean;
+}) {
   const { view } = useServerFiles(sessionId);
   const [path, setPath] = useState('');
   const spec = useLayout((s) => {
@@ -162,39 +220,52 @@ function NoFiles({ sessionId, tabId }: { sessionId: string; tabId: string }) {
   };
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 p-6">
-      <EmptyState
-        icon={<FilePlus2 size={24} />}
-        title={t('editor.empty')}
-        description={t('editor.emptyHint')}
-        action={
-          <Button
-            icon={<FolderOpen size={16} />}
-            onClick={() => useLayout.getState().setServerView(tabId, { section: 'files' })}
-          >
-            {t('editor.toFiles')}
-          </Button>
-        }
-      />
-      <form
-        className="flex w-full max-w-lg items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          open();
-        }}
+    <Frame compact={compact}>
+      <Panel
+        aria-label={t('editor.empty')}
+        className={cn('flex-1', compact && FLAT)}
+        bodyClassName="items-center justify-center overflow-auto p-6"
       >
-        <Input
-          aria-label={t('editor.openPath')}
-          placeholder="/etc/nginx/nginx.conf"
-          value={path}
-          onChange={(e) => setPath(e.target.value.trim())}
-          className="font-mono"
+        <EmptyState
+          fill={false}
+          icon={<FileCode2 />}
+          title={t('editor.empty')}
+          description={t('editor.emptyHint')}
+          action={
+            <Button
+              icon={<FolderOpen size={16} />}
+              onClick={() => useLayout.getState().setServerView(tabId, { section: 'files' })}
+            >
+              {t('editor.toFiles')}
+            </Button>
+          }
         />
-        <Button type="submit" disabled={!valid || !browserId}>
-          {t('editor.open')}
-        </Button>
-      </form>
-      {!browserId && <p className="text-xs text-muted-foreground">{t('files.opening')}</p>}
-    </div>
+        <form
+          className="flex w-full max-w-lg items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            open();
+          }}
+        >
+          <Input
+            aria-label={t('editor.openPath')}
+            placeholder="/etc/nginx/nginx.conf"
+            value={path}
+            onChange={(e) => setPath(e.target.value.trim())}
+            className="font-mono"
+          />
+          <Button type="submit" variant="primary" disabled={!valid || !browserId}>
+            {t('editor.open')}
+          </Button>
+        </form>
+        <p className="mt-2 h-(--h-xs) text-caption text-muted-foreground" aria-live="polite">
+          {!browserId
+            ? t('files.opening')
+            : path && !valid
+              ? t('ui3.terminal.editor.absolute')
+              : ''}
+        </p>
+      </Panel>
+    </Frame>
   );
 }

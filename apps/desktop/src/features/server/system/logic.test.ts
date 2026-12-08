@@ -9,7 +9,17 @@ import type {
 
 import { fakeCapabilities } from '../../../test/fakeCore';
 import { archiveName, archiveTypeOf, extractDir, formatsOf, stem } from './archive';
-import { cpuPercents, filterRows, processesUnavailable, toTree, usersOf } from './processes';
+import {
+  cpuPercents,
+  cpuTime,
+  cpuTimeSecs,
+  elapsedSecs,
+  filterRows,
+  processesUnavailable,
+  stateGroup,
+  toTree,
+  usersOf,
+} from './processes';
 import {
   canToggleBoot,
   cpuRates,
@@ -22,8 +32,12 @@ import {
   arcPath,
   cleanPath,
   crumbs,
+  deviceClass,
+  deviceGroup,
   deviceTree,
+  diskMedia,
   ioRates,
+  isAuxDevice,
   isProtected,
   pie,
   storageUnavailable,
@@ -188,6 +202,35 @@ describe('processes', () => {
     expect(filterRows(rows, { query: '', user: 'root', kernel: false })).toHaveLength(0);
     expect(usersOf([...rows, proc({ pid: 3 })])).toEqual(['root', 'www-data']);
   });
+
+  it('filters by state, folding the ps aliases', () => {
+    const rows = [
+      proc({ pid: 10, state: 'R' }),
+      proc({ pid: 11, state: 'S' }),
+      proc({ pid: 12, state: 't' }),
+      proc({ pid: 13, state: 'Z' }),
+      proc({ pid: 14, state: 'X' }),
+    ];
+    const pids = (state: string) =>
+      filterRows(rows, { query: '', user: '', kernel: false, state }).map((p) => p.pid);
+    expect(pids('R')).toEqual([10]);
+    expect(pids('T')).toEqual([12]);
+    expect(pids('Z')).toEqual([13, 14]);
+    expect(pids('')).toHaveLength(5);
+    expect(stateGroup('Ss')).toBe('S');
+    expect(stateGroup('')).toBe('');
+  });
+
+  it('reports run time and CPU time, «—» when unknown', () => {
+    expect(elapsedSecs(1_000, 61_000)).toBe(60);
+    expect(elapsedSecs(null, 61_000)).toBeNull();
+    expect(elapsedSecs(70_000, 61_000)).toBeNull();
+    expect(cpuTimeSecs(250, 100)).toBe(2.5);
+    expect(cpuTimeSecs(null, 100)).toBeNull();
+    expect(cpuTime(3723)).toBe('1:02:03');
+    expect(cpuTime(65)).toBe('1:05');
+    expect(cpuTime(null)).toBe('—');
+  });
 });
 
 const overview = (io: [string, number, number, number][], uptime: number): StorageOverview => ({
@@ -235,12 +278,54 @@ describe('storage', () => {
       transport: null,
     });
     const tree = deviceTree([d('sda', null), d('sda1', 'sda'), d('sdb', null), d('dm-0', 'sda1')]);
-    expect(tree.map((n) => [n.dev.name, n.depth])).toEqual([
-      ['sda', 0],
-      ['sda1', 1],
-      ['dm-0', 2],
-      ['sdb', 0],
+    expect(tree.map((n) => [n.dev.name, n.depth, n.root.name])).toEqual([
+      ['sda', 0, 'sda'],
+      ['sda1', 1, 'sda'],
+      ['dm-0', 2, 'sda'],
+      ['sdb', 0, 'sdb'],
     ]);
+  });
+
+  it('classifies devices from evidence, never a loop as an HDD', () => {
+    const dev = (over: Partial<Parameters<typeof deviceClass>[0]>) => ({
+      name: 'sda',
+      parent: null,
+      kind: 'disk',
+      size: 1,
+      fstype: null,
+      mountpoint: null,
+      label: null,
+      uuid: null,
+      model: null,
+      rotational: null,
+      readOnly: false,
+      transport: null,
+      ...over,
+    });
+    // A loop device reports ROTA=1 on many kernels: it is still a loop, no media.
+    const loop = dev({ name: 'loop3', kind: 'loop', rotational: true, mountpoint: '/snap/core/1' });
+    expect(deviceClass(loop)).toBe('loop');
+    expect(diskMedia(loop)).toBeNull();
+    expect(isAuxDevice(loop)).toBe(true);
+    // zram and RAM disks call themselves «disk».
+    expect(deviceClass(dev({ name: 'zram0', rotational: false }))).toBe('zram');
+    expect(diskMedia(dev({ name: 'zram0', rotational: false }))).toBeNull();
+    expect(deviceClass(dev({ name: 'ram0' }))).toBe('ram');
+    // Virtual disks: by name or by the hypervisor's model; no HDD/SSD for them.
+    expect(deviceClass(dev({ name: 'vda', rotational: true }))).toBe('virtualDisk');
+    expect(diskMedia(dev({ name: 'vda', rotational: true }))).toBeNull();
+    expect(deviceClass(dev({ model: 'QEMU HARDDISK', rotational: true }))).toBe('virtualDisk');
+    expect(deviceGroup(dev({ name: 'xvda' }))).toBe('virtual');
+    // A physical disk: media only when the kernel said.
+    expect(diskMedia(dev({ rotational: true, transport: 'sata' }))).toBe('hdd');
+    expect(diskMedia(dev({ name: 'nvme0n1', rotational: false }))).toBe('ssd');
+    expect(diskMedia(dev({ rotational: null }))).toBeNull();
+    expect(deviceGroup(dev({}))).toBe('physical');
+    expect(deviceClass(dev({ name: 'sda1', kind: 'part' }))).toBe('partition');
+    expect(deviceClass(dev({ name: 'dm-0', kind: 'lvm' }))).toBe('lvm');
+    expect(deviceClass(dev({ name: 'dm-1', kind: 'crypt' }))).toBe('crypt');
+    expect(deviceClass(dev({ name: 'md0', kind: 'raid1' }))).toBe('raid');
+    expect(deviceClass(dev({ name: 'sr0', kind: 'rom' }))).toBe('rom');
   });
 
   it('protects what the core protects', () => {

@@ -45,7 +45,6 @@ export type AppAction =
   /** Show/hide the main window's status bar (Вид). */
   | { type: 'toggleStatusBar' }
   /** Collapse the sidebar to its rail / show it again (Вид). */
-  | { type: 'toggleSidebar' }
   /** The pinned Домой tab (features/home). */
   | { type: 'home' }
   /** Close the active tab (every pane of it). */
@@ -57,7 +56,6 @@ export type AppAction =
   /** The 4 px debug grid over the window. */
   | { type: 'debugGrid' }
   /** The servers view's inspector pane (Вид). */
-  | { type: 'toggleInspector' }
   /** Terminal font size: +1 / −1 point, 0 = back to the default. */
   | { type: 'fontZoom'; delta: 1 | -1 | 0 }
   | { type: 'create'; what: 'server' | 'tunnel' | 'snippet' | 'group' }
@@ -552,16 +550,6 @@ const SPECS: Spec[] = [
     action: { type: 'toggleFullscreen' },
   },
   {
-    id: 'toggleInspector',
-    label: 'Скрыть/показать инспектор',
-    group: 'Окно',
-    // ⌥⌘I: macOS's Show/Hide Inspector; Ctrl+Shift+I is the WebView's dev tools elsewhere.
-    pc: null,
-    mac: 'Alt+Meta+I',
-    keywords: 'inspector toggle show hide details properties server',
-    action: { type: 'toggleInspector' },
-  },
-  {
     id: 'quit',
     label: 'Выйти из Jafari Terminal',
     group: 'Окно',
@@ -598,16 +586,6 @@ const SPECS: Spec[] = [
     mac: null,
     keywords: 'status bar statusbar show hide footer',
     action: { type: 'toggleStatusBar' },
-  },
-  {
-    id: 'toggleSidebar',
-    label: 'Боковая панель',
-    group: 'Окно',
-    // No default chord: Ctrl+B is tmux's prefix, terminals need it.
-    pc: null,
-    mac: null,
-    keywords: 'sidebar collapse expand hide show panel',
-    action: { type: 'toggleSidebar' },
   },
   {
     id: 'about',

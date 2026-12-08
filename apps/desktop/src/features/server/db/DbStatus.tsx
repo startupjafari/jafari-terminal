@@ -5,7 +5,11 @@ import type { DbConnection, DbDiagnostics, DbResultSet } from '@jafari-terminal/
 import { IconButton } from '../../../components/Button';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { Checkbox } from '../../../shared/ui/checkbox';
+import { ErrorState } from '../../../shared/ui/error-state';
+import { LoadingState } from '../../../shared/ui/loading-state';
 import { cn } from '../../../shared/lib/utils';
+import { Panel } from '../../../shared/ui/panel';
+import { Toolbar } from '../../../shared/ui/toolbar';
 import { dbApi } from './api';
 import { describeDbError } from './errors';
 import { ResultTable } from './ResultTable';
@@ -57,30 +61,40 @@ export function ActivityView({ sessionId, conn }: { sessionId: string; conn: DbC
   // ── end s7d ──
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1 text-sm">
-        <label className="flex items-center gap-1.5">
-          <Checkbox checked={live} onCheckedChange={(v) => setLive(v === true)} />
-          {t('db.autoRefresh')}
-        </label>
-        <IconButton
-          className="ml-auto"
-          label={t('caps.refresh')}
-          icon={<RefreshCw size={16} className={cn(loading && 'animate-spin')} />}
-          onClick={() => void load()}
-        />
-      </div>
+    <Panel
+      aria-label={t('db.tab.activity')}
+      className="min-h-0 flex-1"
+      toolbar={
+        <Toolbar label={t('db.tab.activity')} bordered={false} className="text-body">
+          <label className="flex items-center gap-1.5">
+            <Checkbox checked={live} onCheckedChange={(v) => setLive(v === true)} />
+            {t('db.autoRefresh')}
+          </label>
+          <IconButton
+            className="ml-auto"
+            label={t('caps.refresh')}
+            icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
+            onClick={() => void load()}
+          />
+        </Toolbar>
+      }
+    >
       {error && (
-        <p role="alert" className="p-3 text-sm text-destructive whitespace-pre-wrap">
-          {error}
-        </p>
+        <ErrorState
+          variant="inline"
+          title={t('ui3.modules.db.statusFailed')}
+          message={<span className="whitespace-pre-wrap">{error}</span>}
+          onRetry={() => void load()}
+          className="m-2"
+        />
       )}
+      {!rs && loading && !error && <LoadingState variant="rows" rows={4} />}
       {rs && (
         <div className="min-h-0 flex-1">
           <ResultTable rs={rs} label={t('db.tab.activity')} exportName="activity" />
         </div>
       )}
-    </div>
+    </Panel>
   );
 }
 
@@ -115,33 +129,46 @@ export function DiagnosticsView({ sessionId, conn }: { sessionId: string; conn: 
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1 text-sm">
-        <span className="text-caption text-muted-foreground">{t('db.diagHint')}</span>
-        <IconButton
-          className="ml-auto"
-          label={t('caps.refresh')}
-          icon={<RefreshCw size={16} className={cn(loading && 'animate-spin')} />}
-          onClick={() => void load()}
-        />
-      </div>
+    <Panel
+      aria-label={t('db.tab.diagnostics')}
+      className="min-h-0 flex-1"
+      toolbar={
+        <Toolbar label={t('db.tab.diagnostics')} bordered={false} className="text-body">
+          <span className="min-w-0 truncate text-caption text-muted-foreground">
+            {t('db.diagHint')}
+          </span>
+          <IconButton
+            className="ml-auto"
+            label={t('caps.refresh')}
+            icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
+            onClick={() => void load()}
+          />
+        </Toolbar>
+      }
+    >
       {error && (
-        <p role="alert" className="p-3 text-sm text-destructive whitespace-pre-wrap">
-          {error}
-        </p>
+        <ErrorState
+          variant="inline"
+          title={t('ui3.modules.db.statusFailed')}
+          message={<span className="whitespace-pre-wrap">{error}</span>}
+          onRetry={() => void load()}
+          className="m-2"
+        />
       )}
       <div className="min-h-0 flex-1 overflow-auto">
         {diag?.sections.map((s) => (
           <section key={s.id} className="border-b border-border">
-            <h3 className="px-3 pt-2 text-sm font-medium">{t(`db.diag.${s.id}` as MessageKey)}</h3>
+            <h3 className="px-3 pt-2 text-body font-medium">
+              {t(`db.diag.${s.id}` as MessageKey)}
+            </h3>
             {s.error && (
-              <p className="px-3 py-1 text-sm text-muted-foreground whitespace-pre-wrap">
+              <p className="px-3 py-1 text-body text-muted-foreground whitespace-pre-wrap">
                 {t('db.diagUnavailable')} {s.error}
               </p>
             )}
             {s.result &&
               (s.result.columns.length === 1 && s.result.rows.length === 1 ? (
-                <pre className="mx-3 my-2 max-h-80 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
+                <pre className="mx-3 my-2 max-h-80 overflow-auto rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap">
                   {s.result.rows[0]?.[0] ?? ''}
                 </pre>
               ) : (
@@ -156,6 +183,6 @@ export function DiagnosticsView({ sessionId, conn }: { sessionId: string; conn: 
           </section>
         ))}
       </div>
-    </div>
+    </Panel>
   );
 }

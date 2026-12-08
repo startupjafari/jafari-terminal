@@ -126,3 +126,37 @@ export function presetExpression(
       return null;
   }
 }
+
+const CALENDAR_WORDS: Record<string, MessageKey> = {
+  minutely: 'ui3.security.timer.minutely',
+  hourly: 'ui3.security.timer.hourly',
+  daily: 'ui3.security.timer.daily',
+  weekly: 'ui3.security.timer.weekly',
+  monthly: 'ui3.security.timer.monthly',
+  quarterly: 'ui3.security.timer.quarterly',
+  semiannually: 'ui3.security.timer.semiannually',
+  yearly: 'ui3.security.timer.yearly',
+  annually: 'ui3.security.timer.yearly',
+};
+
+const MONOTONIC: Record<string, MessageKey> = {
+  OnBootSec: 'ui3.security.timer.onBoot',
+  OnStartupSec: 'ui3.security.timer.onStartup',
+  OnActiveSec: 'ui3.security.timer.onActive',
+  OnUnitActiveSec: 'ui3.security.timer.onUnitActive',
+  OnUnitInactiveSec: 'ui3.security.timer.onUnitInactive',
+};
+
+/**
+ * One systemd timer rule in words (`daily`, `OnBootSec=15min`); '' when it is a
+ * full calendar expression — then the raw text is shown as is (systemd computes
+ * the runs, this never guesses them).
+ */
+export function describeTimerRule(rule: string): string {
+  const text = rule.trim();
+  const word = CALENDAR_WORDS[text.toLowerCase()];
+  if (word) return t(word);
+  const m = /^(On\w+Sec)=(.+)$/.exec(text);
+  const key = m ? MONOTONIC[m[1]!] : undefined;
+  return key ? t(key, { d: m![2]!.trim() }) : '';
+}

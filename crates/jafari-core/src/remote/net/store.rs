@@ -16,7 +16,7 @@ use ts_rs::TS;
 use super::NetSource;
 use super::curl::is_secret_header;
 use super::diag::{DiagResult, cap};
-use super::http::{AuthKind, HttpResponse, HttpSpec, redact_url};
+use super::http::{AuthKind, BodyKind, HttpBody, HttpResponse, HttpSpec, redact_url};
 use crate::{Core, CoreError, CoreResult};
 
 /// Entries kept in the HTTP history.
@@ -93,6 +93,11 @@ pub struct SavedSecrets {
     pub headers: Vec<(String, String)>,
     /// The URL when its query carries credentials (stored masked).
     pub url: Option<String>,
+    /// Form / multipart text fields with a credential-like name (`password`,
+    /// `client_secret`, `*_token` …), by name.
+    pub fields: Vec<(String, String)>,
+    /// The JSON / XML body when it carries credential-like keys (stored masked).
+    pub body: Option<String>,
 }
 
 impl SavedSecrets {
@@ -103,6 +108,165 @@ impl SavedSecrets {
             && self.proxy_password.is_empty()
             && self.headers.iter().all(|(_, v)| v.is_empty())
             && self.url.is_none()
+            && self.fields.iter().all(|(_, v)| v.is_empty())
+            && self.body.is_none()
+    }
+}
+
+/// What a masked secret looks like in a stored body.
+const BODY_MASK: &str = "***";
+
+/// A form field, JSON key or XML element that holds a credential.
+pub fn is_secret_name(name: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase().replace('-', "_");
+    matches!(
+        n.as_str(),
+        "password"
+            | "passwd"
+            | "pass"
+            | "pwd"
+            | "passphrase"
+            | "secret"
+            | "client_secret"
+            | "token"
+            | "access_token"
+            | "refresh_token"
+            | "id_token"
+            | "auth_token"
+            | "api_key"
+            | "apikey"
+            | "private_key"
+    ) || n.ends_with("password")
+        || n.ends_with("passwd")
+        || n.ends_with("_token")
+        || n.ends_with("_secret")
+        || n.ends_with("_api_key")
+}
+
+/// Valid JSON with the string values of credential-like keys replaced by
+/// `mask(key)`, the rest byte for byte; `None` when nothing was masked (or it
+/// is not JSON).
+fn mask_json(text: &str, mask: &dyn Fn(&str) -> String) -> Option<String> {
+    serde_json::from_str::<serde::de::IgnoredAny>(text).ok()?;
+    let b = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let (mut i, mut last, mut changed) = (0usize, 0usize, false);
+    // The key just read is a secret one and its value has not come yet.
+    let mut secret_key: Option<&str> = None;
+    while i < b.len() {
+        if b[i] != b'"' {
+            if secret_key.is_some() && !b[i].is_ascii_whitespace() && b[i] != b':' {
+                secret_key = None;
+            }
+            i += 1;
+            continue;
+        }
+        let start = i;
+        i += 1;
+        while i < b.len() && b[i] != b'"' {
+            i += if b[i] == b'\\' { 2 } else { 1 };
+        }
+        // Valid JSON: the closing quote is there.
+        let end = i.min(b.len() - 1);
+        i = end + 1;
+        let content = &text[start + 1..end];
+        let mut j = i;
+        while j < b.len() && b[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if j < b.len() && b[j] == b':' {
+            secret_key = is_secret_name(content).then_some(content);
+            continue;
+        }
+        if let Some(key) = secret_key.take()
+            && !content.is_empty()
+        {
+            out.push_str(&text[last..=start]);
+            out.push_str(&mask(key));
+            last = end;
+            changed = true;
+        }
+    }
+    out.push_str(&text[last..]);
+    changed.then_some(out)
+}
+
+/// XML / SOAP with the text of credential-like elements (`<Password>`,
+/// `<wsse:Password>`, `<token>` …) replaced by `mask(name)`; `None` when
+/// nothing was masked.
+fn mask_xml(text: &str, mask: &dyn Fn(&str) -> String) -> Option<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut changed = false;
+    while let Some(lt) = rest.find('<') {
+        out.push_str(&rest[..lt]);
+        let after = &rest[lt..];
+        let Some(gt) = after.find('>') else {
+            break;
+        };
+        let tag = &after[..=gt];
+        out.push_str(tag);
+        rest = &after[gt + 1..];
+        let inner = &tag[1..tag.len() - 1];
+        if inner.starts_with(['/', '!', '?']) || inner.ends_with('/') {
+            continue;
+        }
+        let qname = inner.split(char::is_whitespace).next().unwrap_or("");
+        let local = qname.rsplit(':').next().unwrap_or(qname);
+        if qname.is_empty() || !is_secret_name(local) {
+            continue;
+        }
+        if let Some(end) = rest.find(&format!("</{qname}>")) {
+            let value = &rest[..end];
+            if !value.trim().is_empty() && !value.contains('<') {
+                out.push_str(&mask(local));
+                rest = &rest[end..];
+                changed = true;
+            }
+        }
+    }
+    out.push_str(rest);
+    changed.then_some(out)
+}
+
+/// The body's text with its credentials masked (JSON and XML/SOAP bodies).
+pub fn mask_body_text(body: &HttpBody, mask: &dyn Fn(&str) -> String) -> Option<String> {
+    match body.kind {
+        BodyKind::Json => mask_json(&body.text, mask),
+        BodyKind::Xml => mask_xml(&body.text, mask),
+        _ => None,
+    }
+}
+
+/// Takes the credentials out of a body: credential-like form fields are
+/// emptied (their values returned), a JSON / XML body is masked (the original
+/// returned).
+fn strip_body(body: &mut HttpBody, out: &mut SavedSecrets) {
+    if matches!(body.kind, BodyKind::Form | BodyKind::Multipart) {
+        for f in &mut body.fields {
+            if !f.file && is_secret_name(&f.name) && !f.value.is_empty() {
+                out.fields
+                    .push((f.name.trim().to_owned(), std::mem::take(&mut f.value)));
+            }
+        }
+    }
+    if let Some(masked) = mask_body_text(body, &|_| BODY_MASK.to_owned()) {
+        out.body = Some(std::mem::replace(&mut body.text, masked));
+    }
+}
+
+/// The body for a cURL export without secrets: placeholders like the headers'.
+pub fn body_placeholders(spec: &mut HttpSpec) {
+    let placeholder = |name: &str| format!("{{{{{}}}}}", name.to_ascii_lowercase());
+    if matches!(spec.body.kind, BodyKind::Form | BodyKind::Multipart) {
+        for f in &mut spec.body.fields {
+            if !f.file && is_secret_name(&f.name) && !f.value.is_empty() {
+                f.value = placeholder(f.name.trim());
+            }
+        }
+    }
+    if let Some(masked) = mask_body_text(&spec.body, &placeholder) {
+        spec.body.text = masked;
     }
 }
 
@@ -129,6 +293,7 @@ pub fn strip_secrets(spec: &HttpSpec) -> (HttpSpec, SavedSecrets) {
     if masked != s.url {
         out.url = Some(std::mem::replace(&mut s.url, masked));
     }
+    strip_body(&mut s.body, &mut out);
     (s, out)
 }
 
@@ -162,6 +327,30 @@ pub fn apply_secrets(spec: &mut HttpSpec, secrets: &SavedSecrets) {
         && redact_url(u) == spec.url
     {
         spec.url.clone_from(u);
+    }
+    if matches!(spec.body.kind, BodyKind::Form | BodyKind::Multipart) {
+        for f in &mut spec.body.fields {
+            if !f.file
+                && f.value.is_empty()
+                && let Some((_, v)) = secrets
+                    .fields
+                    .iter()
+                    .find(|(n, _)| n.eq_ignore_ascii_case(f.name.trim()))
+            {
+                f.value.clone_from(v);
+            }
+        }
+    }
+    // The stored body comes back only while the form still shows its masked
+    // copy: an edited body is the user's.
+    if let Some(original) = &secrets.body {
+        let probe = HttpBody {
+            text: original.clone(),
+            ..spec.body.clone()
+        };
+        if mask_body_text(&probe, &|_| BODY_MASK.to_owned()).as_deref() == Some(&spec.body.text) {
+            spec.body.text.clone_from(original);
+        }
     }
 }
 
@@ -377,6 +566,9 @@ impl Core {
         if include_secrets && let Some(id) = saved_id.as_deref() {
             fill_secrets(self, id, &mut spec).await?;
         }
+        if !include_secrets {
+            body_placeholders(&mut spec);
+        }
         Ok(super::curl::export(&spec, include_secrets))
     }
 
@@ -451,5 +643,83 @@ mod tests {
         typed.auth.token = "NEW".into();
         apply_secrets(&mut typed, &secrets);
         assert_eq!(typed.auth.token, "NEW");
+    }
+
+    fn body_spec(kind: BodyKind, text: &str) -> HttpSpec {
+        HttpSpec {
+            url: "https://api/login".into(),
+            body: HttpBody {
+                kind,
+                text: text.into(),
+                ..HttpBody::default()
+            },
+            ..HttpSpec::default()
+        }
+    }
+
+    #[test]
+    fn credential_fields_of_a_form_are_stripped_and_restored() {
+        use super::super::http::FormField;
+        let field = |name: &str, value: &str| FormField {
+            name: name.into(),
+            value: value.into(),
+            file: false,
+            enabled: true,
+        };
+        let mut original = body_spec(BodyKind::Form, "");
+        original.body.fields = vec![field("username", "alice"), field("password", "FORMPW")];
+        let (clean, secrets) = strip_secrets(&original);
+        let json = serde_json::to_string(&clean).unwrap();
+        assert!(!json.contains("FORMPW"), "{json}");
+        assert!(json.contains("alice"));
+        assert!(!secrets.is_empty());
+        let mut back = clean;
+        apply_secrets(&mut back, &secrets);
+        assert_eq!(back.body.fields[1].value, "FORMPW");
+    }
+
+    #[test]
+    fn credential_keys_of_json_and_xml_bodies_are_masked_and_restored() {
+        let text = r#"{"user": "alice", "password": "JSONPW", "nested": {"api_key": "KEYVAL", "n": 1}, "esc": "a\"b"}"#;
+        let original = body_spec(BodyKind::Json, text);
+        let (clean, secrets) = strip_secrets(&original);
+        assert!(!clean.body.text.contains("JSONPW") && !clean.body.text.contains("KEYVAL"));
+        assert!(
+            clean.body.text.contains(r#""password": "***""#),
+            "{}",
+            clean.body.text
+        );
+        assert!(clean.body.text.contains(r#""esc": "a\"b""#));
+        serde_json::from_str::<serde_json::Value>(&clean.body.text).unwrap();
+        let mut back = clean.clone();
+        apply_secrets(&mut back, &secrets);
+        assert_eq!(back.body.text, text);
+        // A body edited after opening stays the user's.
+        let mut edited = clean;
+        edited.body.text = r#"{"password": "***", "user": "bob"}"#.into();
+        apply_secrets(&mut edited, &secrets);
+        assert!(edited.body.text.contains("bob"));
+
+        let xml = r#"<soap:Envelope><soap:Header><wsse:Password Type="t">SOAPPW</wsse:Password></soap:Header><soap:Body><x>1</x></soap:Body></soap:Envelope>"#;
+        let original = body_spec(BodyKind::Xml, xml);
+        let (clean, secrets) = strip_secrets(&original);
+        assert!(!clean.body.text.contains("SOAPPW"), "{}", clean.body.text);
+        assert!(clean.body.text.contains("<x>1</x>"));
+        let mut back = clean;
+        apply_secrets(&mut back, &secrets);
+        assert_eq!(back.body.text, xml);
+
+        // Nothing to mask: nothing stored, the body untouched.
+        let plain = body_spec(BodyKind::Json, r#"{"q": "x"}"#);
+        let (clean, secrets) = strip_secrets(&plain);
+        assert_eq!(clean.body.text, plain.body.text);
+        assert!(secrets.is_empty());
+    }
+
+    #[test]
+    fn a_curl_export_without_secrets_has_body_placeholders() {
+        let mut spec = body_spec(BodyKind::Json, r#"{"password": "JSONPW"}"#);
+        body_placeholders(&mut spec);
+        assert_eq!(spec.body.text, r#"{"password": "{{password}}"}"#);
     }
 }

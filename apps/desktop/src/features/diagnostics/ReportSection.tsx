@@ -42,7 +42,7 @@ export function ReportSection() {
         hint="Пароли, ключи и токены удаляются всегда"
       >
         <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex items-center gap-2 text-body">
             <Checkbox
               checked={mask}
               onCheckedChange={(c) => {
@@ -60,7 +60,7 @@ export function ReportSection() {
       {text !== null && (
         <div className="flex flex-col gap-2 px-4 py-3">
           <pre
-            className="max-h-80 overflow-auto rounded-xl bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap"
+            className="max-h-80 overflow-auto rounded-lg border border-border bg-muted p-3 font-mono text-mono whitespace-pre-wrap"
             data-testid="report-preview"
             data-selectable
           >

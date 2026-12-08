@@ -11,10 +11,14 @@ import { api } from '../../ipc/api';
 import { openFile } from '../../ipc/dialog';
 import { describeError } from '../../ipc/errors';
 import { useProfiles } from '../../stores/profiles';
+import { t } from '../../shared/i18n';
 import { toast } from '../../stores/toasts';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { Badge } from '../../shared/ui/badge';
-import { GroupBlock, Section } from './SettingsView';
+import { plural } from '../metrics/format';
+import { ErrorNote } from './controls';
+import { problemDetail, reportProblem } from './saveStatus';
+import { BlockTitle, GroupBlock, Section } from './SettingsView';
 
 /**
  * Trusted host keys (ADR-0003): Settings → Безопасность. A new key is never
@@ -46,7 +50,7 @@ async function removeKeys(keys: KnownHost[]) {
     if (!yes) return;
     for (const k of keys) await api.knownHostDelete(k.id);
   } catch (e) {
-    toast.error(describeError(e));
+    reportProblem(t('settings.knownHosts.deleteFailed'))(e);
   }
 }
 
@@ -144,9 +148,13 @@ function useKnownHosts() {
   const [path, setPath] = useState('');
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
+  // The last import's failure, said plainly; the core's text under «Подробности».
+  const [importError, setImportError] = useState<string | null>(null);
 
   useEffect(() => {
-    loadKnownHosts().catch((e) => toast.error(describeError(e)));
+    loadKnownHosts().catch(
+      reportProblem(t('settings.knownHosts.loadFailed'), () => loadKnownHosts()),
+    );
   }, [loadKnownHosts]);
 
   // Picking only fills the field: importing trusts keys, so it stays a separate click.
@@ -169,6 +177,7 @@ function useKnownHosts() {
 
   async function importFile() {
     setBusy(true);
+    setImportError(null);
     try {
       const r = await api.knownHostsImport(path.trim() || null);
       const skipped = r.stats.skippedHashed + r.stats.skippedPatterns + r.stats.skippedMarkers;
@@ -178,13 +187,13 @@ function useKnownHosts() {
           (r.stats.invalid ? `, ошибок ${r.stats.invalid}` : ''),
       );
     } catch (e) {
-      toast.error(describeError(e));
+      setImportError(problemDetail(e));
     } finally {
       setBusy(false);
     }
   }
 
-  return { knownHosts, path, setPath, busy, picking, browse, importFile };
+  return { knownHosts, path, setPath, busy, picking, browse, importFile, importError };
 }
 
 const EMPTY_TEXT =
@@ -192,59 +201,84 @@ const EMPTY_TEXT =
 
 /** Settings → Безопасность: import on top, the keys below in a fixed-height table. */
 export function KnownHostsSection() {
-  const { knownHosts, path, setPath, busy, picking, browse, importFile } = useKnownHosts();
+  const { knownHosts, path, setPath, busy, picking, browse, importFile, importError } =
+    useKnownHosts();
   return (
     <Section
-      title="Доверенные ключи хостов"
+      title="Доверенные SSH-ключи"
       subtitle="Новый ключ не принимается сам; при смене ключа подключение блокируется, пока старый не удалён здесь"
+      actions={
+        knownHosts.length > 0 ? (
+          <Badge variant="secondary">
+            {knownHosts.length} {plural(knownHosts.length, 'ключ', 'ключа', 'ключей')}
+          </Badge>
+        ) : null
+      }
     >
-      <GroupBlock className="flex flex-wrap items-center gap-2">
-        <TextInput
-          aria-label="Путь к known_hosts"
-          className="min-w-40 flex-1 basis-48 font-mono"
-          placeholder="~/.ssh/known_hosts (по умолчанию)"
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
+      <GroupBlock id="knownHostsImport" className="flex flex-col gap-3 py-4">
+        <BlockTitle
+          label="Импорт из known_hosts"
+          hint="Ключи из файла OpenSSH становятся доверенными; хэшированные имена и шаблоны пропускаются"
         />
-        <Button
-          icon={<FolderOpen size={16} />}
-          busy={picking}
-          title="Выбрать файл known_hosts"
-          onClick={() => void browse()}
-        >
-          Выбрать…
-        </Button>
-        <Button icon={<Download size={16} />} busy={busy} onClick={() => void importFile()}>
-          Импортировать
-        </Button>
-      </GroupBlock>
-      {knownHosts.length === 0 ? (
-        <EmptyState
-          icon={<ShieldCheck size={20} />}
-          title="Доверенных ключей пока нет"
-          description={EMPTY_TEXT}
-          className="m-3 p-6"
-        />
-      ) : (
-        // As high as its rows (header + keys), up to 256 px: a few keys show
-        // no second scroll bar inside the pane's own.
-        <div
-          className="flex max-h-64 min-h-0 flex-col overflow-hidden"
-          style={{ height: `calc(var(--table-row-height) * ${knownHosts.length + 1} + 1px)` }}
-        >
-          <DataTable
-            label="Доверенные ключи"
-            tableId="settings-known-hosts"
-            rows={knownHosts}
-            columns={COLUMNS}
-            getRowId={hostId}
-            defaultSort={BY_HOST}
-            typeahead={hostName}
-            onDelete={(keys) => void removeKeys(keys)}
-            contextMenu={keysMenu}
+        <div className="flex flex-wrap items-center gap-2">
+          <TextInput
+            aria-label="Путь к known_hosts"
+            className="min-w-40 flex-1 basis-48 font-mono"
+            placeholder="~/.ssh/known_hosts (по умолчанию)"
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
           />
+          <Button
+            icon={<FolderOpen size={16} />}
+            busy={picking}
+            title="Выбрать файл known_hosts"
+            onClick={() => void browse()}
+          >
+            Выбрать…
+          </Button>
+          <Button icon={<Download size={16} />} busy={busy} onClick={() => void importFile()}>
+            Импортировать
+          </Button>
         </div>
-      )}
+        {importError && (
+          <div role="alert" className="text-caption">
+            <ErrorNote
+              tone="destructive"
+              message="Не удалось импортировать ключи — проверьте путь к файлу и права на чтение"
+              detail={importError}
+            />
+          </div>
+        )}
+      </GroupBlock>
+      <div data-setting="knownHosts" className="transition-colors data-[found]:bg-primary/10">
+        {knownHosts.length === 0 ? (
+          <EmptyState
+            icon={<ShieldCheck size={20} />}
+            title="Доверенных ключей пока нет"
+            description={EMPTY_TEXT}
+            className="m-3 p-6"
+          />
+        ) : (
+          // As high as its rows (header + keys), up to 256 px: a few keys show
+          // no second scroll bar inside the pane's own.
+          <div
+            className="flex max-h-64 min-h-0 flex-col overflow-hidden"
+            style={{ height: `calc(var(--table-row-height) * ${knownHosts.length + 1} + 1px)` }}
+          >
+            <DataTable
+              label="Доверенные ключи"
+              tableId="settings-known-hosts"
+              rows={knownHosts}
+              columns={COLUMNS}
+              getRowId={hostId}
+              defaultSort={BY_HOST}
+              typeahead={hostName}
+              onDelete={(keys) => void removeKeys(keys)}
+              contextMenu={keysMenu}
+            />
+          </div>
+        )}
+      </div>
     </Section>
   );
 }

@@ -119,6 +119,14 @@ describe('CertsSection', () => {
     expect(screen.getByText('sha256WithRSAEncryption')).toBeInTheDocument();
   });
 
+  it('shows no details pane until a file is chosen', async () => {
+    show();
+    const grid = await screen.findByRole('grid', { name: 'Файлы сертификатов' });
+    await within(grid).findByText('/etc/ssl/certs/web.pem');
+    expect(screen.queryByRole('region', { name: 'Подробности сертификата' })).toBeNull();
+    expect(api.inspect).not.toHaveBeenCalled();
+  });
+
   it('shows the scan error', async () => {
     api.scan.mockRejectedValue({ code: 'remote.failed', message: 'boom' });
     show();

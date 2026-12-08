@@ -7,6 +7,7 @@ import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { api } from '../../../ipc/api';
 import { saveFile } from '../../../ipc/dialog';
 import { describeError } from '../../../ipc/errors';
+import { EmptyState } from '../../../shared/ui/empty-state';
 import { t } from '../../../shared/i18n';
 import { toast } from '../../../stores/toasts';
 
@@ -104,7 +105,7 @@ export function ResultTable({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center gap-2 px-2 py-1 text-caption text-muted-foreground">
+      <div className="flex h-(--h-md) shrink-0 items-center gap-2 px-2 text-caption text-muted-foreground">
         <span>
           {rs.truncated
             ? t('db.rowsShownOf', { shown: rs.rows.length, total: rs.rowCount })
@@ -113,19 +114,19 @@ export function ResultTable({
         <span className="ml-auto flex items-center gap-0.5">
           <IconButton
             label={t('db.copyTsv')}
-            icon={<Copy size={14} />}
+            icon={<Copy className="size-(--icon)" />}
             onClick={copy}
             disabled={rs.rows.length === 0}
           />
           <IconButton
             label={t('db.exportCsv')}
-            icon={<Download size={14} />}
+            icon={<Download className="size-(--icon)" />}
             onClick={() => void exportTo(rs, 'csv', exportName)}
             disabled={rs.rows.length === 0}
           />
           <IconButton
             label={t('db.exportJson')}
-            icon={<span className="text-[10px] font-semibold">JSON</span>}
+            icon={<span className="text-caption font-semibold">JSON</span>}
             onClick={() => void exportTo(rs, 'json', exportName)}
             disabled={rs.rows.length === 0}
           />
@@ -133,7 +134,7 @@ export function ResultTable({
       </div>
       <div className="min-h-0 flex-1">
         {rs.columns.length === 0 ? (
-          <p className="p-3 text-sm text-muted-foreground">{t('db.noRows')}</p>
+          <EmptyState title={t('db.noRows')} />
         ) : (
           <DataTable
             key={key}
@@ -143,7 +144,7 @@ export function ResultTable({
             columns={columns}
             getRowId={(r) => String(r.i)}
             zebra
-            empty={<p className="p-3 text-sm text-muted-foreground">{t('db.noRows')}</p>}
+            empty={<EmptyState title={t('db.noRows')} />}
           />
         )}
       </div>

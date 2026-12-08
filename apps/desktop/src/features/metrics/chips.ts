@@ -6,7 +6,6 @@
  */
 import {
   bytes,
-  CRIT_PCT,
   DASH,
   duration,
   level,
@@ -15,10 +14,10 @@ import {
   LONG_UPTIME_SECS,
   pct,
   rate,
-  WARN_PCT,
   type Level,
 } from './format';
 import type { HostInfo, Sample } from './parse';
+import { DEFAULT_THRESHOLDS, type ThresholdId, type Thresholds } from './thresholds';
 
 export type ChipId = 'cpu' | 'ram' | 'disk' | 'load' | 'net' | 'uptime';
 
@@ -110,6 +109,11 @@ export interface ChipView {
   detail: string | null;
   /** The exact numbers (tooltip). */
   tip: string;
+  /**
+   * The value in pieces that each keep their own width (the network's ↓ and ↑),
+   * so one growing does not move the other; absent — `value` is one piece.
+   */
+  parts?: string[];
 }
 
 const NBSP = '\u00a0';
@@ -125,12 +129,15 @@ function usedOf(used: number | null | undefined, total: number | null | undefine
  * What metric `id` shows for sample `s` (null: no data — every number «—»).
  * The single formatter behind the status bar chips, their tooltips, the
  * popover, the Домой cards and the inspector: same rounding, units, levels.
+ * `th`: where CPU/RAM/Disk/Load turn amber and red (the status bar passes the
+ * user's, the rest of the app keeps 70 / 90).
  */
 export function chipView(
   id: ChipId,
   s: Sample | null,
   info: HostInfo | null,
   mount = '/',
+  th: Thresholds = DEFAULT_THRESHOLDS,
 ): ChipView {
   switch (id) {
     case 'cpu': {
@@ -141,7 +148,7 @@ export function chipView(
         id,
         label: 'CPU',
         value: pct(s?.cpu),
-        tone: level(s?.cpu),
+        tone: level(s?.cpu, th.cpu),
         detail,
         tip: known ? [pct(s?.cpu), detail].filter(Boolean).join(' · ') : DASH,
       };
@@ -152,7 +159,7 @@ export function chipView(
         id,
         label: 'RAM',
         value: pct(s?.mem),
-        tone: level(s?.mem),
+        tone: level(s?.mem, th.ram),
         detail,
         tip: s?.mem != null ? [pct(s.mem), detail].filter(Boolean).join(' · ') : DASH,
       };
@@ -164,7 +171,7 @@ export function chipView(
         id,
         label: 'Disk',
         value: pct(s?.disk),
-        tone: level(s?.disk),
+        tone: level(s?.disk, th.disk),
         detail,
         tip: s?.disk != null ? [pct(s.disk), detail].filter(Boolean).join(' · ') : DASH,
       };
@@ -178,7 +185,7 @@ export function chipView(
         label: 'Load',
         value: load(l1),
         // Judged against the CPU count; without it a number is not «high» or «low».
-        tone: l1 === null ? 'none' : cpus ? level(loadPct(l1, cpus)) : 'plain',
+        tone: l1 === null ? 'none' : cpus ? level(loadPct(l1, cpus), th.load) : 'plain',
         detail: l1 === null ? null : `5/15 мин: ${load(s?.load5)} / ${load(s?.load15)}${perCpu}`,
         tip: l1 === null ? DASH : `${load(l1)} / ${load(s?.load5)} / ${load(s?.load15)}${perCpu}`,
       };
@@ -189,6 +196,7 @@ export function chipView(
         id,
         label: null,
         value: `↓${NBSP}${rate(s?.rx)} ↑${NBSP}${rate(s?.tx)}`,
+        parts: [`↓${NBSP}${rate(s?.rx)}`, `↑${NBSP}${rate(s?.tx)}`],
         tone: known ? 'plain' : 'none',
         detail: null,
         tip: known ? `↓ ${rate(s?.rx)} · ↑ ${rate(s?.tx)}` : DASH,
@@ -228,23 +236,42 @@ export interface ChartSpec {
   fmt: (n: number | null) => string;
 }
 
-const PCT_LINES = [WARN_PCT, CRIT_PCT];
-
 const finite = (xs: (number | null)[]) =>
   xs.filter((x): x is number => x !== null && Number.isFinite(x));
 
 /** One series per metric (two for the network); null for uptime — a line that only climbs. */
-export function chartSpec(id: ChipId, samples: Sample[], info: HostInfo | null): ChartSpec | null {
+export function chartSpec(
+  id: ChipId,
+  samples: Sample[],
+  info: HostInfo | null,
+  th: Thresholds = DEFAULT_THRESHOLDS,
+): ChartSpec | null {
+  const lines = (t: ThresholdId) => [th[t].warn, th[t].crit];
   const one = (values: (number | null)[]): Series[] => [
     { label: CHIP_NAMES[id], values, cls: 'text-chart-1' },
   ];
   switch (id) {
     case 'cpu':
-      return { series: one(samples.map((s) => s.cpu)), max: 100, thresholds: PCT_LINES, fmt: pct };
+      return {
+        series: one(samples.map((s) => s.cpu)),
+        max: 100,
+        thresholds: lines('cpu'),
+        fmt: pct,
+      };
     case 'ram':
-      return { series: one(samples.map((s) => s.mem)), max: 100, thresholds: PCT_LINES, fmt: pct };
+      return {
+        series: one(samples.map((s) => s.mem)),
+        max: 100,
+        thresholds: lines('ram'),
+        fmt: pct,
+      };
     case 'disk':
-      return { series: one(samples.map((s) => s.disk)), max: 100, thresholds: PCT_LINES, fmt: pct };
+      return {
+        series: one(samples.map((s) => s.disk)),
+        max: 100,
+        thresholds: lines('disk'),
+        fmt: pct,
+      };
     case 'load': {
       // Judged against the CPU count, as the chip's colour: 1.0 per CPU is 100 %.
       // Unknown count: no lines (the chip is not coloured either).
@@ -253,7 +280,7 @@ export function chartSpec(id: ChipId, samples: Sample[], info: HostInfo | null):
       return {
         series: one(values),
         max: Math.max(cpus ?? 1, ...finite(values)),
-        thresholds: cpus ? PCT_LINES.map((t) => (t / 100) * cpus) : [],
+        thresholds: cpus ? lines('load').map((t) => (t / 100) * cpus) : [],
         fmt: load,
       };
     }

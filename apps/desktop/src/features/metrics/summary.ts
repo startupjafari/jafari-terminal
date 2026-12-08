@@ -10,7 +10,7 @@ export { plural } from './format';
 
 /**
  * The fleet at a glance — one definition for the Домой KPI cards and the
- * status bar summary («N онлайн · N сессий · N туннелей»):
+ * status bar's tunnel count:
  * - servers: saved servers (profiles);
  * - online: saved servers with a connected SSH session now (a session whose
  *   profile was deleted meanwhile is not a server any more);

@@ -7,7 +7,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { PanelLeftClose, Search, Settings } from 'lucide-react';
+import { Search } from 'lucide-react';
 import type { TunnelState } from '@jafari-terminal/shared-types';
 
 import { runAction } from '../../app/actions';
@@ -15,9 +15,7 @@ import type { CtxItem } from '../../app/contextMenu';
 import { ariaChord, formatChord, isMac } from '../../app/platform';
 import { actionById, chordFor, useBindings } from '../../app/shortcuts';
 import { MainMenu } from '../../components/MainMenu';
-import { api } from '../../ipc/api';
 import { describeError } from '../../ipc/errors';
-import { useSidebar } from '../../layouts/sidebarStore';
 import { dragRegion } from '../../layouts/windowChrome';
 import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
@@ -46,6 +44,7 @@ import { editGroup, editProfile, editTunnel } from '../connections/editors';
 import { recentConnections, useHistory } from '../connections/history';
 import { clearHistory } from '../connections/HistoryPanel';
 import { serversIn } from '../servers/scope';
+import { SidebarFooter } from './SidebarFooter';
 import { SidebarTree, type RowAdd, type SelectHow } from './SidebarTree';
 import { buildTree, groupKey, rowProfile, sectionKey, type SidebarRow } from './tree';
 
@@ -65,31 +64,6 @@ function run(id: string) {
 function chordText(id: string): string | null {
   const c = chordFor(id);
   return c ? formatChord(c) : null;
-}
-
-/** The app's version, asked once per run (the footer shows it). */
-let knownVersion: string | null = null;
-
-function useAppVersion(): string | null {
-  const [version, setVersion] = useState(knownVersion);
-  useEffect(() => {
-    if (knownVersion) return;
-    let live = true;
-    api.appInfo().then(
-      (info) => {
-        if (typeof info?.version !== 'string') return;
-        knownVersion = info.version;
-        if (live) setVersion(info.version);
-      },
-      () => {
-        // No version line then; About has the details.
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
-  return version;
 }
 
 function readClosed(): Set<string> {
@@ -184,21 +158,25 @@ export interface SidebarChrome {
 
 /**
  * The window's sidebar: a source list of objects (Apple HIG «Sidebars»),
- * always shown. Header (`--h-lg`, in line with the tab row): the logo, the
- * name and the «≡» menu on Windows/Linux (macOS keeps the menus in its menu
- * bar); with the integrated title bar it starts with the window's corner and
- * drags the window. Then a filter for servers and tunnels (Ctrl+K / ⌘K focuses
- * it), the tree, and a footer (`--h-sm`, in line with the status bar):
- * Настройки and the version. A click opens what a row stands for (a group
+ * always shown. Header (`--h-header`, in line with the tab row): the logo,
+ * the name, the collapse button and the «≡» menu on Windows/Linux (macOS keeps
+ * the menus in its menu bar); with the integrated title bar it starts with
+ * the window's corner and drags the window. Then a search over servers,
+ * groups and tunnels (Ctrl+K / ⌘K focuses it), the tree (Терминалы, Все
+ * серверы, Автоматизация, then Избранное, Группы, Туннели, Недавние — the only
+ * part that scrolls) and the footer pinned at the
+ * bottom (`SidebarFooter`: Настройки and the version, `--h-status`, in line
+ * with the connection's status bar). A click opens what a row stands for (a group
  * lists its servers, Туннели the tunnels…); a server is only selected — the
  * inspector shows it when the servers view is open — and connects on Enter
  * or a double click. Folders and sections stay open or closed between runs.
  *
- * The header fits at the narrowest width (220 px) without truncating the
- * name — macOS, with the traffic lights and no «≡»: 68 (lights) + 12 + 16
- * (logo) + 8 + ~96 (name, 14 px semibold) + 12 = ~212 px; Windows/Linux:
- * 12 + 16 + 8 + ~96 + 8 + 32 («≡») + 12 = ~184 px. Window buttons a Linux
- * desktop puts on the left widen the sidebar's minimum (`cornerButtonsWidth`).
+ * The header fits at the narrowest width (200 px) on Windows/Linux: 12 + 16
+ * (logo) + 8 + ~96 (name, 14 px semibold) + 4 + 28 (collapse) + 4 + 28 («≡»)
+ * + 12 = ~208 px, the name giving way by a few px at worst; on macOS the
+ * traffic lights take 68 px and the name truncates (its tooltip keeps it).
+ * Window buttons a Linux desktop puts on the left widen the sidebar's minimum
+ * (`cornerButtonsWidth`).
  */
 export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
   const profiles = useProfiles((s) => s.profiles);
@@ -218,7 +196,6 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
   const filterField = useRef<HTMLInputElement>(null);
   // Where Ctrl+K came from: Esc in the filter goes back there.
   const returnTo = useRef<HTMLElement | null>(null);
-  const version = useAppVersion();
   // Integrated title bar (ADR-0019): the header's empty parts drag the window too.
   const drag = dragRegion(chrome?.drag ?? false);
   // The chords in the hints follow the bindings.
@@ -472,34 +449,34 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
   const selected = pick && pick.at === current ? pick.key : null;
 
   const filterChord = chordFor('focusFilter');
-  const settingsChord = chordText('settings');
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div
         data-slot="sidebar-header"
-        className="flex h-(--h-lg) shrink-0 items-stretch border-b border-border select-none"
+        className="flex h-(--h-header) shrink-0 items-stretch border-b border-border select-none"
         onContextMenu={chrome?.onContextMenu}
         {...drag}
       >
         {chrome?.corner}
-        <div className="flex min-w-0 flex-1 items-center gap-2 px-(--pad-x)" {...drag}>
-          <img src="/icon.png" alt="" className="size-4 shrink-0" draggable={false} {...drag} />
-          {/* Never truncated: the header is laid out to fit it (see above). */}
-          <span className="flex-1 text-sm font-semibold tracking-tight whitespace-nowrap" {...drag}>
+        <div className="flex min-w-0 flex-1 items-center gap-1 px-(--pad-x)" {...drag}>
+          <img
+            src="/icon.png"
+            alt=""
+            className="mr-1 size-(--icon) shrink-0"
+            draggable={false}
+            {...drag}
+          />
+          {/* Fits at 200 px on Windows/Linux (see above); truncates beside the traffic lights. */}
+          <span
+            className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight"
+            title="Jafari Terminal"
+            {...drag}
+          >
             Jafari Terminal
           </span>
-          <button
-            type="button"
-            aria-label={t('sidebar.collapse')}
-            title={t('sidebar.collapse')}
-            onClick={() => useSidebar.getState().toggle()}
-            className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            <PanelLeftClose size={16} />
-          </button>
           {/* Windows/Linux have no menu bar: «≡» opens the same menus. */}
-          {!isMac && <MainMenu className="size-8 rounded-md" />}
+          {!isMac && <MainMenu className="size-7 rounded-md" />}
         </div>
       </div>
       <div className="shrink-0 px-(--pad-x) py-2">
@@ -514,9 +491,9 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
             ref={filterField}
             type="search"
             size="md"
-            aria-label="Фильтр серверов и туннелей"
+            aria-label={t('ui3.layout.sidebar.searchLabel')}
             aria-keyshortcuts={filterChord ? ariaChord(filterChord) : undefined}
-            placeholder="Фильтр"
+            placeholder={t('ui3.layout.sidebar.search')}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={onFilterKey}
@@ -558,25 +535,7 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
           }
         />
       </div>
-      <div
-        data-slot="sidebar-footer"
-        className="flex h-(--h-sm) shrink-0 items-center justify-between gap-2 border-t border-border px-(--pad-x) text-xs text-muted-foreground"
-      >
-        <button
-          type="button"
-          title={settingsChord ? `Настройки (${settingsChord})` : 'Настройки'}
-          onClick={() => run('settings')}
-          className="flex h-full items-center gap-2 rounded-sm transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <Settings className="size-4 shrink-0" aria-hidden />
-          Настройки
-        </button>
-        {version && (
-          <span className="tabular-nums" title={`Версия ${version}`}>
-            v{version}
-          </span>
-        )}
-      </div>
+      <SidebarFooter />
     </div>
   );
 }

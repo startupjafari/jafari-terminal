@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use jafari_pty::{
-    CloseMethod, Pty, PtyReader, PtyWriter, READ_CHUNK, ShellSpec, SpawnOptions, discover_shells,
+    CloseMethod, ExitInfo, Pty, PtyReader, PtyWriter, READ_CHUNK, ShellSpec, SpawnOptions,
+    discover_shells,
 };
 
 fn bash() -> ShellSpec {
@@ -15,7 +16,8 @@ fn bash() -> ShellSpec {
         id: "bash".into(),
         name: "Bash".into(),
         program: PathBuf::from("/bin/bash"),
-        args: vec!["--noprofile".into(), "--norc".into()],
+        // `+H`: macOS bash 3.2 expands history even in `$!:pid` (`!:p`).
+        args: vec!["--noprofile".into(), "--norc".into(), "+H".into()],
     }
 }
 
@@ -80,6 +82,27 @@ impl Term {
                 let cut = self.out.len() - (64 << 10);
                 self.out.drain(..cut);
             }
+        }
+    }
+}
+
+/// Waits for the shell to exit while reading its output, as the app does:
+/// on macOS (BSD tty) an exiting shell blocks closing its terminal until
+/// the unread output is drained, so a test that only waits never sees it.
+async fn wait_exit_reading(pty: &mut Pty, t: &mut Term, limit: Duration) -> Option<ExitInfo> {
+    let deadline = tokio::time::Instant::now() + limit;
+    let mut buf = vec![0u8; READ_CHUNK];
+    let mut open = true;
+    let wait = pty.wait_exit();
+    tokio::pin!(wait);
+    loop {
+        tokio::select! {
+            exit = &mut wait => return Some(exit),
+            read = t.reader.read(&mut buf), if open => match read {
+                Ok(n) if n > 0 => t.out.extend_from_slice(&buf[..n]),
+                _ => open = false,
+            },
+            () = tokio::time::sleep_until(deadline) => return None,
         }
     }
 }
@@ -176,9 +199,9 @@ async fn interactive_io_utf8_resize_and_ctrl_c() {
 
     t.send("exit 3\n").await;
     let mut pty = pty;
-    let exit = tokio::time::timeout(Duration::from_secs(5), pty.wait_exit())
+    let exit = wait_exit_reading(&mut pty, &mut t, Duration::from_secs(5))
         .await
-        .unwrap();
+        .expect("the shell exits on `exit 3`");
     assert_eq!(exit.code, 3);
     let report = pty.close().await;
     assert_eq!(report.method, CloseMethod::AlreadyExited);
@@ -352,7 +375,9 @@ async fn dropping_without_close_still_kills_the_shell() {
 async fn reader_reports_end_of_output_after_exit() {
     let (mut pty, mut t) = spawn(bash());
     t.send("exit 0\n").await;
-    pty.wait_exit().await;
+    wait_exit_reading(&mut pty, &mut t, Duration::from_secs(5))
+        .await
+        .expect("the shell exits on `exit 0`");
     let mut buf = vec![0u8; READ_CHUNK];
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
@@ -408,8 +433,8 @@ async fn posix_sh_and_discovered_shells_start() {
             }
         }
         t.send("exit\r").await;
-        let exit = tokio::time::timeout(Duration::from_secs(30), pty.wait_exit()).await;
-        assert!(exit.is_ok(), "{id} did not exit");
+        let exit = wait_exit_reading(&mut pty, &mut t, Duration::from_secs(30)).await;
+        assert!(exit.is_some(), "{id} did not exit");
         pty.close().await;
     }
 }

@@ -1,8 +1,8 @@
 import { useEffect, useId } from 'react';
 
 import { openAuxWindow } from '../../app/auxWindows';
-import { OS } from '../../app/platform';
 import { cn } from '../../shared/lib/utils';
+import { Panel } from '../../shared/ui/panel';
 import { describeError } from '../../ipc/errors';
 import { toast } from '../../stores/toasts';
 import { useUi } from '../../stores/ui';
@@ -47,7 +47,7 @@ export function Segments<T extends string>({
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            'h-full rounded-sm px-3 text-sm font-medium whitespace-nowrap transition-colors',
+            'h-full rounded-sm px-3 text-label whitespace-nowrap transition-colors',
             value === o.value
               ? 'bg-card text-foreground ring-1 ring-border'
               : 'text-muted-foreground hover:text-foreground',
@@ -61,20 +61,12 @@ export function Segments<T extends string>({
 }
 
 /**
- * Group body by platform. macOS (grouped form) and Linux (GNOME boxed list):
- * one rounded card, rows divided by hairlines. Windows: each row its own
- * card, a few pixels apart (Windows 11 settings cards).
- */
-function groupBody(): string {
-  return OS === 'windows'
-    ? 'flex flex-col gap-1 [&>*]:rounded-lg [&>*]:bg-card [&>*]:ring-1 [&>*]:ring-border'
-    : 'flex flex-col divide-y divide-border overflow-hidden rounded-xl bg-card ring-1 ring-border';
-}
-
-/**
- * A settings group: its title (+ one-line purpose) above, the rows in a
- * card below — the platforms' settings layout (macOS grouped forms, GNOME
- * preferences groups, Windows settings cards).
+ * A settings group: a panel (`Panel`, ADR-0035 §8) — its title (+ one-line
+ * purpose, which wraps instead of being cut) in the panel's header, the rows
+ * below, divided by hairlines — the same on every OS, in the app's own style
+ * (the window is part of Jafari Terminal, not a system panel). The header is
+ * drawn here rather than by `Panel`'s `title`: a group's purpose may need two
+ * lines, and the panel's own description is one truncated line.
  */
 export function Section({
   title,
@@ -83,52 +75,79 @@ export function Section({
   children,
 }: {
   title: string;
-  subtitle?: string;
+  subtitle?: React.ReactNode;
   actions?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-2">
-      <header className="flex items-end gap-3 px-1">
-        <div className="min-w-0 flex-1">
-          <h2 id={id} className="text-sm font-semibold">
+    // shrink-0: groups stack in a scrolling column and never squeeze each other.
+    <Panel aria-labelledby={id} className="shrink-0">
+      <header
+        data-slot="panel-header"
+        className="flex min-h-(--h-toolbar) flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-2"
+      >
+        <div className="min-w-48 flex-1">
+          <h2 id={id} className="text-heading text-foreground">
             {title}
           </h2>
-          {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
+          {subtitle && <p className="text-caption break-words text-muted-foreground">{subtitle}</p>}
         </div>
-        {actions}
+        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
       </header>
-      <div data-group-body className={groupBody()}>
+      <div data-group-body className="flex min-w-0 flex-col divide-y divide-border">
         {children}
       </div>
-    </section>
+    </Panel>
   );
 }
 
 /**
- * A setting: its name (+ hint) on the left, the control on the right; at
- * least `--h-lg` high. Every pane uses it, so labels, hints and controls line
- * up across the window. The label keeps 160 px: where the control does not fit
- * beside it (the narrowest window, a long value), the control goes under the
- * label instead of pushing the row wider than the window.
+ * A setting: its name (`label` role) and description (`caption`, muted) on
+ * the left, the control (`--h-md` high) on the right, both on the row's
+ * vertical centre; at least 56 px high. `id` makes it a target of the settings search (`search.ts`). The
+ * text keeps 240 px: where the control does not fit beside it, the control
+ * goes under the text, to the right, instead of squeezing or cutting it.
  */
 export function Row({
+  id,
   label,
   hint,
   children,
 }: {
+  /** Search target id (`SETTINGS_INDEX`). */
+  id?: string;
   label: string;
   hint?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-(--h-lg) flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-1">
-      <div className="min-w-40 flex-1">
-        <p className="text-sm font-medium break-words">{label}</p>
-        {hint && <p className="text-xs break-words text-muted-foreground">{hint}</p>}
+    <div
+      data-setting={id}
+      className="flex min-h-14 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 transition-colors data-[found]:bg-primary/10"
+    >
+      <div className="min-w-0 flex-1 basis-60">
+        <p className="text-label break-words text-foreground">{label}</p>
+        {hint && (
+          <div className="mt-0.5 text-caption break-words text-muted-foreground">{hint}</div>
+        )}
       </div>
-      <div className="flex max-w-full min-w-0 items-center gap-2">{children}</div>
+      <div className="ml-auto flex max-w-full min-w-0 shrink-0 flex-wrap items-center justify-end gap-2">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The name and description over a block that is not a one-line row (the
+ * theme cards, an import form, a preview): the same type as a row's.
+ */
+export function BlockTitle({ label, hint }: { label: string; hint?: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-label break-words text-foreground">{label}</p>
+      {hint && <div className="mt-0.5 text-caption break-words text-muted-foreground">{hint}</div>}
     </div>
   );
 }
@@ -138,11 +157,21 @@ export function Row({
  * form, a list): the rows' side padding, so its text lines up with theirs.
  */
 export function GroupBlock({
+  id,
   className,
   children,
 }: {
+  /** Search target id, as a row's. */
+  id?: string;
   className?: string;
   children: React.ReactNode;
 }) {
-  return <div className={cn('px-4 py-3', className)}>{children}</div>;
+  return (
+    <div
+      data-setting={id}
+      className={cn('px-4 py-3 transition-colors data-[found]:bg-primary/10', className)}
+    >
+      {children}
+    </div>
+  );
 }

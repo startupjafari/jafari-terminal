@@ -41,8 +41,11 @@ import type {
   SyncItem,
   SyncReport,
   ChmodScope,
+  CopyProgress,
+  CopyReport,
   ChmodReport,
   TextFile,
+  UpdateCheck,
 } from '@jafari-terminal/shared-types';
 
 /** Secrets typed for one connection attempt: sent to the core, never returned. */
@@ -90,6 +93,11 @@ function channel(onFrame: (frame: ArrayBuffer) => void): Channel<ArrayBuffer> {
 
 export const api = {
   appInfo: () => call<AppInfo>('app_info'),
+
+  // Application updates (ADR-0036).
+  updateCheck: () => call<UpdateCheck>('update_check'),
+  updateInstall: () => call<null>('update_install'),
+  updateOpenReleases: () => call<null>('update_open_releases'),
 
   settingsGet: () => call<Settings>('settings_get'),
   settingsSave: (settings: Settings) => call<Settings>('settings_save', { settings }),
@@ -290,6 +298,38 @@ export const api = {
     content: string,
     expectedVersion: string | null,
   ) => call<TextFile>('files_write_text', { side, browserId, path, content, expectedVersion }),
+  /** An empty file, only if the name is free (`sftp.exists` otherwise). */
+  filesCreateFile: (side: FileSide, browserId: string | null, dir: string, name: string) =>
+    call<string>('files_create_file', { side, browserId, dir, name }),
+  /**
+   * Copies (or moves) items into a folder of the same side. Never replaces
+   * anything: `policy` `ask` stops with `sftp.exists` before any change,
+   * `skip` leaves taken names, `rename` keeps both. Cancel with `filesCancel`.
+   */
+  filesPlace: (
+    op: 'copy' | 'move',
+    requestId: string,
+    side: FileSide,
+    browserId: string | null,
+    sources: string[],
+    destDir: string,
+    newName: string | null,
+    policy: Exclude<ConflictPolicy, 'overwrite'>,
+    onProgress: (p: CopyProgress) => void,
+  ) => {
+    const channel = new Channel<CopyProgress>();
+    channel.onmessage = onProgress;
+    return call<CopyReport>(op === 'copy' ? 'files_copy' : 'files_move', {
+      requestId,
+      side,
+      browserId,
+      sources,
+      destDir,
+      newName,
+      policy,
+      onProgress: channel,
+    });
+  },
 
   tunnelsList: () => call<TunnelProfile[]>('tunnels_list'),
   tunnelStatuses: () => call<TunnelStatus[]>('tunnel_statuses'),

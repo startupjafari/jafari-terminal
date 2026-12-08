@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import {
-  AlertTriangle,
   Bookmark,
   BookmarkMinus,
   BookmarkPlus,
@@ -8,7 +7,6 @@ import {
   FolderOpen,
   FolderSync,
   GitCompareArrows,
-  Loader2,
 } from 'lucide-react';
 
 import { Button, IconButton } from '../../components/Button';
@@ -16,12 +14,16 @@ import { MenuButton, type MenuEntry } from '../../components/Menu';
 import { openDirectory } from '../../ipc/dialog';
 import { describeError } from '../../ipc/errors';
 import { t } from '../../shared/i18n';
+import { ErrorState } from '../../shared/ui/error-state';
+import { LoadingState } from '../../shared/ui/loading-state';
+import { PanelLayout } from '../../shared/ui/panel';
 import { useFiles } from '../../stores/files';
 import { useLayout } from '../../stores/layout';
 import { toast } from '../../stores/toasts';
 import { CompareDialog } from '../files/CompareDialog';
 import type { EditTarget } from '../files/editor/store';
-import { FilePanel, PanelHint } from '../files/FilePanel';
+import { FilePanel } from '../files/FilePanel';
+import { FilesPanels } from '../files/FilesPanels';
 import { useOsDropUpload } from '../files/osDrop';
 import { TransferList } from '../files/TransferList';
 import { specLabel } from '../workspace/titles';
@@ -105,11 +107,10 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
   // ── end s7a ──
 
   const placeholder = view.error ? (
-    <PanelHint
-      icon={<AlertTriangle size={20} />}
+    <ErrorState
       title={t('files.openFailed')}
-      text={view.error}
-      action={
+      message={view.error}
+      actions={
         <Button
           size="sm"
           icon={<FolderSync size={16} />}
@@ -120,13 +121,13 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
       }
     />
   ) : (
-    <PanelHint icon={<Loader2 size={20} className="animate-spin" />} title={t('files.opening')} />
+    <LoadingState variant="block" label={t('files.opening')} />
   );
 
   const lost = view.disconnected && connected && (
     <div
       role="status"
-      className="flex shrink-0 items-center gap-2 border-b border-warning/40 bg-warning/10 px-3 py-1 text-sm"
+      className="flex h-(--h-toolbar) shrink-0 items-center gap-2 border-b border-warning/40 bg-warning/10 px-(--pad-x) text-body"
     >
       <span className="min-w-0 flex-1">{t('files.lost')}</span>
       <Button
@@ -143,7 +144,7 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
     <FilePanel
       tabId={viewId}
       side="remote"
-      title={`Сервер «${server}»`}
+      title={t('ui3.terminal.files.server', { name: server })}
       compact={compact}
       disabled={!view.browser || !connected}
       placeholder={placeholder}
@@ -164,22 +165,28 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
           {/* ── st3b: archives ── */}
           <ArchiveMenu sessionId={sessionId} viewId={viewId} />
           {/* ── end st3b ── */}
-          {!compact && (
-            <IconButton
-              label={t('files.compare')}
-              icon={<GitCompareArrows size={16} />}
-              disabled={!view.browser || !view.local.path || !view.remote.path}
-              onClick={() => setComparing(true)}
-            />
-          )}
         </>
+      }
+      extraActions={
+        compact
+          ? undefined
+          : [
+              {
+                id: 'compare',
+                label: t('files.compare'),
+                icon: <GitCompareArrows size={16} />,
+                iconOnly: true,
+                disabled: !view.browser || !view.local.path || !view.remote.path,
+                onSelect: () => setComparing(true),
+              },
+            ]
       }
     />
   );
 
   if (compact) {
     return (
-      <div data-sftp-tab={viewId} className="flex h-full min-h-0 flex-col bg-card">
+      <div data-sftp-tab={viewId} className="flex h-full min-h-0 flex-col">
         {lost}
         <div className="flex min-h-0 flex-1">{remote}</div>
         <DownloadFolder viewId={viewId} path={view.local.path} />
@@ -190,13 +197,19 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
   return (
     <div data-sftp-tab={viewId} className="flex h-full min-h-0 flex-col bg-background">
       {lost}
-      <div className="flex min-h-0 flex-1">
-        <div className="flex min-h-0 min-w-0 flex-1 border-r border-border">
-          <FilePanel tabId={viewId} side="local" title="Этот компьютер" onEdit={onEdit} />
-        </div>
-        <div className="flex min-h-0 min-w-0 flex-1">{remote}</div>
-      </div>
-      <TransferList browserId={view.browser?.id} />
+      {/* Cards with insets (ADR-0035 §8): the two panels, the queue under them. */}
+      <PanelLayout>
+        <FilesPanels id="server-files-panels">
+          <FilePanel
+            tabId={viewId}
+            side="local"
+            title={t('ui3.terminal.files.local')}
+            onEdit={onEdit}
+          />
+          {remote}
+        </FilesPanels>
+        <TransferList browserId={view.browser?.id} />
+      </PanelLayout>
       <CompareDialog open={comparing} tabId={viewId} onClose={() => setComparing(false)} />
     </div>
   );
@@ -216,7 +229,7 @@ function DownloadFolder({ viewId, path }: { viewId: string; path: string }) {
     }
   };
   return (
-    <footer className="flex h-(--control-md) shrink-0 items-center gap-2 border-t border-border px-3 text-xs text-muted-foreground">
+    <footer className="flex h-(--h-md) shrink-0 items-center gap-2 border-t border-border pr-1 pl-(--pad-x) text-caption text-muted-foreground">
       <span className="min-w-0 flex-1 truncate" title={path}>
         {t('files.downloadTo')}: {path || '…'}
       </span>
@@ -263,7 +276,7 @@ function Bookmarks({
       label={t('files.bookmarks')}
       items={items}
       align="right"
-      className="grid size-(--h-sm) place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+      className="grid size-(--control-sm) shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
     >
       <Bookmark
         size={16}

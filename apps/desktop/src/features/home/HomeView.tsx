@@ -4,6 +4,7 @@ import { Cable, FileInput, Plug, Plus, Server, SquareTerminal } from 'lucide-rea
 import { Button } from '../../shared/ui/button';
 import { Card } from '../../shared/ui/card';
 import { EmptyState } from '../../shared/ui/empty-state';
+import { PanelLayout } from '../../shared/ui/panel';
 import { useGroups } from '../../stores/groups';
 import { useProfiles } from '../../stores/profiles';
 import { editProfile } from '../connections/editors';
@@ -18,6 +19,9 @@ import { RecentServers } from './RecentServers';
  * 12-column grid — quick connect, the fleet in four numbers, the recent
  * servers and what needs attention; with no servers yet, how to add them.
  * Card spans follow the page's own width (container queries), not the window's.
+ * A working page, not a dashboard (ТЗ §3, §6): small cards, left-aligned
+ * numbers in the title size; every block is a card with the panel inset
+ * around and the panel gap between (ADR-0035 §8), as on the server pages.
  */
 export function HomeView() {
   const profiles = useProfiles((s) => s.profiles);
@@ -25,27 +29,27 @@ export function HomeView() {
   const now = useNow();
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-(--content-pad)">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <h1 className="sr-only">Домой</h1>
       {!loaded ? null : profiles.length === 0 ? (
-        <div className="mx-auto flex w-full max-w-(--page-max) flex-1 flex-col">
+        <PanelLayout className="mx-auto w-full max-w-(--page-max)">
           <NoServers />
-        </div>
+        </PanelLayout>
       ) : (
-        <div className="@container mx-auto grid w-full max-w-(--page-max) grid-cols-12 content-start gap-(--gap)">
+        <PanelLayout className="@container mx-auto grid w-full max-w-(--page-max) flex-none grid-cols-12 content-start">
           <QuickConnect />
           <Kpis />
           <RecentServers servers={recentServers(profiles)} now={now} />
           <Attention servers={profiles} now={now} />
-        </div>
+        </PanelLayout>
       )}
     </div>
   );
 }
 
 /**
- * Four equal cards; 2×2 when the page is narrower than 720 px. The numbers
- * are `useFleetSummary` — the status bar's «N онлайн · N сессий · N туннелей».
+ * Four equal compact cards; 2×2 when the page is narrower than 720 px. The
+ * numbers are `useFleetSummary` (the status bar counts tunnels from it too).
  */
 function Kpis() {
   const { servers, online, sessions, ssh, local, tunnels, tunnelsTotal } = useFleetSummary();
@@ -105,16 +109,19 @@ function Kpi({
     <Card
       role="group"
       aria-label={label}
-      className="col-span-6 items-center justify-center gap-1 px-4 text-center @min-[720px]:col-span-3"
+      size="sm"
+      className="col-span-6 gap-1 px-3 @min-[720px]:col-span-3"
     >
-      <span className="flex h-4 items-center gap-2 text-xs text-muted-foreground">
-        <span aria-hidden className="grid size-4 place-items-center">
+      <span className="flex h-4 min-w-0 items-center gap-2 text-caption text-muted-foreground">
+        <span aria-hidden className="grid size-(--icon) shrink-0 place-items-center">
           {icon}
         </span>
-        {label}
+        <span className="truncate">{label}</span>
       </span>
-      <span className="text-display tabular-nums">{value}</span>
-      <span className="text-xs text-muted-foreground">{caption}</span>
+      <span className="flex min-w-0 items-baseline gap-2">
+        <span className="text-title tabular-nums">{value}</span>
+        <span className="truncate text-caption text-muted-foreground">{caption}</span>
+      </span>
     </Card>
   );
 }

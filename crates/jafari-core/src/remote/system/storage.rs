@@ -265,18 +265,28 @@ fn check_clean_path(field: &str, path: &str) -> CoreResult<()> {
 pub fn usage_script(path: &str) -> CoreResult<Script> {
     check_clean_path("path", path)?;
     let path = normalize(path);
+    // `du -s` of the folder, then of each entry in it: GNU's `-a -d 1` is
+    // refused by BSD du (macOS, FreeBSD), where -a, -s and -d exclude each other.
     Ok(Script::new()
         .raw("echo @du;")
         .cmd(
             Cmd::new("du")
                 .flag("-x")
                 .flag("-k")
-                .flag("-a")
-                .flag("-d")
-                .flag("1")
+                .flag("-s")
                 .operand(&path)?,
         )
-        .raw("; echo @dirs;")
+        .raw(";")
+        .cmd(
+            Cmd::new("find")
+                .operand(&path)?
+                .flag("-xdev")
+                .flag("-mindepth")
+                .flag("1")
+                .flag("-maxdepth")
+                .flag("1"),
+        )
+        .raw("-exec du -x -k -s '{}' +; echo @dirs;")
         .cmd(
             Cmd::new("find")
                 .operand(&path)?
@@ -291,14 +301,19 @@ pub fn usage_script(path: &str) -> CoreResult<Script> {
         .raw("2>/dev/null; echo @end"))
 }
 
+/// GNU and busybox `stat -c '%s %Y %n'`; BSD (macOS, FreeBSD) has `-f`
+/// with its own letters for the same size, mtime and name.
+const STAT_FORMAT: &str = "echo @found; if stat -c %s / >/dev/null 2>&1; \
+    then sf=-c; sfmt='%s %Y %n'; else sf=-f; sfmt='%z %m %N'; fi;";
+
 /// Size, mtime and path of each match; the biggest [`MAX_FOUND`] listed,
 /// all of them counted. `sort`/`awk` are POSIX and in busybox.
-const FOUND_TAIL: &str = "-exec stat -c '%s %Y %n' '{}' + | sort -rn \
+const FOUND_TAIL: &str = "-exec stat \"$sf\" \"$sfmt\" '{}' + | sort -rn \
     | awk 'NR <= 500 { print } { n++; s += $1 } END { print \"@total\"; printf \"%d %.0f\\n\", n, s }'; \
     echo @end";
 
 pub fn scan_script(kind: ScanKind, path: Option<&str>, min_mb: Option<u32>) -> CoreResult<Script> {
-    let script = Script::new().raw("echo @found;");
+    let script = Script::new().raw(STAT_FORMAT);
     Ok(match kind {
         ScanKind::LargeFiles => {
             let path = path.ok_or_else(|| CoreError::invalid("path", "is required"))?;
@@ -1146,7 +1161,8 @@ NAME=\"vg0-root\" KNAME=\"dm-0\" PKNAME=\"nvme0n1p3\" TYPE=\"lvm\" SIZE=\"107374
     #[test]
     fn scripts_quote_paths_and_validate() {
         let s = usage_script("/srv/my data/").unwrap().body();
-        assert!(s.contains("du -x -k -a -d 1 '/srv/my data'"));
+        assert!(s.contains("du -x -k -s '/srv/my data' ;"), "{s}");
+        assert!(s.contains("-exec du -x -k -s '{}' +"), "{s}");
         assert!(s.contains("find '/srv/my data' -xdev -mindepth 1 -maxdepth 1 -type d"));
         assert!(usage_script("srv").is_err());
         assert!(usage_script("/srv/../etc").is_err());

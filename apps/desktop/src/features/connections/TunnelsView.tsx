@@ -12,8 +12,11 @@ import { Button } from '../../components/Button';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { describeError } from '../../ipc/errors';
-import { cn } from '../../shared/lib/utils';
 import { EmptyState } from '../../shared/ui/empty-state';
+import { ErrorState } from '../../shared/ui/error-state';
+import { Panel, PanelLayout } from '../../shared/ui/panel';
+import { StatusIndicator, type Status } from '../../shared/ui/status-indicator';
+import { Toolbar, ToolbarActions, type ToolbarAction } from '../../shared/ui/toolbar';
 import { useProfiles } from '../../stores/profiles';
 import { toast } from '../../stores/toasts';
 import { useTunnels } from '../../stores/tunnels';
@@ -29,6 +32,7 @@ import {
 } from './commands';
 import { editTunnel } from './editors';
 import { privilegedPortHint } from './TunnelDialog';
+import { DetailsSplit } from '../../shared/ui/details-split';
 // ── st4b: tunnel manager (ТЗ §22) ──
 import { t as tr } from '../../shared/i18n';
 import { TunnelRoute } from './TunnelRoute';
@@ -41,13 +45,16 @@ export const KIND_LABEL: Record<TunnelType, string> = {
   dynamic: 'SOCKS5 (D)',
 };
 
-/** How a tunnel's state reads, and its dot (the sidebar shows the same dots). */
-export const TUNNEL_STATE: Record<TunnelState, { label: string; dot: string }> = {
-  stopped: { label: 'остановлен', dot: 'bg-muted-foreground/50' },
-  starting: { label: 'запуск…', dot: 'bg-warning' },
-  running: { label: 'работает', dot: 'bg-success' },
-  reconnecting: { label: 'переподключение…', dot: 'bg-warning' },
-  error: { label: 'ошибка', dot: 'bg-destructive' },
+/**
+ * How a tunnel's state reads, its `StatusIndicator` mark (shape + colour) and the
+ * legacy dot class (the sidebar still draws dots).
+ */
+export const TUNNEL_STATE: Record<TunnelState, { label: string; status: Status; dot: string }> = {
+  stopped: { label: 'остановлен', status: 'stopped', dot: 'bg-muted-foreground/50' },
+  starting: { label: 'запуск…', status: 'connecting', dot: 'bg-warning' },
+  running: { label: 'работает', status: 'ok', dot: 'bg-success' },
+  reconnecting: { label: 'переподключение…', status: 'connecting', dot: 'bg-warning' },
+  error: { label: 'ошибка', status: 'error', dot: 'bg-destructive' },
 };
 
 export function describeTunnel(t: TunnelProfile): string {
@@ -85,6 +92,8 @@ function tunnelColumns(
       width: 160,
       minWidth: 80,
       grow: true,
+      maxWidth: 320,
+      pinned: true,
       className: 'font-medium',
       sortValue: (t) => t.name,
       cell: (t) => t.name,
@@ -108,8 +117,10 @@ function tunnelColumns(
       id: 'route',
       header: 'Маршрут',
       width: 280,
+      grow: 0.5,
+      maxWidth: 480,
       selectable: true,
-      className: 'font-mono text-xs text-muted-foreground',
+      className: 'font-mono text-mono text-muted-foreground',
       sortValue: describeTunnel,
       cellTitle: describeTunnel,
       cell: describeTunnel,
@@ -127,15 +138,20 @@ function tunnelColumns(
         const st = statuses[t.id];
         const state = stateOf(statuses, t.id);
         return (
-          <span className="flex min-w-0 items-center gap-2">
-            <span className={cn('size-2 shrink-0 rounded-full', TUNNEL_STATE[state].dot)} />
-            <span className="truncate">
-              {TUNNEL_STATE[state].label}
-              {state === 'running' && st?.listening && (
-                <span className="font-mono text-xs text-muted-foreground"> · {st.listening}</span>
-              )}
-            </span>
-          </span>
+          <StatusIndicator
+            status={TUNNEL_STATE[state].status}
+            label={
+              <>
+                {TUNNEL_STATE[state].label}
+                {state === 'running' && st?.listening && (
+                  <span className="font-mono text-mono text-muted-foreground">
+                    {' '}
+                    · {st.listening}
+                  </span>
+                )}
+              </>
+            }
+          />
         );
       },
     },
@@ -145,10 +161,11 @@ function tunnelColumns(
       width: 150,
       align: 'end',
       optional: true,
-      className: 'text-xs text-muted-foreground tabular-nums',
+      className: 'text-muted-foreground tabular-nums',
+      // Not running: no traffic to compare — «—», last in either direction.
       sortValue: (t) => {
-        const s = statuses[t.id]?.stats;
-        return s ? s.bytesIn + s.bytesOut : 0;
+        const st = statuses[t.id];
+        return st?.state === 'running' ? st.stats.bytesIn + st.stats.bytesOut : null;
       },
       cell: (t) => {
         const st = statuses[t.id];
@@ -181,7 +198,9 @@ export function TunnelsView() {
     const names = new Map(profiles.map((p) => [p.id, p.name]));
     return tunnelColumns(statuses, (id) => names.get(id) ?? '—');
   }, [statuses, profiles]);
-  const current = tunnels.find((t) => t.id === focused) ?? null;
+  // The details follow the selection: the focused tunnel while it is selected.
+  const current =
+    focused && selected.includes(focused) ? (tunnels.find((t) => t.id === focused) ?? null) : null;
 
   return (
     <>
@@ -191,7 +210,7 @@ export function TunnelsView() {
         actions={
           <Button
             variant="primary"
-            icon={<Plus size={16} />}
+            icon={<Plus className="size-(--icon)" />}
             disabled={profiles.length === 0}
             onClick={() => editTunnel('new')}
           >
@@ -199,17 +218,51 @@ export function TunnelsView() {
           </Button>
         }
       />
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+      <PanelLayout>
         {tunnels.length === 0 ? (
-          <EmptyState
-            icon={<ArrowLeftRight size={24} />}
-            title={profiles.length === 0 ? 'Сначала добавьте SSH-сервер' : 'Туннелей пока нет'}
-            description="Туннель пробрасывает порт через SSH: база данных за сервером становится доступной на 127.0.0.1, или сервер получает прокси SOCKS5."
-          />
+          <Panel className="flex-1">
+            <EmptyState
+              icon={<ArrowLeftRight />}
+              title={profiles.length === 0 ? 'Сначала добавьте SSH-сервер' : 'Туннелей пока нет'}
+              description="Туннель пробрасывает порт через SSH: база данных за сервером становится доступной на 127.0.0.1, или сервер получает прокси SOCKS5."
+              action={
+                profiles.length > 0 ? (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<Plus className="size-(--icon)" />}
+                    onClick={() => editTunnel('new')}
+                  >
+                    {tr('ui3.modules.tunnels.add')}
+                  </Button>
+                ) : undefined
+              }
+            />
+          </Panel>
         ) : (
-          <>
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-card ring-1 ring-border">
+          <DetailsSplit
+            direction="vertical"
+            id="tunnels.details"
+            defaultSize={220}
+            minSize={140}
+            minOtherSize={140}
+            label={tr('ui3.modules.tunnels.resizeDetails')}
+            details={
+              current && (
+                <TunnelDetails
+                  tunnel={current}
+                  status={statuses[current.id]}
+                  // ── st4b ──
+                  server={profiles.find((p) => p.id === current.profileId)}
+                  profiles={profiles}
+                  // ── end st4b ──
+                />
+              )
+            }
+          >
+            <Panel aria-label="Туннели" className="min-h-0 flex-1">
               <DataTable
+                className="min-h-0 flex-1"
                 label="Туннели"
                 tableId="tunnels"
                 rows={tunnels}
@@ -220,7 +273,11 @@ export function TunnelsView() {
                 focused={focused}
                 onSelectionChange={(next, focus) => {
                   setSelected(next);
-                  useUi.getState().selectTunnel(focus);
+                  // The sidebar follows a selected tunnel; a cleared selection
+                  // clears it too (else it would select the row again).
+                  useUi
+                    .getState()
+                    .selectTunnel(focus && next.includes(focus) ? focus : (next[0] ?? null));
                 }}
                 typeahead={(t) => t.name}
                 onActivate={(rows) => {
@@ -229,20 +286,10 @@ export function TunnelsView() {
                 onDelete={(rows) => void removeTunnels(rows)}
                 contextMenu={tunnelsMenu}
               />
-            </div>
-            {current && (
-              <TunnelDetails
-                tunnel={current}
-                status={statuses[current.id]}
-                // ── st4b ──
-                server={profiles.find((p) => p.id === current.profileId)}
-                profiles={profiles}
-                // ── end st4b ──
-              />
-            )}
-          </>
+            </Panel>
+          </DetailsSplit>
         )}
-      </div>
+      </PanelLayout>
     </>
   );
 }
@@ -278,53 +325,73 @@ function TunnelDetails({
   // ── end st4b ──
   const state = st?.state ?? 'stopped';
   const active = state !== 'stopped' && state !== 'error';
+  const actions: ToolbarAction[] = [
+    active
+      ? {
+          id: 'stop',
+          label: 'Остановить',
+          icon: <Square className="size-(--icon)" />,
+          pinned: true,
+          onSelect: () => void stopTunnel(t),
+        }
+      : {
+          id: 'start',
+          label: 'Запустить',
+          icon: <Play className="size-(--icon)" />,
+          variant: 'primary',
+          pinned: true,
+          onSelect: () => void startTunnel(t),
+        },
+    {
+      id: 'edit',
+      label: 'Изменить…',
+      icon: <Pencil className="size-(--icon)" />,
+      disabled: active,
+      onSelect: () => editTunnel(t),
+    },
+    {
+      id: 'delete',
+      label: 'Удалить',
+      icon: <Trash2 className="size-(--icon)" />,
+      variant: 'danger',
+      separatorBefore: true,
+      onSelect: () => void removeTunnel(t),
+    },
+  ];
   return (
-    <section
+    <Panel
       aria-label={`Туннель «${t.name}»`}
-      className="flex shrink-0 flex-col gap-2 rounded-lg bg-card px-3 py-2 ring-1 ring-border"
+      className="min-h-0 flex-1"
+      bodyClassName="gap-2 overflow-y-auto p-3"
+      toolbar={
+        <Toolbar label={tr('ui3.modules.tunnels.actions', { name: t.name })} bordered={false}>
+          <div className="flex min-w-0 shrink flex-col">
+            <p className="truncate text-body font-medium">{t.name}</p>
+            <p className="truncate font-mono text-mono text-muted-foreground">
+              {describeTunnel(t)}
+            </p>
+          </div>
+          <span role="status" className="flex min-w-0 shrink-0 items-center text-caption">
+            <StatusIndicator
+              status={TUNNEL_STATE[state].status}
+              label={
+                <>
+                  {TUNNEL_STATE[state].label}
+                  {st?.listening && state === 'running' && (
+                    <span className="font-mono text-muted-foreground"> · {st.listening}</span>
+                  )}
+                </>
+              }
+            />
+          </span>
+          <ToolbarActions align="end" actions={actions} className="min-w-(--h-md)" />
+        </Toolbar>
+      }
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{t.name}</p>
-          <p className="truncate font-mono text-xs text-muted-foreground">{describeTunnel(t)}</p>
-        </div>
-        <span role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className={cn('size-2 rounded-full', TUNNEL_STATE[state].dot)} />
-          {TUNNEL_STATE[state].label}
-          {st?.listening && state === 'running' && (
-            <span className="font-mono">· {st.listening}</span>
-          )}
-        </span>
-        {active ? (
-          <Button size="sm" icon={<Square size={16} />} onClick={() => void stopTunnel(t)}>
-            Остановить
-          </Button>
-        ) : (
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<Play size={16} />}
-            onClick={() => void startTunnel(t)}
-          >
-            Запустить
-          </Button>
-        )}
-        <Button
-          size="sm"
-          icon={<Pencil size={16} />}
-          disabled={active}
-          onClick={() => editTunnel(t)}
-        >
-          Изменить…
-        </Button>
-        <Button size="sm" icon={<Trash2 size={16} />} onClick={() => void removeTunnel(t)}>
-          Удалить
-        </Button>
-      </div>
       {/* ── st4b ── */}
       <TunnelRoute tunnel={t} server={server} jump={jump} />
       {st && (since != null || st.reconnects > 0) && (
-        <p className="text-xs text-muted-foreground tabular-nums">
+        <p className="text-caption text-muted-foreground tabular-nums">
           {since != null && tr('tun.uptime', { time: formatUptime(now - since) })}
           {since != null && st.reconnects > 0 && ' · '}
           {st.reconnects > 0 && tr('tun.reconnects', { n: st.reconnects })}
@@ -332,17 +399,19 @@ function TunnelDetails({
       )}
       {/* ── end st4b ── */}
       {state === 'running' && st && (
-        <p className="text-xs text-muted-foreground tabular-nums">
+        <p className="text-caption text-muted-foreground tabular-nums">
           соединений: {st.stats.active} активных / {st.stats.total} всего
           {st.stats.failed > 0 && ` · отказов ${st.stats.failed}`} · ↑{' '}
           {formatSize(st.stats.bytesOut)} ↓ {formatSize(st.stats.bytesIn)}
         </p>
       )}
       {state === 'error' && st?.error && (
-        <p role="alert" className="rounded-md bg-destructive/10 p-2 text-xs text-destructive">
-          {describeTunnelError(t, st.error)}
-        </p>
+        <ErrorState
+          variant="inline"
+          title={tr('ui3.modules.tunnels.failed')}
+          message={describeTunnelError(t, st.error)}
+        />
       )}
-    </section>
+    </Panel>
   );
 }

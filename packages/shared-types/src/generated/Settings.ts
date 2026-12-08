@@ -5,6 +5,7 @@ import type { SmartVizSettings } from "./SmartVizSettings";
 import type { TerminalSettings } from "./TerminalSettings";
 import type { Theme } from "./Theme";
 import type { UiDensity } from "./UiDensity";
+import type { UpdateSettings } from "./UpdateSettings";
 import type { WindowChrome } from "./WindowChrome";
 
 export type Settings = { theme: Theme, 
@@ -12,6 +13,11 @@ export type Settings = { theme: Theme,
  * Interface density; settings saved before it existed get `Compact`.
  */
 uiDensity: UiDensity, 
+/**
+ * Interface scale, percent of the WebView's zoom (every window); settings
+ * saved before it existed get 100.
+ */
+uiScale: number, 
 /**
  * The main windows' title bar. Windows and Linux switch at once; macOS
  * on the next start (ADR-0019).
@@ -57,4 +63,8 @@ monitoring: MonitoringSettings,
  * command's result in its section. Settings saved before it existed get
  * the defaults (on, nothing muted).
  */
-smartViz: SmartVizSettings, };
+smartViz: SmartVizSettings, 
+/**
+ * Application updates (ADR-0036).
+ */
+updates: UpdateSettings, };

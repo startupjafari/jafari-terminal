@@ -23,12 +23,12 @@ export const WINDOW_CHROME_EVENT = 'jafari-terminal://window-chrome';
 /** Set by the shell before the page runs, so the first frame has the right layout. */
 const CHROME_GLOBAL = '__JAFARI_TERMINAL_WINDOW_CHROME__';
 /**
- * The title row on macOS, px: `--h-lg`, the same at every density (the
+ * The title row on macOS, px: `--h-header`, the same at every density (the
  * tokens bump only the smaller heights), so the traffic lights the shell
  * placed at build time stay centred on it. Must match `MAC_TITLE_BAR_HEIGHT`
  * in chrome.rs.
  */
-export const MAC_TITLE_BAR_HEIGHT = 40;
+export const MAC_TITLE_BAR_HEIGHT = 44;
 /**
  * How far the traffic lights reach from the window's left edge, px (they span
  * ~14–68). The sidebar header's own 12 px padding follows them, so its logo
@@ -335,7 +335,7 @@ export function titleBarPlan(opts: {
  * px the window buttons in the corner take from the sidebar header (Linux
  * buttons on the left). The sidebar's minimum width grows by it, so the
  * app's name beside them never truncates; the traffic lights' room is
- * already counted in the 220 px minimum (see the sidebar header).
+ * not added: the app's name in the header gives way to them (truncates).
  */
 export function cornerButtonsWidth(corner: TitleBarPlan['corner']): number {
   const n = corner?.controls.length ?? 0;
@@ -343,11 +343,11 @@ export function cornerButtonsWidth(corner: TitleBarPlan['corner']): number {
 }
 
 /**
- * The title row's height: `--h-lg` (40 px) on every OS — the tab row, and the
- * sidebar header beside it, so their bottom edges are one line.
+ * The title row's height: `--h-header` (44 px) on every OS — the tab row, and
+ * the sidebar header beside it, so their bottom edges are one line.
  */
 export function titleBarHeight(): string {
-  return 'var(--h-lg)';
+  return 'var(--h-header)';
 }
 
 // ---- drag regions -------------------------------------------------------------
@@ -381,6 +381,59 @@ export function isDragTarget(target: EventTarget | null): boolean {
 
 // ---- window commands ----------------------------------------------------------
 
+/** Pointer travel, px, before a press on a drag region becomes a window drag (Linux). */
+export const DRAG_THRESHOLD = 4;
+
+/**
+ * Linux: a press on a drag region drags the window only once the pointer has
+ * moved `DRAG_THRESHOLD` px with the button held; a double click maximizes.
+ *
+ * Why: Tauri's own drag script calls `start_dragging` on the press itself. Under
+ * WSLg (Wayland, RDP) a move started by a click that never moves — or by the
+ * first press of a double click, the second one maximizing the window — could
+ * stay grabbed by the compositor: the window got no hover any more, Windows
+ * showed its snap bar at the top (2026-12). Runs in the window's capture phase,
+ * before Tauri's `document` listener, and keeps the press from reaching it.
+ * Returns the removal (tests).
+ */
+export function installDeferredDrag(
+  win: Window,
+  actions: { startDragging: () => unknown; toggleMaximize: () => unknown },
+): () => void {
+  let pressed: { x: number; y: number } | null = null;
+  const down = (e: MouseEvent) => {
+    if (e.button !== 0 || (e.detail !== 1 && e.detail !== 2) || !isDragTarget(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pressed = null;
+    if (e.detail === 2) void actions.toggleMaximize();
+    else pressed = { x: e.screenX, y: e.screenY };
+  };
+  const move = (e: MouseEvent) => {
+    if (!pressed) return;
+    if ((e.buttons & 1) === 0) {
+      pressed = null;
+      return;
+    }
+    if (Math.hypot(e.screenX - pressed.x, e.screenY - pressed.y) < DRAG_THRESHOLD) return;
+    pressed = null;
+    void actions.startDragging();
+  };
+  const reset = () => {
+    pressed = null;
+  };
+  win.addEventListener('mousedown', down, true);
+  win.addEventListener('mousemove', move, true);
+  win.addEventListener('mouseup', reset, true);
+  win.addEventListener('blur', reset);
+  return () => {
+    win.removeEventListener('mousedown', down, true);
+    win.removeEventListener('mousemove', move, true);
+    win.removeEventListener('mouseup', reset, true);
+    win.removeEventListener('blur', reset);
+  };
+}
+
 async function windowCall(f: (w: ReturnType<typeof getCurrentWindow>) => Promise<unknown>) {
   try {
     await f(getCurrentWindow());
@@ -393,6 +446,7 @@ async function windowCall(f: (w: ReturnType<typeof getCurrentWindow>) => Promise
 export const windowActions = {
   minimize: () => windowCall((w) => w.minimize()),
   toggleMaximize: () => windowCall((w) => w.toggleMaximize()),
+  startDragging: () => windowCall((w) => w.startDragging()),
   close: () => windowCall((w) => w.close()),
 };
 

@@ -4,24 +4,22 @@ import { AlertTriangle, PlugZap } from 'lucide-react';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
-import { TONE_BG, TONE_CLASS } from '../../metrics/chips';
-import { level } from '../../metrics/format';
+import { ErrorState } from '../../../shared/ui/error-state';
+import { DetailsSplit as SharedDetailsSplit } from '../../../shared/ui/details-split';
+import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
 
-/** Shared pieces of the system tools' screens (one look across §8, §9, §13). */
-
-export function Toolbar({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-      {children}
-    </div>
-  );
-}
+/**
+ * Shared pieces of the system tools' screens (one look across Services, Processes and
+ * Disks). Bars, toolbars, splitters, status marks and empty/error/loading states come
+ * from the design system (`shared/ui/*`, docs/design/COMPONENTS.md); only what has no
+ * primitive lives here.
+ */
 
 export function NotConnected() {
   return (
-    <div className="flex h-full p-4">
+    <div className="flex h-full min-h-0 flex-1 flex-col">
       <EmptyState
-        icon={<PlugZap size={24} />}
+        icon={<PlugZap />}
         title={t('caps.notConnected')}
         description={t('caps.notConnectedHint')}
       />
@@ -29,20 +27,33 @@ export function NotConnected() {
   );
 }
 
-/** A failed poll: the last data stays on screen under it. */
-export function ErrorLine({ text, action }: { text: string; action?: ReactNode }) {
+/**
+ * A failed load or poll as one inline row (the last data stays on screen under it):
+ * the design system's `ErrorState` in its inline variant.
+ */
+export function ErrorLine({
+  text,
+  action,
+  className,
+}: {
+  text: string;
+  action?: ReactNode;
+  className?: string;
+}) {
   return (
-    <div
-      role="alert"
-      className="flex shrink-0 items-center gap-2 border-b border-destructive/30 bg-destructive/10 px-3 py-1.5 text-sm text-destructive"
-    >
-      <AlertTriangle size={16} className="shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1 break-words">{text}</span>
-      {action}
-    </div>
+    <ErrorState
+      variant="inline"
+      title={text}
+      actions={action}
+      className={cn('shrink-0 rounded-none border-x-0 border-t-0', className)}
+    />
   );
 }
 
+/**
+ * A short explanation next to data (what a number means, why something is missing).
+ * Not an empty or error state: those are `EmptyState` / `ErrorState`.
+ */
 export function Note({
   tone = 'muted',
   children,
@@ -53,77 +64,43 @@ export function Note({
   return (
     <p
       className={cn(
-        'flex items-start gap-2 rounded-md px-3 py-2 text-xs',
+        'flex items-start gap-2 rounded-lg px-3 py-2 text-caption',
         tone === 'warn' ? 'bg-warning/15' : 'bg-muted text-muted-foreground',
       )}
     >
-      {tone === 'warn' && <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden />}
+      {tone === 'warn' && (
+        <AlertTriangle className="mt-0.5 size-(--icon-sm) shrink-0 text-warning" aria-hidden />
+      )}
       <span className="min-w-0">{children}</span>
     </p>
   );
 }
 
-const DOT: Record<'ok' | 'warn' | 'crit' | 'none', string> = {
-  ok: TONE_BG.ok,
-  warn: TONE_BG.warn,
-  crit: TONE_BG.crit,
-  none: 'bg-muted-foreground/40',
+/** The system tools' four tones as the design system's status shapes. */
+export type Tone = 'ok' | 'warn' | 'crit' | 'none';
+const STATUS: Record<Tone, Status> = {
+  ok: 'ok',
+  warn: 'warning',
+  crit: 'error',
+  none: 'stopped',
 };
 
-/** A state word with a coloured dot. */
-export function StateText({
-  tone,
-  children,
-}: {
-  tone: 'ok' | 'warn' | 'crit' | 'none';
-  children: ReactNode;
-}) {
+/** A state word with its status mark (shape + colour, never colour alone). */
+export function StateText({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
-    <span
-      className={cn('inline-flex min-w-0 items-center gap-1.5', tone === 'crit' && TONE_CLASS.crit)}
-    >
-      <span aria-hidden className={cn('size-2 shrink-0 rounded-full', DOT[tone])} />
-      <span className="truncate">{children}</span>
-    </span>
-  );
-}
-
-/** A horizontal usage bar (ТЗ §13 «горизонтальные индикаторы»). */
-export function Meter({
-  pct,
-  label,
-  className,
-}: {
-  pct: number | null;
-  label: string;
-  className?: string;
-}) {
-  const v = pct === null ? 0 : Math.max(0, Math.min(100, pct));
-  const tone = level(pct);
-  return (
-    <div
-      className={cn('h-2 overflow-hidden rounded-full bg-muted', className)}
-      role="meter"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(v)}
-    >
-      <div
-        className={cn(
-          'h-full rounded-full',
-          tone === 'ok' || tone === 'none' ? 'bg-chart-1' : TONE_BG[tone],
-        )}
-        style={{ width: `${v}%` }}
-      />
-    </div>
+    <StatusIndicator
+      status={STATUS[tone]}
+      tone={tone === 'crit'}
+      label={children}
+      className="min-w-0"
+    />
   );
 }
 
 /** Label/value rows of a details panel. */
 export function Facts({ rows }: { rows: [string, ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-xs">
+    <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-caption">
       {rows.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="text-muted-foreground">{k}</dt>
@@ -134,31 +111,48 @@ export function Facts({ rows }: { rows: [string, ReactNode][] }) {
   );
 }
 
-export function Panel({
-  title,
-  actions,
+/** Counters in a panel footer (`N процессов · M работает`): one row, never wraps. */
+export function Counters({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-4 overflow-hidden whitespace-nowrap tabular-nums">
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A table panel and, beside it, the details panel of the selection (ADR-0035 §8): the
+ * details are there only while something is selected — no toggle, no «pick something»
+ * placeholder. The width is remembered under `id`. The tree stays the same whether the
+ * details are shown or not (the second pane and the gutter are only hidden), so the
+ * table keeps its scroll position and state when the selection comes and goes.
+ */
+export function DetailsSplit({
+  id,
+  label,
+  defaultSize,
+  open,
   children,
-  className,
 }: {
-  title: string;
-  actions?: ReactNode;
-  children: ReactNode;
-  className?: string;
+  id: string;
+  label: string;
+  defaultSize: number;
+  /** Something is selected: show the details panel. */
+  open: boolean;
+  children: [ReactNode, ReactNode];
 }) {
   return (
-    <section
-      aria-label={title}
-      className={cn(
-        'flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3 text-sm',
-        className,
-      )}
+    <SharedDetailsSplit
+      direction="horizontal"
+      id={id}
+      defaultSize={defaultSize}
+      minSize={320}
+      minOtherSize={360}
+      label={label}
+      details={open ? children[1] : null}
     >
-      <div className="flex items-center gap-2">
-        <h4 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h4>
-        {actions}
-      </div>
-      {children}
-    </section>
+      {children[0]}
+    </SharedDetailsSplit>
   );
 }
 

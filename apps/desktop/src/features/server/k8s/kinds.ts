@@ -1,6 +1,7 @@
 import type { K8sHealth, K8sKind, K8sObjectRef } from '@jafari-terminal/shared-types';
 
 import type { MessageKey } from '../../../shared/i18n';
+import type { Status } from '../../../shared/ui/status-indicator';
 
 /** The navigation groups of the section (ТЗ §19 «Разделы»). */
 export type KindGroup = 'cluster' | 'workloads' | 'network' | 'config' | 'storage' | 'helm';
@@ -99,12 +100,13 @@ export function rowId(row: NamedRow & { id?: string }): string {
 }
 
 /** Tone of a health dot, in the app's palette. */
-export const HEALTH_TONE: Record<K8sHealth, string> = {
-  ok: 'bg-success',
-  pending: 'bg-primary',
-  warning: 'bg-warning',
-  failed: 'bg-destructive',
-  done: 'bg-muted-foreground/50',
+/** An object's health as a `StatusIndicator` mark (shape + colour). */
+export const HEALTH_STATUS: Record<K8sHealth, Status> = {
+  ok: 'ok',
+  pending: 'connecting',
+  warning: 'warning',
+  failed: 'error',
+  done: 'stopped',
 };
 
 export const HEALTH_LABEL: Record<K8sHealth, MessageKey> = {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { FolderOpen, Lock, LockOpen, Plus, X } from 'lucide-react';
 import type {
   AuthKind,
@@ -20,8 +20,9 @@ import { Input } from '../../../shared/ui/input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
 import { Textarea } from '../../../shared/ui/textarea';
 import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
+import { isSecretName, readQuery, writeQuery, type QueryParam } from './model';
 
-type EditorTab = 'headers' | 'body' | 'auth' | 'settings';
+type EditorTab = 'headers' | 'query' | 'body' | 'auth' | 'settings';
 
 /** Shown in an empty secret field of a saved request whose secret is stored. */
 function storedHint(saved: boolean) {
@@ -47,6 +48,7 @@ export function HttpRequestEditor({
   const [tab, setTab] = useState<EditorTab>('headers');
   const set = (p: Partial<HttpSpec>) => onChange({ ...spec, ...p });
   const activeHeaders = spec.headers.filter((h) => h.enabled).length;
+  const queryCount = useMemo(() => readQuery(spec.url).length, [spec.url]);
   return (
     <div className="flex min-h-0 flex-col gap-2">
       <SegmentedTabs<EditorTab>
@@ -56,11 +58,13 @@ export function HttpRequestEditor({
         onChange={setTab}
         items={[
           { value: 'headers', label: t('http.tab.headers'), count: activeHeaders },
+          { value: 'query', label: t('ui3.net.http.tab.query'), count: queryCount },
           { value: 'body', label: t('http.tab.body') },
           { value: 'auth', label: t('http.tab.auth') },
-          { value: 'settings', label: t('http.tab.settings') },
+          { value: 'settings', label: t('ui3.net.http.tab.settings') },
         ]}
       />
+      {tab === 'query' && <QueryEditor url={spec.url} onChange={(url) => set({ url })} />}
       {tab === 'headers' && (
         <HeadersEditor
           headers={spec.headers}
@@ -68,11 +72,79 @@ export function HttpRequestEditor({
           stored={hasStoredSecrets}
         />
       )}
-      {tab === 'body' && <BodyEditor spec={spec} onChange={set} source={source} />}
+      {tab === 'body' && (
+        <BodyEditor spec={spec} onChange={set} source={source} stored={hasStoredSecrets} />
+      )}
       {tab === 'auth' && <AuthEditor spec={spec} onChange={set} stored={hasStoredSecrets} />}
       {tab === 'settings' && (
         <SettingsEditor spec={spec} onChange={set} source={source} stored={hasStoredSecrets} />
       )}
+    </div>
+  );
+}
+
+/**
+ * The URL's query parameters as rows (ТЗ §28). The URL stays the one source of
+ * truth: edits rewrite it; a URL typed above refills the rows.
+ */
+function QueryEditor({ url, onChange }: { url: string; onChange: (url: string) => void }) {
+  const [rows, setRows] = useState<QueryParam[]>(() => readQuery(url));
+  const [seen, setSeen] = useState(url);
+  if (url !== seen) {
+    setSeen(url);
+    if (writeQuery(url, rows) !== url) setRows(readQuery(url));
+  }
+  const update = (next: QueryParam[]) => {
+    setRows(next);
+    const u = writeQuery(url, next);
+    setSeen(u);
+    if (u !== url) onChange(u);
+  };
+  const put = (i: number, p: Partial<QueryParam>) =>
+    update(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  return (
+    <div className="flex flex-col gap-1.5">
+      {rows.length === 0 && (
+        <p className="text-caption text-muted-foreground">{t('ui3.net.http.queryEmpty')}</p>
+      )}
+      {rows.map((r, i) => (
+        <div key={i} className="flex items-center gap-1.5">
+          <Input
+            size="md"
+            className="w-48 font-mono"
+            value={r.name}
+            placeholder={t('ui3.net.http.paramName')}
+            aria-label={t('ui3.net.http.paramName')}
+            spellCheck={false}
+            onChange={(e) => put(i, { name: e.target.value })}
+          />
+          <Input
+            size="md"
+            className="min-w-0 flex-1 font-mono"
+            value={r.value}
+            placeholder={t('http.fieldValue')}
+            aria-label={t('http.fieldValue')}
+            spellCheck={false}
+            onChange={(e) => put(i, { value: e.target.value })}
+          />
+          <IconButton
+            label={t('http.remove')}
+            icon={<X className="size-(--icon)" />}
+            onClick={() => update(rows.filter((_, j) => j !== i))}
+          />
+        </div>
+      ))}
+      <div>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<Plus className="size-(--icon)" />}
+          onClick={() => setRows([...rows, { name: '', value: '' }])}
+        >
+          {t('ui3.net.http.addParam')}
+        </Button>
+      </div>
+      <p className="text-caption text-muted-foreground">{t('ui3.net.http.queryHint')}</p>
     </div>
   );
 }
@@ -118,13 +190,15 @@ function HeadersEditor({
           />
           <IconButton
             label={h.secret ? t('http.secretOn') : t('http.secretOff')}
-            icon={h.secret ? <Lock size={16} /> : <LockOpen size={16} />}
+            icon={
+              h.secret ? <Lock className="size-(--icon)" /> : <LockOpen className="size-(--icon)" />
+            }
             aria-pressed={h.secret}
             onClick={() => put(i, { secret: !h.secret })}
           />
           <IconButton
             label={t('http.remove')}
-            icon={<X size={16} />}
+            icon={<X className="size-(--icon)" />}
             onClick={() => onChange(headers.filter((_, j) => j !== i))}
           />
         </div>
@@ -133,7 +207,7 @@ function HeadersEditor({
         <Button
           size="sm"
           variant="ghost"
-          icon={<Plus size={16} />}
+          icon={<Plus className="size-(--icon)" />}
           onClick={() =>
             onChange([...headers, { name: '', value: '', enabled: true, secret: false }])
           }
@@ -158,10 +232,12 @@ function BodyEditor({
   spec,
   onChange,
   source,
+  stored,
 }: {
   spec: HttpSpec;
   onChange: (p: Partial<HttpSpec>) => void;
   source: NetSource;
+  stored: boolean;
 }) {
   const body = spec.body;
   const setBody = (p: Partial<HttpSpec['body']>) => onChange({ body: { ...body, ...p } });
@@ -232,6 +308,11 @@ function BodyEditor({
             aria-label={t('http.tab.body')}
             onChange={(e) => setBody({ text: e.target.value })}
           />
+          {(body.kind === 'json' || body.kind === 'xml') && (
+            <p className="text-caption text-muted-foreground">
+              {t('ui3.net.http.bodySecretsHint')}
+            </p>
+          )}
           {jsonError && (
             <p className="text-caption text-warning">
               {t('http.body.jsonInvalid', { error: jsonError })}
@@ -259,8 +340,18 @@ function BodyEditor({
               <Input
                 size="md"
                 className="min-w-0 flex-1 font-mono"
+                // A credential-like field is masked like a password and kept out of
+                // the history (the core strips it).
+                type={!f.file && isSecretName(f.name) ? 'password' : 'text'}
+                autoComplete="off"
                 value={f.value}
-                placeholder={f.file ? t('http.filePath') : t('http.fieldValue')}
+                placeholder={
+                  f.file
+                    ? t('http.filePath')
+                    : isSecretName(f.name)
+                      ? (storedHint(stored) ?? t('http.fieldValue'))
+                      : t('http.fieldValue')
+                }
                 aria-label={f.file ? t('http.filePath') : t('http.fieldValue')}
                 onChange={(e) => put(i, { value: e.target.value })}
               />
@@ -276,7 +367,7 @@ function BodyEditor({
                   {f.file && source === 'local' && (
                     <IconButton
                       label={t('http.pickFile')}
-                      icon={<FolderOpen size={16} />}
+                      icon={<FolderOpen className="size-(--icon)" />}
                       onClick={() =>
                         void openFile({ title: t('http.pickFile') }).then(
                           (p) => p && put(i, { value: p }),
@@ -288,7 +379,7 @@ function BodyEditor({
               )}
               <IconButton
                 label={t('http.remove')}
-                icon={<X size={16} />}
+                icon={<X className="size-(--icon)" />}
                 onClick={() => setBody({ fields: fields.filter((_, j) => j !== i) })}
               />
             </div>
@@ -297,7 +388,7 @@ function BodyEditor({
             <Button
               size="sm"
               variant="ghost"
-              icon={<Plus size={16} />}
+              icon={<Plus className="size-(--icon)" />}
               onClick={() =>
                 setBody({
                   fields: [...fields, { name: '', value: '', file: false, enabled: true }],
@@ -465,7 +556,7 @@ function SettingsEditor({
                 {source === 'local' && (
                   <IconButton
                     label={t('http.pickFile')}
-                    icon={<FolderOpen size={16} />}
+                    icon={<FolderOpen className="size-(--icon)" />}
                     onClick={() => pick(key)}
                   />
                 )}

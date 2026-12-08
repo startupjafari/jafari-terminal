@@ -28,6 +28,7 @@ export function defaultSettings(): Settings {
   return {
     theme: 'dark',
     uiDensity: 'compact',
+    uiScale: 100,
     windowChrome: 'integrated',
     useSystemAccent: false,
     restoreOnStartup: true,
@@ -47,9 +48,10 @@ export function defaultSettings(): Settings {
     sessionLogging: { autoLog: false, stripAnsi: true, maxFileMib: 10, keepFiles: 5 },
     keybindings: {},
     // ── s7d ──
-    monitoring: { intervals: {} },
+    monitoring: { intervals: {}, thresholds: {} },
     // ── s7b ──
     smartViz: { enabled: true, muted: [] },
+    updates: { checkAutomatically: true, skippedVersion: '' },
     // ── end s7b ──
   };
 }
@@ -416,6 +418,8 @@ export function createFakeCore(
         return fakeStorage();
       // ── end st3b ──
       // The title bar (chrome.rs): Windows/Linux switch live, as the core does there.
+      case 'update_check':
+        return { currentVersion: '1.0.0', available: null };
       case 'app_window_chrome':
         return { chrome: settings.windowChrome, live: true };
       case 'window_controls':

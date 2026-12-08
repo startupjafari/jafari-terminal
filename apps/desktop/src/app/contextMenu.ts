@@ -17,8 +17,14 @@ import { OS } from './platform';
 
 /**
  * Context menus, opened by a right click, Shift+F10 or the Menu key: native on
- * macOS and Linux (Tauri core menu API: NSMenu, GtkMenu), drawn in the page on
- * Windows (`ContextMenuHost`, Radix).
+ * macOS (Tauri core menu API, NSMenu), drawn in the page on Windows and Linux
+ * (`ContextMenuHost`, Radix).
+ *
+ * Why not native on Linux: a GtkMenu popped up from the right button's press
+ * (WebKitGTK fires `contextmenu` on press) closed again on its release under
+ * Wayland (WSLg) — the menu only stayed while the button was held (2026-12).
+ * It was also a light GTK menu in a dark window. A page menu opens once the
+ * button is released, so a click is enough.
  *
  * Why not native on Windows: a Win32 popup menu (`TrackPopupMenu`) runs a modal
  * message loop on the window's UI thread — the thread that also hosts WebView2.
@@ -129,9 +135,10 @@ export function buildMenuItems(items: readonly CtxItem[]): NativeMenuItem[] {
  */
 let current: Menu | null = null;
 
-/** Whether menus are drawn in the page (Windows) instead of natively. */
+/** Whether menus are drawn in the page (Windows, Linux) instead of natively. */
 export function pageMenus(): boolean {
-  return OS === 'windows';
+  // Unit tests run in jsdom, which reports Linux: they read the native items (test/nativeMenu).
+  return OS === 'windows' || (OS === 'linux' && import.meta.env.MODE !== 'test');
 }
 
 /** A menu drawn in the page: what `ContextMenuHost` renders. */
@@ -157,10 +164,30 @@ let focusBeforePointer: Element | null = null;
 /** A press on the open menu's own button closed it: that click must not reopen it. */
 let swallow: { source: Element; until: number } | null = null;
 
+/**
+ * The right button is down: a menu asked for now opens on its release. On Linux
+ * `contextmenu` comes with the press; a menu shown under the held button would
+ * take the release as a pick of the item under the pointer.
+ */
+let secondaryHeld = false;
+let pendingOpen: (() => void) | null = null;
+
 /** Called by the host (capture phase, before focus moves). */
-export function notePointerDown(e: Pick<PointerEvent, 'clientX' | 'clientY'>) {
+export function notePointerDown(
+  e: Pick<PointerEvent, 'clientX' | 'clientY'> & { button?: number },
+) {
   lastPointer = { x: e.clientX, y: e.clientY };
   focusBeforePointer = document.activeElement;
+  pendingOpen = null;
+  secondaryHeld = e.button === 2;
+}
+
+/** Called by the host on pointerup / pointercancel / blur: a held-back menu opens now. */
+export function notePointerUp() {
+  secondaryHeld = false;
+  const open = pendingOpen;
+  pendingOpen = null;
+  open?.();
 }
 
 /** Called by the host: a press on `source` closed its menu, so the click after it is not a reopen. */
@@ -189,8 +216,13 @@ function openPageMenu(items: readonly CtxItem[], at: Point | undefined, source: 
   }
   swallow = null;
   const point = at ?? lastPointer ?? { x: window.innerWidth / 2, y: window.innerHeight / 3 };
-  seq += 1;
-  usePageMenu.setState({ menu: { seq, items, at: point, source, restore: focusTarget(source) } });
+  const restore = focusTarget(source);
+  const show = () => {
+    seq += 1;
+    usePageMenu.setState({ menu: { seq, items, at: point, source, restore } });
+  };
+  if (secondaryHeld) pendingOpen = show;
+  else show();
 }
 
 /**

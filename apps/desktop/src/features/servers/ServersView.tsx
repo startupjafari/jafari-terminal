@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FileInput, PanelRight, Plus, Search, Server, Star } from 'lucide-react';
+import { FileInput, Plus, SearchX, Server, Star } from 'lucide-react';
 import type { ConnectionGroup, SessionState, SshProfile } from '@jafari-terminal/shared-types';
 
 import type { CtxItem } from '../../app/contextMenu';
-import { chordLabel, useBindings } from '../../app/shortcuts';
-import { Button, IconButton } from '../../components/Button';
+import { useBindings } from '../../app/shortcuts';
+import { Button } from '../../components/Button';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import { GroupIcon } from '../../components/GroupIcon';
-import { ListSkeleton } from '../../components/ListSkeleton';
 import { PageHeader } from '../../components/PageHeader';
-import { cn } from '../../shared/lib/utils';
+import { t } from '../../shared/i18n';
 import { EmptyState } from '../../shared/ui/empty-state';
-import { Input } from '../../shared/ui/input';
+import { LoadingState } from '../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../shared/ui/panel';
+import { SearchInput } from '../../shared/ui/search-input';
+import { StatusIndicator } from '../../shared/ui/status-indicator';
 import { useGroups } from '../../stores/groups';
 import { useProfiles } from '../../stores/profiles';
 import { ALL_SERVERS, useUi } from '../../stores/ui';
@@ -22,7 +24,7 @@ import {
   useServerSessionStates,
 } from '../connections/commands';
 import { editGroup, editProfile } from '../connections/editors';
-import { SESSION_DOT, SESSION_TEXT } from '../connections/status';
+import { SESSION_STATUS, SESSION_TEXT } from '../connections/status';
 import { plural } from '../metrics/format';
 import { importSshConfig } from '../home/hosts';
 import { startServerDrag } from '../sidebar/dnd';
@@ -49,24 +51,28 @@ function serverColumns(
     {
       id: 'name',
       header: 'Имя',
-      width: 180,
+      width: 200,
       minWidth: 90,
+      // Grows, but never eats the row: the rest stays to the address and the group.
       grow: true,
+      maxWidth: 380,
+      pinned: true,
       sortValue: (p) => p.name,
       cellTitle: (p) => (states[p.id] ? `${p.name} — ${SESSION_TEXT[states[p.id]!]}` : p.name),
       cell: (p) => {
         const state = states[p.id];
         return (
           <span className="flex min-w-0 items-center gap-2">
-            <span
-              aria-hidden
-              className={cn('size-2 shrink-0 rounded-full', state ? SESSION_DOT[state] : '')}
-            />
+            {/* Shape + colour (never colour alone); no session — an empty slot keeps names aligned. */}
+            {state ? (
+              <StatusIndicator status={SESSION_STATUS[state]} title={SESSION_TEXT[state]} />
+            ) : (
+              <span aria-hidden className="size-2 shrink-0" />
+            )}
             <span className="truncate font-medium">{p.name}</span>
             {p.favorite && (
               <Star
-                size={12}
-                className="shrink-0 fill-warning text-warning"
+                className="size-(--icon-sm) shrink-0 fill-warning text-warning"
                 aria-label="в избранном"
               />
             )}
@@ -78,6 +84,8 @@ function serverColumns(
       id: 'host',
       header: 'Хост',
       width: 190,
+      grow: 0.5,
+      maxWidth: 320,
       selectable: true,
       // Monospace only for the address; one text size across the row.
       className: 'font-mono',
@@ -104,7 +112,7 @@ function serverColumns(
         if (!g) return <span className="text-muted-foreground">—</span>;
         return (
           <span className="flex min-w-0 items-center gap-2">
-            <GroupIcon icon={g.icon} color={g.color} size={16} />
+            <GroupIcon icon={g.icon} color={g.color} />
             <span className="truncate">{g.name}</span>
           </span>
         );
@@ -135,7 +143,6 @@ export function ServersView() {
   const scope = useUi((s) => s.serversScope);
   const selection = useUi((s) => s.serverSelection);
   const focused = useUi((s) => s.focusedServer);
-  const inspector = useUi((s) => s.inspector);
   const states = useServerSessionStates();
   const [filter, setFilter] = useState('');
   const [importing, setImporting] = useState(false);
@@ -155,7 +162,6 @@ export function ServersView() {
   const title = scopeTitle(scope, groups);
   const groupId = scope.type === 'group' ? scope.id : null;
   const selectedRows = (ids: readonly string[]) => profiles.filter((p) => ids.includes(p.id));
-  const inspectorChord = chordLabel('toggleInspector');
 
   const spaceMenu = (): CtxItem[] => [
     { label: 'Добавить сервер…', action: () => editProfile('new', groupId) },
@@ -176,55 +182,31 @@ export function ServersView() {
         actions={
           <>
             {profiles.length > 0 && (
-              <div className="relative w-56">
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute inset-y-0 left-0 grid aspect-square place-items-center text-muted-foreground"
-                >
-                  <Search className="size-4" />
-                </span>
-                <Input
-                  type="search"
-                  size="md"
-                  aria-label="Фильтр таблицы серверов"
-                  placeholder="Имя, адрес, пользователь"
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape' && filter) {
-                      e.stopPropagation();
-                      setFilter('');
-                    }
-                  }}
-                  className="rounded-md pl-(--h-md)"
-                />
-              </div>
+              <SearchInput
+                aria-label="Фильтр таблицы серверов"
+                placeholder="Имя, адрес, пользователь"
+                value={filter}
+                onValueChange={setFilter}
+                className="w-56 min-w-32 shrink"
+              />
             )}
             <Button
               variant="primary"
-              icon={<Plus size={16} />}
+              icon={<Plus className="size-(--icon)" />}
               onClick={() => editProfile('new', groupId)}
             >
               Сервер
             </Button>
-            <IconButton
-              size="md"
-              label={inspector ? 'Скрыть инспектор' : 'Показать инспектор'}
-              title={`${inspector ? 'Скрыть инспектор' : 'Показать инспектор'}${inspectorChord ? ` (${inspectorChord})` : ''}`}
-              aria-pressed={inspector}
-              icon={<PanelRight size={16} />}
-              onClick={() => useUi.getState().toggleInspector()}
-            />
           </>
         }
       />
-      <div className="flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col p-4">
+      <PanelLayout direction="row">
+        <Panel aria-label={title} className="min-h-0 flex-1">
           {!loaded ? (
-            <ListSkeleton />
+            <LoadingState variant="rows" />
           ) : profiles.length === 0 ? (
             <EmptyState
-              icon={<Server size={24} />}
+              icon={<Server />}
               title="Серверов пока нет"
               description="Добавьте первый SSH-сервер: адрес, пользователя и способ входа. При первом подключении Jafari Terminal покажет отпечаток ключа сервера для проверки."
               action={
@@ -232,13 +214,13 @@ export function ServersView() {
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button
                     variant="primary"
-                    icon={<Plus size={16} />}
+                    icon={<Plus className="size-(--icon)" />}
                     onClick={() => editProfile('new', groupId)}
                   >
                     Добавить сервер
                   </Button>
                   <Button
-                    icon={<FileInput size={16} />}
+                    icon={<FileInput className="size-(--icon)" />}
                     busy={importing}
                     onClick={async () => {
                       setImporting(true);
@@ -252,46 +234,67 @@ export function ServersView() {
               }
             />
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-card ring-1 ring-border">
-              <DataTable
-                label={title}
-                tableId="servers"
-                rows={rows}
-                columns={columns}
-                getRowId={profileId}
-                defaultSort={BY_NAME}
-                selected={selection}
-                focused={focused}
-                onSelectionChange={(ids, focus) => useUi.getState().selectServers(ids, focus)}
-                typeahead={(p) => p.name}
-                onActivate={(picked) => {
-                  void (async () => {
-                    for (const p of picked) await connectServer(p.id);
-                  })();
-                }}
-                onDelete={(picked) => void removeServers(picked)}
-                contextMenu={(picked) => (picked.length ? serversMenu(picked) : spaceMenu())}
-                rowProps={() => ({
-                  draggable: true,
-                  // The press already selected the row: drag the selection.
-                  onDragStart: (e) =>
-                    startServerDrag(e.dataTransfer, useUi.getState().serverSelection),
-                })}
-                empty={
-                  <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-                    {inScope.length > 0
-                      ? `Нет серверов по запросу «${filter.trim()}».`
-                      : scope.type === 'favorites'
-                        ? 'В избранном пусто: отметьте сервер звёздочкой (контекстное меню → «В избранное»).'
-                        : 'В этой группе нет серверов. Перетащите сюда сервер в боковой панели или добавьте новый.'}
-                  </p>
-                }
-              />
-            </div>
+            <DataTable
+              className="min-h-0 flex-1"
+              label={title}
+              tableId="servers"
+              rows={rows}
+              columns={columns}
+              getRowId={profileId}
+              defaultSort={BY_NAME}
+              selected={selection}
+              focused={focused}
+              onSelectionChange={(ids, focus) => useUi.getState().selectServers(ids, focus)}
+              typeahead={(p) => p.name}
+              onActivate={(picked) => {
+                void (async () => {
+                  for (const p of picked) await connectServer(p.id);
+                })();
+              }}
+              onDelete={(picked) => void removeServers(picked)}
+              contextMenu={(picked) => (picked.length ? serversMenu(picked) : spaceMenu())}
+              rowProps={() => ({
+                draggable: true,
+                // The press already selected the row: drag the selection.
+                onDragStart: (e) =>
+                  startServerDrag(e.dataTransfer, useUi.getState().serverSelection),
+              })}
+              empty={
+                inScope.length > 0 ? (
+                  <EmptyState
+                    icon={<SearchX />}
+                    title={t('ui3.modules.servers.noMatch', { query: filter.trim() })}
+                    action={
+                      <Button size="sm" onClick={() => setFilter('')}>
+                        {t('ui3.modules.common.clearFilter')}
+                      </Button>
+                    }
+                  />
+                ) : scope.type === 'favorites' ? (
+                  <EmptyState
+                    icon={<Star />}
+                    title={t('ui3.modules.servers.favoritesEmpty')}
+                    description={t('ui3.modules.servers.favoritesEmptyHint')}
+                  />
+                ) : (
+                  <EmptyState
+                    icon={<Server />}
+                    title={t('ui3.modules.servers.groupEmpty')}
+                    description={t('ui3.modules.servers.groupEmptyHint')}
+                    action={
+                      <Button size="sm" onClick={() => editProfile('new', groupId)}>
+                        {t('ui3.modules.servers.addServer')}
+                      </Button>
+                    }
+                  />
+                )
+              }
+            />
           )}
-        </div>
-        {inspector && <Inspector selected={selectedRows(selection)} focused={focused} />}
-      </div>
+        </Panel>
+        {/* The inspector is there while something is selected, and only then. */}
+        {selection.length > 0 && <Inspector selected={selectedRows(selection)} focused={focused} />}
+      </PanelLayout>
     </>
   );
 }

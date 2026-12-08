@@ -70,6 +70,9 @@ pub const COMMANDS: &[&str] = &[
     "files_chmod_recursive",
     "files_read_text",
     "files_write_text",
+    "files_create_file",
+    "files_copy",
+    "files_move",
     "tunnels_list",
     "tunnel_statuses",
     "tunnel_create",
@@ -293,4 +296,7 @@ pub const COMMANDS: &[&str] = &[
     "automation_runs",
     "automation_runs_clear",
     // ── end s7c ──
+    "update_check",
+    "update_install",
+    "update_open_releases",
 ];

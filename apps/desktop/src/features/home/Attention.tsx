@@ -3,7 +3,7 @@ import type { SshProfile } from '@jafari-terminal/shared-types';
 
 import { contextMenuHandlers } from '../../app/contextMenu';
 import { cn } from '../../shared/lib/utils';
-import { Card } from '../../shared/ui/card';
+import { Panel } from '../../shared/ui/panel';
 import { connectServer, serverMenu } from '../connections/commands';
 import { TONE_CLASS } from '../metrics/chips';
 import { ago } from '../metrics/format';
@@ -28,62 +28,64 @@ export function Attention({ servers, now }: { servers: SshProfile[]; now: number
   const anyData = servers.some((p) => known[p.id]);
 
   return (
-    <section aria-labelledby="home-attention" className="col-span-12 flex flex-col gap-2">
-      <div className="flex min-h-(--h-md) items-center gap-2">
-        <h2 id="home-attention" className="text-sm font-semibold">
-          Требуют внимания
-        </h2>
-        {alerts.length > 0 && (
-          <span className="rounded-sm bg-muted px-1 text-xs text-muted-foreground tabular-nums">
-            {alerts.length}
-          </span>
-        )}
-      </div>
+    // A list on a panel (ADR-0035 §8): the title and the count in the panel's header.
+    <Panel
+      aria-label="Требуют внимания"
+      className="col-span-12"
+      title="Требуют внимания"
+      description={
+        alerts.length > 0 ? (
+          <span className="rounded-sm bg-muted px-1 tabular-nums">{alerts.length}</span>
+        ) : undefined
+      }
+      padded={alerts.length === 0}
+      // Rows 4 px inside the panel: their radius is 4 px.
+      bodyClassName={alerts.length === 0 ? 'text-body text-muted-foreground' : 'p-1'}
+    >
       {alerts.length === 0 ? (
-        <Card className="px-4 text-muted-foreground">
-          {anyData ? 'Всё в порядке' : 'Данные о серверах появятся после подключения к ним'}
-        </Card>
+        anyData ? (
+          'Всё в порядке'
+        ) : (
+          'Данные о серверах появятся после подключения к ним'
+        )
       ) : (
-        // Rows 4 px inside the 8 px card: their radius is 4 px.
-        <Card className="gap-0 p-1">
-          <ul className="flex flex-col">
-            {alerts.map((a) => {
-              const Icon = KIND_ICON[a.kind];
-              const age = ago(a.at, now);
-              return (
-                <li key={`${a.profile.id}:${a.kind}`}>
-                  <button
-                    type="button"
-                    title={`${a.reason}: ${a.value} · данные ${age} · подключиться по SSH`}
-                    onClick={() => void connectServer(a.profile.id)}
-                    {...contextMenuHandlers(() => serverMenu(a.profile))}
-                    className="grid h-(--h-md) w-full grid-cols-[auto_minmax(0,2fr)_minmax(0,3fr)_minmax(0,3fr)_minmax(0,2fr)] items-center gap-3 rounded-sm px-3 text-left text-sm transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+        <ul className="flex flex-col">
+          {alerts.map((a) => {
+            const Icon = KIND_ICON[a.kind];
+            const age = ago(a.at, now);
+            return (
+              <li key={`${a.profile.id}:${a.kind}`}>
+                <button
+                  type="button"
+                  title={`${a.reason}: ${a.value} · данные ${age} · подключиться по SSH`}
+                  onClick={() => void connectServer(a.profile.id)}
+                  {...contextMenuHandlers(() => serverMenu(a.profile))}
+                  className="grid h-(--h-md) w-full grid-cols-[auto_minmax(0,2fr)_minmax(0,3fr)_minmax(0,3fr)_minmax(0,2fr)] items-center gap-3 rounded-sm px-3 text-left text-sm transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Icon
+                    size={16}
+                    aria-hidden
+                    className={a.severity === 'crit' ? TONE_CLASS.crit : TONE_CLASS.warn}
+                  />
+                  <span className="truncate font-medium">{a.profile.name}</span>
+                  <span className="truncate text-muted-foreground">{a.reason}</span>
+                  <span
+                    className={cn(
+                      'truncate text-right tabular-nums',
+                      a.severity === 'crit' && TONE_CLASS.crit,
+                    )}
                   >
-                    <Icon
-                      size={16}
-                      aria-hidden
-                      className={a.severity === 'crit' ? TONE_CLASS.crit : TONE_CLASS.warn}
-                    />
-                    <span className="truncate font-medium">{a.profile.name}</span>
-                    <span className="truncate text-muted-foreground">{a.reason}</span>
-                    <span
-                      className={cn(
-                        'truncate text-right tabular-nums',
-                        a.severity === 'crit' && TONE_CLASS.crit,
-                      )}
-                    >
-                      {a.value}
-                    </span>
-                    <span className="truncate text-right text-xs text-muted-foreground tabular-nums">
-                      {age}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
+                    {a.value}
+                  </span>
+                  <span className="truncate text-right text-xs text-muted-foreground tabular-nums">
+                    {age}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
-    </section>
+    </Panel>
   );
 }

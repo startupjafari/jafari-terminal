@@ -224,7 +224,6 @@ function TunnelForm({ initial, onDone }: { initial: TunnelProfile | null; onDone
               />
               {localListen && (
                 <Button
-                  size="sm"
                   onClick={async () => {
                     // Shown for local listeners only: port 0 is refused here too.
                     const invalid = bindError(v);
@@ -283,7 +282,7 @@ function TunnelForm({ initial, onDone }: { initial: TunnelProfile | null; onDone
       {!isLoopback(v.bindHost) && (
         <p
           role="alert"
-          className="col-span-6 rounded-xl bg-warning/10 p-3 text-warning-foreground dark:text-foreground text-xs"
+          className="col-span-6 rounded-xl bg-warning/10 p-3 text-warning-foreground dark:text-foreground text-caption"
         >
           Адрес {v.bindHost} не loopback: туннель будет доступен{' '}
           {localListen
@@ -296,7 +295,7 @@ function TunnelForm({ initial, onDone }: { initial: TunnelProfile | null; onDone
       {clash && (
         <p
           role="alert"
-          className="col-span-6 rounded-xl bg-warning/10 p-3 text-xs text-warning-foreground dark:text-foreground"
+          className="col-span-6 rounded-xl bg-warning/10 p-3 text-caption text-warning-foreground dark:text-foreground"
         >
           {t(v.kind === 'remote' ? 'tun.conflict.remote' : 'tun.conflict.local', {
             port: v.bindPort,
@@ -305,13 +304,13 @@ function TunnelForm({ initial, onDone }: { initial: TunnelProfile | null; onDone
         </p>
       )}
       {/* ── end st4b ── */}
-      <label className="col-span-6 flex items-center gap-2 text-sm">
+      <label className="col-span-6 flex items-center gap-2 text-body">
         <Checkbox checked={v.autoStart} onCheckedChange={(c) => set('autoStart', c === true)} />
         Запускать вместе с приложением (нужен сохранённый пароль, агент или ключ без парольной
         фразы)
       </label>
       {error && !error.field && (
-        <p role="alert" className="col-span-6 text-xs text-destructive">
+        <p role="alert" className="col-span-6 text-caption text-destructive">
           {error.text}
         </p>
       )}

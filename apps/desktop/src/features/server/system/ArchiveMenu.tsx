@@ -14,7 +14,8 @@ import { Field, TextInput } from '../../../components/Field';
 import { MenuButton, type MenuEntry } from '../../../components/Menu';
 import { t } from '../../../shared/i18n';
 import { Checkbox } from '../../../shared/ui/checkbox';
-import { Skeleton } from '../../../shared/ui/skeleton';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { LoadingState } from '../../../shared/ui/loading-state';
 import { useFiles, viewOf } from '../../../stores/files';
 import { bytes, DASH } from '../../metrics/format';
 import { systemApi } from './api';
@@ -203,7 +204,7 @@ function CreateDialog({
             />
           )}
         </Field>
-        <p className="max-h-24 overflow-auto font-mono text-xs text-muted-foreground">
+        <p className="max-h-24 overflow-auto font-mono text-mono text-muted-foreground">
           {names.join(', ')}
         </p>
       </div>
@@ -291,21 +292,24 @@ function ListDialog({
   );
   return (
     <Dialog open width={760} title={t('arc.listTitle')} description={path} onClose={onClose}>
-      <div className="flex h-[420px] flex-col gap-2">
-        {error && <ErrorLine text={error} />}
-        {!listing && !error && <Skeleton className="h-full" />}
+      <div className="flex h-[min(60vh,26rem)] flex-col gap-2">
+        {error && <ErrorLine text={error} className="rounded-lg border" />}
+        {!listing && !error && <LoadingState variant="rows" rows={8} />}
         {listing && (
           <>
             <ListingNotes listing={listing} />
-            <DataTable
-              label={t('arc.listTitle')}
-              tableId="server.archive.list"
-              rows={listing.entries}
-              columns={columns}
-              getRowId={(e) => e.path}
-              className="min-h-0 flex-1"
-              empty={<p className="p-4 text-sm text-muted-foreground">{t('arc.empty')}</p>}
-            />
+            {/* The listing as a framed area of the dialog (no card in a card). */}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg ring-1 ring-border">
+              <DataTable
+                label={t('arc.listTitle')}
+                tableId="server.archive.list"
+                rows={listing.entries}
+                columns={columns}
+                getRowId={(e) => e.path}
+                className="min-h-0 flex-1"
+                empty={<EmptyState title={t('arc.empty')} fill={false} />}
+              />
+            </div>
           </>
         )}
       </div>
@@ -316,10 +320,10 @@ function ListDialog({
 function ListingNotes({ listing }: { listing: ArchiveListing }) {
   return (
     <>
-      <p className="text-xs text-muted-foreground tabular-nums">
+      <p className="text-caption text-muted-foreground tabular-nums">
         {t('arc.summary', { n: listing.entriesTotal, size: bytes(listing.totalBytes) })}
       </p>
-      {listing.error && <ErrorLine text={listing.error} />}
+      {listing.error && <ErrorLine text={listing.error} className="rounded-lg border" />}
       {listing.unsafePaths.length > 0 && (
         <Note tone="warn">
           {t('arc.unsafe', { paths: listing.unsafePaths.slice(0, 5).join(', ') })}
@@ -394,8 +398,8 @@ function ExtractDialog({
     >
       <div className="flex flex-col gap-3">
         {missingTool && <Note tone="warn">{zip ? t('arc.noUnzip') : t('arc.noTar')}</Note>}
-        {error && <ErrorLine text={error} />}
-        {!listing && !error && <Skeleton className="h-10" />}
+        {error && <ErrorLine text={error} className="rounded-lg border" />}
+        {!listing && !error && <LoadingState variant="inline" />}
         {listing && <ListingNotes listing={listing} />}
         <Field label={t('arc.dest')} error={valid ? null : t('stor.badPath')}>
           {(id) => (
@@ -409,11 +413,13 @@ function ExtractDialog({
             />
           )}
         </Field>
-        <label className="flex items-start gap-2 text-sm">
+        <label className="flex items-start gap-2 text-body">
           <Checkbox checked={overwrite} onCheckedChange={(v) => setOverwrite(v === true)} />
           <span>
             {t('arc.overwrite')}
-            <span className="block text-xs text-muted-foreground">{t('arc.overwriteHint')}</span>
+            <span className="block text-caption text-muted-foreground">
+              {t('arc.overwriteHint')}
+            </span>
           </span>
         </label>
       </div>

@@ -2,14 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Boxes, CircleSlash, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { K8sKind, K8sOverview } from '@jafari-terminal/shared-types';
 
-import { Button, IconButton, Spinner } from '../../../components/Button';
+import { Button, IconButton } from '../../../components/Button';
 import { Choice } from '../../../components/Choice';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { Input } from '../../../shared/ui/input';
-import { Skeleton } from '../../../shared/ui/skeleton';
+import { LoadingState } from '../../../shared/ui/loading-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
+import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
 import type { SectionViewProps } from '../sections';
 import { PortForwardDialogHost, ScaleDialogHost } from './actions';
 import { k8sApi } from './api';
@@ -110,16 +112,19 @@ export default function K8sSection({ sessionId, tabId, compact }: SectionViewPro
 
   let body;
   if (overview.status === 'error' && !data) {
-    body = <ProblemView problem={overview.error} onRetry={() => setTick((n) => n + 1)} />;
+    body = (
+      <PanelLayout>
+        <ProblemView problem={overview.error} onRetry={() => setTick((n) => n + 1)} />
+      </PanelLayout>
+    );
   } else if (!data) {
     body = (
-      <div className="flex flex-col gap-3 p-4" aria-busy="true" aria-label={t('k8s.loading')}>
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner />
-          {t('k8s.loading')}
-        </p>
-        <Skeleton className="h-48" />
-      </div>
+      <PanelLayout>
+        <Panel aria-busy="true" aria-label={t('k8s.loading')}>
+          <LoadingState label={t('k8s.loading')} className="px-3 pt-3" />
+          <LoadingState variant="rows" rows={5} label={t('k8s.loading')} />
+        </Panel>
+      </PanelLayout>
     );
   } else if (data.problem) {
     const p = explainProblem(data.problem);
@@ -127,7 +132,11 @@ export default function K8sSection({ sessionId, tabId, compact }: SectionViewPro
       !view.sudo && ['k8s.no_config', 'k8s.kubeconfig_denied'].includes(p.code)
         ? () => patch(sessionId, { sudo: true, namespace: undefined })
         : undefined;
-    body = <ProblemView problem={p} onRetry={() => setTick((n) => n + 1)} onSudo={trySudo} />;
+    body = (
+      <PanelLayout>
+        <ProblemView problem={p} onRetry={() => setTick((n) => n + 1)} onSudo={trySudo} />
+      </PanelLayout>
+    );
   } else if (view.namespace !== undefined) {
     body = (
       <Browser
@@ -173,24 +182,19 @@ function Header({
   const context = view.context ?? overview?.context ?? '';
   const ready = overview && !overview.problem;
   return (
-    <div
-      className={cn(
-        'flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2',
-        compact && 'px-2',
-      )}
-    >
-      <Boxes size={16} className="shrink-0 text-muted-foreground" aria-hidden />
+    <Toolbar label={t('ui3.modules.k8s.toolbar')} className={cn(compact && 'px-2')}>
+      <Boxes className="size-(--icon) shrink-0 text-muted-foreground" aria-hidden />
       {contexts.length > 1 ? (
         <Choice
           size="sm"
           label={t('k8s.context')}
-          className="w-48"
+          className="w-48 min-w-24 shrink"
           value={context}
           options={contexts.map((c) => ({ value: c.name, label: c.name }))}
           onChange={(v) => patch(sessionId, { context: v, namespace: undefined })}
         />
       ) : (
-        <span className="truncate text-sm font-semibold" title={t('k8s.context')}>
+        <span className="min-w-0 truncate text-body font-semibold" title={t('k8s.context')}>
           {context || t('section.k8s')}
         </span>
       )}
@@ -201,8 +205,8 @@ function Header({
           onChange={(ns) => patch(sessionId, { namespace: ns })}
         />
       )}
-      <label className="flex items-center gap-2 text-sm text-muted-foreground">
-        <ShieldCheck size={14} aria-hidden />
+      <label className="flex shrink-0 items-center gap-2 text-body text-muted-foreground">
+        <ShieldCheck className="size-(--icon)" aria-hidden />
         <span title={t('k8s.sudoHint')}>sudo</span>
         <ToggleSwitch
           label={t('k8s.sudo')}
@@ -210,10 +214,10 @@ function Header({
           onChange={(sudo) => patch(sessionId, { sudo, namespace: undefined })}
         />
       </label>
-      <span className="min-w-0 flex-1" />
+      <ToolbarSpacer />
       {!compact && overview?.serverVersion && (
         <span
-          className="truncate text-xs text-muted-foreground tabular-nums"
+          className="min-w-0 truncate text-caption text-muted-foreground tabular-nums"
           title={overview.contexts.find((c) => c.name === context)?.server ?? undefined}
         >
           {t('k8s.version', { v: overview.serverVersion })}
@@ -222,10 +226,10 @@ function Header({
       <IconButton
         label={t('k8s.refresh')}
         busy={busy}
-        icon={<RefreshCw size={16} />}
+        icon={<RefreshCw className="size-(--icon)" />}
         onClick={onRefresh}
       />
-    </div>
+    </Toolbar>
   );
 }
 
@@ -277,7 +281,7 @@ function NamespacePicker({
     <Choice
       size="sm"
       label={t('k8s.namespace')}
-      className="w-44"
+      className="w-44 min-w-24 shrink"
       value={value ?? ALL}
       options={options}
       onChange={(v) => onChange(v === ALL ? null : v)}
@@ -295,25 +299,29 @@ function ProblemView({
   onSudo?: () => void;
 }) {
   return (
-    <div className="flex h-full p-4">
+    <Panel className="flex-1">
       <EmptyState
-        icon={<CircleSlash size={24} />}
+        icon={<CircleSlash />}
         title={problem.title}
         description={problem.detail}
         action={
           <div className="flex flex-wrap justify-center gap-2">
-            <Button icon={<RefreshCw size={16} />} onClick={onRetry}>
+            <Button
+              variant="primary"
+              icon={<RefreshCw className="size-(--icon)" />}
+              onClick={onRetry}
+            >
               {t('caps.retry')}
             </Button>
             {onSudo && (
-              <Button icon={<ShieldCheck size={16} />} onClick={onSudo}>
+              <Button icon={<ShieldCheck className="size-(--icon)" />} onClick={onSudo}>
                 {t('k8s.trySudo')}
               </Button>
             )}
           </div>
         }
       />
-    </div>
+    </Panel>
   );
 }
 
@@ -346,7 +354,7 @@ function Browser({
   const kinds = availableKinds(overview.helm);
   const current = kinds.some((k) => k.kind === kind) ? kind : 'pods';
   const nav = compact ? (
-    <div className="shrink-0 border-b border-border px-2 py-1">
+    <div className="flex h-(--h-toolbar) shrink-0 items-center border-b border-border px-2">
       <Choice
         size="sm"
         label={t('k8s.kinds')}
@@ -356,9 +364,12 @@ function Browser({
       />
     </div>
   ) : (
-    <nav
+    <Panel
+      role="navigation"
       aria-label={t('k8s.kinds')}
-      className="flex w-48 shrink-0 flex-col gap-3 overflow-y-auto border-r border-border bg-sidebar p-2"
+      className="w-48 shrink-0"
+      bodyClassName="gap-3 p-2"
+      scroll
     >
       {GROUPS.map((g) => {
         const items = kinds.filter((k) => k.group === g.id);
@@ -374,10 +385,10 @@ function Browser({
                 type="button"
                 aria-current={k.kind === current ? 'page' : undefined}
                 className={cn(
-                  'flex h-(--control-sm) items-center rounded-md px-2 text-left text-sm',
+                  'flex h-(--h-sm) shrink-0 items-center rounded-lg px-2 text-left text-body',
                   k.kind === current
-                    ? 'bg-primary/10 font-medium text-primary'
-                    : 'text-foreground hover:bg-muted',
+                    ? 'bg-selection font-medium text-foreground'
+                    : 'text-foreground hover:bg-accent',
                 )}
                 onClick={() => onKind(k.kind)}
               >
@@ -387,22 +398,31 @@ function Browser({
           </div>
         );
       })}
-    </nav>
+    </Panel>
   );
   const info = kindInfo(current);
-  return (
-    <div className={cn('flex min-h-0 flex-1', compact && 'flex-col')}>
+  const pane = (
+    <ResourcePane
+      key={`${current}|${info.namespaced ? namespace : ''}`}
+      sessionId={sessionId}
+      kind={current}
+      namespace={info.namespaced ? namespace : null}
+      compact={compact}
+      tabId={tabId}
+      focus={focus?.kind === current ? focus : null}
+      onFocusDone={onFocusDone}
+    />
+  );
+  // Narrow: the kind choice is a strip above the cards; wide: a card on the left.
+  return compact ? (
+    <>
       {nav}
-      <ResourcePane
-        key={`${current}|${info.namespaced ? namespace : ''}`}
-        sessionId={sessionId}
-        kind={current}
-        namespace={info.namespaced ? namespace : null}
-        compact={compact}
-        tabId={tabId}
-        focus={focus?.kind === current ? focus : null}
-        onFocusDone={onFocusDone}
-      />
-    </div>
+      <PanelLayout>{pane}</PanelLayout>
+    </>
+  ) : (
+    <PanelLayout direction="row">
+      {nav}
+      {pane}
+    </PanelLayout>
   );
 }

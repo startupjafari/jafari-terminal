@@ -39,7 +39,7 @@ pub use known_hosts::{HostKeyVerdict, KnownHost, PresentedKey};
 pub use profiles::{AuthMethod, Environment, SshProfile, SshProfileInput};
 pub use settings::{SessionLogSettings, Settings, TerminalRenderer, TerminalSettings, Theme};
 // ── s7d ──
-pub use settings::{MONITOR_INTERVAL_SECS, MonitoringSettings};
+pub use settings::{MONITOR_INTERVAL_SECS, MetricThreshold, MonitoringSettings};
 // ── end s7d ──
 // ── s7b ──
 pub use settings::SmartVizSettings;

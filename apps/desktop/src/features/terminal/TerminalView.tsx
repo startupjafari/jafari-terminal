@@ -1,6 +1,7 @@
-import { House, Plus } from 'lucide-react';
+import { House, Plus, SquareTerminal } from 'lucide-react';
 
 import { Button } from '../../components/Button';
+import { EmptyState } from '../../shared/ui/empty-state';
 import { TextEditorHost } from '../files/editor/TextEditor';
 import { SftpTabView } from '../files/SftpTab';
 import { activeTab } from '../workspace/layout';
@@ -29,21 +30,28 @@ export function TerminalView() {
       <div className="relative flex min-h-0 flex-1">
         <div className="relative min-h-0 min-w-0 flex-1">
           {!tab ? (
-            <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
-              <p className="text-sm text-muted-foreground">Нет открытых вкладок</p>
-              <div className="flex gap-2">
-                <Button
-                  variant="primary"
-                  icon={<Plus size={16} />}
-                  onClick={() => void newTab({ type: 'local', shellId: null })}
-                >
-                  Открыть терминал
-                </Button>
-                <Button icon={<House size={16} />} onClick={() => useUi.getState().setView('home')}>
-                  Домой
-                </Button>
-              </div>
-            </div>
+            <EmptyState
+              className="h-full"
+              icon={<SquareTerminal />}
+              title="Нет открытых вкладок"
+              actions={
+                <>
+                  <Button
+                    variant="primary"
+                    icon={<Plus size={16} />}
+                    onClick={() => void newTab({ type: 'local', shellId: null })}
+                  >
+                    Открыть терминал
+                  </Button>
+                  <Button
+                    icon={<House size={16} />}
+                    onClick={() => useUi.getState().setView('home')}
+                  >
+                    Домой
+                  </Button>
+                </>
+              }
+            />
           ) : tab.kind === 'sftp' ? (
             <div role="tabpanel" aria-label="Файлы вкладки" className="absolute inset-0">
               <SftpTabView key={tab.id} tab={tab} />

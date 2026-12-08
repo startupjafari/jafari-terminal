@@ -122,6 +122,8 @@ fn typescript_command_list_is_generated() {
         index.push_str(&format!("export type {{ {n} }} from './generated/{n}';\n"));
     }
     index.push_str("export { COMMANDS, type CommandName } from './commands';\n");
+    // Written by jafari-storage's `export_settings_defaults_for_the_ui` test.
+    index.push_str("export { SETTINGS_DEFAULTS } from './settingsDefaults';\n");
     let index_path = format!("{dir}/index.ts");
     if std::fs::read_to_string(&index_path).unwrap_or_default() != index {
         std::fs::write(index_path, index).unwrap();
@@ -324,8 +326,13 @@ fn session_lifecycle_over_ipc() {
 
     let report = invoke(&w, "session_close", json!({"id": id})).unwrap();
     assert_eq!(report["confirmed"], true);
+    // Closed: `conflict` while the registry still holds the closed session
+    // (it is dropped a moment later), then `not_found`. Never a write.
     let err = invoke(&w, "session_write", json!({"id": id, "data": "x"})).unwrap_err();
-    assert_eq!(err["code"], "not_found");
+    assert!(
+        err["code"] == "not_found" || err["code"] == "conflict",
+        "{err}"
+    );
 
     use tauri::Manager;
     let core = app.state::<Arc<Core>>();
@@ -861,6 +868,7 @@ fn capability_grants_only_the_window_calls_the_ui_makes() {
     // and internal-toggle-maximize), the maximize/restore button and its
     // glyph. is-minimized: host metrics pause while the window is minimised
     // (ADR-0020). No resize permission: Tauri resizes undecorated windows itself.
+    // Not window-scoped, so not here: the interface scale's webview zoom.
     assert_eq!(
         window,
         [
@@ -922,17 +930,34 @@ fn auxiliary_windows_have_their_own_minimal_capabilities() {
             // Every window follows the OS accent when the setting is on.
             "allow-system-accent",
             "allow-ui-log",
+            // «Обновления» (ADR-0036).
+            "allow-update-check",
+            "allow-update-install",
+            "allow-update-open-releases",
             "allow-vault-create",
             "allow-vault-lock",
             "allow-vault-unlock",
+            // The integrated title bar's buttons (Linux: the desktop's layout).
+            "allow-window-controls",
             // Row menus of the trusted-keys table: create, show, release.
             "core:event:default",
             "core:menu:allow-new",
             "core:menu:allow-popup",
             "core:resources:allow-close",
+            // The interface scale (every window zooms its own page).
+            "core:webview:allow-set-webview-zoom",
             // ⌘W / Ctrl+W closes it; the title follows the pane (macOS).
             "core:window:allow-close",
+            // The integrated title bar (ADR-0019), as the main window's:
+            // drag and double-click, minimize / maximize and their glyph.
+            "core:window:allow-internal-toggle-maximize",
+            "core:window:allow-is-fullscreen",
+            "core:window:allow-is-maximized",
+            "core:window:allow-minimize",
             "core:window:allow-set-title",
+            "core:window:allow-start-dragging",
+            "core:window:allow-toggle-maximize",
+            // «Сбросить раздел» asks first.
             "dialog:allow-message",
             "dialog:allow-open",
         ]
@@ -955,6 +980,7 @@ fn auxiliary_windows_have_their_own_minimal_capabilities() {
             "allow-system-accent",
             "allow-ui-log",
             "core:event:default",
+            "core:webview:allow-set-webview-zoom",
             "core:window:allow-close",
             "dialog:allow-open",
         ]
@@ -1282,8 +1308,9 @@ fn closing_one_of_several_windows_keeps_the_others() {
 
 // ---- the title bar (chrome.rs, ADR-0019) ---------------------------------------
 
-/// Main windows and Settings know the title bar of this run; Diagnostics has
-/// no use for it. The window buttons are for main windows only.
+/// Main windows and Settings know the title bar of this run and draw its
+/// window buttons (Settings has the integrated title bar too); Diagnostics
+/// has no use for either.
 #[test]
 fn the_title_bar_is_known_to_main_windows_and_settings() {
     let (_dir, app, main) = app();
@@ -1298,19 +1325,20 @@ fn the_title_bar_is_known_to_main_windows_and_settings() {
             w.label()
         );
     }
-    let controls = invoke(&main, "window_controls", json!({})).unwrap();
-    for side in ["start", "end"] {
-        for b in controls[side].as_array().unwrap() {
-            assert!(
-                ["minimize", "maximize", "close"].contains(&b.as_str().unwrap()),
-                "{controls}"
-            );
+    for w in [&main, &aux(&app, "settings")] {
+        let controls = invoke(w, "window_controls", json!({})).unwrap();
+        for side in ["start", "end"] {
+            for b in controls[side].as_array().unwrap() {
+                assert!(
+                    ["minimize", "maximize", "close"].contains(&b.as_str().unwrap()),
+                    "{controls}"
+                );
+            }
         }
     }
     for (w, cmd) in [
         (aux(&app, "diagnostics"), "app_window_chrome"),
         (aux(&app, "diagnostics"), "window_controls"),
-        (aux(&app, "settings"), "window_controls"),
     ] {
         let err = invoke(&w, cmd, json!({})).unwrap_err();
         assert!(
@@ -1377,4 +1405,44 @@ fn credentials_input_debug_hides_secrets() {
         "{text}"
     );
     assert!(text.contains("save_password: true"), "{text}");
+}
+
+/// The updater's section of tauri.conf.json (ADR-0036) loads as the plugin
+/// reads it — a mistake there stops the app at start — and keeps its guards:
+/// HTTPS only, the release feed, the signed version required (no downgrade
+/// to an older signed build through a crafted feed).
+#[test]
+fn updater_config_is_valid_and_strict() {
+    let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    let raw = conf["plugins"]["updater"].clone();
+    let c: tauri_plugin_updater::Config = serde_json::from_value(raw).unwrap();
+    assert_eq!(
+        c.endpoints.iter().map(|u| u.as_str()).collect::<Vec<_>>(),
+        ["https://github.com/startupjafari/jafari-terminal/releases/latest/download/latest.json"]
+    );
+    assert!(c.require_signed_version);
+    assert!(!c.allow_downgrades);
+    assert!(!c.dangerous_insecure_transport_protocol);
+    assert!(!c.dangerous_accept_invalid_certs && !c.dangerous_accept_invalid_hostnames);
+    // A minisign public key: «untrusted comment» line, then the key.
+    let pubkey = String::from_utf8(base64_decode(&c.pubkey).expect("pubkey is base64")).unwrap();
+    assert!(
+        pubkey.starts_with("untrusted comment: minisign public key"),
+        "{pubkey}"
+    );
+}
+
+fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::new();
+    let (mut buf, mut bits) = (0u32, 0);
+    for b in s.bytes().filter(|b| *b != b'=') {
+        buf = (buf << 6) | u32::try_from(A.iter().position(|c| *c == b)?).ok()?;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(u8::try_from((buf >> bits) & 0xff).ok()?);
+        }
+    }
+    Some(out)
 }

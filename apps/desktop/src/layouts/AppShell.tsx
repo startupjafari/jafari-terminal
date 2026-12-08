@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { PanelLeftOpen } from 'lucide-react';
 
-import { applyDensity } from '../app/appearance';
+import { applyDensity, applyScale } from '../app/appearance';
 import { OS } from '../app/platform';
 import { Sidebar, type SidebarChrome } from '../features/sidebar/Sidebar';
 import { clampWidth, readWidth, Splitter, writeWidth } from '../features/sidebar/Splitter';
@@ -9,14 +8,10 @@ import { TabBar } from '../features/workspace/TabBar';
 import { TooltipProvider } from '../shared/ui/tooltip';
 import { useSettings } from '../stores/settings';
 import { useUi } from '../stores/ui';
-import { t } from '../shared/i18n';
-import { cn } from '../shared/lib/utils';
-import { useSidebar } from './sidebarStore';
 import { StatusBar } from './StatusBar';
 import { titleMenuHandler, TitleBar, WindowCorner } from './TitleBar';
 import {
   cornerButtonsWidth,
-  dragRegion,
   startWindowChrome,
   titleBarPlan,
   useIntegratedChrome,
@@ -31,20 +26,31 @@ const WIDTH_KEY = 'jafari-terminal.sidebar.width';
  * are numbers.
  */
 export const SIDEBAR_DEFAULT = 240;
-export const SIDEBAR_MIN = 220;
-export const SIDEBAR_MAX = 320;
+export const SIDEBAR_MIN = 200;
+export const SIDEBAR_MAX = 360;
 
 /**
- * The window: two columns. The sidebar (a source list of servers, groups,
- * tunnels and recent connections — features/sidebar) is always shown; its
- * right edge drags between 220 and 320 px (remembered), a double click puts
- * 240 back. The main column has the tab row on top, the content, and the
- * status bar under the content only. The shell also applies the interface
- * density setting (`data-density` on <html>).
+ * The window: two columns (ТЗ §5). The sidebar (a source list of servers,
+ * groups, tunnels and recent connections — features/sidebar) runs the full
+ * height: Sidebar Header, Sidebar Navigation (the only part of it that
+ * scrolls), Sidebar Footer. Its right edge drags between 200 and 360 px
+ * (remembered), a double click puts 240 back. The main column has the tab row on top, the content, and — only
+ * while the active tab holds a server connection — that connection's status
+ * bar under the content, from the sidebar's edge to the window's; it follows
+ * the sidebar's width. The sidebar's footer (Настройки, version) is its own
+ * and stays whatever the main column shows. The shell also applies the
+ * interface density setting (`data-density` on <html>).
+ *
+ * The main column is Workspace Tabs (the Application Header row), then the
+ * Workspace Content — a server tab adds its Connection Navigation on top of
+ * it (features/server/ServerWorkspace) — then the Connection Status Bar.
+ * Every area is `shrink-0` or `min-h-0 min-w-0`, and only the areas scroll
+ * (the window itself never does), so overflowing content can never push the
+ * status bar or the sidebar footer off the window.
  *
  * Lines across the window: the sidebar header and the tab row are both
- * `--h-lg` with a bottom border, the sidebar footer and the status bar both
- * `--h-sm` with a top border, so their edges meet.
+ * `--h-header` (44 px) with a bottom border, the sidebar footer and the
+ * status bar both `--h-status` (36 px) with a top border, so their edges meet.
  *
  * With the integrated title bar (ADR-0019, `windowChrome.ts`) the tab row is
  * the window's title row, beside the sidebar; the window's top-left corner —
@@ -60,16 +66,20 @@ export function AppShell({ children }: { children: ReactNode }) {
     readWidth(WIDTH_KEY, SIDEBAR_DEFAULT, SIDEBAR_MIN, SIDEBAR_MAX),
   );
   const density = useSettings((s) => s.settings?.uiDensity);
+  const scale = useSettings((s) => s.settings?.uiScale);
   const integrated = useIntegratedChrome();
   const controls = useWindowChrome((s) => s.controls);
   const frame = useWindowFrame(integrated);
-  const collapsed = useSidebar((s) => s.collapsed);
   useEffect(() => startWindowChrome(), []);
 
   // Until the settings arrive <html> keeps the density of the last run (main.tsx).
   useEffect(() => {
     if (density) applyDensity(density);
   }, [density]);
+  // The interface scale (Настройки → Внешний вид): this window's page zoom.
+  useEffect(() => {
+    if (scale) applyScale(scale);
+  }, [scale]);
 
   // Switching sections moves keyboard focus to the start of the content.
   useEffect(() => {
@@ -99,30 +109,27 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <TooltipProvider delayDuration={300}>
-      <div className="flex h-full bg-background">
-        {collapsed ? (
-          <SidebarRail corner={chrome?.corner} drag={plan.drag} />
-        ) : (
-          <aside
-            aria-label="Боковая панель"
-            className="relative shrink-0 border-r border-border bg-sidebar"
-            style={{ width }}
-          >
-            <Sidebar chrome={chrome} />
-            <Splitter
-              label="Ширина боковой панели"
-              value={width}
-              min={min}
-              max={max}
-              fallback={fallback}
-              grow={1}
-              onChange={setWidth}
-              onCommit={(w) => writeWidth(WIDTH_KEY, w)}
-              className="-right-1"
-            />
-          </aside>
-        )}
-        <div data-slot="main-column" className="flex min-w-0 flex-1 flex-col">
+      <div data-slot="window" className="flex h-full min-h-0 overflow-hidden bg-background">
+        <aside
+          aria-label="Боковая панель"
+          data-slot="sidebar"
+          className="relative flex min-h-0 shrink-0 flex-col border-r border-border bg-sidebar"
+          style={{ width }}
+        >
+          <Sidebar chrome={chrome} />
+          <Splitter
+            label="Ширина боковой панели"
+            value={width}
+            min={min}
+            max={max}
+            fallback={fallback}
+            grow={1}
+            onChange={setWidth}
+            onCommit={(w) => writeWidth(WIDTH_KEY, w)}
+            className="-right-1"
+          />
+        </aside>
+        <div data-slot="main-column" className="flex min-h-0 min-w-0 flex-1 flex-col">
           {plan.shown ? (
             <TitleBar os={OS} plan={plan} frame={frame}>
               <TabBar place="titlebar" />
@@ -133,6 +140,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <main
             ref={main}
             tabIndex={-1}
+            data-slot="workspace-content"
             className="flex min-h-0 min-w-0 flex-1 flex-col bg-background focus:outline-none"
           >
             {children}
@@ -149,40 +157,5 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       </div>
     </TooltipProvider>
-  );
-}
-
-/**
- * The collapsed sidebar: a rail as wide as the window's corner buttons need
- * (macOS traffic lights, left-side Linux buttons), with the way back.
- */
-function SidebarRail({ corner, drag }: { corner: ReactNode; drag: boolean }) {
-  const toggle = useSidebar((s) => s.toggle);
-  return (
-    <aside
-      aria-label="Боковая панель"
-      data-collapsed=""
-      className="flex shrink-0 flex-col border-r border-border bg-sidebar"
-    >
-      {/* The same band as the sidebar header and the tab row: their lines meet. */}
-      <div
-        className="flex h-(--h-lg) shrink-0 items-center gap-1 border-b border-border pr-1"
-        {...dragRegion(drag)}
-      >
-        {corner}
-        <button
-          type="button"
-          aria-label={t('sidebar.expand')}
-          title={t('sidebar.expand')}
-          onClick={toggle}
-          className={cn(
-            'grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground',
-            !corner && 'ml-1',
-          )}
-        >
-          <PanelLeftOpen size={16} />
-        </button>
-      </div>
-    </aside>
   );
 }

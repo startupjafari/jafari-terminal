@@ -108,7 +108,7 @@ function GroupForm({
         )}
       </Field>
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-xs font-medium text-muted-foreground">Цвет</legend>
+        <legend className="mb-1 text-caption font-medium text-muted-foreground">Цвет</legend>
         <div className="flex flex-wrap gap-2">
           {GROUP_COLORS.map((c) => (
             <button
@@ -117,14 +117,14 @@ function GroupForm({
               aria-label={`Цвет ${c}`}
               aria-pressed={color === c}
               onClick={() => setColor(c)}
-              className={`size-6 rounded-full border-2 ${color === c ? 'border-foreground' : 'border-transparent'}`}
+              className={`size-(--h-xs) rounded-full border-2 ${color === c ? 'border-foreground' : 'border-transparent'}`}
               style={{ background: c }}
             />
           ))}
         </div>
       </fieldset>
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-xs font-medium text-muted-foreground">Значок</legend>
+        <legend className="mb-1 text-caption font-medium text-muted-foreground">Значок</legend>
         <div className="flex flex-wrap gap-2">
           {Object.keys(GROUP_ICONS).map((key) => (
             <button
@@ -133,17 +133,17 @@ function GroupForm({
               aria-label={`Значок ${key}`}
               aria-pressed={icon === key}
               onClick={() => setIcon(key)}
-              className={`flex size-8 items-center justify-center rounded-lg border ${
+              className={`flex size-(--h-md) items-center justify-center rounded-lg border ${
                 icon === key ? 'border-primary bg-primary/10' : 'border-border hover:border-input'
               }`}
             >
-              <GroupIcon icon={key} color={icon === key ? color : 'currentColor'} size={16} />
+              <GroupIcon icon={key} color={icon === key ? color : 'currentColor'} />
             </button>
           ))}
         </div>
       </fieldset>
       {error && error.field !== 'name' && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-caption text-destructive">
           {error.text}
         </p>
       )}

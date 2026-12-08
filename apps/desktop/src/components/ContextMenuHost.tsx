@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   closePageMenu,
   notePointerDown,
+  notePointerUp,
   run,
   swallowNextOpen,
   usePageMenu,
@@ -24,7 +25,7 @@ import {
 } from '../shared/ui/dropdown-menu';
 
 /**
- * Context menus drawn in the page (Windows, see `app/contextMenu.ts`): one at a
+ * Context menus drawn in the page (Windows and Linux, see `app/contextMenu.ts`): one at a
  * time, at the point `showContextMenu` was given. Mounted once per window root
  * (main.tsx). Closes on a click elsewhere, Esc, or a second click on the button
  * that opened it; focus then goes back to where it was, and the chosen command
@@ -35,8 +36,17 @@ export function ContextMenuHost() {
   useEffect(() => {
     // Capture phase: before the press moves focus to what was pressed.
     const down = (e: PointerEvent) => notePointerDown(e);
+    const up = () => notePointerUp();
     window.addEventListener('pointerdown', down, true);
-    return () => window.removeEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    window.addEventListener('blur', up);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      window.removeEventListener('blur', up);
+    };
   }, []);
   return menu ? <OpenMenu key={menu.seq} menu={menu} /> : null;
 }

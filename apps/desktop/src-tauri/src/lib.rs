@@ -40,6 +40,7 @@ pub mod commands_links;
 // ── s7c: automation (runbooks) ──
 pub mod commands_automation;
 // ── end s7c ──
+pub mod commands_update;
 pub mod main_windows;
 pub mod tray;
 pub mod window;
@@ -133,6 +134,9 @@ jafari_terminal_commands![
     files_chmod_recursive,
     files_read_text,
     files_write_text,
+    files_create_file,
+    files_copy,
+    files_move,
     tunnels_list,
     tunnel_statuses,
     tunnel_create,
@@ -356,6 +360,9 @@ jafari_terminal_commands![
     automation_runs,
     automation_runs_clear,
     // ── end s7c ──
+    update_check,
+    update_install,
+    update_open_releases,
 ];
 
 /// A workspace for the UI to open as soon as it listens: `--workspace <id>`
@@ -442,6 +449,7 @@ pub fn build<R: Runtime>(builder: tauri::Builder<R>, core: Arc<Core>) -> tauri::
         // The title bar of this run's main windows (ADR-0019); `run()` reads
         // the setting before the first one is built.
         .manage(chrome::ChromeState::default())
+        .manage(commands_update::PendingUpdate::default())
         // Closing a main window (`main`, `main-2`…) with live sessions asks
         // first; a window that is not the last one ends its own sessions.
         // Settings and Diagnostics close without asking and go with the last
@@ -586,7 +594,9 @@ pub fn run() {
     }
     let shell = shell
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_notification::init());
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_opener::init());
     let app = match build(shell, core.clone()).build(tauri::generate_context!()) {
         Ok(app) => app,
         Err(e) => fatal(&format!("cannot start the window: {e}")),
@@ -601,6 +611,7 @@ pub fn run() {
         .filter(|dir| portable && !dir.exists());
     // Settings and Diagnostics open later with the same WebView storage.
     app.manage(window::WebviewDataDir(webview_dir));
+    app.manage(commands_update::UpdaterReady);
     // Every main window of this run gets the title bar the settings ask for
     // now (Windows and Linux follow later changes live, chrome.rs).
     match tauri::async_runtime::block_on(core.settings()) {
@@ -625,15 +636,8 @@ pub fn run() {
                     .take(),
             );
             // Close every terminal properly (ADR-0004) before the process ends.
-            core.files().shutdown();
-            tauri::async_runtime::block_on(core.tunnels().stop_all());
-            let reports = tauri::async_runtime::block_on(core.sessions().shutdown());
-            let unconfirmed = reports.iter().filter(|r| !r.confirmed).count();
-            tracing::info!(
-                sessions = reports.len(),
-                unconfirmed,
-                "Jafari Terminal stopped"
-            );
+            tauri::async_runtime::block_on(shutdown_core(&core));
+            tracing::info!("Jafari Terminal stopped");
             // Plugins handle `Exit` before this callback: the state is saved.
             if let Some(dir) = &stray_config_dir {
                 // Only an empty directory is removed; anything else stays.
@@ -641,6 +645,17 @@ pub fn run() {
             }
         }
     });
+}
+
+/// Stops transfers and tunnels and closes every session properly
+/// (ADR-0004): on exit, and before an update installs (ADR-0036). A second
+/// call finds nothing left to close.
+pub(crate) async fn shutdown_core(core: &Core) {
+    core.files().shutdown();
+    core.tunnels().stop_all().await;
+    let reports = core.sessions().shutdown().await;
+    let unconfirmed = reports.iter().filter(|r| !r.confirmed).count();
+    tracing::info!(sessions = reports.len(), unconfirmed, "sessions closed");
 }
 
 fn fatal(msg: &str) -> ! {

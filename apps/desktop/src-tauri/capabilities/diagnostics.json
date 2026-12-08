@@ -8,6 +8,7 @@
   "permissions": [
     "core:event:default",
     "core:window:allow-close",
+    "core:webview:allow-set-webview-zoom",
     "dialog:allow-open",
     "allow-ui-log",
     "allow-app-info",

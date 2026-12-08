@@ -1,6 +1,6 @@
 {
   "name": "@jafari-terminal/design-system",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Jafari Terminal design tokens (colours, type, radii) as CSS custom properties, consumed through Tailwind v4 @theme.",
   "exports": {

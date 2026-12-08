@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { fakeCapabilities } from '../../test/fakeCore';
-import { arrange, normalizePrefs, SECTIONS, sectionState, type SectionDef } from './sections';
+import {
+  arrange,
+  fitSections,
+  normalizePrefs,
+  SECTIONS,
+  sectionState,
+  type SectionDef,
+} from './sections';
 
 const NEEDS_DOCKER: SectionDef = {
   id: 'docker',
@@ -53,14 +60,40 @@ describe('section registry', () => {
   });
 
   it('normalizes stored prefs: terminal first and never hidden, unknown ids dropped', () => {
-    expect(normalizePrefs(null)).toEqual({ order: ALL, hidden: [] });
+    expect(normalizePrefs(null)).toEqual({ order: ALL, hidden: [], pinned: [] });
     expect(
       normalizePrefs({
         order: ['overview', 'gone', 'terminal'],
         hidden: ['terminal', 'overview', 'gone'],
+        // A hidden section is not pinned; the terminal needs no pin.
+        pinned: ['terminal', 'overview', 'docker', 'gone'],
       }),
-    ).toEqual({ order: ALL, hidden: ['overview'] });
-    expect(normalizePrefs('garbage')).toEqual({ order: ALL, hidden: [] });
+    ).toEqual({ order: ALL, hidden: ['overview'], pinned: ['docker'] });
+    expect(normalizePrefs('garbage')).toEqual({ order: ALL, hidden: [], pinned: [] });
+  });
+
+  it('fits the bar by priority: terminal, the open section, pinned, then in order (ТЗ §8)', () => {
+    const bar = ['terminal', 'overview', 'files', 'docker', 'logs'];
+    const w = { terminal: 100, overview: 80, files: 70, docker: 80, logs: 70 };
+    const keep = { active: null, pinned: [] };
+    // Everything fits: 400 + 4 gaps of 4.
+    expect([...fitSections(bar, w, 416, 4, keep)]).toEqual(bar);
+    // Not the last: the rest stays in order up to the room.
+    expect([...fitSections(bar, w, 300, 4, keep)]).toEqual(['terminal', 'overview', 'files']);
+    // The open section stays on the bar, ahead of the others.
+    expect([...fitSections(bar, w, 300, 4, { active: 'logs', pinned: [] })]).toEqual([
+      'terminal',
+      'logs',
+      'overview',
+    ]);
+    // Pinned ones come right after it.
+    expect([...fitSections(bar, w, 300, 4, { active: 'logs', pinned: ['docker'] })]).toEqual([
+      'terminal',
+      'logs',
+      'docker',
+    ]);
+    // Too narrow for anything: the first one still shows.
+    expect([...fitSections(bar, w, 10, 4, keep)]).toEqual(['terminal']);
   });
 
   it('puts hidden sections into «Ещё»', () => {

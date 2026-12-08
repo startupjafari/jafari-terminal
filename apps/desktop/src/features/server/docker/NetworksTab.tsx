@@ -1,21 +1,60 @@
 import { useMemo, useState } from 'react';
-import { FileSearch, Link2, Plus, RefreshCw, Trash2, Unlink } from 'lucide-react';
+import {
+  FileSearch,
+  Link2,
+  Network as NetworkIcon,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Unlink,
+} from 'lucide-react';
 import type { DockerContainer, DockerNetwork, SudoChoice } from '@jafari-terminal/shared-types';
 
 import type { CtxItem } from '../../../app/contextMenu';
-import { Button, IconButton } from '../../../components/Button';
+import { IconButton } from '../../../components/Button';
 import { Choice } from '../../../components/Choice';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { Dialog, DialogActions } from '../../../components/Dialog';
 import { Field } from '../../../components/Field';
 import { t } from '../../../shared/i18n';
+import { cn } from '../../../shared/lib/utils';
+import { Badge } from '../../../shared/ui/badge';
 import { Checkbox } from '../../../shared/ui/checkbox';
-import { Input } from '../../../shared/ui/input';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { Panel, PanelLayout } from '../../../shared/ui/panel';
+import { SearchInput } from '../../../shared/ui/search-input';
+import { StatusIndicator } from '../../../shared/ui/status-indicator';
+import {
+  Toolbar,
+  ToolbarActions,
+  ToolbarGroup,
+  type ToolbarAction,
+} from '../../../shared/ui/toolbar';
 import { DASH } from '../../metrics/format';
 import { dockerApi } from './api';
 import { InspectDialog } from './ContainersTab';
-import { validCidr, validIp, validName } from './model';
-import { LoadError, PromptDialog, runAction, type Loaded } from './shared';
+import {
+  containerStatus,
+  networkKind,
+  validCidr,
+  validIp,
+  validName,
+  type NetworkKind,
+} from './model';
+import {
+  copyText,
+  describeServerError,
+  DetailsHeading,
+  DetailsPanel,
+  DetailsSplit,
+  Fact,
+  Facts,
+  nameList,
+  PromptDialog,
+  runAction,
+  TabLoadError,
+  type Loaded,
+} from './shared';
 
 type Dialog =
   | { kind: 'create' }
@@ -24,10 +63,20 @@ type Dialog =
   | { kind: 'inspect'; n: DockerNetwork }
   | null;
 
+const KIND_LABEL = {
+  system: 'ui3.docker.n.kind.system',
+  compose: 'ui3.docker.n.kind.compose',
+  user: 'ui3.docker.n.kind.user',
+} as const satisfies Record<NetworkKind, string>;
+
+/** host / none: no container can be attached by hand. */
+const attachable = (n: DockerNetwork) => n.driver !== 'host' && n.driver !== 'null';
+
 /**
- * Networks (ТЗ §7): driver, subnet, gateway and attached containers; create,
- * remove, connect and disconnect containers. Docker's own networks (bridge,
- * host, none) cannot be removed and are marked.
+ * Networks (ТЗ §18): driver, subnet, gateway, attached containers, the
+ * Compose project and the type — Docker's own networks (bridge, host, none)
+ * set apart and never removable. Details list the attachments Docker
+ * reports (no invented topology). Create, remove, connect, disconnect.
  */
 export function NetworksTab({
   sessionId,
@@ -44,29 +93,25 @@ export function NetworksTab({
   const [selected, setSelected] = useState<string[]>([]);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
-  const networks = useMemo(() => list.data ?? [], [list.data]);
-  const rows = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    return networks.filter(
-      (n) =>
-        !q ||
-        n.name.toLowerCase().includes(q) ||
-        n.subnets.some((s) => s.includes(q)) ||
-        n.containers.some((c) => c.name.toLowerCase().includes(q)),
-    );
-  }, [networks, filter]);
+  const rows = useMemo(() => list.data ?? [], [list.data]);
   const chosen = rows.filter((r) => selected.includes(r.id));
   const removable = chosen.filter((n) => !n.builtin);
 
   const remove = async (targets: DockerNetwork[]) => {
-    const names = targets.filter((n) => !n.builtin).map((n) => n.name);
-    if (!names.length) return;
+    const own = targets.filter((n) => !n.builtin);
+    if (!own.length) return;
     setBusy(true);
     try {
       await runAction(
         (confirmed) =>
-          dockerApi.networkAction(sessionId, { type: 'remove', names }, sudo, confirmed),
+          dockerApi.networkAction(
+            sessionId,
+            { type: 'remove', names: own.map((n) => n.name) },
+            sudo,
+            confirmed,
+          ),
         t('docker.n.removed'),
+        networkRemoveNotes(own),
       );
       list.reload();
     } finally {
@@ -79,8 +124,7 @@ export function NetworksTab({
     const one = targets.length === 1 ? targets[0]! : null;
     return [
       one &&
-        one.driver !== 'host' &&
-        one.driver !== 'null' && {
+        attachable(one) && {
           label: t('docker.n.connect'),
           action: () => setDialog({ kind: 'connect', n: one }),
         },
@@ -90,6 +134,7 @@ export function NetworksTab({
           action: () => setDialog({ kind: 'disconnect', n: one }),
         },
       one && { label: t('docker.inspect'), action: () => setDialog({ kind: 'inspect', n: one }) },
+      one && { label: t('docker.c.copyId'), action: () => void copyText(one.id) },
       targets.some((n) => !n.builtin) && 'separator',
       targets.some((n) => !n.builtin) && {
         label: t('docker.n.remove'),
@@ -103,39 +148,59 @@ export function NetworksTab({
       {
         id: 'name',
         header: t('docker.n.name'),
-        width: 220,
-        grow: true,
+        width: 180,
+        grow: 1,
+        maxWidth: 320,
+        pinned: true,
         sortValue: (n) => n.name,
         cell: (n) => (
-          <span className="truncate">
-            {n.name}
-            {n.builtin && (
-              <span className="ml-2 text-caption text-muted-foreground">
-                {t('docker.n.builtin')}
-              </span>
-            )}
-            {n.internal && (
-              <span className="ml-2 text-caption text-muted-foreground">
-                {t('docker.n.internal')}
-              </span>
-            )}
-          </span>
+          <span className={cn('truncate', n.builtin && 'text-muted-foreground')}>{n.name}</span>
         ),
+      },
+      {
+        id: 'type',
+        header: t('ui3.docker.n.type'),
+        width: 150,
+        // System networks first, then Compose, then the hand-made ones.
+        sortValue: (n) => ['system', 'compose', 'user'].indexOf(networkKind(n)),
+        filterValue: (n) =>
+          `${t(KIND_LABEL[networkKind(n)])} ${n.internal ? t('docker.n.internal') : ''}`,
+        cell: (n) => {
+          const kind = networkKind(n);
+          return (
+            <span className="flex min-w-0 items-center gap-1">
+              <Badge
+                variant={kind === 'system' ? 'secondary' : kind === 'compose' ? 'info' : 'outline'}
+                className="shrink-0"
+              >
+                {t(KIND_LABEL[kind])}
+              </Badge>
+              {n.internal && (
+                <Badge variant="outline" className="shrink-0">
+                  {t('docker.n.internal')}
+                </Badge>
+              )}
+            </span>
+          );
+        },
       },
       {
         id: 'driver',
         header: t('docker.n.driver'),
         width: 90,
         sortValue: (n) => n.driver,
-        cell: (n) => n.driver,
+        cell: (n) => n.driver || DASH,
       },
       {
         id: 'subnet',
         header: t('docker.n.subnet'),
-        width: 160,
+        width: 150,
+        grow: 0.3,
+        maxWidth: 280,
         selectable: true,
-        cellTitle: (n) => n.subnets.join(', '),
-        cell: (n) => n.subnets.join(', ') || DASH,
+        className: 'font-mono text-mono',
+        sortValue: (n) => n.subnets.join(', '),
+        cell: (n) => <span className="truncate">{n.subnets.join(', ') || DASH}</span>,
       },
       {
         id: 'gateway',
@@ -143,22 +208,39 @@ export function NetworksTab({
         width: 130,
         optional: true,
         selectable: true,
-        cell: (n) => n.gateways.join(', ') || DASH,
+        className: 'font-mono text-mono',
+        sortValue: (n) => n.gateways.join(', '),
+        cell: (n) => <span className="truncate">{n.gateways.join(', ') || DASH}</span>,
       },
       {
         id: 'containers',
         header: t('docker.n.containers'),
-        width: 260,
+        width: 200,
+        grow: 0.4,
+        maxWidth: 360,
         sortValue: (n) => n.containers.length,
-        cellTitle: (n) => n.containers.map((c) => `${c.name} ${c.ipv4}`).join('\n'),
+        filterValue: (n) => n.containers.map((c) => c.name).join(' '),
+        cellTitle: (n) =>
+          n.containers.length
+            ? n.containers.map((c) => (c.ipv4 ? `${c.name} ${c.ipv4}` : c.name)).join('\n')
+            : undefined,
         cell: (n) =>
           n.containers.length ? (
             <span className="truncate">
-              {n.containers.map((c) => (c.ipv4 ? `${c.name} (${c.ipv4})` : c.name)).join(', ')}
+              <span className="text-muted-foreground tabular-nums">{n.containers.length} · </span>
+              {n.containers.map((c) => c.name).join(', ')}
             </span>
           ) : (
             DASH
           ),
+      },
+      {
+        id: 'compose',
+        header: t('docker.c.compose'),
+        width: 130,
+        optional: true,
+        sortValue: (n) => n.composeProject ?? '',
+        cell: (n) => n.composeProject ?? DASH,
       },
       {
         id: 'scope',
@@ -166,90 +248,129 @@ export function NetworksTab({
         width: 80,
         optional: true,
         defaultHidden: true,
-        cell: (n) => n.scope,
+        cell: (n) => n.scope || DASH,
       },
       {
-        id: 'compose',
-        header: t('docker.c.compose'),
-        width: 130,
+        id: 'ipv6',
+        header: 'IPv6',
+        width: 70,
         optional: true,
-        cell: (n) => n.composeProject ?? DASH,
+        defaultHidden: true,
+        cell: (n) => (n.ipv6 ? t('ui3.docker.yes') : t('ui3.docker.no')),
       },
     ],
     [],
   );
 
   if (list.error && !list.data) {
-    return <LoadError error={list.error} onRetry={list.reload} sessionId={sessionId} />;
+    return <TabLoadError error={list.error} onRetry={list.reload} sessionId={sessionId} />;
   }
   const one = chosen.length === 1 ? chosen[0]! : null;
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-        <Input
-          size="sm"
-          className="w-56"
-          type="search"
-          aria-label={t('docker.filter')}
-          placeholder={t('docker.filter')}
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+  const actions: ToolbarAction[] = [
+    {
+      id: 'create',
+      label: t('docker.n.create'),
+      icon: <Plus />,
+      // The tab's one main action (ADR-0035 §8).
+      variant: 'primary',
+      pinned: true,
+      onSelect: () => setDialog({ kind: 'create' }),
+    },
+    {
+      id: 'connect',
+      label: t('docker.n.connect'),
+      icon: <Link2 />,
+      iconOnly: true,
+      disabled: !one || !attachable(one),
+      onSelect: () => one && setDialog({ kind: 'connect', n: one }),
+    },
+    {
+      id: 'disconnect',
+      label: t('docker.n.disconnect'),
+      icon: <Unlink />,
+      iconOnly: true,
+      disabled: !one || !one.containers.length,
+      onSelect: () => one && setDialog({ kind: 'disconnect', n: one }),
+    },
+    {
+      id: 'inspect',
+      label: t('docker.inspect'),
+      icon: <FileSearch />,
+      iconOnly: true,
+      disabled: !one,
+      onSelect: () => one && setDialog({ kind: 'inspect', n: one }),
+    },
+    {
+      id: 'remove',
+      label: t('docker.n.remove'),
+      icon: <Trash2 />,
+      iconOnly: true,
+      variant: 'danger',
+      separatorBefore: true,
+      disabled: busy || !removable.length,
+      onSelect: () => void remove(chosen),
+    },
+  ];
+
+  const table = (
+    <DataTable<DockerNetwork>
+      className="min-h-0 flex-1"
+      label={t('docker.tab.networks')}
+      tableId="docker.networks"
+      rows={rows}
+      columns={columns}
+      getRowId={(n) => n.id}
+      selected={selected}
+      onSelectionChange={(s) => setSelected(s)}
+      onActivate={(r) => r[0] && setDialog({ kind: 'inspect', n: r[0] })}
+      onDelete={(r) => void remove(r)}
+      contextMenu={menu}
+      typeahead={(n) => n.name}
+      defaultSort={{ column: 'name', direction: 'asc' }}
+      filterText={filter}
+      loading={list.loading}
+      error={list.error ? describeServerError(list.error) : null}
+      onRetry={list.reload}
+      empty={
+        <EmptyState
+          icon={<NetworkIcon />}
+          title={filter ? t('ui3.docker.noMatch') : t('docker.n.none')}
         />
-        <Button size="sm" icon={<Plus size={16} />} onClick={() => setDialog({ kind: 'create' })}>
-          {t('docker.n.create')}
-        </Button>
-        <IconButton
-          label={t('docker.n.connect')}
-          icon={<Link2 size={16} />}
-          disabled={!one || one.driver === 'host' || one.driver === 'null'}
-          onClick={() => one && setDialog({ kind: 'connect', n: one })}
-        />
-        <IconButton
-          label={t('docker.n.disconnect')}
-          icon={<Unlink size={16} />}
-          disabled={!one || !one.containers.length}
-          onClick={() => one && setDialog({ kind: 'disconnect', n: one })}
-        />
-        <IconButton
-          label={t('docker.inspect')}
-          icon={<FileSearch size={16} />}
-          disabled={!one}
-          onClick={() => one && setDialog({ kind: 'inspect', n: one })}
-        />
-        <IconButton
-          label={t('docker.n.remove')}
-          icon={<Trash2 size={16} />}
-          disabled={busy || !removable.length}
-          onClick={() => void remove(chosen)}
-        />
-        <Button
-          size="sm"
-          className="ml-auto"
-          icon={<RefreshCw size={16} className={list.loading ? 'animate-spin' : undefined} />}
-          onClick={list.reload}
-        >
-          {t('caps.refresh')}
-        </Button>
-      </div>
-      <DataTable<DockerNetwork>
-        className="min-h-0 flex-1"
-        label={t('docker.tab.networks')}
-        tableId="docker.networks"
-        rows={rows}
-        columns={columns}
-        getRowId={(n) => n.id}
-        selected={selected}
-        onSelectionChange={(s) => setSelected(s)}
-        onActivate={(r) => r[0] && setDialog({ kind: 'inspect', n: r[0] })}
-        contextMenu={menu}
-        typeahead={(n) => n.name}
-        defaultSort={{ column: 'name', direction: 'asc' }}
-        empty={
-          <p className="p-4 text-sm text-muted-foreground">
-            {list.loading ? t('live.loading') : t('docker.n.none')}
-          </p>
-        }
+      }
+    />
+  );
+
+  const toolbar = (
+    <Toolbar label={t('ui3.docker.n.toolbar')} bordered={false}>
+      <SearchInput
+        size="sm"
+        className="w-56 min-w-32 shrink"
+        aria-label={t('docker.filter')}
+        placeholder={t('ui3.docker.n.filter')}
+        value={filter}
+        onValueChange={setFilter}
       />
+      <ToolbarActions actions={actions} />
+      <ToolbarGroup className="flex shrink-0 items-center gap-1">
+        <IconButton
+          label={t('caps.refresh')}
+          icon={<RefreshCw className={list.loading ? 'animate-spin' : undefined} />}
+          onClick={list.reload}
+        />
+      </ToolbarGroup>
+    </Toolbar>
+  );
+
+  return (
+    <PanelLayout>
+      <DetailsSplit
+        id="docker.networks.details"
+        details={one && <NetworkDetails n={one} containers={containers} />}
+      >
+        <Panel toolbar={toolbar} className="flex-1">
+          {table}
+        </Panel>
+      </DetailsSplit>
       {dialog?.kind === 'create' && (
         <CreateNetworkDialog
           onClose={() => setDialog(null)}
@@ -284,6 +405,7 @@ export function NetworksTab({
                   confirmed,
                 ),
               t('docker.n.connected'),
+              [t('ui3.docker.n.note.connect', { container, network: dialog.n.name })],
             );
             list.reload();
             return ok;
@@ -306,6 +428,7 @@ export function NetworksTab({
                   confirmed,
                 ),
               t('docker.n.disconnected'),
+              [t('ui3.docker.n.note.disconnect', { container, network: dialog.n.name })],
             );
             list.reload();
             return ok;
@@ -322,7 +445,117 @@ export function NetworksTab({
           onClose={() => setDialog(null)}
         />
       )}
-    </div>
+    </PanelLayout>
+  );
+}
+
+/** Removing networks: refused while containers are attached; Compose re-creates its own. */
+export function networkRemoveNotes(targets: readonly DockerNetwork[]): string[] {
+  const notes = [t('ui3.docker.n.note.remove', { names: nameList(targets.map((n) => n.name)) })];
+  for (const n of targets) {
+    if (n.containers.length) {
+      notes.push(
+        t('ui3.docker.n.note.inUse', {
+          name: n.name,
+          containers: nameList(n.containers.map((c) => c.name)),
+        }),
+      );
+    }
+    if (n.composeProject) {
+      notes.push(t('ui3.docker.n.note.compose', { name: n.name, project: n.composeProject }));
+    }
+  }
+  return notes;
+}
+
+/** A network's facts and its containers, as Docker reports them (no guessed links). */
+function NetworkDetails({
+  n,
+  containers,
+}: {
+  n: DockerNetwork;
+  containers: readonly DockerContainer[];
+}) {
+  const kind = networkKind(n);
+  // Stopped containers configured for it: Docker lists only running members.
+  const stopped = containers.filter(
+    (c) =>
+      c.state !== 'running' &&
+      c.networks.includes(n.name) &&
+      !n.containers.some((m) => m.name === c.name),
+  );
+  return (
+    <DetailsPanel
+      title={n.name}
+      status={
+        <div className="flex flex-wrap items-center gap-1">
+          <Badge
+            variant={kind === 'system' ? 'secondary' : kind === 'compose' ? 'info' : 'outline'}
+          >
+            {t(KIND_LABEL[kind])}
+          </Badge>
+          {n.internal && <Badge variant="outline">{t('docker.n.internal')}</Badge>}
+        </div>
+      }
+    >
+      {kind === 'system' && (
+        <p className="text-caption text-muted-foreground">{t('ui3.docker.n.systemHint')}</p>
+      )}
+      <Facts>
+        <Fact label="ID" mono>
+          {n.id.slice(0, 12)}
+        </Fact>
+        <Fact label={t('docker.n.driver')}>{n.driver}</Fact>
+        <Fact label={t('docker.n.scope')}>{n.scope}</Fact>
+        <Fact label={t('docker.n.subnet')} mono>
+          {n.subnets.join(', ')}
+        </Fact>
+        <Fact label={t('docker.n.gateway')} mono>
+          {n.gateways.join(', ')}
+        </Fact>
+        <Fact label="IPv6">{n.ipv6 ? t('ui3.docker.yes') : t('ui3.docker.no')}</Fact>
+        <Fact label={t('docker.c.compose')}>{n.composeProject}</Fact>
+      </Facts>
+      <section className="flex flex-col gap-1">
+        <DetailsHeading>
+          {t('ui3.docker.n.attached')} · {n.containers.length}
+        </DetailsHeading>
+        {n.containers.length ? (
+          <ul className="flex flex-col gap-0.5">
+            {n.containers.map((m) => (
+              <li key={m.id || m.name} className="flex min-w-0 items-center gap-2 text-body">
+                <StatusIndicator status="ok" title={t('ui3.docker.n.running')} />
+                <span className="min-w-0 flex-1 truncate">{m.name}</span>
+                <span className="shrink-0 font-mono text-mono text-muted-foreground">
+                  {m.ipv4 || DASH}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-caption text-subtle-foreground">{DASH}</p>
+        )}
+        <p className="text-caption text-muted-foreground">{t('ui3.docker.n.runningOnly')}</p>
+      </section>
+      {stopped.length > 0 && (
+        <section className="flex flex-col gap-1">
+          <DetailsHeading>
+            {t('ui3.docker.n.configured')} · {stopped.length}
+          </DetailsHeading>
+          <ul className="flex flex-col gap-0.5">
+            {stopped.map((c) => (
+              <li key={c.id} className="flex min-w-0 items-center gap-2 text-body">
+                <StatusIndicator status={containerStatus(c.state, c.health)} title={c.status} />
+                <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                <span className="shrink-0 truncate text-caption text-muted-foreground">
+                  {c.status}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </DetailsPanel>
   );
 }
 
@@ -430,7 +663,7 @@ function MemberDialog({
           {(id) => <Choice id={id} value={value} onChange={setValue} options={options} />}
         </Field>
       ) : (
-        <p className="text-sm text-muted-foreground">{t('docker.n.noCandidates')}</p>
+        <p className="text-body text-muted-foreground">{t('docker.n.noCandidates')}</p>
       )}
     </Dialog>
   );

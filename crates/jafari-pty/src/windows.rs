@@ -216,6 +216,9 @@ impl PtyImpl {
         self.close_console();
     }
 
+    /// Unix-only safety net; on Windows the job object ends the tree.
+    pub(crate) fn hangup_session_leftovers(&self) {}
+
     pub(crate) fn kill(&self) {
         if self.exit.borrow().is_none() {
             let mut killer = self.killer.lock().unwrap_or_else(|p| p.into_inner());

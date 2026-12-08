@@ -7,6 +7,7 @@ import type { HostInfo, Sample } from './parse';
 import { HISTORY_MS, latest, useMetrics, type HostMetrics } from './store';
 import { useNow } from './summary';
 import { readout, TimeChart } from './TimeChart';
+import { useThresholds } from './useThresholds';
 
 /** What the process table is: the reference command it mirrors. */
 export const TOP_COMMAND = 'ps aux --sort=-%cpu | head -6';
@@ -21,8 +22,10 @@ export function MetricPanel({ id, sessionId }: { id: ChipId; sessionId: string }
   const samples = m?.samples ?? [];
   const info = m?.info ?? null;
   const now = m?.failed ? null : latest(m);
-  const view = chipView(id, now, info, m?.raw?.disk?.mount);
-  const spec = chartSpec(id, samples, info);
+  // The status bar's popover: its colours and dashed lines follow the user's thresholds.
+  const th = useThresholds();
+  const view = chipView(id, now, info, m?.raw?.disk?.mount, th);
+  const spec = chartSpec(id, samples, info, th);
   // How old the newest numbers are: the right end of the chart is that sample.
   const clock = useNow();
   const fresh = freshness(now?.at, clock);

@@ -137,6 +137,7 @@ pub(crate) fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::remote::shell::{Cmd, SudoWrap};
 
     fn pw(p: &str) -> Sudo {

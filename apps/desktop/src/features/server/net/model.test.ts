@@ -3,7 +3,16 @@ import type { DiagResult, NetSocket, NetTraffic } from '@jafari-terminal/shared-
 
 import { toRequest } from './NetDiagnosticsView';
 import {
+  bindScope,
+  bodyFormat,
   daysTone,
+  filterByKind,
+  formatBody,
+  isSecretName,
+  prettyXml,
+  readQuery,
+  responseCookies,
+  writeQuery,
   diagSummary,
   emptySpec,
   filterSockets,
@@ -153,5 +162,83 @@ describe('network model', () => {
     expect(s.verifyTls).toBe(true);
     expect(s.method).toBe('GET');
     expect(s.timeoutMs).toBe(30_000);
+  });
+
+  it('tells all-interface and loopback bindings apart (never «from the Internet»)', () => {
+    expect(bindScope('0.0.0.0')).toBe('all');
+    expect(bindScope('*')).toBe('all');
+    expect(bindScope('::')).toBe('all');
+    expect(bindScope('[::]')).toBe('all');
+    expect(bindScope('127.0.0.53')).toBe('loopback');
+    expect(bindScope('::1')).toBe('loopback');
+    expect(bindScope('fe80::1%eth0')).toBe('specific');
+    expect(bindScope('10.0.0.5')).toBe('specific');
+  });
+
+  it('filters listening sockets and open connections', () => {
+    const list = [
+      socket({ state: 'LISTEN' }),
+      socket({ protocol: 'udp', state: 'UNCONN', localPort: 53 }),
+      socket({ state: 'ESTAB', remoteAddress: '10.0.0.2', remotePort: 51000 }),
+      socket({ state: 'ESTABLISHED', remoteAddress: '10.0.0.3', remotePort: 51001 }),
+      socket({ state: 'TIME-WAIT' }),
+    ];
+    expect(filterByKind(list, 'listening')).toHaveLength(2);
+    expect(filterByKind(list, 'established')).toHaveLength(2);
+    expect(filterByKind(list, 'all')).toHaveLength(5);
+  });
+
+  it('reads and rewrites the query of a URL, keeping the fragment', () => {
+    expect(readQuery('https://x/a?q=a%20b&flag&n=1#top')).toEqual([
+      { name: 'q', value: 'a b' },
+      { name: 'flag', value: '' },
+      { name: 'n', value: '1' },
+    ]);
+    expect(readQuery('https://x/a')).toEqual([]);
+    expect(
+      writeQuery('https://x/a?old=1#top', [
+        { name: 'q', value: 'a b' },
+        { name: '', value: 'dropped' },
+        { name: 'flag', value: '' },
+      ]),
+    ).toBe('https://x/a?q=a%20b&flag#top');
+    expect(writeQuery('https://x/a?old=1', [])).toBe('https://x/a');
+  });
+
+  it('lists the cookies the server set', () => {
+    expect(
+      responseCookies([
+        { name: 'Set-Cookie', value: 'sid=abc; Path=/; HttpOnly' },
+        { name: 'content-type', value: 'text/html' },
+      ]),
+    ).toEqual([{ name: 'sid', value: 'abc', attributes: ['Path=/', 'HttpOnly'] }]);
+  });
+
+  it('formats JSON and XML/SOAP bodies, leaves text alone', () => {
+    expect(bodyFormat('{"a":1}', null)).toBe('json');
+    expect(bodyFormat('<a/>', 'application/soap+xml')).toBe('xml');
+    expect(bodyFormat('<html></html>', 'text/html')).toBe('text');
+    expect(bodyFormat('hello', 'text/plain')).toBe('text');
+    expect(prettyXml('<a><b>1</b><c/></a>')).toBe('<a>\n  <b>1</b>\n  <c/>\n</a>');
+    expect(prettyXml('<a><b>')).toBe('<a><b>');
+    expect(formatBody('plain', 'text/plain')).toBe('plain');
+    expect(formatBody('{"a":1}', 'application/json')).toBe('{\n  "a": 1\n}');
+  });
+
+  it('recognizes credential-like field names like the core does', () => {
+    for (const n of [
+      'password',
+      'Password',
+      'new-password',
+      'client_secret',
+      'access_token',
+      'apiKey',
+      'api_key',
+    ]) {
+      expect(isSecretName(n)).toBe(true);
+    }
+    expect(isSecretName('apikey')).toBe(true);
+    expect(isSecretName('username')).toBe(false);
+    expect(isSecretName('q')).toBe(false);
   });
 });

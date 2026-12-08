@@ -1,14 +1,18 @@
-import { useState } from 'react';
-import { Plus, Search, Trash2 } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { FileLock2, Plus, Search, Trash2 } from 'lucide-react';
 import type { AclEntry, AclTag, PathPermissions } from '@jafari-terminal/shared-types';
 
 import { Button, IconButton } from '../../../components/Button';
 import { Choice } from '../../../components/Choice';
 import { TextInput } from '../../../components/Field';
 import { t } from '../../../shared/i18n';
+import { cn } from '../../../shared/lib/utils';
 import { Checkbox } from '../../../shared/ui/checkbox';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { LoadingState } from '../../../shared/ui/loading-state';
+import { Panel, PanelSection } from '../../../shared/ui/panel';
 import { sysadminApi } from './api';
-import { Detail, ErrorPanel, Notice, runAction, useRemote, useServer } from './common';
+import { Detail, ErrorPanel, Notice, Toolbar, runAction, useRemote, useServer } from './common';
 
 const WHO = ['owner', 'group', 'other'] as const;
 const BITS = ['read', 'write', 'execute'] as const;
@@ -30,6 +34,20 @@ export function parseOctal(text: string): number | null {
   return /^[0-7]{3,4}$/.test(text) ? parseInt(text, 8) : null;
 }
 
+/** A row of a structured grid (`role="table"`): label cells and value cells on one track. */
+function GridRow({ children, header }: { children: ReactNode; header?: boolean }) {
+  return (
+    <div
+      role="row"
+      className={cn('contents', header && '[&>*]:text-label [&>*]:text-muted-foreground')}
+    >
+      {children}
+    </div>
+  );
+}
+
+const cell = 'flex h-(--h-md) min-w-0 items-center px-2';
+
 /**
  * Permissions of one path (ТЗ §16): the Read/Write/Execute × Owner/Group/
  * Others matrix with the special bits and the octal form, owner and group,
@@ -49,32 +67,45 @@ export function PermissionsView({
     sysadminApi.perms(sessionId, path, sudo),
   );
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4">
-      <form
-        className="flex max-w-2xl items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (input.trim() === path) void data.reload();
-          else setPath(input.trim());
-        }}
-      >
-        <TextInput
-          aria-label={t('perms.path')}
-          placeholder="/srv/www"
-          className="font-mono"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-        />
-        <Button type="submit" icon={<Search size={16} />} disabled={!input.trim().startsWith('/')}>
-          {t('perms.show')}
-        </Button>
-      </form>
+    <Panel
+      className="flex-1"
+      toolbar={
+        <Toolbar label={t('users.tab.perms')} bordered={false}>
+          <form
+            className="flex w-full max-w-2xl items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (input.trim() === path) void data.reload();
+              else setPath(input.trim());
+            }}
+          >
+            <TextInput
+              aria-label={t('perms.path')}
+              placeholder="/srv/www"
+              className="font-mono"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+            />
+            <Button
+              size="sm"
+              type="submit"
+              icon={<Search size={16} />}
+              disabled={!input.trim().startsWith('/')}
+            >
+              {t('perms.show')}
+            </Button>
+          </form>
+        </Toolbar>
+      }
+      padded={!!data.data && data.status !== 'error'}
+      scroll
+    >
       {!path ? (
-        <Notice>{t('perms.hint')}</Notice>
+        <EmptyState icon={<FileLock2 />} title={t('perms.path')} description={t('perms.hint')} />
       ) : data.status === 'error' ? (
         <ErrorPanel error={data.error} onRetry={() => void data.reload()} />
       ) : !data.data ? (
-        <p className="text-sm text-muted-foreground">{t('sa.loading')}</p>
+        <LoadingState variant="block" />
       ) : (
         <Editor
           key={`${data.data.path}|${data.data.mode}|${data.data.owner}|${data.data.group}|${data.data.acl.length}`}
@@ -87,7 +118,7 @@ export function PermissionsView({
           sudo={sudo}
         />
       )}
-    </div>
+    </Panel>
   );
 }
 
@@ -124,46 +155,51 @@ function Editor({
         <Detail k={t('perms.owner')}>{`${p.owner} (${p.uid}) : ${p.group} (${p.gid})`}</Detail>
       </dl>
 
-      <section aria-label={t('perms.matrix')} className="flex flex-col gap-2">
-        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-          {t('perms.matrix')}
-        </h3>
-        <table className="w-fit text-sm">
-          <thead>
-            <tr>
-              <th />
-              {BITS.map((b) => (
-                <th key={b} className="px-3 py-1 font-medium text-muted-foreground">
-                  {t(`perms.${b}`)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {WHO.map((w, wi) => (
-              <tr key={w}>
-                <th className="pr-4 text-left font-medium">{t(`perms.${w}`)}</th>
-                {BITS.map((b, bi) => (
-                  <td key={b} className="px-3 py-1 text-center">
-                    <Checkbox
-                      aria-label={`${t(`perms.${w}`)}: ${t(`perms.${b}`)}`}
-                      checked={(mode & bit(wi, bi)) !== 0}
-                      onCheckedChange={() => toggle(bit(wi, bi))}
-                    />
-                  </td>
-                ))}
-              </tr>
+      <PanelSection title={t('perms.matrix')}>
+        <div
+          role="table"
+          aria-label={t('perms.matrix')}
+          className="grid w-fit grid-cols-[minmax(7rem,auto)_repeat(3,minmax(6rem,auto))] rounded-lg border border-border text-body"
+        >
+          <GridRow header>
+            <span role="columnheader" className={cell}>
+              <span className="sr-only">{t('perms.owner')}</span>
+            </span>
+            {BITS.map((b) => (
+              <span key={b} role="columnheader" className={cn(cell, 'justify-center')}>
+                {t(`perms.${b}`)}
+              </span>
             ))}
-          </tbody>
-        </table>
+          </GridRow>
+          {WHO.map((w, wi) => (
+            <GridRow key={w}>
+              <span role="rowheader" className={cn(cell, 'border-t border-border font-medium')}>
+                {t(`perms.${w}`)}
+              </span>
+              {BITS.map((b, bi) => (
+                <span
+                  key={b}
+                  role="cell"
+                  className={cn(cell, 'justify-center border-t border-border')}
+                >
+                  <Checkbox
+                    aria-label={`${t(`perms.${w}`)}: ${t(`perms.${b}`)}`}
+                    checked={(mode & bit(wi, bi)) !== 0}
+                    onCheckedChange={() => toggle(bit(wi, bi))}
+                  />
+                </span>
+              ))}
+            </GridRow>
+          ))}
+        </div>
         <div className="flex flex-wrap items-center gap-4">
           {SPECIAL.map((s) => (
-            <label key={s.key} className="flex items-center gap-2 text-sm">
+            <label key={s.key} className="flex items-center gap-2 text-body">
               <Checkbox checked={(mode & s.mask) !== 0} onCheckedChange={() => toggle(s.mask)} />
               {t(`perms.${s.key}`)}
             </label>
           ))}
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex items-center gap-2 text-body">
             {t('perms.octal')}
             <TextInput
               className="w-24 font-mono"
@@ -177,7 +213,7 @@ function Editor({
             />
           </label>
           {p.isDir && (
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2 text-body">
               <Checkbox checked={recursive} onCheckedChange={(v) => setRecursive(v === true)} />
               {t('perms.recursive')}
             </label>
@@ -201,12 +237,18 @@ function Editor({
             {t('perms.applyMode')}
           </Button>
         </div>
-      </section>
+        {recursive && (
+          <Notice tone="warn">{t('ui3.security.perms.recursiveWarn', { path: p.path })}</Notice>
+        )}
+        {(mode & 0o6000) !== 0 && (mode & 0o6000) !== (p.mode & 0o6000) && (
+          <Notice tone="warn">{t('ui3.security.perms.setidWarn')}</Notice>
+        )}
+        {(mode & 0o002) !== 0 && (p.mode & 0o002) === 0 && (
+          <Notice tone="warn">{t('ui3.security.perms.worldWritableWarn')}</Notice>
+        )}
+      </PanelSection>
 
-      <section aria-label={t('perms.ownership')} className="flex flex-col gap-2">
-        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-          {t('perms.ownership')}
-        </h3>
+      <PanelSection title={t('perms.ownership')}>
         <div className="flex flex-wrap items-center gap-2">
           <TextInput
             className="w-40"
@@ -245,7 +287,7 @@ function Editor({
             {t('perms.applyOwner')}
           </Button>
         </div>
-      </section>
+      </PanelSection>
 
       <AclEditor p={p} onApply={onApply} sessionId={sessionId} sudo={sudo} />
     </div>
@@ -274,37 +316,47 @@ function AclEditor({
   }
   const changed = JSON.stringify(rows) !== JSON.stringify(p.acl);
   return (
-    <section aria-label={t('perms.acl')} className="flex flex-col gap-2">
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        {t('perms.acl')}
-      </h3>
-      <table className="w-fit text-sm">
-        <thead className="text-muted-foreground">
-          <tr>
-            <th className="px-2 text-left font-medium">{t('perms.aclDefault')}</th>
-            <th className="px-2 text-left font-medium">{t('perms.aclTag')}</th>
-            <th className="px-2 text-left font-medium">{t('perms.aclWho')}</th>
-            {BITS.map((b) => (
-              <th key={b} className="px-2 font-medium">
-                {t(`perms.${b}`)}
-              </th>
-            ))}
-            <th className="px-2 font-medium">{t('perms.aclEffective')}</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((e, i) => (
-            <tr key={i}>
-              <td className="px-2">
+    <PanelSection title={t('perms.acl')}>
+      <div
+        role="table"
+        aria-label={t('perms.acl')}
+        className="grid w-fit grid-cols-[repeat(3,auto)_repeat(3,minmax(5rem,auto))_auto_auto] rounded-lg border border-border text-body"
+      >
+        <GridRow header>
+          <span role="columnheader" className={cell}>
+            {t('perms.aclDefault')}
+          </span>
+          <span role="columnheader" className={cell}>
+            {t('perms.aclTag')}
+          </span>
+          <span role="columnheader" className={cell}>
+            {t('perms.aclWho')}
+          </span>
+          {BITS.map((b) => (
+            <span key={b} role="columnheader" className={cn(cell, 'justify-center')}>
+              {t(`perms.${b}`)}
+            </span>
+          ))}
+          <span role="columnheader" className={cell}>
+            {t('perms.aclEffective')}
+          </span>
+          <span role="columnheader" className={cell}>
+            <span className="sr-only">{t('perms.aclRemove')}</span>
+          </span>
+        </GridRow>
+        {rows.map((e, i) => {
+          const c = cn(cell, 'border-t border-border');
+          return (
+            <GridRow key={i}>
+              <span role="cell" className={c}>
                 <Checkbox
                   aria-label={t('perms.aclDefault')}
                   checked={e.default}
                   disabled={base(e)}
                   onCheckedChange={(v) => set(i, { default: v === true })}
                 />
-              </td>
-              <td className="px-2">
+              </span>
+              <span role="cell" className={c}>
                 {base(e) ? (
                   t(`perms.tag.${e.tag}`)
                 ) : (
@@ -321,8 +373,8 @@ function AclEditor({
                     options={TAGS.map((tag) => ({ value: tag, label: t(`perms.tag.${tag}`) }))}
                   />
                 )}
-              </td>
-              <td className="px-2">
+              </span>
+              <span role="cell" className={c}>
                 {e.tag === 'user' || e.tag === 'group' ? (
                   <TextInput
                     className="w-32"
@@ -333,32 +385,34 @@ function AclEditor({
                     onChange={(ev) => set(i, { qualifier: ev.target.value })}
                   />
                 ) : (
-                  '—'
+                  <span className="text-subtle-foreground">—</span>
                 )}
-              </td>
+              </span>
               {BITS.map((b) => (
-                <td key={b} className="px-2 text-center">
+                <span key={b} role="cell" className={cn(c, 'justify-center')}>
                   <Checkbox
                     aria-label={t(`perms.${b}`)}
                     checked={e[b]}
                     onCheckedChange={(v) => set(i, { [b]: v === true })}
                   />
-                </td>
+                </span>
               ))}
-              <td className="px-2 font-mono text-xs text-muted-foreground">{e.effective ?? ''}</td>
-              <td>
+              <span role="cell" className={cn(c, 'font-mono text-mono text-muted-foreground')}>
+                {e.effective ?? '—'}
+              </span>
+              <span role="cell" className={c}>
                 {!base(e) && (
                   <IconButton
                     label={t('perms.aclRemove')}
-                    icon={<Trash2 size={16} />}
+                    icon={<Trash2 />}
                     onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
                   />
                 )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+              </span>
+            </GridRow>
+          );
+        })}
+      </div>
       <div className="flex gap-2">
         <Button
           size="sm"
@@ -385,9 +439,9 @@ function AclEditor({
         <Button size="sm" disabled={!changed} onClick={() => setRows(p.acl)}>
           {t('perms.aclReset')}
         </Button>
+        {/* Secondary: the panel's one primary action is «apply mode» above. */}
         <Button
           size="sm"
-          variant="primary"
           disabled={
             !changed ||
             rows.some((r) => (r.tag === 'user' || r.tag === 'group') && !base(r) && !r.qualifier)
@@ -408,7 +462,7 @@ function AclEditor({
           {t('perms.aclApply')}
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">{t('perms.aclNote')}</p>
-    </section>
+      <p className="text-caption text-muted-foreground">{t('perms.aclNote')}</p>
+    </PanelSection>
   );
 }

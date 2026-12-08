@@ -29,6 +29,8 @@ export interface HttpDraft {
   savedName: string;
   source: NetSource;
   response: HttpResponse | null;
+  /** Where the shown response was sent from (the picker may have changed since). */
+  sentFrom: NetSource | null;
   /** When the response came, to show «N s ago». */
   respondedAt: number | null;
 }
@@ -68,6 +70,7 @@ export function defaultDraft(): HttpDraft {
     savedName: '',
     source: 'local',
     response: null,
+    sentFrom: null,
     respondedAt: null,
   };
 }

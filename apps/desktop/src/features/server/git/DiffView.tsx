@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { GitDiff, GitDiffFile } from '@jafari-terminal/shared-types';
 
+import { EmptyState } from '../../../shared/ui/empty-state';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 
@@ -23,12 +24,12 @@ function fileName(f: GitDiffFile): string {
 export function DiffView({ diff, className }: { diff: GitDiff; className?: string }) {
   const total = diff.files.reduce((n, f) => n + f.hunks.reduce((m, h) => m + h.lines.length, 0), 0);
   if (diff.files.length === 0) {
-    return <p className="p-3 text-sm text-muted-foreground">{t('git.diffEmpty')}</p>;
+    return <EmptyState title={t('git.diffEmpty')} />;
   }
   return (
     <div className={cn('flex flex-col gap-2 p-2', className)} aria-label={t('git.diff')}>
       {diff.truncated && (
-        <p role="status" className="rounded-md bg-warning/10 p-2 text-sm">
+        <p role="status" className="rounded-lg bg-warning/10 p-2 text-body">
           {t('git.diffTruncated')}
         </p>
       )}
@@ -53,23 +54,27 @@ function DiffFile({ file, collapsed }: { file: GitDiffFile; collapsed: boolean }
     budget -= h.lines.length + 1;
   }
   return (
-    <section className="overflow-hidden rounded-md border border-border">
+    <section className="overflow-hidden rounded-lg border border-border">
       <button
         type="button"
-        className="flex w-full items-center gap-2 bg-muted/60 px-2 py-1 text-left text-sm"
+        className="flex w-full items-center gap-2 bg-muted/60 px-2 py-1 text-left text-body"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+        {open ? (
+          <ChevronDown className="size-(--icon)" aria-hidden />
+        ) : (
+          <ChevronRight className="size-(--icon)" aria-hidden />
+        )}
         <span className="min-w-0 flex-1 truncate font-mono">{fileName(file)}</span>
         <span className="text-success tabular-nums">+{file.additions}</span>
         <span className="text-destructive tabular-nums">−{file.deletions}</span>
       </button>
       {open && file.binary && (
-        <p className="px-2 py-1 text-sm text-muted-foreground">{t('git.binary')}</p>
+        <p className="px-2 py-1 text-body text-muted-foreground">{t('git.binary')}</p>
       )}
       {open && !file.binary && (
-        <div className="overflow-x-auto font-mono text-xs leading-5">
+        <div className="overflow-x-auto font-mono text-mono leading-5">
           {hunks.map((h, hi) => {
             const shown = h.lines;
             return (
@@ -103,7 +108,7 @@ function DiffFile({ file, collapsed }: { file: GitDiffFile; collapsed: boolean }
           {!all && lines > LINES_PER_FILE && (
             <button
               type="button"
-              className="w-full bg-muted/40 px-2 py-1 text-left text-sm text-primary"
+              className="w-full bg-muted/40 px-2 py-1 text-left text-body text-primary"
               onClick={() => setAll(true)}
             >
               {t('git.showAllLines', { n: lines })}

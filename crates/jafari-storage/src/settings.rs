@@ -61,6 +61,9 @@ pub struct Settings {
     pub theme: Theme,
     /// Interface density; settings saved before it existed get `Compact`.
     pub ui_density: UiDensity,
+    /// Interface scale, percent of the WebView's zoom (every window); settings
+    /// saved before it existed get 100.
+    pub ui_scale: u16,
     /// The main windows' title bar. Windows and Linux switch at once; macOS
     /// on the next start (ADR-0019).
     pub window_chrome: WindowChrome,
@@ -96,6 +99,31 @@ pub struct Settings {
     /// the defaults (on, nothing muted).
     pub smart_viz: SmartVizSettings,
     // ── end s7b ──
+    /// Application updates (ADR-0036).
+    pub updates: UpdateSettings,
+}
+
+/// Application updates (ADR-0036): the app asks the release feed whether a
+/// newer version exists; it downloads and installs only when the user says so.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct UpdateSettings {
+    /// Check at start and once a day while running. On by default, also for
+    /// settings saved before it existed; «Проверить сейчас» works either way.
+    pub check_automatically: bool,
+    /// A version the user chose to skip: not offered again by the automatic
+    /// check (a manual check still shows it). Empty = none.
+    pub skipped_version: String,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            check_automatically: true,
+            skipped_version: String::new(),
+        }
+    }
 }
 
 // ── s7d: monitoring intervals ──
@@ -109,7 +137,22 @@ pub struct Settings {
 pub struct MonitoringSettings {
     #[ts(type = "Record<string, number>")]
     pub intervals: std::collections::BTreeMap<String, u32>,
+    /// Load thresholds of the status bar's metrics, percent, by metric id
+    /// (`cpu`, `ram`, `disk`, `load`). Only what the user changed is stored,
+    /// as with `intervals`; a metric without an entry uses the UI's 70 / 90.
+    pub thresholds: std::collections::BTreeMap<String, MetricThreshold>,
 }
+
+/// Where a metric turns amber (`warn`, at or above) and red (`crit`, above), percent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MetricThreshold {
+    pub warn: u8,
+    pub crit: u8,
+}
+
+/// Bounds of the interface scale, percent (the UI offers a few steps within).
+pub const UI_SCALE_PERCENT: std::ops::RangeInclusive<u16> = 80..=150;
 
 /// Bounds every stored interval must keep (each monitor has tighter ones in the UI).
 pub const MONITOR_INTERVAL_SECS: std::ops::RangeInclusive<u32> = 1..=3600;
@@ -195,6 +238,7 @@ impl Default for Settings {
         Self {
             theme: Theme::System,
             ui_density: UiDensity::Compact,
+            ui_scale: 100,
             window_chrome: WindowChrome::Integrated,
             use_system_accent: false,
             terminal: TerminalSettings::default(),
@@ -210,6 +254,7 @@ impl Default for Settings {
             // ── s7b ──
             smart_viz: SmartVizSettings::default(),
             // ── end s7b ──
+            updates: UpdateSettings::default(),
         }
     }
 }
@@ -267,6 +312,27 @@ impl Default for TerminalSettings {
 
 impl Settings {
     pub fn validate(&self) -> StorageResult<()> {
+        let v = &self.updates.skipped_version;
+        if v.len() > 32
+            || !v
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || ".-+".contains(c))
+        {
+            return Err(StorageError::invalid(
+                "updates.skippedVersion",
+                "a version: at most 32 characters of [A-Za-z0-9.+-]",
+            ));
+        }
+        if !UI_SCALE_PERCENT.contains(&self.ui_scale) {
+            return Err(StorageError::invalid(
+                "uiScale",
+                format!(
+                    "must be {}..={} percent",
+                    UI_SCALE_PERCENT.start(),
+                    UI_SCALE_PERCENT.end()
+                ),
+            ));
+        }
         let t = &self.terminal;
         if !(8..=32).contains(&t.font_size) {
             return Err(StorageError::invalid("terminal.fontSize", "must be 8..=32"));
@@ -322,6 +388,22 @@ impl Settings {
             return Err(StorageError::invalid(
                 "monitoring.intervals",
                 "monitor ids of letters and digits, 1..=3600 seconds",
+            ));
+        }
+        let th = &self.monitoring.thresholds;
+        if th.len() > 16
+            || th.iter().any(|(k, v)| {
+                k.is_empty()
+                    || k.len() > 32
+                    || !k.chars().all(|c| c.is_ascii_alphanumeric())
+                    || v.warn == 0
+                    || v.warn >= v.crit
+                    || v.crit > 100
+            })
+        {
+            return Err(StorageError::invalid(
+                "monitoring.thresholds",
+                "metric ids of letters and digits, 1 <= warn < crit <= 100",
             ));
         }
         // ── end s7d ──
@@ -809,6 +891,120 @@ mod tests {
         let loaded = s.load_settings().unwrap();
         assert_eq!(loaded.theme, Theme::Light);
         assert!(loaded.monitoring.intervals.is_empty());
+    }
+
+    #[test]
+    fn ui_scale_defaults_to_100_round_trips_and_is_bounded() {
+        let s = Storage::open_in_memory().unwrap();
+        assert_eq!(s.load_settings().unwrap().ui_scale, 100);
+        let v = Settings {
+            ui_scale: 125,
+            ..Settings::default()
+        };
+        assert_eq!(s.save_settings(&v).unwrap().ui_scale, 125);
+        for bad in [0, 79, 151, 400] {
+            let v = Settings {
+                ui_scale: bad,
+                ..Settings::default()
+            };
+            assert!(s.save_settings(&v).is_err(), "{bad}");
+        }
+        // A stored value out of bounds costs only the scale.
+        s.conn()
+            .execute(
+                "UPDATE settings SET value = ?1 WHERE key = ?2",
+                params![r#"{"theme":"light","uiScale":5}"#, KEY],
+            )
+            .unwrap();
+        let loaded = s.load_settings().unwrap();
+        assert_eq!(loaded.theme, Theme::Light);
+        assert_eq!(loaded.ui_scale, 100);
+    }
+
+    #[test]
+    fn updates_default_on_round_trip_and_are_bounded() {
+        let s = Storage::open_in_memory().unwrap();
+        let u = s.load_settings().unwrap().updates;
+        assert!(u.check_automatically && u.skipped_version.is_empty());
+        let mut v = Settings::default();
+        v.updates.check_automatically = false;
+        v.updates.skipped_version = "1.0.1".into();
+        assert_eq!(s.save_settings(&v).unwrap().updates, v.updates);
+        for bad in ["1.0.1; rm", &"9".repeat(33), "1 2"] {
+            let mut v = Settings::default();
+            v.updates.skipped_version = bad.into();
+            assert!(s.save_settings(&v).is_err(), "{bad}");
+        }
+        // Settings saved before the field existed get the default (on).
+        s.conn()
+            .execute(
+                "UPDATE settings SET value = ?1 WHERE key = ?2",
+                params![r#"{"theme":"light"}"#, KEY],
+            )
+            .unwrap();
+        assert!(s.load_settings().unwrap().updates.check_automatically);
+    }
+
+    /// The defaults, for the Settings window's «Сбросить раздел»: written as a
+    /// TypeScript module beside the generated types whenever `cargo test`
+    /// regenerates them (`TS_RS_EXPORT_DIR`), so the two never drift.
+    #[test]
+    fn export_settings_defaults_for_the_ui() {
+        let Ok(dir) = std::env::var("TS_RS_EXPORT_DIR") else {
+            return;
+        };
+        let json = serde_json::to_string_pretty(&Settings::default()).unwrap();
+        let text = format!(
+            "// Generated by jafari-storage's `export_settings_defaults_for_the_ui` test. Do not edit.\n\
+             import type {{ Settings }} from './generated/Settings';\n\n\
+             export const SETTINGS_DEFAULTS: Settings = {json};\n"
+        );
+        // Beside `generated/`, not in it: that folder holds only types.
+        let path = std::path::Path::new(&dir).join("../settingsDefaults.ts");
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+            std::fs::write(&path, text).unwrap();
+        }
+    }
+
+    #[test]
+    fn monitoring_thresholds_round_trip_are_bounded_and_salvaged_alone() {
+        let s = Storage::open_in_memory().unwrap();
+        assert!(s.load_settings().unwrap().monitoring.thresholds.is_empty());
+        let mut v = Settings::default();
+        v.monitoring.intervals.insert("statusBar".into(), 10);
+        v.monitoring
+            .thresholds
+            .insert("cpu".into(), MetricThreshold { warn: 60, crit: 85 });
+        let saved = s.save_settings(&v).unwrap().monitoring;
+        assert_eq!(
+            saved.thresholds["cpu"],
+            MetricThreshold { warn: 60, crit: 85 }
+        );
+        for (k, warn, crit) in [
+            ("cpu", 0, 50),
+            ("cpu", 90, 90),
+            ("cpu", 50, 101),
+            ("a b", 50, 90),
+        ] {
+            let mut bad = v.clone();
+            bad.monitoring
+                .thresholds
+                .insert(k.into(), MetricThreshold { warn, crit });
+            assert!(s.save_settings(&bad).is_err(), "{k:?} = {warn}/{crit}");
+        }
+        // A damaged threshold costs only the thresholds: the intervals stay.
+        s.conn()
+            .execute(
+                "UPDATE settings SET value = ?1 WHERE key = ?2",
+                params![
+                    r#"{"monitoring":{"intervals":{"statusBar":10},"thresholds":{"cpu":{"warn":95,"crit":10}}}}"#,
+                    KEY
+                ],
+            )
+            .unwrap();
+        let loaded = s.load_settings().unwrap().monitoring;
+        assert_eq!(loaded.intervals["statusBar"], 10);
+        assert!(loaded.thresholds.is_empty());
     }
     // ── end s7d ──
 

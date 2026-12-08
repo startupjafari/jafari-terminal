@@ -168,9 +168,16 @@ describe('ServicesSection', () => {
     await waitFor(() => expect(screen.queryByText('cron.service')).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: /^Все/ }));
 
-    // Details: the unit's dependencies and its start button.
+    // Nothing selected: no details panel (and no «pick a service» placeholder).
+    expect(screen.queryByRole('region', { name: 'nginx.service' })).toBeNull();
+    expect(screen.queryByText('Служба не выбрана')).toBeNull();
+
+    // Details: the unit's dependencies and its start button (the panel's main action).
     fireEvent.click(await screen.findByText('nginx.service'));
-    const start = await screen.findByRole('button', { name: 'Запустить' });
+    const details = await screen.findByRole('region', { name: 'nginx.service' });
+    const start = await within(details).findByRole('button', { name: 'Запустить' });
+    // A stopped unit: «Запустить» is the one primary action; no «Остановить» to offer.
+    expect(within(details).queryByRole('button', { name: 'Остановить' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Зависимости' }));
     expect(await screen.findByText('network.target')).toBeInTheDocument();
 
@@ -262,7 +269,9 @@ describe('ProcessesSection', () => {
     });
     view(<ProcessesSection sessionId="s1" tabId="t1" />);
     const grid = await screen.findByRole('grid', { name: 'Процессы' });
+    expect(screen.queryByRole('region', { name: 'Сведения о процессе' })).toBeNull();
     fireEvent.click(await within(grid).findByText('nginx'));
+    expect(await screen.findByRole('region', { name: 'Сведения о процессе' })).toBeInTheDocument();
     // Another user's process: the reason is shown with a way to sudo.
     expect(await screen.findByText(/процесс другого пользователя/)).toBeInTheDocument();
     expect(screen.getByText(/принадлежит службе nginx.service/)).toBeInTheDocument();
