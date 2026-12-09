@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { History, RotateCw, Trash2 } from 'lucide-react';
 import type { HistoryEntry } from '@jafari-terminal/shared-types';
 
@@ -161,7 +161,16 @@ export function HistoryPanel() {
   // "Now" for rows still connected; refreshed with the list.
   const now = useHistory((s) => s.loadedAt);
   const profiles = useProfiles((s) => s.profiles);
-  const refresh = () => useHistory.getState().load().catch(fail);
+  // A refresh keeps the rows on screen; only the button spins (UI v4).
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = () => {
+    setRefreshing(true);
+    return useHistory
+      .getState()
+      .load()
+      .catch(fail)
+      .finally(() => setRefreshing(false));
+  };
   useEffect(() => {
     void useHistory.getState().load().catch(fail);
   }, []);
@@ -177,7 +186,11 @@ export function HistoryPanel() {
         subtitle="Когда, куда, сколько длилось и чем закончилось. Пароли не хранятся."
         actions={
           <>
-            <Button icon={<RotateCw className="size-(--icon)" />} onClick={() => void refresh()}>
+            <Button
+              icon={<RotateCw className="size-(--icon)" />}
+              busy={refreshing}
+              onClick={() => void refresh()}
+            >
               Обновить
             </Button>
             <Button
