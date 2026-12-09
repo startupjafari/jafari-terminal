@@ -283,8 +283,16 @@ async fn password_prompt_vault_save_and_reuse() {
     let mut ui = open(&core, &pid, password("s3cret", true)).await;
     ui.state(is(SessionState::Connected), "connected + saved")
         .await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(core.list_profiles().await.unwrap()[0].password_saved);
+    // Saving to the vault finishes after «connected»: wait for it, not a fixed
+    // 100 ms (too short on a loaded Windows runner, CI 2026-12-09).
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !core.list_profiles().await.unwrap()[0].password_saved {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "password not saved to the vault"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     core.sessions().close(&ui.id).await.unwrap();
 
     let mut ui = open(&core, &pid, SshCredentials::default()).await;

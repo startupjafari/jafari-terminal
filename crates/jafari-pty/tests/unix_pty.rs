@@ -183,10 +183,27 @@ async fn interactive_io_utf8_resize_and_ctrl_c() {
     t.send("printf 'M2:%s\\n' 'мир héllo 🚀 漢字'\n").await;
     t.expect("M2:мир héllo 🚀 漢字", Duration::from_secs(5))
         .await;
+    // Back at the prompt before the resize: typing ahead while the shell still
+    // prints made macOS runners read the old size (CI, 2026-12-09).
+    t.expect("$ ", Duration::from_secs(5)).await;
 
     pty.resize(132, 43).unwrap();
-    t.send("echo M3:$(stty size)\n").await;
-    t.expect("M3:43 132", Duration::from_secs(5)).await;
+    // The new size must take effect; a loaded runner may show it a moment late.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        // `M$((1+2))` prints «M3» but echoes as typed: the marker matches the output only.
+        t.send("echo M$((1+2)):$(stty size)\n").await;
+        t.expect("M3:", Duration::from_secs(5)).await;
+        let size = t.expect("\r\n", Duration::from_secs(5)).await;
+        if size.trim() == "43 132" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "size never became 43x132: {size:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 
     // Ctrl+C interrupts the foreground job; the shell survives.
     t.send("sleep 30\n").await;
@@ -214,7 +231,8 @@ async fn large_output_streams_without_loss() {
     // ~2.2 MiB of output.
     t.send("seq 1 300000; echo m7:end | tr a-z A-Z\n").await;
     let before = t.total;
-    t.expect("M7:END", Duration::from_secs(30)).await;
+    // About loss, not speed: a loaded macOS runner took over 30 s (CI, 2026-12-09).
+    t.expect("M7:END", Duration::from_secs(120)).await;
     let bytes = t.total - before;
     // 300000 lines of seq output + CRLF translation: at least the raw size.
     assert!(bytes >= 2_088_895, "received only {bytes} bytes");
