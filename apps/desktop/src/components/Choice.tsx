@@ -14,8 +14,9 @@ export interface ChoiceOption<T extends string> {
 
 /**
  * A single choice from a short list on StudentHub's Select (Radix): the same
- * trigger as an input, a rounded popover, a check on the chosen item. Defaults
- * to the form-field size (`lg`), the same height as `TextInput`.
+ * trigger as an input, a rounded popover, a check on the chosen item. Without
+ * `size` it takes the area's control height (`--h-control`, as `TextInput` and the
+ * buttons beside it; the row's inside `ControlSizeProvider size="sm"`).
  */
 export function Choice<T extends string>({
   value,
@@ -23,7 +24,7 @@ export function Choice<T extends string>({
   options,
   label,
   id,
-  size = 'lg',
+  size,
   className,
   disabled,
   placeholder,

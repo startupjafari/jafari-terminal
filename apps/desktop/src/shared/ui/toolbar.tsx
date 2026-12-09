@@ -26,7 +26,10 @@ const ARROW_TARGETS = 'button:not(:disabled), [role="button"], a[href]';
 
 /**
  * A secondary toolbar of a page or section (`role="toolbar"`): one row, `--h-toolbar`
- * tall (40 px), side padding `--pad-x`, a bottom rule. It never wraps and never
+ * tall (40 px = `--h-control` 32 + 4 px above and below; 48 in the comfortable density),
+ * side padding `--pad-x`, a bottom rule. Every control in it — Button, IconButton,
+ * SearchInput, Select, SegmentedTabs, the «…» of ToolbarActions — is `--h-control` tall
+ * without a `size` prop, centred with equal space above and below. It never wraps and never
  * scrolls: put the clip-prone buttons into `ToolbarActions`, which folds what does not
  * fit into a «…» menu. ←/→ move between its buttons (Home/End — first/last); Tab still
  * reaches every control.
@@ -188,8 +191,8 @@ export function ToolbarActions({
     const room = el.clientWidth;
     const more =
       el.querySelector<HTMLElement>('[data-toolbar-more]')?.offsetWidth ||
-      parseFloat(getComputedStyle(el).getPropertyValue('--control-sm')) ||
-      24;
+      parseFloat(getComputedStyle(el).getPropertyValue('--h-control')) ||
+      32;
     const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
     const pinned = actions.map((a) => !!a.pinned);
     setVisible(fitActions(widths.current, room, more, gap, pinned));
@@ -248,7 +251,7 @@ export function ToolbarActions({
             />
           ) : (
             <Button
-              size="sm"
+              // No size: the bar's `--h-control`, as the search field and filters beside it.
               variant={KIT_VARIANT[a.variant ?? 'secondary']}
               loading={a.busy}
               disabled={a.disabled}

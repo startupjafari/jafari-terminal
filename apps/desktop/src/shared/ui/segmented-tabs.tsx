@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { useScrollRow } from '../lib/use-scroll-row';
 import { cn } from '../lib/utils';
+import { useScopedControlSize } from './control-size-context';
 
 // Переключатель разделов страницы для шапки (PageHeader). Раньше каждый экран
 // собирал такие табы вручную: контейнер `bg-muted/50` + активная вкладка сплошным
@@ -40,9 +41,10 @@ export interface SegmentedTabsProps<T extends string> {
    */
   collapsible?: boolean;
   /**
-   * Плотный ряд: на шкалу ниже по высоте (`--control-sm` вместо `--control-md`). Для рядов,
-   * которые стоят не в шапке страницы, а полосой над списком: там таб соседствует со
-   * строками списка.
+   * Не действует (v4, ADR-0037): переключатель всегда высотой контролов своей полосы —
+   * `--h-control` (32 px) в тулбаре и шапке, `--h-control-row` (24 px) внутри
+   * `ControlSizeProvider size="sm"` (строка, вкладка). Проп оставлен для совместимости.
+   * @deprecated
    */
   compact?: boolean;
   /**
@@ -65,13 +67,14 @@ export function SegmentedTabs<T extends string>({
   value,
   onChange,
   'aria-label': ariaLabel,
-  compact = false,
   onItemContextMenu,
   stretch = false,
   className,
 }: SegmentedTabsProps<T>) {
   const row = useScrollRow<HTMLDivElement>();
   const { reveal } = row;
+  // Inside a row (ControlSizeProvider sm) — the row's control height; else the bar's.
+  const small = useScopedControlSize() === 'sm';
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
   // Активный раздел не остаётся за обрезом: после смены значения дорожка подвозит его
@@ -101,10 +104,13 @@ export function SegmentedTabs<T extends string>({
       // Список может не влезть в узкое окно — прокрутка без видимой полосы, зато с
       // затуханием у краёв и перетаскиванием (см. useScrollRow).
       className={cn(
-        'flex min-w-0 max-w-full items-center gap-1 overflow-x-auto rounded-xl bg-muted/50',
-        // Jafari Terminal: дорожка 4 px, рамка — внутреннее кольцо (места не занимает): ряд
-        // ровно по шкале высот — 40 px, `compact` — 32 px. Плашки — 8 − 4 = 4 px скругления.
-        'p-1 ring-1 ring-border ring-inset',
+        // v4 (ADR-0037): весь переключатель — ОДИН контрол полосы: снаружи ровно
+        // `--h-control` (32 px; в строке — `--h-control-row`), скругление контрола `--r-md`,
+        // как у кнопки и поля рядом. Дорожка 2 px, рамка — внутреннее кольцо (места не
+        // занимает); сегменты — во всю высоту дорожки, скругление 6 − 2 = 4 px.
+        'flex max-w-full min-w-0 items-stretch gap-0.5 overflow-x-auto rounded-lg bg-muted/50',
+        small ? 'h-(--h-control-row)' : 'h-(--h-control)',
+        'p-0.5 ring-1 ring-border ring-inset',
         stretch && 'w-full',
         '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
         row.overflowing && 'cursor-grab',
@@ -127,10 +133,9 @@ export function SegmentedTabs<T extends string>({
             onClick={() => onChange(item.value)}
             onContextMenu={onItemContextMenu ? (e) => onItemContextMenu(item.value, e) : undefined}
             className={cn(
-              // Высота — шкала: `--control-md` (32 px), `compact` — `--control-sm` (24 px);
-              // «обычная» плотность поднимает их на шаг.
-              'flex shrink-0 cursor-pointer items-center gap-2 rounded-sm text-label whitespace-nowrap transition-colors outline-none focus-visible:ring-4 focus-visible:ring-ring/20',
-              compact ? 'min-h-(--control-sm) px-2' : 'min-h-(--control-md) px-3',
+              // Высота — дорожка (h-full): весь ряд равен контролам полосы.
+              'flex h-full shrink-0 cursor-pointer items-center gap-2 rounded-sm whitespace-nowrap transition-colors outline-none focus-visible:ring-4 focus-visible:ring-ring/20',
+              small ? 'gap-1 px-2 text-caption font-medium' : 'px-3 text-label',
               stretch && 'flex-1 justify-center',
               isActive
                 ? 'bg-background text-foreground shadow-sm'

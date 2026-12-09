@@ -56,7 +56,9 @@ function DialogContent({
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
-        className={cn(MODAL_CONTENT, 'z-50', className)}
+        // v4 (ADR-0037): a flex column that never scrolls as a whole — header and footer
+        // stay, the `DialogBody` between them scrolls (1024×700 included).
+        className={cn(MODAL_CONTENT, 'z-50 flex flex-col overflow-hidden', className)}
         {...props}
       >
         {children}
@@ -77,7 +79,22 @@ function DialogContent({
 
 function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div data-slot="dialog-header" className={cn('flex flex-col gap-2', className)} {...props} />
+    <div
+      data-slot="dialog-header"
+      className={cn('flex shrink-0 flex-col gap-2', className)}
+      {...props}
+    />
+  );
+}
+
+/** The dialog's scrolling part; 4 px of room around it so focus rings are not cut. */
+function DialogBody({ className, ...props }: React.ComponentProps<'div'>) {
+  return (
+    <div
+      data-slot="dialog-body"
+      className={cn('-m-1 min-h-0 min-w-0 flex-1 overflow-y-auto p-1', className)}
+      {...props}
+    />
   );
 }
 
@@ -85,7 +102,7 @@ function DialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="dialog-footer"
-      className={cn('flex items-center justify-end gap-2', className)}
+      className={cn('flex shrink-0 items-center justify-end gap-2', className)}
       {...props}
     />
   );
@@ -121,6 +138,7 @@ export {
   DialogOverlay,
   DialogContent,
   DialogHeader,
+  DialogBody,
   DialogFooter,
   DialogTitle,
   DialogDescription,

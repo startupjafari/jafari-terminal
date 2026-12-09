@@ -39,7 +39,7 @@ const buttonVariants = cva(
     },
     defaultVariants: {
       variant: 'default',
-      size: 'lg',
+      size: 'md',
     },
   },
 );
@@ -63,7 +63,9 @@ function Button({
     // Состояние обработки запроса: кнопка приглушённо-серая + Loader по центру (без текста).
     loading?: boolean;
   }) {
-  const size = useControlSize(sizeProp, 'lg');
+  // v4: `md` — the bar's `--h-control` with the same 12 px side padding as
+  // components/Button; inside a row (ControlSizeProvider sm) — the row's size.
+  const size = useControlSize(sizeProp, 'md');
   const Comp = asChild ? Slot.Root : 'button';
   // loading несовместим с asChild (Slot ждёт один дочерний элемент) — там игнорируем.
   const isLoading = loading && !asChild;

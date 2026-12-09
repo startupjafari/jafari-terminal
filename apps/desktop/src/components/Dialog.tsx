@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -8,11 +9,13 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 
 import { OS, dialogActionFirst, isMac } from '../app/platform';
 import { cn } from '../shared/lib/utils';
 import {
   Dialog as KitDialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -33,6 +36,10 @@ import { Button } from './Button';
  * - Initial focus: `[data-autofocus]` or the first text field; otherwise the
  *   default button on macOS and Linux, the first control on Windows, and the
  *   dialog itself when the main answer must not be one keypress away.
+ * - Header / scrollable body / footer (v4, ADR-0037): only the body scrolls, the
+ *   title and the answer row stay in view however tall the body. A `DialogActions`
+ *   placed inside the body (a form keeping its buttons inside its <form>) is moved
+ *   into the footer and keeps submitting that form (`form` attribute).
  *
  * Yes/no questions with nothing else to show are native alerts instead
  * (`app/confirm.ts`).
@@ -58,8 +65,11 @@ export function Dialog({
 }) {
   const cancelRef = useRef<(() => void) | null>(null);
   const [hasCancel, setHasCancel] = useState(false);
+  // The footer row: `DialogActions` rendered in the body portal themselves into it.
+  const [footerSlot, setFooterSlot] = useState<HTMLDivElement | null>(null);
   const scope = useMemo<ActionsScope>(
     () => ({
+      footer: footerSlot,
       attach(cancel) {
         cancelRef.current = cancel;
         setHasCancel(true);
@@ -70,7 +80,7 @@ export function Dialog({
         };
       },
     }),
-    [],
+    [footerSlot],
   );
   const dismiss = () => (cancelRef.current ?? onClose)();
 
@@ -100,8 +110,11 @@ export function Dialog({
           )}
         </DialogHeader>
         <ActionsContext.Provider value={scope}>
-          <div className="min-w-0">{children}</div>
-          {footer && <DialogFooter>{footer}</DialogFooter>}
+          <DialogBody>{children}</DialogBody>
+          {/* Always there (hidden while empty): the body's `DialogActions` move in. */}
+          <DialogFooter ref={setFooterSlot} className="empty:hidden">
+            {footer && <InFooter.Provider value>{footer}</InFooter.Provider>}
+          </DialogFooter>
         </ActionsContext.Provider>
       </DialogContent>
     </KitDialog>
@@ -169,7 +182,25 @@ export function DialogActions({
     latest.current = onCancel;
   });
   const scope = useContext(ActionsContext);
-  useLayoutEffect(() => scope?.attach(() => latest.current()), [scope]);
+  const attach = scope?.attach;
+  useLayoutEffect(() => attach?.(() => latest.current()), [attach]);
+
+  // Inside a Dialog's body (a form keeping its buttons in its <form>): the row goes to
+  // the dialog's footer, so it never scrolls away; its submit button keeps submitting
+  // the form through the `form` attribute (the form gets an id when it has none).
+  const inFooter = useContext(InFooter);
+  const marker = useRef<HTMLSpanElement>(null);
+  const autoId = useId();
+  const [formId, setFormId] = useState<string | undefined>(undefined);
+  const portal = scope?.footer && !inFooter ? scope.footer : null;
+  useLayoutEffect(() => {
+    if (!primary.submit || primary.form) return;
+    const form = marker.current?.closest('form');
+    if (!form) return;
+    if (!form.id) form.id = `dlg-form-${autoId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    setFormId(form.id);
+  }, [primary.submit, primary.form, autoId]);
+  const moved = portal !== null && (!primary.submit || !!primary.form || !!formId);
 
   const isDefault = primary.isDefault ?? !primary.destructive;
   const primaryButton = (
@@ -177,7 +208,7 @@ export function DialogActions({
       key="primary"
       variant={primary.destructive ? 'danger' : 'primary'}
       type={primary.submit ? 'submit' : 'button'}
-      form={primary.form}
+      form={primary.form ?? (moved ? formId : undefined)}
       disabled={primary.disabled}
       busy={primary.busy}
       aria-label={primary.ariaLabel}
@@ -198,8 +229,11 @@ export function DialogActions({
       {(typeof cancel === 'function' ? null : cancel.label) ?? CANCEL_TEXT}
     </Button>
   );
-  return (
-    <div className={cn('flex items-center justify-end gap-2', className)}>
+  const row = (
+    <div
+      data-slot="dialog-actions"
+      className={cn('flex items-center justify-end gap-2', className)}
+    >
       {dialogActionFirst ? (
         <>
           {primaryButton}
@@ -215,14 +249,26 @@ export function DialogActions({
       )}
     </div>
   );
+  if (!scope || inFooter) return row;
+  return (
+    <>
+      {/* Where the row was written: finds its <form>. */}
+      <span ref={marker} hidden />
+      {moved ? createPortal(row, portal) : row}
+    </>
+  );
 }
 
 interface ActionsScope {
+  /** The dialog's footer row, once mounted. */
+  footer: HTMLDivElement | null;
   /** A `DialogActions` announces its Cancel; returns the detach. */
   attach: (cancel: () => void) => () => void;
 }
 
 const ActionsContext = createContext<ActionsScope | null>(null);
+/** True inside the dialog's own footer: a `DialogActions` there stays where it is. */
+const InFooter = createContext(false);
 
 /** Controls that give Enter a meaning of their own. */
 const OWN_ENTER =
