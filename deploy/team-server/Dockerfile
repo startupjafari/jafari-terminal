@@ -77,12 +77,12 @@ USER 10001:10001
 WORKDIR /
 EXPOSE 8080
 
-# GET /api/v1/meta is the contract's unauthenticated route
-# (jafari-team-proto `routes::META`); it reads the space row, so it also proves
-# the database answers. Plain bash: no curl in the image. The server speaks
+# GET /readyz (jafari-team-proto `phase2::routes::READYZ`) answers 200 only
+# while the database answers and its schema is the one this binary knows.
+# Plain bash: no curl in the image. The server speaks
 # plain HTTP only: TLS ends at a reverse proxy in front of it.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD ["/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /api/v1/meta HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200'"]
+  CMD ["/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /readyz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200'"]
 
 ENTRYPOINT ["/usr/local/bin/jafari-team-server"]
 # Commands: `serve [--migrate]`, `migrate`, `init --space <slug> --owner-email

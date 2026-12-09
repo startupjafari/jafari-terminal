@@ -56,6 +56,22 @@ services:
         condition: service_completed_successfully
     ports:
       - "${JAFARI_TEAM_BIND:-127.0.0.1:8080}:8080"
+    # Readiness: GET /readyz is 200 only while the database answers and its
+    # schema is the one this release knows (liveness is GET /healthz). Plain
+    # bash: there is no curl in the image.
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /readyz HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 &&
+          head -n 1 <&3 | grep -q ' 200'
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     # No volume: the server keeps no files; the sealed CA keys are in PostgreSQL.
     read_only: true
     tmpfs:
