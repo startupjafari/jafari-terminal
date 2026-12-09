@@ -40,11 +40,14 @@ export function Field({
   );
 }
 
-/** StudentHub's Input at the form-field size (`lg`: 32 px, `--control-lg`). */
+/**
+ * StudentHub's Input at the area's control height: `--h-control` (32 px) in forms and
+ * bars, the row's inside `ControlSizeProvider size="sm"`.
+ */
 export function TextInput({
   className,
   size: _size,
   ...rest
 }: InputHTMLAttributes<HTMLInputElement>) {
-  return <Input size="lg" className={className} {...rest} />;
+  return <Input className={className} {...rest} />;
 }

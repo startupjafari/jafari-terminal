@@ -26,6 +26,7 @@ import {
 import { isMac } from '../app/platform';
 import { t } from '../shared/i18n';
 import { cn, titleIfTruncated } from '../shared/lib/utils';
+import { ControlSizeProvider } from '../shared/ui/control-size-context';
 import { EmptyState } from '../shared/ui/empty-state';
 import { ErrorState } from '../shared/ui/error-state';
 import { LoadingState } from '../shared/ui/loading-state';
@@ -919,7 +920,7 @@ export function DataTable<T>({
                       aria-expanded={!it.collapsed}
                       title={t('ui.table.groupToggle')}
                       onClick={() => toggleGroup(it.id)}
-                      className="flex h-(--h-xs) min-w-0 items-center gap-1 rounded-sm px-1 text-foreground hover:bg-accent"
+                      className="flex h-(--h-control-row) min-w-0 items-center gap-1 rounded-sm px-1 text-foreground hover:bg-accent"
                     >
                       <ChevronRight
                         aria-hidden
@@ -1001,7 +1002,8 @@ export function DataTable<T>({
                           c.align === 'end' && 'tabular-nums',
                         )}
                       >
-                        {c.cell(row)}
+                        {/* Controls in a cell are row-sized (`--h-control-row`) without props. */}
+                        <ControlSizeProvider size="sm">{c.cell(row)}</ControlSizeProvider>
                       </div>
                     </div>
                   );

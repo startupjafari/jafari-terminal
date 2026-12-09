@@ -15,7 +15,10 @@ export interface SearchInputProps extends Omit<
   onValueChange: (value: string) => void;
   /** Shortcut hint drawn at the right edge while the field is empty, e.g. «Ctrl+F». Display only. */
   shortcut?: string;
-  /** `md` 32 px by default (toolbars); `sm` 24 px inside dense bars. */
+  /**
+   * Leave out: the area's control height (`--h-control` in a bar, the row's inside a
+   * `ControlSizeProvider size="sm"`). An explicit size only for a deliberate exception.
+   */
   size?: ControlSize;
   /** Esc on an empty field (the clear already happened): close the search, return focus… */
   onEscape?: () => void;
@@ -75,8 +78,12 @@ export function SearchInput({
         aria-label={rest['aria-label'] ?? placeholder}
         onChange={(e) => onValueChange(e.target.value)}
         onKeyDown={handleKeyDown}
-        // Native WebKit clear button off: ours is the same everywhere.
-        className="pr-8 pl-8 [&::-webkit-search-cancel-button]:appearance-none"
+        // Native WebKit clear button off: ours is the same everywhere. The shortcut hint
+        // gets room of its own, so the placeholder never runs under it.
+        className={cn(
+          'pl-8 [&::-webkit-search-cancel-button]:appearance-none',
+          shortcut && !value ? 'pr-16' : 'pr-8',
+        )}
         {...rest}
       />
       {value ? (

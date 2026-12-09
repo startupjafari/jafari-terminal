@@ -30,14 +30,16 @@ export function SectionPanel({
 }) {
   return (
     <Card className={cn('gap-0 py-0', className)}>
-      <div className="flex items-start gap-3 border-b border-border px-4 py-3">
+      {/* v4: the same insets as a Panel — `--pad-x` in the header, `--panel-pad` in the
+          body; the header's controls are the bar's `--h-control`, centred. */}
+      <div className="flex min-h-(--h-toolbar) shrink-0 items-center gap-3 border-b border-border px-(--pad-x) py-2">
         <div className="min-w-0 flex-1">
-          <p className="text-heading">{title}</p>
-          <p className="text-caption text-muted-foreground">{subtitle}</p>
+          <p className="truncate text-heading">{title}</p>
+          <p className="truncate text-caption text-muted-foreground">{subtitle}</p>
         </div>
-        {actions}
+        {actions !== undefined && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
       </div>
-      <div className={cn('px-4 py-3', bodyClassName)}>{children}</div>
+      <div className={cn('min-h-0 flex-1 p-(--panel-pad)', bodyClassName)}>{children}</div>
     </Card>
   );
 }
