@@ -12,7 +12,8 @@ use clap::{Parser, Subcommand, ValueEnum};
                   Jafari Terminal Desktop. `sessions`, `workspace open` and tunnels without \
                   --foreground talk to the running Desktop.\n\n\
                   Exit codes: 0 ok · 1 failure · 2 usage · 3 not found · 4 connection · \
-                  5 authentication · 6 host key · 7 Desktop not running · 130 interrupted. \
+                  5 authentication (also: not signed in to the team, device not approved) · \
+                  6 host key · 7 Desktop not running · 130 interrupted. \
                   `connect` exits with the remote shell's status.",
     after_help = "Data directory: the Desktop's, or $JAFARI_TERMINAL_HOME, or Portable Mode \
                   (a `jafari-terminal-portable` file next to the executable)."
@@ -64,6 +65,41 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Team space: sign in, the team's servers, connect with the team certificate
+    #[command(subcommand)]
+    Team(TeamCmd),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TeamCmd {
+    /// Sign in to a team space: prints a page to open in the browser and waits for approval
+    Login {
+        /// Address of the Team Server (https://team.example.com)
+        url: String,
+    },
+    /// Who is signed in, this device, the certificate and the Team Server's reachability
+    Status {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Servers of the team catalog you may connect to
+    Servers {
+        /// Ask the Team Server first instead of showing the cached list
+        #[arg(long)]
+        refresh: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Open an SSH session to a team server in this terminal (`~.` disconnects)
+    Connect {
+        /// Server name or id from `jafari team servers`
+        server: String,
+        /// OS user to log in as (needed when the catalog allows several)
+        #[arg(long, short = 'u', value_name = "OS_USER")]
+        user: Option<String>,
+    },
+    /// Sign out: removes the device key, the certificate and the cached catalog from this computer
+    Logout,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -127,6 +163,7 @@ impl Command {
             Self::Workspace(_) => "workspace",
             Self::Tunnel(_) => "tunnel",
             Self::Diagnose { .. } => "diagnose",
+            Self::Team(_) => "team",
         }
     }
 }
@@ -148,7 +185,10 @@ mod tests {
                 let id = a.get_id().as_str().to_ascii_lowercase();
                 let takes_value = a.get_action().takes_values();
                 assert!(
-                    !(takes_value && (id.contains("password") || id.contains("passphrase"))),
+                    !(takes_value
+                        && ["password", "passphrase", "token", "secret", "key"]
+                            .iter()
+                            .any(|w| id.replace("accept_host_key", "").contains(w))),
                     "{} --{id} would put a secret in argv",
                     c.get_name()
                 );
@@ -180,5 +220,21 @@ mod tests {
         ));
         assert!(Cli::try_parse_from(["jafari", "connect", "prod", "--password", "x"]).is_err());
         assert!(Cli::try_parse_from(["jafari", "tunnel", "stop"]).is_err());
+        let c = Cli::try_parse_from(["jafari", "team", "connect", "web-01", "-u", "deploy"]);
+        assert!(matches!(
+            c.unwrap().command,
+            Command::Team(TeamCmd::Connect { user: Some(u), .. }) if u == "deploy"
+        ));
+        let c = Cli::try_parse_from(["jafari", "team", "servers", "--refresh", "--json"]).unwrap();
+        assert!(matches!(
+            c.command,
+            Command::Team(TeamCmd::Servers {
+                refresh: true,
+                json: true
+            })
+        ));
+        assert!(Cli::try_parse_from(["jafari", "team", "login"]).is_err());
+        // No token, key or code is ever taken from the command line.
+        assert!(Cli::try_parse_from(["jafari", "team", "login", "u", "--token", "x"]).is_err());
     }
 }

@@ -16,6 +16,7 @@ mod exit;
 mod lookup;
 mod output;
 mod prompt;
+mod team;
 mod tunnel;
 
 use std::process::ExitCode;
@@ -25,7 +26,7 @@ use clap::Parser;
 use jafari_core::control::{self, ControlRequest};
 use jafari_core::{Core, CoreOptions, Paths};
 
-use crate::cli::{Cli, Command, ListWhat, TunnelCmd, WorkspaceCmd};
+use crate::cli::{Cli, Command, ListWhat, TeamCmd, TunnelCmd, WorkspaceCmd};
 use crate::exit::CliError;
 
 fn main() -> ExitCode {
@@ -92,8 +93,10 @@ async fn run(cli: Cli) -> Result<u8, CliError> {
             };
             connect::run(
                 core,
-                p,
-                jump,
+                connect::Target::Profile {
+                    profile: Box::new(p),
+                    jump: jump.map(Box::new),
+                },
                 connect::ConnectOptions {
                     password_stdin,
                     save_password,
@@ -161,6 +164,17 @@ async fn run(cli: Cli) -> Result<u8, CliError> {
             let p = lookup::find(&profiles, &profile, "profile", |p| &p.id, |p| &p.name)?;
             let probe = core.probe_profile(p.id.clone()).await?;
             Ok(output::probe(&probe, json))
+        }
+        Command::Team(cmd) => {
+            let core = open_core(&paths)?;
+            core.team().set_client_kind("cli");
+            match cmd {
+                TeamCmd::Login { url } => team::login(&core, &url).await,
+                TeamCmd::Status { json } => team::status(&core, json).await,
+                TeamCmd::Servers { refresh, json } => team::servers(&core, refresh, json).await,
+                TeamCmd::Connect { server, user } => team::connect(core, &server, user).await,
+                TeamCmd::Logout => team::logout(&core).await,
+            }
         }
     }
 }

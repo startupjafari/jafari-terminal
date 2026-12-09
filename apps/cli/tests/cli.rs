@@ -298,3 +298,70 @@ async fn desktop_commands_through_the_control_channel() {
     assert_eq!(id, ws.id);
     drop(server);
 }
+
+/// Team commands in an installation that is not in a team space, on a
+/// machine without a keychain (as CI is): everything answers clearly, and
+/// nothing needs a network.
+#[test]
+fn team_commands_without_a_team() {
+    let home = tempfile::tempdir().unwrap();
+    let o = jafari(home.path(), &["--help"], None);
+    assert!(text(&o).0.contains("team"), "help lists team");
+
+    let o = jafari(home.path(), &["team", "status"], None);
+    assert_eq!(code(&o), 0);
+    assert!(text(&o).0.contains("personal"), "{:?}", text(&o));
+    let o = jafari(home.path(), &["team", "status", "--json"], None);
+    assert_eq!(code(&o), 0);
+    let status: serde_json::Value = serde_json::from_str(&text(&o).0).unwrap();
+    assert_eq!(status["mode"], "personal");
+    assert_eq!(status["state"], "signedOut");
+    assert_eq!(
+        status["available"], false,
+        "the test runs without a keychain"
+    );
+
+    for args in [
+        &["team", "servers"][..],
+        &["team", "servers", "--refresh", "--json"],
+        &["team", "connect", "web-01"],
+        &["team", "connect", "web-01", "--user", "deploy"],
+    ] {
+        let o = jafari(home.path(), args, None);
+        assert_eq!(code(&o), 5, "{args:?}: {:?}", text(&o));
+        assert!(text(&o).1.contains("team.not_signed_in"), "{:?}", text(&o));
+        assert!(text(&o).0.is_empty());
+    }
+
+    // Addresses are checked before anything else.
+    let o = jafari(
+        home.path(),
+        &["team", "login", "http://team.example.com"],
+        None,
+    );
+    assert_eq!(code(&o), 2);
+    assert!(text(&o).1.contains("team.insecure_url"), "{:?}", text(&o));
+    // Without a keychain there is nowhere to keep the device key.
+    let o = jafari(
+        home.path(),
+        &["team", "login", "https://team.invalid"],
+        None,
+    );
+    assert_eq!(code(&o), 5);
+    assert!(
+        text(&o).1.contains("team.keychain_unavailable"),
+        "{:?}",
+        text(&o)
+    );
+    // No secret is taken from the command line.
+    let o = jafari(
+        home.path(),
+        &["team", "login", "https://team.invalid", "--token", "x"],
+        None,
+    );
+    assert_eq!(code(&o), 2);
+
+    let o = jafari(home.path(), &["team", "logout"], None);
+    assert_eq!(code(&o), 0);
+    assert!(text(&o).1.contains("Not signed in"));
+}

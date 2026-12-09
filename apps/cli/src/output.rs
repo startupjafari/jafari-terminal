@@ -43,14 +43,14 @@ pub fn table(header: &[&str], rows: &[Vec<String>]) {
     }
 }
 
-fn json<T: Serialize>(v: &T) {
+pub fn json<T: Serialize>(v: &T) {
     println!(
         "{}",
         serde_json::to_string_pretty(v).unwrap_or_else(|_| "null".into())
     );
 }
 
-fn one_line(s: &str, max: usize) -> String {
+pub fn one_line(s: &str, max: usize) -> String {
     let flat: String = s
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })

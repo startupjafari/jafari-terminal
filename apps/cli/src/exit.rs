@@ -38,6 +38,33 @@ pub fn for_code(code: &str) -> u8 {
         | "secrets.vault_missing"
         | "secrets.wrong_master_password"
         | "secrets.no_storage" => AUTH,
+        // Team mode: who you are and what this device may do.
+        "team.not_signed_in"
+        | "team.signed_out"
+        | "team.login_denied"
+        | "team.login_expired"
+        | "team.device_pending"
+        | "team.device_disabled"
+        | "team.device_key_missing"
+        | "team.no_access"
+        | "team.forbidden"
+        | "team.proof_rejected"
+        | "team.os_user_not_allowed"
+        | "team.certificate_expired"
+        | "team.keychain_unavailable"
+        | "ssh.team_credential_invalid" => AUTH,
+        "team.server_not_found" | "team.not_found" => NOT_FOUND,
+        "team.invalid_url" | "team.insecure_url" | "team.already_signed_in" => USAGE,
+        "team.login_cancelled" => INTERRUPTED,
+        "team.unreachable"
+        | "team.tls"
+        | "team.server_error"
+        | "team.rate_limited"
+        | "team.protocol"
+        | "team.api_version"
+        | "team.certificate_unavailable" => CONNECTION,
+        // A team server that cannot prove it belongs to the space.
+        "ssh.team_host_untrusted" | "team.no_host_ca" => HOST_KEY,
         c if c.starts_with("ssh.hostkey") => HOST_KEY,
         c if c.starts_with("ssh.") || c.starts_with("tunnel.") => CONNECTION,
         _ => FAILURE,
@@ -104,6 +131,14 @@ mod tests {
         assert_eq!(for_code("ssh.timeout"), CONNECTION);
         assert_eq!(for_code("validation.invalid"), USAGE);
         assert_eq!(for_code("storage.failure"), FAILURE);
+        assert_eq!(for_code("team.not_signed_in"), AUTH);
+        assert_eq!(for_code("team.device_pending"), AUTH);
+        assert_eq!(for_code("team.certificate_expired"), AUTH);
+        assert_eq!(for_code("team.unreachable"), CONNECTION);
+        assert_eq!(for_code("team.server_not_found"), NOT_FOUND);
+        assert_eq!(for_code("team.insecure_url"), USAGE);
+        assert_eq!(for_code("team.login_cancelled"), INTERRUPTED);
+        assert_eq!(for_code("ssh.team_host_untrusted"), HOST_KEY);
         let e: CliError = ControlError::NotRunning.into();
         assert_eq!(e.code, DESKTOP);
     }
