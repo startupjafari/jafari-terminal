@@ -70,6 +70,8 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 | `no_access` | 403 | Ни одна политика не даёт участнику меток, либо политики ограничивают адрес источника непересекающимися сетями |
 | `proof_rejected` | 403 | Доказательство владения ключом устройства не принято (§4) |
 | `rate_limited` | 429 + `Retry-After` | Слишком много попыток входа (§3.1) |
+| `device_mismatch` | 403 | Сессия привязана к другому устройству (§6.9) |
+| `not_ready` | 503 | Сервер не готов: база недоступна или её схема не та, что знает этот бинарник |
 | `internal` | 500 | Ошибка сервера; подробности только в журнале сервера |
 
 ## 2. Маршруты
@@ -197,15 +199,25 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 3. Terminal открывает `verificationUrl` в системном браузере и показывает `userCode`. Клиент
    открывает адрес, только если он `https://` (или `http://` на обратной петле) и без
    вложенных учётных данных.
-4. Браузер попадает на страницу `/login?login=<loginId>` (§3.2). Она показывает **тот же**
-   `userCode`, взятый сервером из базы, — человек видит, что подтверждает именно свой вход.
-5. Человек подтверждает одним из трёх способов:
+4. Браузер попадает на страницу `/login?login=<loginId>` (§3.2). **Код на странице не
+   показывается** (Ф2): ссылку мог прислать кто угодно, и страница, которая сама знает код,
+   позволила бы подтвердить чужой вход одним нажатием.
+5. Человек сначала доказывает, кто он, одним из трёх способов:
    - **OIDC:** ссылка `/auth/oidc/start?login=<loginId>` → IdP клиента (Authorization Code +
      PKCE, TD-006) → `/auth/oidc/callback`;
-   - **локальная учётка:** `POST /api/v1/auth/local` с `email`, `password`, `totp` и `login` —
-     вход и подтверждение одним шагом (§3.1); сессия браузера при этом не создаётся;
-   - **уже открытая сессия браузера:** кнопки «Approve» / «Deny» →
-     `POST /api/v1/auth/login/approve` с `{ login, approve }` и заголовком CSRF.
+   - **локальная учётка:** `POST /api/v1/auth/local` с `email`, `password`, `totp` и `login`
+     (§3.1) → `confirm_required` и одноразовый `approvalToken` (`jtc_…`, 10 минут); сессия
+     браузера при этом не создаётся;
+   - **уже открытая сессия браузера.**
+
+   Вход сам по себе **ничего не подтверждает**. Дальше — отдельный экран подтверждения: он
+   называет программу и её версию, адрес, с которого начат вход, и время, и просит **ввести
+   код, который показывает Terminal**. Подтверждение — `POST /api/v1/auth/login/approve` с
+   `{ login, approve: true, userCode }` и либо cookie сессии с заголовком CSRF, либо
+   `approvalToken`. Регистр, пробелы и дефис в коде не важны. Неверный код — `400 invalid`;
+   пятый неверный код отклоняет запрос входа (запись `member.login.denied`). Отказ
+   (`approve: false`) кода не требует. Один участник может дать не больше 20 ответов за
+   10 минут (`429`).
 6. Terminal раз в `pollIntervalSecs` вызывает `POST /api/v1/auth/login/poll` с `pollToken`.
    Ответ `status`: `pending` → ждать; `approved` → в ответе **один раз** приходит `session`;
    `denied` или `expired` → вход не состоялся. Сессия создаётся в момент этого опроса, и
@@ -216,8 +228,8 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 
 **Срок сессии.** Маршрута продления нет: после `session.expiresAt` вход повторяется через
 браузер. Срок задаёт `SpaceSettings.sessionTtlSecs`: по умолчанию **12 часов** (43 200 с —
-рабочий день), допустимо от 15 минут до 30 дней, меняет только владелец; новое значение
-действует для сессий, созданных после изменения. Когда сессия заканчивается (любой ответ
+рабочий день), допустимо от 15 минут до 30 дней, меняет только владелец. Уменьшение срока
+действует и на существующие сессии (Ф2): сессия старше нового срока заканчивается сразу. Когда сессия заканчивается (любой ответ
 401), клиент переходит в состояние `needsSignIn`, **перестаёт пользоваться своим
 сертификатом и стирает его и токен** у себя; ключ устройства и адрес пространства остаются,
 поэтому повторный вход не требует новой регистрации устройства. Сервер при этом сертификат
@@ -235,23 +247,36 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 | `totp_enroll_required` | Второй фактор ещё не подключён: показать `totpEnrollment.secret` (Base32) и `otpauthUrl`, повторить запрос с `totp` — кодом из приложения. Секрет остаётся тем же, пока код его не подтвердит |
 | `totp_required` | Повторить запрос с `totp` |
 | `ok` | Вход выполнен: установлена cookie сессии, в ответе `csrfToken` |
-| `approved` | В запросе был `login`: ожидающий вход Terminal/CLI подтверждён, сессия браузера не создана |
+| `confirm_required` | В запросе был `login`, учётные данные верны. Ничего ещё не подтверждено: показать экран подтверждения и отправить `LoginApproveRequest` с `approvalToken` и введённым кодом. Сессия браузера не создана |
+| `approved` | С Ф2 не возвращается (вход сам ничего не подтверждает); значение оставлено в типе для старых клиентов |
 
 Неверные почта, пароль или код — `401 unauthorized` (одинаково для несуществующей учётки).
-Подбор ограничен: пятая подряд ошибка по одной учётке блокирует её на 30 с, дальше срок
-удваивается до 15 минут; с одного адреса — не больше 50 неудачных входов и 120 начатых входов
-за 10 минут; ответ — `429 rate_limited` с `Retry-After`. Код TOTP нельзя использовать дважды.
-`POST /api/v1/auth/local/password` завершает все сессии участника.
+Подбор ограничен:
+
+- **по учётке:** пятая подряд ошибка блокирует её на 30 с, дальше срок удваивается до
+  15 минут (`429 rate_limited` с `Retry-After`). Пятая ошибка существующей учётки — запись
+  `member.login.lockout` и уведомление `login.lockout`;
+- **по адресу:** после 50 неудачных входов за 10 минут адрес не может пробовать **новые**
+  учётки. Пары «адрес + учётка», которые уже успешно входили с этого адреса за последние
+  30 дней, не блокируются: офис за одним NAT не остаётся без входа из-за чужого подбора;
+- **начатые входы** (`login/start`) не отклоняются вовсе: у одного адреса не больше 60
+  ожидающих запросов, при превышении вытесняется самый старый (он отвечает `expired`).
+  Раньше 120 запросов с адреса блокировали вход всем, кто за этим адресом.
+
+Код TOTP нельзя использовать дважды. `POST /api/v1/auth/local/password` завершает все сессии
+участника.
 
 ### 3.2. Страницы входа
 
 Страница входа и подтверждения **одна** — `/login`, её отдаёт сам Team Server (без
 встроенных скриптов, строгая CSP). Только на неё ведёт `verificationUrl`.
 
-- `/login?login=<loginId>`: показывает клиент, его версию и `userCode` из базы. Без сессии
-  браузера — форма локального входа («Sign in and approve», со сменой начального пароля и
-  подключением TOTP) и ссылка единого входа; с сессией — «Approve» и «Deny». Истёкший или уже
-  отвеченный запрос — страница «This sign-in request has expired» (410).
+- `/login?login=<loginId>`: показывает, какая программа просит вход (`Program`), с какого
+  адреса (`Requested from`) и когда (`Started`); **кода не показывает**. Без сессии браузера —
+  форма локального входа (со сменой начального пароля и подключением TOTP) и ссылка единого
+  входа; после входа или с уже открытой сессией — экран подтверждения: поле для кода из
+  приложения, «Approve» и «Deny». Истёкший или уже отвеченный запрос — страница «This sign-in
+  request has expired» (410).
 - `/login` без `?login=`: если сервер отдаёт веб-админку (`JAFARI_TEAM_ADMIN_DIR`) —
   перенаправление на `/`; иначе простая форма входа.
 - Веб-админка (SPA) имеет собственный экран входа в консоль — `/signin`: тот же пошаговый
@@ -350,9 +375,10 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 **`LocalLoginRequest`** — `email`, `password`, `totp` (необязательно), `login` (необязательно:
 какой ожидающий вход Terminal/CLI подтверждает этот вход в браузере).
 
-**`LocalLoginResponse`** — `status` (`ok`, `approved`, `totp_required`,
+**`LocalLoginResponse`** — `status` (`ok`, `confirm_required`, `approved`, `totp_required`,
 `totp_enroll_required`, `password_change_required`; §3.1), `totpEnrollment`
-(`TotpEnrollment` или `null`), `csrfToken` (строка при `ok`, иначе `null`).
+(`TotpEnrollment` или `null`), `csrfToken` (строка при `ok`, иначе `null`), `approvalToken`
+(необязательно; при `confirm_required`).
 
 **`TotpEnrollment`** — `secret` (Base32 для ручного ввода), `otpauthUrl` (`otpauth://totp/…`
 для QR-кода).
@@ -493,10 +519,19 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 `createdAt`, `active`. Закрытый ключ через API не отдаётся никогда.
 
 **`EnrollmentToken`** — `token` (одноразовый секрет `jte_…`, срок 1 час), `expiresAt`,
-`installCommand` — готовая команда для целевого сервера. По умолчанию
-`sudo jafari-team-agent enroll --server <публичный адрес> --token <token> && sudo systemctl enable --now jafari-team-agent`
-(подключает сервер и запускает службу агента); шаблон меняется
-настройкой сервера `JAFARI_TEAM_AGENT_INSTALL_COMMAND` (подстановки `{server}` и `{token}`).
+`installCommand` — готовая команда для целевого сервера. С Ф2 токена **нет в командной
+строке** (его видно в списке процессов и в истории оболочки): он подаётся агенту на
+стандартный ввод. По умолчанию это три строки:
+
+```text
+sudo jafari-team-agent enroll --server <публичный адрес> --token-file /dev/stdin <<'JAFARI_TEAM_ENROLL_TOKEN' && sudo systemctl enable --now jafari-team-agent
+<token>
+JAFARI_TEAM_ENROLL_TOKEN
+```
+
+Команда подключает сервер и запускает службу агента. Интерфейс должен показывать и копировать
+её **целиком, с переводами строк**. Шаблон меняется настройкой сервера
+`JAFARI_TEAM_AGENT_INSTALL_COMMAND` (подстановки `{server}` и `{token}`).
 
 **`SpaceSettings`**
 
@@ -624,3 +659,264 @@ Terminal шлёт его раз в 60 секунд и при изменении;
 в `events`; события нумеруются подряд, сервер пропускает уже записанные номера),
 `configVersion`, `krlVersion`, `sshdOk` (`sshd -t` прошёл после последней записи),
 `sshdVersion`, `agentVersion`, `error` (последняя ошибка применения, пусто — всё хорошо).
+
+## 6. Ф2: контроль
+
+Всё в этом разделе — дополнение контракта v1 (`crates/jafari-team-proto/src/phase2.rs`, типы
+TypeScript — `packages/shared-types/src/generated/team/`). Клиент Ф1 продолжает работать с
+сервером Ф2; что для него изменилось в поведении — §6.9.
+
+Обозначения ролей — как в §2: У — любой участник, А — администратор и владелец, В — только
+владелец, Ау — администратор, владелец и аудитор.
+
+### 6.1. Живость и готовность
+
+| Метод | Путь | Кто | Ответ |
+|---|---|---|---|
+| GET | `/healthz` | — | `200`, текст `ok`: процесс жив. Базу не трогает |
+| GET | `/readyz` | — | `200` `Health` `{ "status": "ok" }`, когда база отвечает и её схема **ровно та**, которую знает этот бинарник; иначе `503` `{ "status": "unavailable" }`. Подробностей анонимному вызову не сообщает |
+
+Сервер **отказывается стартовать**, если схема базы новее, чем он знает (базу уже обновил
+более новый выпуск), — так же как и при схеме старее.
+
+### 6.2. Доступ по запросу
+
+Политика с `requiresApproval: true` сама ничего не даёт. Участник, подходящий под неё, просит
+одно из её окружений или одну из её групп на время и с причиной; решает другой человек.
+
+| Метод | Путь | Кто | Тело → ответ |
+|---|---|---|---|
+| GET | `/api/v1/access/requestable` | У | → `RequestableAccess[]`: что можно попросить |
+| GET | `/api/v1/access/requests` | У | `?scope=mine` (по умолчанию) — свои запросы; `?scope=approve` — ожидающие, которые вызывающий вправе решить → `AccessRequest[]` |
+| POST | `/api/v1/access/requests` | У | `AccessRequestInput` → `AccessRequest` |
+| POST | `/api/v1/access/requests/{id}/cancel` | автор запроса | → `AccessRequest`; только пока `pending` |
+| POST | `/api/v1/access/requests/{id}/decide` | А или участник из `approverMemberIds` политики; **никогда не автор** (`403`) | `AccessDecision` → `AccessRequest` |
+| GET | `/api/v1/admin/access-requests` | Ау | `?status=&memberId=` → `AccessRequest[]` |
+| POST | `/api/v1/admin/access-requests/{id}/revoke` | А | `CommentRequest` → `AccessRequest`: досрочно прекращает действующее разрешение |
+
+Правила:
+
+- длительность — от 5 минут до `maxRequestSecs` политики (0 = 8 часов), но не больше 7 дней;
+  причина — 1–500 символов;
+- нерешённый запрос истекает через `SecuritySettings.accessRequestTtlSecs` (по умолчанию
+  24 часа);
+- одобренный запрос добавляет метку (`env-prod`, `grp-…`) в сертификаты участника до
+  `grantExpiresAt`. **Сертификат не переживает разрешение:** его срок — наименьшее из срока
+  политики и остатка разрешения; когда до конца осталось меньше минуты, разрешение уже не
+  учитывается. Каталог серверов участника (`GET /api/v1/servers`) показывает такие серверы,
+  пока разрешение действует;
+- досрочное прекращение (`revoke`) закрывает выдачу новых сертификатов. Уже выданный
+  сертификат живёт до своего срока (не дольше разрешения); если нужно немедленно — отзовите
+  сертификат или устройство (§2.3);
+- журнал: `access.request.create`, `.approved`, `.denied`, `.cancelled`, `.expired`,
+  `.revoked`; выпуск сертификата по разрешению несёт в `details` `accessRequests` (номера
+  запросов) и `clampedToGrant`.
+
+**`RequestableAccess`** — `policyId`, `policyName`, `environments`, `groups` (`ServerGroup[]`),
+`maxDurationSecs`.
+**`AccessRequestInput`** — ровно одно из `environment` и `groupId`; `durationSecs`; `reason`.
+**`AccessRequest`** — `id`, `memberId`, `memberLogin`, `policyId`, `policyName`, `environment`,
+`groupId`, `principal`, `durationSecs`, `reason`, `status` (`pending`, `approved`, `denied`,
+`cancelled`, `expired`, `revoked`), `createdAt`, `expiresAt`, `decidedByMemberId`,
+`decidedByLogin`, `decidedAt`, `comment`, `grantExpiresAt`.
+**`AccessDecision`** — `approve`, `comment` (до 500 символов). **`CommentRequest`** — `comment`.
+
+### 6.3. «Четыре глаза»
+
+Выключено по умолчанию (`SecuritySettings.fourEyes`). Когда включено, перечисленные вызовы не
+применяются сразу: они отвечают **`202 Accepted`** с телом `PendingChange` вместо обычного
+`200`, а применяет изменение второй администратор или владелец.
+
+| Вызов Ф1 | Когда ждёт второго человека |
+|---|---|
+| `POST /api/v1/admin/policies`, `PUT /api/v1/admin/policies/{id}` | Итоговая политика включена и даёт `production` (в том числе через группу с серверами PROD) |
+| `PUT /api/v1/admin/servers/{id}` | У сервера PROD меняются пользователи ОС, пользователи «разбить стекло» или окружение |
+| `PATCH /api/v1/admin/members/{id}` | Роль становится `admin` или `owner` |
+| `POST /api/v1/admin/members/{id}/reset-credentials` | Сброс у администратора или владельца, либо полный сброс (пароль и второй фактор) |
+| `PUT /api/v1/admin/settings/security` | Всегда, пока правило включено (в том числе его выключение) |
+
+| Метод | Путь | Кто | Тело → ответ |
+|---|---|---|---|
+| GET | `/api/v1/admin/pending-changes` | Ау | `?status=` → `PendingChange[]` |
+| POST | `/api/v1/admin/pending-changes/{id}/approve` | А, **не автор** | `CommentRequest` → `PendingChange` (применено) |
+| POST | `/api/v1/admin/pending-changes/{id}/reject` | А, не автор | `CommentRequest` → `PendingChange` |
+| POST | `/api/v1/admin/pending-changes/{id}/cancel` | автор | → `PendingChange` |
+
+Изменение применяется при одобрении тем же кодом и с теми же проверками, что и прямой вызов,
+**от имени автора**: если автор к этому моменту отключён или потерял роль — `409`, изменение
+не применяется. Ожидающее изменение истекает через `pendingChangeTtlSecs` (7 дней). Пока
+правило включено, сервер не даёт остаться меньше чем с двумя действующими
+администраторами/владельцами. Журнал: `change.proposed`, `.approved`, `.rejected`,
+`.cancelled`, `.expired`. Интерфейс обязан обрабатывать `202` у перечисленных вызовов.
+
+**`PendingChange`** — `id`, `kind` (`policy.create`, `policy.update`, `server.update`,
+`member.role`, `member.credentials.reset`, `settings.security`), `summary` (строка на
+английском), `targetId`, `authorMemberId`, `authorLogin`, `createdAt`, `expiresAt`, `status`
+(`pending`, `approved`, `rejected`, `cancelled`, `expired`), `decidedByMemberId`,
+`decidedByLogin`, `decidedAt`, `comment`, `change` (предложенное тело исходного вызова без
+секретов).
+
+### 6.4. Настройки безопасности и диагностика
+
+| Метод | Путь | Кто | Тело → ответ |
+|---|---|---|---|
+| GET | `/api/v1/admin/settings/security` | А | → `SecuritySettings` |
+| PUT | `/api/v1/admin/settings/security` | В | `SecuritySettings` → `SecuritySettings` или `202 PendingChange` |
+| GET | `/api/v1/admin/diagnostics` | А | → `ServerDiagnostics` |
+
+**`SecuritySettings`** — `fourEyes`; `pendingChangeTtlSecs` (1 час — 30 дней, по умолчанию
+7 дней); `accessRequestTtlSecs` (5 минут — 7 дней, 24 часа); `revocationLagSecs` (1 минута —
+1 день, 5 минут); `agentSilenceSecs` (1 минута — 7 дней, 10 минут); `breakGlassTtlDays`
+(1–90, 30); `notifyWebhook` (`NotifyWebhook` или `null`). Отдельно от `SpaceSettings`, чтобы
+старая админка, сохраняя `SpaceSettings` целиком, не могла их сбросить.
+**`NotifyWebhook`** — `url` (`https://…`; `http://` только на обратной петле), `token`
+(только для записи: в ответах пуст; пустой в запросе с тем же `url` — сохранить прежний).
+**`ServerDiagnostics`** — `serverVersion`, `schemaVersion`, `publicUrlHttps`,
+`insecureHttpOverride`, `trustedProxyHops`, `proxyWarnings` (строки на английском: признаки
+того, что `JAFARI_TEAM_TRUSTED_PROXY_HOPS` не соответствует развёртыванию), `localLoginEnabled`,
+`scimEnabled`, `fourEyes`, `laggingServers`, `unreadNotifications`, `pendingChanges`,
+`pendingAccessRequests`.
+
+### 6.5. Ротация CA
+
+| Метод | Путь | Кто | Тело → ответ |
+|---|---|---|---|
+| POST | `/api/v1/admin/cas/rotate` | В | `CaRotateRequest` `{ "kind": "user" \| "host" }` → `CaInfo[]`. `409`, пока прежняя ротация этого вида не завершена |
+| POST | `/api/v1/admin/cas/{id}/retire` | В | → `CaInfo[]`. `409` с причиной, пока CA ещё нужен |
+
+`GET /api/v1/admin/cas` теперь возвращает все CA, включая прежние: у `CaInfo` появились `id`,
+`state` (`signing` — подписывает; `trust-only` — прежний, ему ещё доверяют; `retired`),
+`retiredAt`, `neededUntil` (когда истекает последний подписанный им сертификат), `blockers`
+(почему его пока нельзя вывести; пусто — можно). `active` = `state == "signing"`.
+
+Во время ротации `Trust.userCas`/`hostCas` и `AgentBundle.userCas` содержат оба ключа;
+подписывает только новый; для CA хостов каждый подключённый сервер сразу получает сертификат
+хоста от нового CA. Вывод (`retire`) отклоняется, пока жив хоть один сертификат прежнего CA
+(включая сертификаты «разбить стекло») и, для CA хостов, пока не все подключённые серверы
+применили новый сертификат хоста. KRL содержит раздел для каждого CA пользователей, включая
+выведенные. Журнал: `ca.rotate.start`, `ca.retire`; уведомления `ca.rotation.started`,
+`ca.rotation.retirable`, `ca.retired`.
+
+### 6.6. Уведомления
+
+| Метод | Путь | Кто | Тело → ответ |
+|---|---|---|---|
+| GET | `/api/v1/admin/notifications` | Ау | `?unread=true&kind=&limit=` → `Notification[]`, новые первыми (`kind` — точное значение или префикс со `*`; `limit` 100, не больше 500) |
+| POST | `/api/v1/admin/notifications/{id}/read` | А | → `Notification` |
+| POST | `/api/v1/admin/notifications/read-all` | А | → 204 |
+
+**`Notification`** — `id`, `at`, `kind`, `severity` (`info`, `warning`, `critical`), `title`
+(строка на английском; клиент может показать свой текст по `kind`), `memberId`, `serverId`,
+`details`, `read`, `readByLogin`, `readAt` (состояние «прочитано» общее для всех
+администраторов), `delivery` (`none` — webhook не настроен; `pending`; `delivered`; `failed`).
+
+| `kind` | Важность | Когда |
+|---|---|---|
+| `revocation.lag` | critical | Сервер не применил текущий список отзыва за `revocationLagSecs` после его изменения или агент молчит дольше `agentSilenceSecs`. Одно уведомление на сервер, пока отставание не устранено |
+| `sshd.bypass` | warning | Вход на сервер в обход сертификатов команды (`sshd.accepted.bypass`) |
+| `sshd.revoked_active` | critical | Агент сообщил, что сессия отозванного сертификата осталась открытой и завершить её не удалось |
+| `agent.enforcement` | critical | Режим «только сертификаты» на сервере не действует (агент сообщил `not in effect: …`) |
+| `agent.error` | warning | Агент сообщил ошибку. Повтор той же ошибки нового уведомления не создаёт (числа в тексте не учитываются) |
+| `access.production_granted` | warning | Одобрен запрос доступа, достигающий PROD, либо сохранена постоянная политика, дающая PROD |
+| `approval.pending` | info | Ждёт решения запрос доступа или изменение по правилу «четырёх глаз» |
+| `login.lockout` | warning | Учётка заблокирована после пяти неудачных входов |
+| `member.credentials.reset` | warning; critical при полном | Сброс учётных данных; «полный» — пароль и второй фактор |
+| `member.login.after_reset` | critical | Первый вход после полного сброса |
+| `ca.rotation.started`, `ca.rotation.retirable`, `ca.retired` | warning / info | Шаги ротации CA |
+| `breakglass.issued`, `breakglass.revoked` | critical / warning | Выпуск и отзыв аварийного сертификата |
+| `breakglass.used` | critical | Аварийный сертификат использован для входа |
+| `settings.four_eyes` | warning | Правило «четырёх глаз» выключено, в том числе командой `disable-four-eyes` |
+
+**Доставка.** Если задан `notifyWebhook`: `POST <url>` с `Authorization: Bearer <token>` и
+телом `{ "space": "<slug>", "notification": Notification }`. Запись в очередь делается в
+той же транзакции, что и само событие; при ошибке — повторы с растущими паузами около суток,
+затем `failed`. **Почты нет:** сервер не содержит SMTP-клиента; для почты, чата и дежурных
+систем используйте их входящие webhook.
+
+### 6.7. «Разбить стекло»
+
+| Метод | Путь | Кто | Тело → ответ |
+|---|---|---|---|
+| GET | `/api/v1/admin/break-glass` | Ау | → `BreakGlassCertificate[]` |
+| POST | `/api/v1/admin/break-glass` | В | `BreakGlassInput` → `BreakGlassIssued` |
+| POST | `/api/v1/admin/break-glass/{id}/revoke` | В | `CommentRequest` → `BreakGlassCertificate` |
+
+Аварийный сертификат подписывается CA пользователей на **открытый ключ, который приносит
+владелец** (закрытую часть сервер не видит никогда), несёт единственную метку `break-glass`
+и `key id` вида `break-glass@<пространство>/<метка>/<серийный номер>`. Сертификат
+показывается **один раз** и на сервере не хранится. Срок — `ttlDays` (1–90; по умолчанию
+`breakGlassTtlDays`, 30). Метка `break-glass` зарезервирована: её не даёт ни одна политика и
+её нельзя вписать в `osUsers` сервера. Сервер принимает её только для пользователей ОС из
+`TeamServer.breakGlassUsers` — по умолчанию список пуст, то есть аварийный доступ на сервере
+выключен. Отзыв попадает в KRL. Журнал: `breakglass.issued`, `breakglass.revoked`,
+`breakglass.used` (со слов `sshd` через агента).
+
+**`BreakGlassInput`** — `publicKey` (строка OpenSSH, ed25519), `label` (буквы, цифры, `-`,
+`_`, `.`; до 32), `ttlDays` (необязательно).
+**`BreakGlassCertificate`** — `id`, `serial`, `keyId`, `label`, `fingerprint`,
+`issuedByMemberId`, `issuedByLogin`, `issuedAt`, `validBefore`, `revokedAt`, `revokedByLogin`,
+`lastUsedAt`. **`BreakGlassIssued`** — `certificate` (строка сертификата OpenSSH), `info`.
+
+### 6.8. SCIM 2.0
+
+| Метод | Путь | Кто | Тело → ответ |
+|---|---|---|---|
+| GET | `/api/v1/admin/scim` | А | → `ScimStatus` |
+| POST | `/api/v1/admin/scim/token` | В | → `ScimTokenIssued`: создаёт токен или заменяет действующий (показывается один раз, хранится только хеш) |
+| DELETE | `/api/v1/admin/scim/token` | В | → 204: выключает SCIM |
+
+**`ScimStatus`** — `enabled`, `baseUrl` (`<публичный адрес>/scim/v2`), `tokenCreatedAt`,
+`tokenLastUsedAt`, `users`, `groups`. **`ScimTokenIssued`** — `token` (`jtscim_…`), `baseUrl`,
+`createdAt`.
+
+Маршруты поставщика (RFC 7643/7644), `Authorization: Bearer <токен SCIM>`, тела
+`application/scim+json`, ошибки — объекты ошибок SCIM (`schemas`, `status`, `scimType`,
+`detail`):
+
+| Метод | Путь | Что |
+|---|---|---|
+| GET | `/scim/v2/ServiceProviderConfig`, `/scim/v2/Schemas[/{id}]`, `/scim/v2/ResourceTypes[/{id}]` | Описание возможностей: `patch` и `filter` поддерживаются; `bulk`, `sort`, `etag`, `changePassword` — нет |
+| GET | `/scim/v2/Users` | `?filter=userName eq "…"` (также `externalId eq`), `startIndex`, `count` → ListResponse |
+| POST | `/scim/v2/Users` | → `201` User; занятый `userName` — `409 uniqueness` |
+| GET, PUT, PATCH | `/scim/v2/Users/{id}` | → User |
+| DELETE | `/scim/v2/Users/{id}` | → `204`: участник **отключается** (не стирается) и скрывается от SCIM |
+| GET, POST | `/scim/v2/Groups` | `?filter=displayName eq "…"`; `POST` → `201` Group |
+| GET, PUT, PATCH, DELETE | `/scim/v2/Groups/{id}` | → Group / `204` |
+
+Соответствие:
+
+- User — это участник. `userName` — почта (или первая из `emails`); логин выводится из её
+  локальной части; `displayName` / `name` — отображаемое имя; `externalId` хранится. Роль
+  всегда `member`: **SCIM не меняет роли** и не может отключить последнего действующего
+  владельца. Участник, созданный раньше вручную или через OIDC, находится по `userName` и
+  берётся под управление при первой записи поставщика;
+- `active: false` и `DELETE` выполняют **то же, что отключение администратором**: сессии
+  завершаются, устройства и сертификаты попадают в KRL. `active: true` включает обратно;
+  `POST` с тем же `userName` после `DELETE` возвращает участника;
+- Group — группа IdP: её `displayName` — то, что политики называют в `subjects.idpGroups`.
+  Для участников под управлением SCIM группы из токена OIDC больше не перезаписывают группы
+  SCIM;
+- учтены особенности поставщиков: Entra ID шлёт `"op": "Replace"` и `"value": "False"`,
+  проверяет соединение фильтром по несуществующему пользователю и удаляет участников группы
+  списком `value`; Okta шлёт `replace` без `path` с объектом и пути вида
+  `members[value eq "…"]`;
+- журнал: источник `server`, виды `scim.user.create/update/deactivate/activate/delete`,
+  `scim.group.create/update/delete`, `scim.token.create/rotate/delete`.
+
+### 6.9. Изменения поведения маршрутов Ф1
+
+Все изменения типов — только новые необязательные поля.
+
+| Где | Что изменилось |
+|---|---|
+| Вход (§3) | Вход в браузере ничего не подтверждает сам; нужен код из приложения; страница код не показывает. `LocalLoginResponse.status` получил `confirm_required`, тип — `approvalToken`; `LoginApproveRequest` — `userCode`, `approvalToken`; `LoginStartResponse.userCode` показывается только в клиенте |
+| Сессия и устройство | Сессия Terminal/CLI **привязывается к первому устройству**, которое она регистрирует или использует (`POST /devices`, `/certificates`, `/events`, `/presence`); другой `deviceId` → `403 device_mismatch`. `Me.deviceId` — привязанное устройство. Отключение или отзыв устройства завершает привязанные к нему сессии; уменьшение `sessionTtlSecs` завершает сессии старше нового срока |
+| Сброс учётных данных | `ResetCredentialsRequest`: пустой `initialPassword` — пароль не менять; новое поле `resetTotp` (по умолчанию `false`). Второй фактор **больше не сбрасывается вместе с паролем**: одним вызовом администратор не получает вход от имени участника. Сброс обоих факторов (сразу или по очереди в течение 24 часов) — «полный»: уведомление, запись `member.login.after_reset` при первом входе, а с «четырьмя глазами» — второй одобряющий |
+| Подключение агента | `installCommand` по умолчанию без токена в командной строке (§5.5) |
+| Каталог | `TeamServer` / `TeamServerInput`: `enforceCertificatesOnly`, `breakGlassUsers`. `AgentState`: `lastError`, `appliedConfigVersion`, `expectedConfigVersion`, `expectedKrlVersion`, `sshdOk`, `agentVersion`, `lagging`, `lagReason` (`krl` / `silent`), `enforcement`, `enforcementAt` |
+| Политики | `Policy` / `PolicyInput`: `requiresApproval`, `approverMemberIds`, `maxRequestSecs` |
+| CA | `CaInfo`: `id`, `state`, `retiredAt`, `neededUntil`, `blockers` |
+| Агент | `AgentBundle.enforceCertificatesOnly` (последнее поле); метка `break-glass` в `osUsers` пакета для `breakGlassUsers`. Номера событий агента ограничены: скачок больше 1 000 000, первый номер больше 2^40 или откат больше чем на 100 000 не принимаются молча — запись `agent.sequence_jump` / `agent.sequence_reset` и уведомление `agent.error`. Новые виды событий: `terminated` → `sshd.terminated`; `revoked-active` → `sshd.revoked_active` и уведомление; `enforcement` → `agent.enforcement` (только при изменении состояния). Событие `accepted` с причиной `unverified log line (…)` записывается с `details.unverified = true` и **не приписывается** участнику и устройству (заявленные значения — в `claimedMemberId` / `claimedDeviceId`) |
+| Публичный адрес | Сервер отказывается стартовать с `http://` в `JAFARI_TEAM_PUBLIC_URL`, если это не обратная петля. Обход — только `JAFARI_TEAM_DANGEROUSLY_ALLOW_PLAIN_HTTP_PUBLIC_URL=true` (закрытые стенды); он виден в `ServerDiagnostics.insecureHttpOverride` и в журнале запуска |
+| Ошибки | Новые коды `device_mismatch`, `not_ready` (§1.3) |
+| Журнал | Новые виды: `member.login.verified` (личность подтверждена для ожидающего входа), `member.login.denied` (отказ или неверный код), `member.login.lockout`, `member.login.after_reset`, `settings.security.update`, `access.request.*`, `change.*`, `ca.rotate.start`, `ca.retire`, `breakglass.*`, `scim.*`, `sshd.terminated`, `sshd.revoked_active`, `agent.enforcement`, `agent.sequence_jump`, `agent.sequence_reset`, `secret.rotate` (команда `rotate-secret`) |
