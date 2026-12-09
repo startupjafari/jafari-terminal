@@ -7,6 +7,7 @@ import { GroupIcon } from '../../components/GroupIcon';
 import { cn } from '../../shared/lib/utils';
 import { Button } from '../../shared/ui/button';
 import { Card } from '../../shared/ui/card';
+import { Panel } from '../../shared/ui/panel';
 import { useGroups } from '../../stores/groups';
 import { ALL_SERVERS, useUi } from '../../stores/ui';
 import { connectServer, openServerSftp, serverMenu } from '../connections/commands';
@@ -19,7 +20,11 @@ import { hostPort } from '../servers/scope';
 /** The meters of a card: what the status bar shows first, and the disk «Требуют внимания» watches. */
 const CARD_METERS: readonly ChipId[] = ['cpu', 'ram', 'disk'];
 
-/** «Недавние»: equal cards of the last used servers, double click connects. */
+/**
+ * «Недавние»: a panel (half of the page's lower band) of equal server cards; double
+ * click connects. The cards' grid follows the panel's width — 1, 2 or 3 columns, so
+ * the six recent servers are 6×1, 3×2 or 2×3 — and scrolls inside the panel.
+ */
 export function RecentServers({ servers, now }: { servers: SshProfile[]; now: number }) {
   const groups = useGroups((s) => s.groups);
   const known = useMetrics((s) => s.byProfile);
@@ -27,23 +32,22 @@ export function RecentServers({ servers, now }: { servers: SshProfile[]; now: nu
   const byId = new Map(groups.map((g) => [g.id, g]));
 
   return (
-    <section aria-labelledby="home-recent" className="col-span-12 flex flex-col gap-2">
-      <div className="flex min-h-(--h-md) items-center justify-between gap-2">
-        <h2 id="home-recent" className="text-heading">
-          Недавние
-        </h2>
-        {/* Secondary (outline, text): each card below is a panel of its own. */}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => useUi.getState().openServers(ALL_SERVERS)}
-        >
+    <Panel
+      aria-label="Недавние"
+      title="Недавние"
+      actions={
+        // Secondary (outline, text): the page's primary action is «Подключить».
+        <Button variant="outline" onClick={() => useUi.getState().openServers(ALL_SERVERS)}>
           Все серверы
           <ArrowRight size={16} aria-hidden />
         </Button>
-      </div>
+      }
+      padded
+      scroll
+      bodyClassName="@container/recent"
+    >
       {/* Rows of equal height (`auto-rows-fr`): every card is the same size. */}
-      <div className="grid auto-rows-fr grid-cols-1 gap-(--panel-gap) @min-[560px]:grid-cols-2 @min-[880px]:grid-cols-3">
+      <div className="grid auto-rows-fr grid-cols-1 gap-(--panel-gap) @min-[520px]/recent:grid-cols-2 @min-[800px]/recent:grid-cols-3">
         {servers.map((p) => (
           <ServerCard
             key={p.id}
@@ -55,7 +59,7 @@ export function RecentServers({ servers, now }: { servers: SshProfile[]; now: nu
           />
         ))}
       </div>
-    </section>
+    </Panel>
   );
 }
 
@@ -101,7 +105,7 @@ function ServerCard({
       {...contextMenuHandlers(() => serverMenu(p))}
     >
       <div className="flex min-h-0 flex-1 flex-col gap-3">
-        <div className="flex h-6 items-center gap-2">
+        <div className="flex h-(--h-xs) items-center gap-2">
           <span
             role="img"
             aria-label={online ? 'подключён' : 'не подключён'}
@@ -147,20 +151,10 @@ function ServerCard({
             {caption}
           </span>
         </span>
-        <Button
-          size="md"
-          variant="outline"
-          onClick={() => void connectServer(p.id)}
-          onDoubleClick={stop}
-        >
+        <Button variant="outline" onClick={() => void connectServer(p.id)} onDoubleClick={stop}>
           SSH
         </Button>
-        <Button
-          size="md"
-          variant="outline"
-          onClick={() => void openServerSftp(p.id)}
-          onDoubleClick={stop}
-        >
+        <Button variant="outline" onClick={() => void openServerSftp(p.id)} onDoubleClick={stop}>
           SFTP
         </Button>
       </div>

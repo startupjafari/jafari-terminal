@@ -3,6 +3,7 @@ import type { SshProfile } from '@jafari-terminal/shared-types';
 
 import { contextMenuHandlers } from '../../app/contextMenu';
 import { cn } from '../../shared/lib/utils';
+import { EmptyState } from '../../shared/ui/empty-state';
 import { Panel } from '../../shared/ui/panel';
 import { connectServer, serverMenu } from '../connections/commands';
 import { TONE_CLASS } from '../metrics/chips';
@@ -20,7 +21,8 @@ const KIND_ICON: Record<AlertKind, LucideIcon> = {
  * «Требуют внимания»: one row per finding, a click opens the server's SSH,
  * the context menu is the server's. Every row says how old its data is
  * (Домой shows last known values). The columns are fractions of the same
- * width, so they line up from row to row.
+ * width, so they line up from row to row. Half of the page's lower band; the
+ * list scrolls inside the panel.
  */
 export function Attention({ servers, now }: { servers: SshProfile[]; now: number }) {
   const known = useMetrics((s) => s.byProfile);
@@ -31,25 +33,22 @@ export function Attention({ servers, now }: { servers: SshProfile[]; now: number
     // A list on a panel (ADR-0035 §8): the title and the count in the panel's header.
     <Panel
       aria-label="Требуют внимания"
-      className="col-span-12"
       title="Требуют внимания"
       description={
         alerts.length > 0 ? (
           <span className="rounded-sm bg-muted px-1 tabular-nums">{alerts.length}</span>
         ) : undefined
       }
-      padded={alerts.length === 0}
-      // Rows 4 px inside the panel: their radius is 4 px.
-      bodyClassName={alerts.length === 0 ? 'text-body text-muted-foreground' : 'p-1'}
+      scroll
     >
       {alerts.length === 0 ? (
-        anyData ? (
-          'Всё в порядке'
-        ) : (
-          'Данные о серверах появятся после подключения к ним'
-        )
+        <EmptyState
+          title={anyData ? 'Всё в порядке' : 'Данных пока нет'}
+          description={anyData ? undefined : 'Данные о серверах появятся после подключения к ним'}
+        />
       ) : (
-        <ul className="flex flex-col">
+        // Rows edge to edge with the table row's look (ListRow): height, padding, hover.
+        <ul className="flex flex-col py-1">
           {alerts.map((a) => {
             const Icon = KIND_ICON[a.kind];
             const age = ago(a.at, now);
@@ -60,7 +59,7 @@ export function Attention({ servers, now }: { servers: SshProfile[]; now: number
                   title={`${a.reason}: ${a.value} · данные ${age} · подключиться по SSH`}
                   onClick={() => void connectServer(a.profile.id)}
                   {...contextMenuHandlers(() => serverMenu(a.profile))}
-                  className="grid h-(--h-md) w-full grid-cols-[auto_minmax(0,2fr)_minmax(0,3fr)_minmax(0,3fr)_minmax(0,2fr)] items-center gap-3 rounded-sm px-3 text-left text-sm transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                  className="grid h-(--table-row-height) w-full grid-cols-[auto_minmax(0,2fr)_minmax(0,3fr)_minmax(0,3fr)_minmax(0,2fr)] items-center gap-3 px-(--pad-x) text-left text-body transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                 >
                   <Icon
                     size={16}

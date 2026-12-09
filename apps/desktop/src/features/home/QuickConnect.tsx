@@ -58,7 +58,7 @@ export function QuickConnect() {
 
   return (
     // A form on its own panel (ADR-0035 §8): «Подключить» is the page's one primary action.
-    <Panel padded className="col-span-12">
+    <Panel padded className="shrink-0">
       <form
         noValidate
         aria-label="Быстрое подключение"
@@ -69,7 +69,6 @@ export function QuickConnect() {
         }}
       >
         <Input
-          size="md"
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -84,12 +83,11 @@ export function QuickConnect() {
           className="px-3 font-mono"
         />
         <div className="flex items-center gap-2">
-          <Button type="submit" size="md" className="gap-2">
+          <Button type="submit" className="gap-2">
             Подключить
           </Button>
           <Button
             type="button"
-            size="md"
             variant="outline"
             className="gap-2"
             onClick={() => editProfile('new')}
@@ -101,7 +99,6 @@ export function QuickConnect() {
             <TooltipTrigger asChild>
               <Button
                 type="button"
-                size="md"
                 variant="ghost"
                 icon
                 loading={importing}

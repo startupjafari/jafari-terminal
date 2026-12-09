@@ -10,7 +10,6 @@ import { GroupIcon } from '../../components/GroupIcon';
 import { PageHeader } from '../../components/PageHeader';
 import { t } from '../../shared/i18n';
 import { EmptyState } from '../../shared/ui/empty-state';
-import { LoadingState } from '../../shared/ui/loading-state';
 import { Panel, PanelLayout } from '../../shared/ui/panel';
 import { SearchInput } from '../../shared/ui/search-input';
 import { StatusIndicator } from '../../shared/ui/status-indicator';
@@ -181,7 +180,7 @@ export function ServersView() {
         }
         actions={
           <>
-            {profiles.length > 0 && (
+            {(!loaded || profiles.length > 0) && (
               <SearchInput
                 aria-label="Фильтр таблицы серверов"
                 placeholder="Имя, адрес, пользователь"
@@ -202,9 +201,8 @@ export function ServersView() {
       />
       <PanelLayout direction="row">
         <Panel aria-label={title} className="min-h-0 flex-1">
-          {!loaded ? (
-            <LoadingState variant="rows" />
-          ) : profiles.length === 0 ? (
+          {/* The first read: the table itself draws its skeleton (same columns). */}
+          {loaded && profiles.length === 0 ? (
             <EmptyState
               icon={<Server />}
               title="Серверов пока нет"
@@ -241,6 +239,7 @@ export function ServersView() {
               rows={rows}
               columns={columns}
               getRowId={profileId}
+              loading={!loaded}
               defaultSort={BY_NAME}
               selected={selection}
               focused={focused}
@@ -265,7 +264,7 @@ export function ServersView() {
                     icon={<SearchX />}
                     title={t('ui3.modules.servers.noMatch', { query: filter.trim() })}
                     action={
-                      <Button size="sm" onClick={() => setFilter('')}>
+                      <Button onClick={() => setFilter('')}>
                         {t('ui3.modules.common.clearFilter')}
                       </Button>
                     }
@@ -282,7 +281,7 @@ export function ServersView() {
                     title={t('ui3.modules.servers.groupEmpty')}
                     description={t('ui3.modules.servers.groupEmptyHint')}
                     action={
-                      <Button size="sm" onClick={() => editProfile('new', groupId)}>
+                      <Button onClick={() => editProfile('new', groupId)}>
                         {t('ui3.modules.servers.addServer')}
                       </Button>
                     }
