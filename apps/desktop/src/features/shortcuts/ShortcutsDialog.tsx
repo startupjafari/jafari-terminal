@@ -1,5 +1,4 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { SearchX } from 'lucide-react';
 
 import { OS } from '../../app/platform';
 import { currentBindings, useBindings } from '../../app/shortcuts';
@@ -63,7 +62,7 @@ function ShortcutsBody() {
       <div className="-mr-2 max-h-[min(60vh,34rem)] overflow-y-auto pr-2">
         {commands.length === 0 && fixed.length === 0 ? (
           <div role="status">
-            <EmptyState fill={false} icon={<SearchX />} title="Ничего не найдено" />
+            <EmptyState kind="filtered" fill={false} onResetFilter={() => setQuery('')} />
           </div>
         ) : (
           <>

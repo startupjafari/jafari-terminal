@@ -382,6 +382,9 @@ describe('settings window', () => {
     await user.clear(screen.getByRole('searchbox', { name: 'Поиск по настройкам' }));
     await user.type(screen.getByRole('searchbox', { name: 'Поиск по настройкам' }), 'qqqzzz');
     expect(screen.getByText('Ничего не найдено по запросу «qqqzzz»')).toBeInTheDocument();
+    // The filtered empty state resets the search back to the list of sections.
+    await user.click(screen.getByRole('button', { name: 'Сбросить фильтр' }));
+    expect(screen.getByRole('searchbox', { name: 'Поиск по настройкам' })).toHaveValue('');
   });
 
   it('the search finds a setting by its description and lights the words', async () => {
