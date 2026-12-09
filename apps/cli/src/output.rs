@@ -43,14 +43,14 @@ pub fn table(header: &[&str], rows: &[Vec<String>]) {
     }
 }
 
-fn json<T: Serialize>(v: &T) {
+pub fn json<T: Serialize>(v: &T) {
     println!(
         "{}",
         serde_json::to_string_pretty(v).unwrap_or_else(|_| "null".into())
     );
 }
 
-fn one_line(s: &str, max: usize) -> String {
+pub fn one_line(s: &str, max: usize) -> String {
     let flat: String = s
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -86,6 +86,7 @@ pub async fn list(core: &Core, what: ListWhat, as_json: bool) -> Result<(), CliE
                             AuthMethod::Password => "password",
                             AuthMethod::Key => "key",
                             AuthMethod::Agent => "agent",
+                            AuthMethod::TeamCertificate => "team",
                         }
                         .to_owned(),
                         jump_name(&p.jump_profile_id),

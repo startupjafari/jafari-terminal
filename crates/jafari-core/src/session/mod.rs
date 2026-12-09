@@ -35,7 +35,7 @@ mod pump;
 pub(crate) mod ssh;
 
 pub use local::LocalSpawn;
-pub use ssh::{SshCredentials, SshSpawn};
+pub use ssh::{SshCredentials, SshSpawn, TeamSpawn};
 
 /// Secret-store key of a profile's saved password.
 pub fn secret_key_for(profile_id: &str) -> String {
@@ -78,6 +78,11 @@ pub enum SessionKind {
         port: u16,
         username: String,
         via_jump: bool,
+        /// Set for a server of the team catalog (then `profile_id` is
+        /// `team:<server id>:<os user>`, not a saved profile).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        team_server_id: Option<String>,
     },
 }
 
@@ -151,6 +156,7 @@ pub(crate) struct Ctx {
     pub storage: jafari_storage::Storage,
     pub secrets: Arc<jafari_security::SecretStore>,
     pub host_keys: crate::hostkeys::HostKeys,
+    pub team: crate::team::TeamService,
     /// Where session logs are written.
     pub log_dir: std::path::PathBuf,
 }
@@ -217,6 +223,18 @@ impl SessionManager {
     ) -> CoreResult<SessionInfo> {
         let id = uuid::Uuid::new_v4().to_string();
         let started = ssh::start(id.clone(), spawn, sink, self.ctx.clone()).await?;
+        Ok(self.register(id, started))
+    }
+
+    /// Opens an SSH terminal on a server of the team catalog as one of the
+    /// OS users the member may use. Same lifecycle as [`Self::open_ssh`].
+    pub async fn open_team(
+        &self,
+        spawn: TeamSpawn,
+        sink: Box<dyn FrameSink>,
+    ) -> CoreResult<SessionInfo> {
+        let id = uuid::Uuid::new_v4().to_string();
+        let started = ssh::start_team(id.clone(), spawn, sink, self.ctx.clone()).await?;
         Ok(self.register(id, started))
     }
 

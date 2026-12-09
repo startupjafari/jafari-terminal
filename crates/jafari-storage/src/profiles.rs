@@ -16,6 +16,10 @@ pub enum AuthMethod {
     Key,
     /// ssh-agent (OpenSSH agent / Pageant via named pipe on Windows).
     Agent,
+    /// Short-lived certificate of a team space on the device key. Only
+    /// servers of the team catalog use it ([`crate::team`]); a personal
+    /// profile can never be saved with it.
+    TeamCertificate,
 }
 
 impl AuthMethod {
@@ -24,6 +28,7 @@ impl AuthMethod {
             Self::Password => "password",
             Self::Key => "key",
             Self::Agent => "agent",
+            Self::TeamCertificate => "team_certificate",
         }
     }
 
@@ -218,6 +223,12 @@ impl SshProfileInput {
             ));
         }
         self.username = user.to_owned();
+        if self.auth_method == AuthMethod::TeamCertificate {
+            return Err(StorageError::invalid(
+                "authMethod",
+                "team certificates belong to servers of the team catalog, not to personal profiles",
+            ));
+        }
         self.key_path = self.key_path.trim().to_owned();
         if self.auth_method == AuthMethod::Key {
             if self.key_path.is_empty() {

@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Team mode: ed25519 device key and its proofs (TD-007).
+jafari-team-ca.workspace = true
 keyring-core = "1.1"
 # `zeroize`: wipes Argon2's internal hashes; the work memory is ours (vault.rs).
 argon2 = { version = "0.6", features = ["zeroize"] }

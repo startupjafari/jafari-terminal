@@ -40,6 +40,7 @@ pub mod commands_links;
 // ── s7c: automation (runbooks) ──
 pub mod commands_automation;
 // ── end s7c ──
+pub mod commands_team;
 pub mod commands_update;
 pub mod main_windows;
 pub mod tray;
@@ -363,6 +364,18 @@ jafari_terminal_commands![
     update_check,
     update_install,
     update_open_releases,
+    // ── teams ──
+    team_status,
+    team_login_start,
+    team_login_open_browser,
+    team_login_wait,
+    team_login_cancel,
+    team_logout,
+    team_servers,
+    team_refresh,
+    team_renew_certificate,
+    team_connect,
+    // ── end teams ──
 ];
 
 /// A workspace for the UI to open as soon as it listens: `--workspace <id>`
@@ -495,6 +508,10 @@ pub fn build<R: Runtime>(builder: tauri::Builder<R>, core: Arc<Core>) -> tauri::
             let core = app.state::<Arc<Core>>().inner().clone();
             tauri::async_runtime::spawn(core.housekeeping());
             // ── end s7d ──
+            // Team mode: certificate renewal, catalog sync, event delivery.
+            // Idle (and silent on the network) in personal mode.
+            let core = app.state::<Arc<Core>>().inner().clone();
+            tauri::async_runtime::spawn(async move { core.team().start_background() });
             Ok(())
         })
         .invoke_handler(invoke_handler())

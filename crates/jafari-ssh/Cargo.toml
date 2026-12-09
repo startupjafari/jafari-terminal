@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 jafari-security.workspace = true
+# Host-certificate verdict shared with the Team Server (same `ssh-key` as russh).
+jafari-team-ca.workspace = true
 russh = "0.65.4"
 tokio = { workspace = true, features = ["net", "time", "sync", "macros", "rt"] }
 thiserror.workspace = true

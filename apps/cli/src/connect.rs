@@ -60,12 +60,18 @@ enum Input {
     Disconnect,
 }
 
-pub async fn run(
-    core: Arc<Core>,
-    profile: SshProfile,
-    jump: Option<SshProfile>,
-    opts: ConnectOptions,
-) -> Result<u8, CliError> {
+/// What `run` connects to.
+pub enum Target {
+    /// A saved personal profile (and its jump host).
+    Profile {
+        profile: Box<SshProfile>,
+        jump: Option<Box<SshProfile>>,
+    },
+    /// A server of the team catalog: the team certificate, no questions.
+    Team { server_id: String, os_user: String },
+}
+
+pub async fn run(core: Arc<Core>, target: Target, opts: ConnectOptions) -> Result<u8, CliError> {
     let tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     let mut creds = SshCredentials {
         save_password: opts.save_password,
@@ -103,18 +109,31 @@ pub async fn run(
 
     let mut events = core.events().subscribe();
     let (cols, rows) = terminal_size();
-    let info = core
-        .sessions()
-        .open_ssh(
-            SshSpawn {
-                profile_id: profile.id.clone(),
+    let info = match &target {
+        Target::Profile { profile, .. } => {
+            core.sessions()
+                .open_ssh(
+                    SshSpawn {
+                        profile_id: profile.id.clone(),
+                        cols,
+                        rows,
+                        creds: creds.clone(),
+                    },
+                    Box::new(Sink(out_tx)),
+                )
+                .await?
+        }
+        Target::Team { server_id, os_user } => {
+            core.team_connect(
+                server_id.clone(),
+                os_user.clone(),
                 cols,
                 rows,
-                creds: creds.clone(),
-            },
-            Box::new(Sink(out_tx)),
-        )
-        .await?;
+                Box::new(Sink(out_tx)),
+            )
+            .await?
+        }
+    };
     let id = info.id.clone();
     let _ = session_id.set(id.clone());
 
@@ -131,10 +150,16 @@ pub async fn run(
                         message: "connection failed".into(),
                         details: None,
                     });
+                    let Target::Profile { profile, jump } = &target else {
+                        // A team server has nothing to ask: no password, and
+                        // a host that cannot prove itself is never trusted
+                        // by hand.
+                        return Err(CliError::payload(&err));
+                    };
                     on_failure(
                         &core,
-                        &profile,
-                        jump.as_ref(),
+                        profile,
+                        jump.as_deref(),
                         &err,
                         &mut creds,
                         &mut state,

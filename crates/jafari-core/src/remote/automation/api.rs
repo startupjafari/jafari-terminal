@@ -152,7 +152,13 @@ impl Backend for CoreBackend {
             exit_code: None,
             duration_ms,
         };
-        if let Err(e) = self.core.remote().audit().append(entry).await {
+        if let Err(e) = self
+            .core
+            .remote()
+            .audit()
+            .record(&target.target.profile_id, entry)
+            .await
+        {
             tracing::warn!(error = %e, "automation audit entry not written");
         }
     }

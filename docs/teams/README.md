@@ -30,6 +30,7 @@ Team Server, агент, клиент в Terminal и веб-админка пи�
 | [API.md](API.md) | Справочник API v1: маршруты, типы, ошибки, поток входа, доказательство устройства |
 | [ROADMAP.md](ROADMAP.md) | Этапы, состав, оценки, открытые вопросы |
 | [OPEN_DETAILS.md](OPEN_DETAILS.md) | Что в документации и файлах развёртывания предварительно и ждёт сверки с кодом |
+| [CLIENT_IPC.md](CLIENT_IPC.md) | IPC клиента: Tauri-команды, события и коды ошибок командного режима |
 
 Связанное: [ADR-0041](../architecture/ADR/0041-teams-one-product-two-modes.md) (один продукт,
 два режима), файлы развёртывания — [`deploy/team-server/`](../../deploy/team-server/),
