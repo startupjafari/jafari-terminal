@@ -6,9 +6,11 @@ API: the local sign-in steps (initial password -> new password -> TOTP
 enrolment -> code), the cookie session with its CSRF token, admin calls, and
 the page a Terminal's `verification_url` leads to. Standard library only.
 
-State (session cookie, CSRF token) lives in $TEAMCTL_STATE (a JSON file).
+State (session cookie, CSRF token, the authenticator secrets of the people
+this "browser" enrolled) lives in $TEAMCTL_STATE (a JSON file).
 
   teamctl.py signin  <email> <initial-password> <new-password>
+  teamctl.py again   <email> <password>               (a later sign-in: password + TOTP)
   teamctl.py approve <email> <initial-password> <new-password> <verification-url> <user-code>
   teamctl.py api     <METHOD> <path> [json-body]      (cookie + CSRF)
   teamctl.py raw     <METHOD> <path> [json-body] [--cookie] [--header K:V]...
@@ -111,6 +113,9 @@ def local_login(email, initial_password, new_password, login_id):
             die(f"local login of {email}: HTTP {status} {text}")
         return json.loads(text), headers
 
+    if email in load_state().get("totp", {}):
+        # Somebody who is already set up: password and a code, nothing else.
+        return attempt(new_password, next_code(email))
     answer, headers = attempt(initial_password)
     password = initial_password
     if answer["status"] == "password_change_required":
@@ -139,7 +144,46 @@ def local_login(email, initial_password, new_password, login_id):
     if session_cookie(headers):
         die(f"{email}: a session cookie before the second factor")
     answer, headers = attempt(password, totp(enrollment["secret"]))
+    state = load_state()
+    state.setdefault("totp", {})[email] = {
+        "secret": enrollment["secret"],
+        "usedStep": int(time.time() // 30),
+    }
+    save_state(state)
     return answer, headers
+
+
+def next_code(email):
+    """A code of the authenticator enrolled earlier; never the same one twice
+    (the server refuses a replayed code)."""
+    state = load_state()
+    entry = state.get("totp", {}).get(email)
+    if not entry:
+        die(f"{email} has not enrolled an authenticator in this browser")
+    while int(time.time() // 30) <= entry["usedStep"]:
+        time.sleep(1)
+    entry["usedStep"] = int(time.time() // 30)
+    save_state(state)
+    return totp(entry["secret"])
+
+
+def cmd_again(email, password):
+    """A later browser sign-in of somebody who is already set up."""
+    status, headers, text = request(
+        "POST",
+        "/api/v1/auth/local",
+        {"email": email, "password": password, "totp": next_code(email), "login": None},
+    )
+    if status != 200:
+        die(f"sign-in of {email}: HTTP {status} {text}")
+    answer = json.loads(text)
+    cookie = session_cookie(headers)
+    if answer["status"] != "ok" or not cookie or not answer.get("csrfToken"):
+        die(f"sign-in of {email} did not end with a session: {answer}")
+    state = load_state()
+    state.update({"cookie": cookie, "csrf": answer["csrfToken"]})
+    save_state(state)
+    print(json.dumps({"status": answer["status"]}))
 
 
 def cmd_signin(email, initial_password, new_password):
@@ -167,15 +211,45 @@ def cmd_approve(email, initial_password, new_password, verification_url, user_co
     status, headers, page = request("GET", verification_url)
     if status != 200 or "text/html" not in headers.get("Content-Type", ""):
         die(f"the verification page answered HTTP {status}")
-    if user_code not in page:
-        die("the verification page does not show the user code of the client")
+    # The page asks for the code; it must never show it (a link somebody
+    # else sent would otherwise carry everything needed to approve it).
+    if user_code in page or user_code.replace("-", "") in page:
+        die("the verification page shows the user code of the client")
+    if 'id="approve-code"' not in page:
+        die("the verification page has no field for the code")
     if "<script>" in page or "'unsafe-inline'" in headers.get("Content-Security-Policy", ""):
         die("the verification page allows inline script")
     answer, headers = local_login(email, initial_password, new_password, login_id)
-    if answer["status"] != "approved":
-        die(f"approving as {email}: expected approved, got {answer}")
+    # Proving who you are approves nothing: a separate, explicit answer with
+    # the code typed from the app does.
+    if answer["status"] != "confirm_required" or not answer.get("approvalToken"):
+        die(f"signing in as {email} for a pending login: expected confirm_required, got {answer}")
     if session_cookie(headers):
         die("approving a Terminal login must not create a browser session")
+
+    def confirm(code):
+        return request(
+            "POST",
+            "/api/v1/auth/login/approve",
+            {
+                "login": login_id,
+                "approve": True,
+                "userCode": code,
+                "approvalToken": answer["approvalToken"],
+            },
+        )
+
+    status, _, text = confirm("XXXX-XXXX")
+    if status != 400:
+        die(f"a wrong code was not refused: HTTP {status} {text}")
+    status, headers, text = confirm(user_code.lower().replace("-", " "))
+    if status != 204:
+        die(f"approving as {email}: HTTP {status} {text}")
+    if session_cookie(headers):
+        die("approving a Terminal login must not create a browser session")
+    status, _, text = confirm(user_code)
+    if 200 <= status < 300:
+        die("the approval token worked twice")
     print(json.dumps({"status": "approved", "loginId": login_id}))
 
 
@@ -225,6 +299,7 @@ def cmd_page(url, *rest):
 def main():
     commands = {
         "signin": cmd_signin,
+        "again": cmd_again,
         "approve": cmd_approve,
         "api": cmd_api,
         "raw": cmd_raw,
