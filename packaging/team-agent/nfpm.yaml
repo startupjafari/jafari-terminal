@@ -1,0 +1,61 @@
+# deb and rpm of jafari-team-agent, built with nfpm (https://nfpm.goreleaser.com).
+#
+# Run from the repository root, after building the agent for the target
+# architecture and copying the binary to dist/team-agent/jafari-team-agent:
+#
+#   cargo build --release -p jafari-team-agent --target x86_64-unknown-linux-gnu
+#   install -D target/x86_64-unknown-linux-gnu/release/jafari-team-agent dist/team-agent/jafari-team-agent
+#   VERSION=1.0.0 NFPM_ARCH=amd64 NFPM_MAINTAINER="Name <mail@example.com>" \
+#     nfpm package --config packaging/team-agent/nfpm.yaml --packager deb --target dist/
+#   (… --packager rpm for the rpm; NFPM_ARCH=arm64 for aarch64)
+#
+# A binary linked against musl (…-unknown-linux-musl) runs on every
+# distribution regardless of its glibc; prefer it for packages.
+name: jafari-team-agent
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${VERSION}
+release: "1"
+section: admin
+priority: optional
+maintainer: ${NFPM_MAINTAINER}
+license: Apache-2.0
+description: |
+  Jafari Terminal Teams agent.
+  Keeps sshd's trust in the team certificate authority, the per-user
+  principals, the revocation list and the host certificate in step with the
+  Jafari Team Server, and reports sshd logins to it. Makes outgoing HTTPS
+  requests only; listens on nothing.
+
+# sshd itself: openssh-server on both families.
+depends:
+  - openssh-server
+
+contents:
+  - src: dist/team-agent/jafari-team-agent
+    dst: /usr/bin/jafari-team-agent
+    file_info:
+      mode: 0755
+      owner: root
+      group: root
+  - src: packaging/team-agent/jafari-team-agent.service
+    dst: /usr/lib/systemd/system/jafari-team-agent.service
+    file_info:
+      mode: 0644
+      owner: root
+      group: root
+  - dst: /var/lib/jafari-team-agent
+    type: dir
+    file_info:
+      mode: 0700
+      owner: root
+      group: root
+
+scripts:
+  postinstall: packaging/team-agent/scripts/postinstall.sh
+  preremove: packaging/team-agent/scripts/preremove.sh
+  postremove: packaging/team-agent/scripts/postremove.sh
+
+rpm:
+  group: System Environment/Daemons
+  summary: Jafari Terminal Teams agent for target servers
