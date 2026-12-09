@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-team-login-start"
+description = "Enables the team_login_start command without any pre-configured scope."
+commands.allow = ["team_login_start"]
+
+[[permission]]
+identifier = "deny-team-login-start"
+description = "Denies the team_login_start command without any pre-configured scope."
+commands.deny = ["team_login_start"]

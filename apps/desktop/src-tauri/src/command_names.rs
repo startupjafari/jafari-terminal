@@ -299,4 +299,16 @@ pub const COMMANDS: &[&str] = &[
     "update_check",
     "update_install",
     "update_open_releases",
+    // ── teams: team mode (docs/teams/CLIENT_IPC.md) ──
+    "team_status",
+    "team_login_start",
+    "team_login_open_browser",
+    "team_login_wait",
+    "team_login_cancel",
+    "team_logout",
+    "team_servers",
+    "team_refresh",
+    "team_renew_certificate",
+    "team_connect",
+    // ── end teams ──
 ];

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-team-renew-certificate"
+description = "Enables the team_renew_certificate command without any pre-configured scope."
+commands.allow = ["team_renew_certificate"]
+
+[[permission]]
+identifier = "deny-team-renew-certificate"
+description = "Denies the team_renew_certificate command without any pre-configured scope."
+commands.deny = ["team_renew_certificate"]

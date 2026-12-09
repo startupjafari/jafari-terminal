@@ -470,6 +470,54 @@ fn ssh_session_for_missing_profile_is_not_found() {
 }
 
 #[test]
+fn team_mode_over_ipc_is_personal_until_signed_in() {
+    let (_dir, _app, w) = app();
+    let status = invoke(&w, "team_status", json!({})).unwrap();
+    assert_eq!(status["mode"], "personal");
+    assert_eq!(status["state"], "signedOut");
+    assert_eq!(status["personalServersAllowed"], true);
+    assert!(status["space"].is_null() && status["login"].is_null());
+    for (cmd, args, code) in [
+        ("team_servers", json!({}), "team.not_signed_in"),
+        (
+            "team_servers",
+            json!({"refresh": true}),
+            "team.not_signed_in",
+        ),
+        ("team_refresh", json!({}), "team.not_signed_in"),
+        ("team_renew_certificate", json!({}), "team.not_signed_in"),
+        ("team_login_wait", json!({}), "team.login_not_started"),
+        (
+            "team_login_open_browser",
+            json!({}),
+            "team.login_not_started",
+        ),
+        (
+            "team_login_start",
+            json!({"serverUrl": "http://team.example.com"}),
+            "team.insecure_url",
+        ),
+        (
+            "team_login_start",
+            json!({"serverUrl": "not a url"}),
+            "team.invalid_url",
+        ),
+        (
+            "team_connect",
+            json!({"serverId": "s", "osUser": "deploy", "cols": 80, "rows": 24, "onOutput": "__CHANNEL__:3"}),
+            "team.not_signed_in",
+        ),
+    ] {
+        let err = invoke(&w, cmd, args).unwrap_err();
+        assert_eq!(err["code"], code, "{cmd}");
+    }
+    invoke(&w, "team_login_cancel", json!({})).unwrap();
+    // Signing out of nothing is harmless and leaves personal mode.
+    let status = invoke(&w, "team_logout", json!({})).unwrap();
+    assert_eq!(status["mode"], "personal");
+}
+
+#[test]
 fn workspace_round_trip_over_ipc() {
     let (_dir, _app, w) = app();
     let layout = json!({
@@ -751,6 +799,10 @@ fn every_command_survives_hostile_arguments() {
         "kind",
         "pane",
         "dark",
+        "serverUrl",
+        "serverId",
+        "osUser",
+        "refresh",
     ];
     let mut errors = 0usize;
     for cmd in COMMANDS {
