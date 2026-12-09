@@ -1,5 +1,7 @@
 import type { ErrorPayload } from '@jafari-terminal/shared-types';
 
+import { describeTeamError } from '../features/team/errors';
+
 /** Error returned by a Jafari Terminal command; `code` is the stable contract (ADR-0007). */
 export class IpcError extends Error {
   readonly code: string;
@@ -130,6 +132,7 @@ export function describeError(e: unknown): string {
     case 'secrets.no_storage':
       return 'Негде сохранить пароль: системного хранилища нет, создайте зашифрованное хранилище в настройках.';
     default:
-      return err.message;
+      // Team mode (`team.*`, the team host check): docs/teams/CLIENT_IPC.md.
+      return describeTeamError(err) ?? err.message;
   }
 }

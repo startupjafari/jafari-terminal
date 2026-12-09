@@ -19,6 +19,7 @@ import type {
   SshProfileInput,
 } from '@jafari-terminal/shared-types';
 
+import { FIRST_RUN_KEY } from '../features/team/firstRun';
 import { CORE_EVENT } from '../ipc/events';
 import { createFakeCore, defaultSettings } from './fakeCore';
 
@@ -113,14 +114,33 @@ const CHANGED: [RegExp, CoreEvent['type']][] = [
 
 const unknownCommands = new Set<string>();
 const label = new URLSearchParams(location.search).get('window') ?? 'main';
-const core = createFakeCore([], { settings: storedSettings(), fallback });
+
+// The first start's question («Как будете работать?», features/team/firstRun.ts)
+// would cover every page of the suite: answered already, unless a test asks for
+// it with `?firstRun=1`.
+if (!new URLSearchParams(location.search).has('firstRun')) {
+  try {
+    localStorage.setItem(FIRST_RUN_KEY, 'existing');
+  } catch {
+    // Storage unavailable: `firstRunChoice` answers `existing` by itself then.
+  }
+}
+// A sign-in started on the page confirms itself, as a person would in the browser.
+const core = createFakeCore([], {
+  settings: storedSettings(),
+  fallback,
+  team: { autoApproveMs: 1500 },
+});
 
 mockWindows(label);
 mockIPC(
   (cmd, args) => {
     // Through JSON, as over real IPC: no object is shared between the core and the UI.
     const raw = core.handle(cmd, args);
-    const result = raw === undefined ? null : (JSON.parse(JSON.stringify(raw)) as unknown);
+    const copy = (v: unknown) =>
+      v === undefined ? null : (JSON.parse(JSON.stringify(v)) as unknown);
+    // A long call (`team_login_wait`) answers later.
+    const result = raw instanceof Promise ? raw.then(copy) : copy(raw);
     if (cmd === 'settings_save') {
       try {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify(core.settings()));
@@ -147,6 +167,8 @@ Object.assign(window, {
     calls: () => JSON.parse(JSON.stringify(core.calls)) as { cmd: string; args: unknown }[],
     unknownCommands: () => [...unknownCommands].sort(),
     settings: () => core.settings(),
+    /** The fake team client: `approve()`, `set()`, `setServers()`… (`fakeTeam.ts`). */
+    team: core.team,
     emitCore,
   },
 });
