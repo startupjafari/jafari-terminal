@@ -15,12 +15,21 @@ async function navLabels() {
 }
 
 describe('App', () => {
-  it('shows the sign-in page to an anonymous browser', async () => {
+  it('shows the sign-in page to an anonymous browser under /signin', async () => {
+    window.history.replaceState(null, '', '/servers');
     renderWithApp(<App />);
     expect(
       await screen.findByRole('heading', { name: 'Sign in to the admin console' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe('/signin');
+  });
+
+  it('sends a signed-in browser from /signin to its home screen', async () => {
+    window.history.replaceState(null, '', '/signin');
+    renderWithApp(<App />, testApi({ signedInAs: 'm-aigerim' }));
+    await screen.findByRole('navigation', { name: 'Sections' });
+    expect(window.location.pathname).toBe('/presence');
   });
 
   it('gives an owner the whole console', async () => {
@@ -76,11 +85,11 @@ describe('App', () => {
     ).toBeInTheDocument();
   });
 
-  it('keeps the approval page for a browser that is already signed in', async () => {
+  it('has no /login route: approving a Terminal login is the server page, not the console', async () => {
     window.history.replaceState(null, '', '/login?login=abc&code=ABCD-9999');
     renderWithApp(<App />, testApi({ signedInAs: 'm-olga' }));
-    expect(await screen.findByTestId('user-code')).toHaveTextContent('ABCD-9999');
-    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(await screen.findByText('There is no such page')).toBeInTheDocument();
+    expect(screen.queryByText('ABCD-9999')).not.toBeInTheDocument();
   });
 
   it('shows a retry when the Team Server is unreachable', async () => {

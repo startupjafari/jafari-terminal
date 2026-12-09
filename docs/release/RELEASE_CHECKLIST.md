@@ -82,8 +82,10 @@
 
 ### 5.2. Документация и файлы развёртывания
 
-- [ ] `docs/teams/OPEN_DETAILS.md` пуст: все `TODO(reconcile)` в `deploy/` и `docs/teams/`
-      сверены с кодом и убраны (`grep -rn "TODO(reconcile)" deploy docs/teams .github`).
+- [ ] В `docs/teams/OPEN_DETAILS.md` не осталось пунктов, мешающих выпуску (D-17, D-18, D-22,
+      D-23 закрыты или осознанно перенесены); пометок `TODO(reconcile)` нет
+      (`grep -rn "TODO(reconcile)" deploy docs/teams .github`).
+- [ ] Сквозной прогон `tests/teams-e2e/run.sh` проходит (нужен Docker).
 - [ ] `docs/teams/API.md` соответствует `jafari-team-proto`; HTTP-методы подтверждены.
 - [ ] `helm lint` и `helm template` проходят; образ собран workflow «Team Server image».
 - [ ] В образе Team Server и пакетах агента есть `LICENSE`, `NOTICE` и уведомления сторонних

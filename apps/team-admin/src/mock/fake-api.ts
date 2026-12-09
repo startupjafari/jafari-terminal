@@ -3,14 +3,29 @@ import type {
   Device,
   Member,
   Policy,
+  PolicyInput,
   Revocation,
+  LocalLoginResponse,
   ServerGroup,
+  ServerGroupInput,
   TeamServer,
 } from '@jafari-terminal/shared-types/team';
 
 import { TeamApiError } from '../api/errors';
 import type { TeamApi } from '../api/types';
-import { appendAudit, createSeed, type MockData } from './seed';
+import { groupPrincipal, isValidPrincipal } from '../lib/principals';
+import { appendAudit, createSeed, MOCK_TOTP, MOCK_TOTP_SECRET, type MockData } from './seed';
+
+/** Limits of the real server (crates/jafari-team-server). */
+const MIN_PASSWORD_LEN = 12;
+const MIN_INITIAL_PASSWORD_LEN = 8;
+const MIN_SESSION_TTL_SECS = 15 * 60;
+const MAX_SESSION_TTL_SECS = 30 * 86_400;
+const AUDIT_PAGE_DEFAULT = 100;
+const AUDIT_PAGE_MAX = 500;
+const ACCOUNT_FREE_FAILURES = 5;
+const ENROLL_TOKEN_TTL_SECS = 3600;
+const LOGIN_RE = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 
 const SESSION_KEY = 'jafari-team-admin.mock.session';
 
@@ -44,9 +59,14 @@ function fail(status: number, code: string, message: string): never {
 /**
  * In-memory implementation of `TeamApi` for `dev:mocked` and component tests.
  * It enforces what the real server enforces from the UI's point of view:
- * a session is required, admin calls need owner/admin, the auditor reads audit
- * and presence only, offboarding revokes devices and bumps the KRL, every
- * change lands in the audit log.
+ * the local sign-in steps (initial password → TOTP enrolment → TOTP code,
+ * lockout after repeated failures), a session is required, admin calls need
+ * owner/admin, only the owner manages owners and admins and saves settings,
+ * the auditor reads audit and presence only, offboarding revokes devices and
+ * bumps the KRL, every change lands in the audit log under the server's kinds.
+ *
+ * Not modelled: the CSRF header. It belongs to the HTTP transport and this
+ * fake sits above it (see api/http.ts and its tests).
  */
 export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
@@ -98,15 +118,56 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
   function admin(): Member {
     const member = current();
     if (member.role !== 'owner' && member.role !== 'admin') {
-      fail(403, 'forbidden', 'Admin role required');
+      fail(403, 'forbidden', 'administrators only');
     }
     return member;
   }
 
   function reader(): Member {
     const member = current();
-    if (member.role === 'member') fail(403, 'forbidden', 'Not allowed for members');
+    if (member.role === 'member') fail(403, 'forbidden', 'administrators and auditors only');
     return member;
+  }
+
+  function owner(): Member {
+    const member = current();
+    if (member.role !== 'owner') fail(403, 'forbidden', 'the owner only');
+    return member;
+  }
+
+  /** Only the owner hands out or manages the roles that can change access for everyone. */
+  function mayManage(by: Member, targetRole: Member['role']) {
+    if ((targetRole === 'owner' || targetRole === 'admin') && by.role !== 'owner') {
+      fail(403, 'forbidden', 'only the owner manages owners and administrators');
+    }
+  }
+
+  function checkInitialPassword(password: string) {
+    if (password.length < MIN_INITIAL_PASSWORD_LEN) {
+      fail(400, 'invalid', 'the initial password must be at least 8 characters');
+    }
+  }
+
+  /** Password check of a sign-in step: counts failures and locks like the server. */
+  function checkCredentials(email: string, password: string) {
+    const member = data.members.find((m) => m.email.toLowerCase() === email.trim().toLowerCase());
+    const cred = member?.active ? data.credentials[member.id] : undefined;
+    if (cred && cred.failures >= ACCOUNT_FREE_FAILURES) {
+      fail(429, 'rate_limited', 'too many attempts, try again later');
+    }
+    if (!member || !cred || cred.password !== password) {
+      if (cred) cred.failures += 1;
+      log(member ?? null, 'member.login.failed', { method: 'local', reason: 'credentials' });
+      fail(401, 'unauthorized', 'wrong email, password or code');
+    }
+    return { member, cred };
+  }
+
+  function wrongTotp(member: Member): never {
+    const cred = data.credentials[member.id];
+    if (cred) cred.failures += 1;
+    log(member, 'member.login.failed', { method: 'local', reason: 'totp' });
+    fail(401, 'unauthorized', 'wrong email, password or code');
   }
 
   const actor = (m: Member) => ({ memberId: m.id, memberLogin: m.login });
@@ -148,7 +209,8 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       krlVersion: data.krlVersion,
     };
     data.revocations.push(revocation);
-    log(by, 'certificate.revoke', { kind, target, reason, krlVersion: data.krlVersion });
+    // The server's kinds: `certificate.revoke`, `device.revoke`, `member.revoke`.
+    log(by, `${kind}.revoke`, { target, reason, krlVersion: data.krlVersion });
     // Healthy agents pick the new KRL up at their next poll; in the mock, at once.
     for (const s of data.servers) {
       if (s.agent.enrolled && s.agent.lastSeenAt !== null && now() - s.agent.lastSeenAt < 120) {
@@ -166,6 +228,41 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
 
   function requireText(value: string, field: string) {
     if (!value.trim()) fail(400, 'invalid', `${field} is required`);
+  }
+
+  function checkPolicy(policyId: string, input: PolicyInput) {
+    requireText(input.name, 'the policy name');
+    if (input.subjects.memberIds.some((m) => !data.members.some((x) => x.id === m))) {
+      fail(400, 'invalid', 'a listed member does not exist');
+    }
+    if (input.groupIds.some((g) => !data.groups.some((x) => x.id === g))) {
+      fail(400, 'invalid', 'a listed server group does not exist');
+    }
+    if (data.policies.some((p) => p.id !== policyId && p.name === input.name.trim())) {
+      fail(409, 'conflict', 'a policy with this name exists');
+    }
+  }
+
+  /** `ServerGroupInput` → name and principal, as the server validates them. */
+  function checkedGroup(groupId: string, input: ServerGroupInput) {
+    const name = input.name.trim();
+    requireText(name, 'the group name');
+    const principal = input.principal?.trim() || groupPrincipal(name);
+    if (!principal.startsWith('grp-') || principal.length < 5 || !isValidPrincipal(principal)) {
+      fail(
+        400,
+        'invalid',
+        'the group principal must look like `grp-billing` (letters, digits, `-`, `_`, `.`)',
+      );
+    }
+    for (const other of data.groups) {
+      if (other.id === groupId) continue;
+      if (other.name === name) fail(409, 'conflict', 'a group with this name exists');
+      if (other.principal === principal) {
+        fail(409, 'conflict', 'a group with this principal exists');
+      }
+    }
+    return { name, principal };
   }
 
   const call = async <T>(fn: () => T): Promise<T> => {
@@ -200,27 +297,64 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
 
     loginLocal: (req) =>
       call(() => {
-        const member = data.members.find(
-          (m) => m.email.toLowerCase() === req.email.trim().toLowerCase(),
-        );
-        const cred = member ? data.credentials[member.id] : undefined;
-        if (!member || !cred || cred.password !== req.password || !member.active) {
-          log(null, 'member.login.failed', { email: req.email, reason: 'bad credentials' });
-          fail(401, 'unauthorized', 'Wrong email or password');
-        }
-        if (cred.totp && !req.totp) fail(401, 'totp_required', 'A TOTP code is required');
-        if (cred.totp && req.totp !== cred.totp) fail(401, 'totp_invalid', 'Wrong TOTP code');
-        member.lastSeenAt = now();
-        log(member, 'member.login', {
-          method: cred.totp ? 'local+totp' : 'local',
-          approvedLogin: req.login ?? null,
+        const { member, cred } = checkCredentials(req.email, req.password);
+        const answer = (status: LocalLoginResponse['status']): LocalLoginResponse => ({
+          status,
+          totpEnrollment: null,
+          csrfToken: null,
         });
-        // Approving a Terminal/CLI login also signs this browser in.
+        if (cred.mustChangePassword) return answer('password_change_required');
+        const code = req.totp?.trim() || null;
+        if (!cred.totpConfirmed && !code) {
+          return {
+            ...answer('totp_enroll_required'),
+            totpEnrollment: {
+              secret: MOCK_TOTP_SECRET,
+              otpauthUrl: `otpauth://totp/${encodeURIComponent(data.settings.spaceName)}:${encodeURIComponent(member.email)}?secret=${MOCK_TOTP_SECRET}&issuer=${encodeURIComponent(data.settings.spaceName)}`,
+            },
+          };
+        }
+        if (!code) return answer('totp_required');
+        if (code !== MOCK_TOTP) wrongTotp(member);
+        if (!cred.totpConfirmed) {
+          cred.totpConfirmed = true;
+          log(member, 'member.totp.enroll', {});
+        }
+        cred.failures = 0;
+        // The console never approves a pending Terminal/CLI login (that is the
+        // server-rendered `/login` page), so the mock only opens a web session.
+        member.lastSeenAt = now();
+        log(member, 'member.login', { method: 'local', client: 'web' });
         setSession(member.id);
+        return { ...answer('ok'), csrfToken: `mock-csrf-${member.login}` };
+      }),
+
+    changeLocalPassword: (req) =>
+      call(() => {
+        if (req.newPassword.length < MIN_PASSWORD_LEN) {
+          fail(400, 'invalid', 'the password must be at least 12 characters');
+        }
+        if (req.newPassword === req.currentPassword) {
+          fail(400, 'invalid', 'the new password must differ from the current one');
+        }
+        const { member, cred } = checkCredentials(req.email, req.currentPassword);
+        if (cred.totpConfirmed) {
+          const code = req.totp?.trim();
+          if (!code) fail(400, 'invalid', 'the authenticator code is required');
+          if (code !== MOCK_TOTP) wrongTotp(member);
+        }
+        cred.password = req.newPassword;
+        cred.mustChangePassword = false;
+        cred.failures = 0;
+        // Whoever knew the old password loses every session opened with it.
+        if (sessionMemberId === member.id) setSession(null);
+        log(member, 'member.password.change', {});
       }),
 
     logout: () =>
       call(() => {
+        const member = current();
+        log(member, 'member.logout', {});
         setSession(null);
       }),
 
@@ -245,19 +379,27 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
     createMember: (input) =>
       call(() => {
         const by = admin();
-        requireText(input.login, 'login');
-        requireText(input.email, 'email');
-        if (data.members.some((m) => m.login === input.login || m.email === input.email)) {
-          fail(409, 'conflict', 'A member with this login or email already exists');
+        mayManage(by, input.role);
+        const login = input.login.trim();
+        if (!LOGIN_RE.test(login)) {
+          fail(400, 'invalid', 'the login must be 1–32 lowercase letters, digits, `-`, `_` or `.`');
         }
-        if (input.role === 'owner' && by.role !== 'owner') {
-          fail(403, 'forbidden', 'Only an owner can create an owner');
+        const email = input.email.trim();
+        if (!email.includes('@') || /\s/.test(email)) {
+          fail(400, 'invalid', 'the email is not an email address');
+        }
+        if (input.initialPassword) checkInitialPassword(input.initialPassword);
+        if (data.members.some((m) => m.login === login)) {
+          fail(409, 'conflict', 'this login is taken');
+        }
+        if (data.members.some((m) => m.email.toLowerCase() === email.toLowerCase())) {
+          fail(409, 'conflict', 'a member with this email exists');
         }
         const member: Member = {
           id: id('m'),
-          login: input.login,
-          email: input.email,
-          displayName: input.displayName || input.login,
+          login,
+          email,
+          displayName: input.displayName.trim() || login,
           role: input.role,
           active: true,
           idpGroups: [],
@@ -265,8 +407,14 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
           lastSeenAt: null,
         };
         data.members.push(member);
-        if (input.initialPassword)
-          data.credentials[member.id] = { password: input.initialPassword };
+        if (input.initialPassword) {
+          data.credentials[member.id] = {
+            password: input.initialPassword,
+            mustChangePassword: true,
+            totpConfirmed: false,
+            failures: 0,
+          };
+        }
         log(by, 'member.create', {
           login: member.login,
           role: member.role,
@@ -278,33 +426,63 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
     patchMember: (memberId, patch) =>
       call(() => {
         const by = admin();
-        const member = find(data.members, memberId, 'Member');
+        const member = find(data.members, memberId, 'member');
+        mayManage(by, member.role);
+        const myself = member.id === by.id;
+        const before = { role: member.role, active: member.active };
+        const role = patch.role != null && patch.role !== member.role ? patch.role : null;
+        const active = patch.active != null && patch.active !== member.active ? patch.active : null;
+        if (role) {
+          mayManage(by, role);
+          if (myself) fail(403, 'forbidden', 'you cannot change your own role');
+        }
+        if (active !== null && myself) fail(403, 'forbidden', 'you cannot deactivate yourself');
         const owners = data.members.filter((m) => m.role === 'owner' && m.active);
         const losesOwner =
-          member.role === 'owner' &&
-          ((patch.role != null && patch.role !== 'owner') || patch.active === false);
+          before.role === 'owner' &&
+          before.active &&
+          ((role !== null && role !== 'owner') || active === false);
         if (losesOwner && owners.length <= 1) {
-          fail(409, 'conflict', 'The space must keep at least one active owner');
+          fail(409, 'conflict', 'the space must keep at least one active owner');
         }
-        if ((member.role === 'owner' || patch.role === 'owner') && by.role !== 'owner') {
-          fail(403, 'forbidden', 'Only an owner can change owners');
-        }
+        const renamed = patch.displayName != null && patch.displayName !== member.displayName;
         if (patch.displayName != null) member.displayName = patch.displayName;
-        if (patch.role != null && patch.role !== member.role) {
-          log(by, 'member.role', { login: member.login, from: member.role, to: patch.role });
-          member.role = patch.role;
+        if (role) member.role = role;
+        if (renamed || role) {
+          log(by, 'member.update', {
+            role: member.role,
+            previousRole: before.role,
+            displayName: member.displayName,
+            target: member.login,
+          });
         }
-        if (patch.active === false && member.active) {
+        if (active === false) {
           member.active = false;
           log(by, 'member.deactivate', { target: member.login });
-          addRevocation(by, 'member', member.id, 'Offboarded');
+          addRevocation(by, 'member', member.id, 'member deactivated');
           for (const d of data.devices) if (d.memberId === member.id) d.status = 'disabled';
           data.presence = data.presence.filter((p) => p.memberId !== member.id);
-          if (member.id === by.id) setSession(null);
-        } else if (patch.active === true && !member.active) {
+        } else if (active === true) {
           member.active = true;
           log(by, 'member.activate', { target: member.login });
         }
+        return member;
+      }),
+
+    resetMemberCredentials: (memberId, req) =>
+      call(() => {
+        const by = admin();
+        checkInitialPassword(req.initialPassword);
+        const member = find(data.members, memberId, 'member');
+        mayManage(by, member.role);
+        data.credentials[member.id] = {
+          password: req.initialPassword,
+          mustChangePassword: true,
+          totpConfirmed: false,
+          failures: 0,
+        };
+        if (sessionMemberId === member.id) setSession(null);
+        log(by, 'member.credentials.reset', { target: member.login });
         return member;
       }),
 
@@ -313,24 +491,33 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
     approveDevice: (deviceId) =>
       call(() => {
         const by = admin();
-        const device: Device = find(data.devices, deviceId, 'Device');
-        if (device.status !== 'pending') fail(409, 'conflict', 'The device is not pending');
+        const device: Device = find(data.devices, deviceId, 'device');
+        // Idempotent for an active device; a disabled key is revoked for good.
+        if (device.status === 'active') return device;
+        if (device.status === 'disabled') {
+          fail(
+            409,
+            'conflict',
+            'a disabled device cannot be approved; the member registers a new key',
+          );
+        }
         device.status = 'active';
         log(by, 'device.approve', { name: device.name }, { deviceId });
+        return device;
       }),
 
     disableDevice: (deviceId) =>
       call(() => {
         const by = admin();
-        const device: Device = find(data.devices, deviceId, 'Device');
-        if (device.status === 'disabled') fail(409, 'conflict', 'The device is already disabled');
+        const device: Device = find(data.devices, deviceId, 'device');
+        if (device.status === 'disabled') return device;
         device.status = 'disabled';
-        log(by, 'device.disable', { name: device.name }, { deviceId });
-        addRevocation(by, 'device', device.id, 'Device disabled');
-        const owner = data.members.find((m) => m.id === device.memberId);
+        addRevocation(by, 'device', device.id, 'device disabled');
+        const holder = data.members.find((m) => m.id === device.memberId);
         data.presence = data.presence.filter(
-          (p) => !(p.memberId === owner?.id && p.deviceName === device.name),
+          (p) => !(p.memberId === holder?.id && p.deviceName === device.name),
         );
+        return device;
       }),
 
     listGroups: () => call(() => (admin(), data.groups)),
@@ -338,12 +525,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
     createGroup: (input) =>
       call(() => {
         const by = admin();
-        requireText(input.name, 'name');
-        requireText(input.principal, 'principal');
-        if (data.groups.some((g) => g.principal === input.principal)) {
-          fail(409, 'conflict', 'A group with this principal already exists');
-        }
-        const group: ServerGroup = { id: id('g'), ...input };
+        const group: ServerGroup = { id: id('g'), ...checkedGroup('', input) };
         data.groups.push(group);
         log(by, 'group.create', { name: group.name, principal: group.principal });
         return group;
@@ -352,12 +534,16 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
     updateGroup: (groupId, input) =>
       call(() => {
         const by = admin();
-        const group = find(data.groups, groupId, 'Group');
-        requireText(input.name, 'name');
-        if (data.groups.some((g) => g.id !== groupId && g.principal === input.principal)) {
-          fail(409, 'conflict', 'A group with this principal already exists');
+        const group = find(data.groups, groupId, 'group');
+        const next = checkedGroup(groupId, input);
+        // Servers list principals by value: renaming one under them would cut access.
+        if (
+          next.principal !== group.principal &&
+          data.servers.some((s) => s.osUsers.some((u) => u.principals.includes(group.principal)))
+        ) {
+          fail(409, 'conflict', "servers still use this group's principal; update them first");
         }
-        Object.assign(group, input);
+        Object.assign(group, next);
         log(by, 'group.update', { name: group.name, principal: group.principal });
         return group;
       }),
@@ -365,12 +551,14 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
     deleteGroup: (groupId) =>
       call(() => {
         const by = admin();
-        const group = find(data.groups, groupId, 'Group');
+        const group = find(data.groups, groupId, 'group');
         if (data.servers.some((s) => s.groupId === groupId)) {
-          fail(409, 'conflict', 'The group still has servers');
+          fail(409, 'conflict', 'servers still belong to this group');
+        }
+        if (data.policies.some((p) => p.groupIds.includes(groupId))) {
+          fail(409, 'conflict', 'policies still grant this group');
         }
         data.groups = data.groups.filter((g) => g.id !== groupId);
-        for (const p of data.policies) p.groupIds = p.groupIds.filter((g) => g !== groupId);
         log(by, 'group.delete', { name: group.name });
       }),
 
@@ -382,7 +570,10 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
         requireText(input.name, 'name');
         requireText(input.host, 'host');
         if (data.servers.some((s) => s.name === input.name)) {
-          fail(409, 'conflict', 'A server with this name already exists');
+          fail(409, 'conflict', 'a server with this name exists');
+        }
+        if (input.groupId && !data.groups.some((g) => g.id === input.groupId)) {
+          fail(400, 'invalid', 'the group does not exist');
         }
         const server: TeamServer = {
           id: id('s'),
@@ -412,6 +603,9 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
         const server = find(data.servers, serverId, 'Server');
         requireText(input.name, 'name');
         requireText(input.host, 'host');
+        if (data.servers.some((s) => s.id !== serverId && s.name === input.name)) {
+          fail(409, 'conflict', 'a server with this name exists');
+        }
         Object.assign(server, input);
         log(
           by,
@@ -443,14 +637,15 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
         const token = `jte_${id('tok').replace('tok-', '')}_${Math.random().toString(36).slice(2, 14)}`;
         log(
           by,
-          'server.enroll_token',
-          {},
+          'agent.enroll_token.create',
+          { expiresAt: now() + ENROLL_TOKEN_TTL_SECS, reEnrolment: server.agent.enrolled },
           { serverId, serverName: server.name, environment: server.environment },
         );
         return {
           token,
-          expiresAt: now() + 15 * 60,
-          installCommand: `curl -fsSL https://team.acme.example/agent/install.sh | sudo sh -s -- --server https://team.acme.example --token ${token}`,
+          expiresAt: now() + ENROLL_TOKEN_TTL_SECS,
+          // The server's default template (`agent_install_command` in its configuration).
+          installCommand: `sudo jafari-team-agent enroll --server https://team.acme.example --token ${token} && sudo systemctl enable --now jafari-team-agent`,
         };
       }),
 
@@ -459,7 +654,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
     createPolicy: (input) =>
       call(() => {
         const by = admin();
-        requireText(input.name, 'name');
+        checkPolicy('', input);
         const policy: Policy = { id: id('p'), ...input };
         data.policies.push(policy);
         log(by, 'policy.create', { policy: policy.name });
@@ -470,7 +665,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       call(() => {
         const by = admin();
         const policy = find(data.policies, policyId, 'Policy');
-        requireText(input.name, 'name');
+        checkPolicy(policyId, input);
         Object.assign(policy, input);
         log(by, 'policy.update', { policy: policy.name, enabled: policy.enabled });
         return policy;
@@ -489,26 +684,33 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
     revoke: (req) =>
       call(() => {
         const by = admin();
-        requireText(req.target, 'target');
-        requireText(req.reason, 'reason');
-        if (req.kind === 'certificate' && !/^\d+$/.test(req.target)) {
-          fail(400, 'invalid', 'A certificate serial is a decimal number');
+        requireText(req.reason, 'the reason');
+        const target = req.target.trim();
+        if (req.kind === 'certificate' && !/^[1-9]\d*$/.test(target)) {
+          fail(400, 'invalid', 'the target must be a certificate serial');
         }
         if (req.kind === 'device') {
-          const device = find(data.devices, req.target, 'Device');
+          const device = find(data.devices, target, 'device');
           device.status = 'disabled';
         }
         if (req.kind === 'member') {
-          find(data.members, req.target, 'Member');
-          for (const d of data.devices) if (d.memberId === req.target) d.status = 'disabled';
+          find(data.members, target, 'member');
+          for (const d of data.devices) if (d.memberId === target) d.status = 'disabled';
         }
-        return addRevocation(by, req.kind, req.target, req.reason);
+        return addRevocation(by, req.kind, target, req.reason.trim());
       }),
 
     audit: (query) =>
       call(() => {
         reader();
-        const limit = Math.min(Math.max(query.limit ?? 50, 1), 500);
+        const limit = Math.min(Math.max(query.limit ?? AUDIT_PAGE_DEFAULT, 1), AUDIT_PAGE_MAX);
+        if (query.cursor && !/^\d+$/.test(query.cursor)) {
+          fail(400, 'invalid', 'the cursor is not one this server issued');
+        }
+        // `kind` is exact, or a prefix when it ends with `*` (`sshd.*`).
+        const kind = query.kind ?? '';
+        const kindMatches = (k: string) =>
+          !kind || (kind.endsWith('*') ? k.startsWith(kind.slice(0, -1)) : k === kind);
         // Newest first; the cursor is the sequence number to continue below.
         const before = query.cursor ? Number(query.cursor) : Number.POSITIVE_INFINITY;
         const matches = data.audit
@@ -517,7 +719,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
               r.seq < before &&
               (!query.memberId || r.memberId === query.memberId) &&
               (!query.serverId || r.serverId === query.serverId) &&
-              (!query.kind || r.kind === query.kind) &&
+              kindMatches(r.kind) &&
               (!query.source || r.source === query.source) &&
               (!query.environment || r.environment === query.environment) &&
               (query.from == null || r.at >= query.from) &&
@@ -544,8 +746,17 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
 
     saveSettings: (settings) =>
       call(() => {
-        const by = admin();
-        requireText(settings.spaceName, 'spaceName');
+        const by = owner();
+        requireText(settings.spaceName, 'the space name');
+        if (
+          settings.sessionTtlSecs < MIN_SESSION_TTL_SECS ||
+          settings.sessionTtlSecs > MAX_SESSION_TTL_SECS
+        ) {
+          fail(400, 'invalid', 'the session lifetime must be between 15 minutes and 30 days');
+        }
+        if (settings.oidc && !/^https:\/\/.+/.test(settings.oidc.issuer.trim())) {
+          fail(400, 'invalid', 'the OIDC issuer must be an https URL');
+        }
         // Secrets are write-only: stored when sent, never echoed back.
         data.settings = {
           ...settings,

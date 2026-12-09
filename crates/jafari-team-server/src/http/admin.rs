@@ -728,6 +728,7 @@ pub async fn server_create(
         sshd_version: None,
         agent_version: None,
         agent_error: String::new(),
+        agent_event_seq: None,
         sshd_ok: None,
     };
     tx.server_insert(&row).await?;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { canManage, canOpen, homePath, navFor, screenForPath } from './nav';
+import { canManage, canOpen, homePath, NAV, navFor, screenForPath } from './nav';
 
 const ids = (role: Parameters<typeof navFor>[0]) => navFor(role).map((item) => item.id);
 
@@ -48,5 +48,14 @@ describe('role-based navigation', () => {
     expect(screenForPath('/audit/')?.id).toBe('audit');
     expect(screenForPath('/my/devices')?.id).toBe('myDevices');
     expect(screenForPath('/nope')).toBeUndefined();
+  });
+
+  it('never claims a path the Team Server answers itself', () => {
+    for (const item of NAV) {
+      expect(item.path).not.toMatch(/^\/(login|api|auth)(\/|$)/);
+    }
+    // `/authorities` only shares a prefix with `/auth/`.
+    expect(screenForPath('/authorities')?.id).toBe('authorities');
+    expect(screenForPath('/login')).toBeUndefined();
   });
 });

@@ -13,6 +13,9 @@ kind: string, osUser: string,
  */
 keyId: string, serial: number | null, sourceIp: string, 
 /**
- * sshd's reason for a rejection, when it gave one.
+ * `rejected`: sshd's reason, when it gave one. `accepted` without a team
+ * certificate (a password, a key in `authorized_keys`):
+ * `no certificate: <method>` — a login that went around the team, which
+ * the Team Server records as `sshd.accepted.bypass`. Empty otherwise.
  */
 reason: string, };

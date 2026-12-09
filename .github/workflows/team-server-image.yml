@@ -44,7 +44,6 @@ jobs:
       - name: Build
         run: docker build -f deploy/team-server/Dockerfile -t "$IMAGE" .
 
-      # TODO(reconcile): `--version` is assumed (docs/teams/OPEN_DETAILS.md D-08).
       - name: Image runs as a non-root user and answers --version
         run: |
           test "$(docker inspect --format '{{.Config.User}}' "$IMAGE")" = "10001:10001"

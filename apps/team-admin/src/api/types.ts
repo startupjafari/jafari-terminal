@@ -6,6 +6,8 @@ import type {
   Device,
   EnrollmentToken,
   LocalLoginRequest,
+  LocalLoginResponse,
+  LocalPasswordChangeRequest,
   Me,
   Member,
   MemberInput,
@@ -17,15 +19,16 @@ import type {
   PresenceEntry,
   Revocation,
   RevocationRequest,
+  ResetCredentialsRequest,
   ServerGroup,
+  ServerGroupInput,
   SpaceSettings,
   TeamServer,
   TeamServerInput,
   Trust,
 } from '@jafari-terminal/shared-types/team';
 
-/** Body of group create/update: the contract has no `ServerGroupInput` (see CONTRACT GAPS). */
-export type ServerGroupInput = Omit<ServerGroup, 'id'>;
+export type { ServerGroupInput };
 
 /**
  * Everything the admin console asks the Team Server. One interface, two
@@ -35,7 +38,15 @@ export type ServerGroupInput = Omit<ServerGroup, 'id'>;
 export interface TeamApi {
   meta(): Promise<Meta>;
   me(): Promise<Me>;
-  loginLocal(req: LocalLoginRequest): Promise<void>;
+  /**
+   * One step of the local sign-in (`POST /api/v1/auth/local`, HTTP 200 for
+   * every `status`): `ok` sets the session cookie; the other statuses ask for
+   * a password change, a TOTP enrolment or a TOTP code and a repeated call.
+   * Wrong credentials are a 401, a locked account a 429.
+   */
+  loginLocal(req: LocalLoginRequest): Promise<LocalLoginResponse>;
+  /** Replaces an initial password (`POST /api/v1/auth/local/password`, no session needed). */
+  changeLocalPassword(req: LocalPasswordChangeRequest): Promise<void>;
   logout(): Promise<void>;
   trust(): Promise<Trust>;
   /** The signed-in member's own devices (`GET /api/v1/devices`). */
@@ -44,10 +55,12 @@ export interface TeamApi {
   listMembers(): Promise<Member[]>;
   createMember(input: MemberInput): Promise<Member>;
   patchMember(id: string, patch: MemberPatch): Promise<Member>;
+  /** New initial password; also clears the member's TOTP enrolment and sessions. */
+  resetMemberCredentials(id: string, req: ResetCredentialsRequest): Promise<Member>;
 
   listDevices(): Promise<Device[]>;
-  approveDevice(id: string): Promise<void>;
-  disableDevice(id: string): Promise<void>;
+  approveDevice(id: string): Promise<Device>;
+  disableDevice(id: string): Promise<Device>;
 
   listGroups(): Promise<ServerGroup[]>;
   createGroup(input: ServerGroupInput): Promise<ServerGroup>;
@@ -73,6 +86,7 @@ export interface TeamApi {
   presence(): Promise<PresenceEntry[]>;
   cas(): Promise<CaInfo[]>;
 
+  /** Owner and admin may read; only the owner may save (an admin gets 403). */
   getSettings(): Promise<SpaceSettings>;
   saveSettings(settings: SpaceSettings): Promise<SpaceSettings>;
 }

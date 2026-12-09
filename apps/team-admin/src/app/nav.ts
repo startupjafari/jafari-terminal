@@ -33,7 +33,10 @@ const ADMINS: readonly Role[] = ['owner', 'admin'];
  * table only keeps people from seeing entries that would answer `forbidden`.
  * - owner, admin: everything;
  * - auditor: audit log and presence, read-only (contract: `Role::Auditor`);
- * - member: only their own devices (and the sign-in approval page).
+ * - member: only their own devices.
+ *
+ * No path here may be `/login`, `/login/…`, `/api/…` or `/auth/…`: the Team
+ * Server answers those itself and never hands them to the SPA.
  */
 export const NAV: readonly NavItem[] = [
   { id: 'overview', path: '/', label: 'nav.overview', section: 'monitor', roles: ADMINS },

@@ -32,9 +32,15 @@ pub const HOST_CERT_TTL_SECS: i64 = 30 * 86_400;
 /// A host certificate is replaced once less than this is left of it.
 pub const HOST_CERT_RENEW_BEFORE_SECS: i64 = 10 * 86_400;
 /// A heartbeat older than this no longer counts as an open session.
-pub const PRESENCE_TTL_SECS: i64 = 90;
+/// Terminals beat every 60 s on a 20 s tick: one lost heartbeat must not
+/// make a session disappear from the presence list.
+pub const PRESENCE_TTL_SECS: i64 = 150;
 /// KRL entries outlive the certificates they cover by this much (clock skew).
 pub const KRL_MARGIN_SECS: i64 = 300;
+/// A working day: there is no refresh route, so a session lasts this long
+/// and then the person signs in again (the Terminal shows `needsSignIn`).
+/// The owner can change it in the space settings.
+pub const DEFAULT_SESSION_TTL_SECS: i64 = 12 * 3600;
 pub const MIN_SESSION_TTL_SECS: i64 = 15 * 60;
 pub const MAX_SESSION_TTL_SECS: i64 = 30 * 86_400;
 

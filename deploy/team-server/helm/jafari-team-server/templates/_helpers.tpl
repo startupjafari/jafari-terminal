@@ -37,7 +37,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 {{- end -}}
 
-{{/* Name of the Secret with the database URL and the master key. */}}
+{{/* Name of the Secret with the database URL and the server secret. */}}
 {{- define "jafari-team-server.secretName" -}}
 {{- default (include "jafari-team-server.fullname" .) .Values.secrets.existingSecret -}}
 {{- end -}}
@@ -58,9 +58,9 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
     secretKeyRef:
       name: {{ include "jafari-team-server.secretName" . }}
       key: {{ .Values.secrets.keys.databaseUrl }}
-- name: JAFARI_TEAM_MASTER_KEY
+- name: JAFARI_TEAM_SECRET
   valueFrom:
     secretKeyRef:
       name: {{ include "jafari-team-server.secretName" . }}
-      key: {{ .Values.secrets.keys.masterKey }}
+      key: {{ .Values.secrets.keys.serverSecret }}
 {{- end -}}

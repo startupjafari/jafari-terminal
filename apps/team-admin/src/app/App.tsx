@@ -2,12 +2,13 @@ import { useEffect } from 'react';
 import { ShieldOff } from 'lucide-react';
 
 import { errorDetails, errorMessage } from '../api/errors';
+import { SIGNIN_PATH } from '../api/routes';
 import { t } from '../i18n';
 import { AuditScreen } from '../screens/audit';
 import { AuthoritiesScreen } from '../screens/authorities';
 import { DevicesScreen, MyDevicesScreen } from '../screens/devices';
 import { GroupsScreen } from '../screens/groups';
-import { LoginScreen, pendingLoginFromSearch } from '../screens/login';
+import { LoginScreen } from '../screens/login';
 import { MembersScreen } from '../screens/members';
 import { OverviewScreen, PresenceScreen } from '../screens/overview';
 import { PoliciesScreen } from '../screens/policies';
@@ -40,21 +41,27 @@ const SCREENS: Record<ScreenId, () => React.ReactNode> = {
   myDevices: () => <MyDevicesScreen />,
 };
 
-const LOGIN_PATH = '/login';
-
+/**
+ * The console has no `/login` route: that path belongs to the Team Server's
+ * own page, the only place where a Terminal/CLI login is approved or denied.
+ */
 function Routes() {
   const { state, refresh } = useSession();
   const location = useLocation();
-  const onLoginPath = location.pathname.replace(/\/+$/, '') === LOGIN_PATH;
-  const pending = onLoginPath ? pendingLoginFromSearch(location.search) : null;
+  const onSignIn = location.pathname.replace(/\/+$/, '') === SIGNIN_PATH;
   const role = state.status === 'signedIn' ? state.me.member.role : undefined;
 
-  // Signed in on `/login` (after a sign-in, or by a stale bookmark): go home.
-  // `/` is only the admins' Overview; other roles land on their first screen.
+  // - anonymous anywhere: the sign-in screen, under its own address;
+  // - signed in on `/signin` (just signed in, or a stale bookmark): go home;
+  // - `/` is only the admins' Overview: other roles land on their first screen.
   const redirectTo =
-    role && !pending && (onLoginPath || (location.pathname === '/' && !canOpen(role, 'overview')))
-      ? homePath(role)
-      : undefined;
+    state.status === 'anonymous'
+      ? onSignIn
+        ? undefined
+        : SIGNIN_PATH
+      : role && (onSignIn || (location.pathname === '/' && !canOpen(role, 'overview')))
+        ? homePath(role)
+        : undefined;
   useEffect(() => {
     if (redirectTo) navigate(redirectTo, { replace: true });
   }, [redirectTo]);
@@ -78,10 +85,7 @@ function Routes() {
       </div>
     );
   }
-  // Approving a Terminal/CLI login is its own page even for a signed-in browser.
-  if (pending || state.status === 'anonymous') {
-    return <LoginScreen key={pending?.login ?? 'plain'} pending={pending} />;
-  }
+  if (state.status === 'anonymous') return <LoginScreen />;
   if (redirectTo) return null;
 
   const screen = screenForPath(location.pathname);

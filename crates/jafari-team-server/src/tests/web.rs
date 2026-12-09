@@ -77,6 +77,25 @@ async fn serves_the_admin_bundle_with_spa_fallback() {
         .await
         .expect(StatusCode::SEE_OTHER);
     assert_eq!(redirect.headers["location"], "/");
+    // So does one that is not signed in: with the admin served, the console's
+    // own `/signin` is the sign-in page, and `/login` only approves a
+    // pending Terminal/CLI login.
+    let redirect = app.call(get("/login")).await.expect(StatusCode::SEE_OTHER);
+    assert_eq!(redirect.headers["location"], "/");
+    // The admin's routes that merely look like server paths are the admin's:
+    // `/auth/…` and `/login` belong to the server, `/authorities` does not.
+    for spa_route in ["/signin", "/authorities", "/my/devices", "/logins", "/auth"] {
+        let page = app.call(get(spa_route)).await.expect(StatusCode::OK);
+        assert!(page.text().contains("<title>admin</title>"), "{spa_route}");
+        assert_eq!(page.headers["cache-control"], "no-cache", "{spa_route}");
+        let csp = page.headers["content-security-policy"].to_str().unwrap();
+        assert!(csp.contains("script-src 'self';"), "{spa_route}");
+    }
+    let api = app
+        .call(get("/auth/nope"))
+        .await
+        .expect(StatusCode::NOT_FOUND);
+    assert_eq!(api.code(), "not_found");
 }
 
 #[tokio::test]

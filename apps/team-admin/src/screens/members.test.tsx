@@ -46,3 +46,36 @@ describe('offboarding a member', () => {
     expect(screen.getByRole('button', { name: 'You cannot deactivate yourself' })).toBeDisabled();
   });
 });
+
+describe('who manages whom', () => {
+  it('locks owners and other admins for an admin, as the server does', async () => {
+    const api = testApi({ signedInAs: 'm-timur' });
+    renderScreen(<MembersScreen />, api);
+    await screen.findByRole('table', { name: 'Members' });
+    expect(screen.getByRole('button', { name: 'Edit olga' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Edit daniyar' })).toBeEnabled();
+  });
+
+  it('resets a local account to an initial password', async () => {
+    const user = userEvent.setup();
+    const api = testApi({ signedInAs: 'm-olga' });
+    const reset = vi.spyOn(api, 'resetMemberCredentials');
+    renderScreen(<MembersScreen />, api);
+    await screen.findByRole('table', { name: 'Members' });
+
+    await user.click(
+      screen.getByRole('button', { name: 'Reset password and second factor of alice' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Initial password'), 'temporary-1');
+    await user.click(within(dialog).getByRole('button', { name: 'Reset' }));
+
+    await waitFor(() =>
+      expect(reset).toHaveBeenCalledWith('m-alice', { initialPassword: 'temporary-1' }),
+    );
+    expect(api.data.credentials['m-alice']).toMatchObject({
+      mustChangePassword: true,
+      totpConfirmed: false,
+    });
+  });
+});

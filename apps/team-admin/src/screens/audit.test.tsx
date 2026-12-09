@@ -82,6 +82,26 @@ describe('AuditScreen', () => {
     expect(within(dialog).getByText(/journalctl -u billing/)).toBeInTheDocument();
   });
 
+  it('names a login that bypassed team certificates and filters to such logins', async () => {
+    const user = userEvent.setup();
+    const api = testApi({ signedInAs: 'm-aigerim' });
+    const audit = vi.spyOn(api, 'audit');
+    renderScreen(<AuditScreen />, api);
+
+    const table = await screen.findByRole('table', { name: 'Audit' });
+    expect(within(table).getByText('Login bypassing team certificates')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Bypass logins only' }));
+    await waitFor(() =>
+      expect(audit).toHaveBeenLastCalledWith(
+        expect.objectContaining({ kind: 'sshd.accepted.bypass' }),
+      ),
+    );
+    // Header + the one seeded bypass record; plain `sshd.accepted` is not matched.
+    await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(2));
+    expect(screen.getByText(/no certificate: publickey/)).toBeInTheDocument();
+  });
+
   it('reports a broken chain with the sequence number', async () => {
     const user = userEvent.setup();
     const api = testApi({ signedInAs: 'm-olga' });

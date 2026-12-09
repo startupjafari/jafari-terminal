@@ -2,167 +2,148 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-import { MOCK_PASSWORD, MOCK_TOTP } from '../mock/seed';
-import { renderWithApp } from '../test/render';
-import { LoginScreen, pendingLoginFromSearch } from './login';
+import { MOCK_INITIAL_PASSWORD, MOCK_PASSWORD, MOCK_TOTP, MOCK_TOTP_SECRET } from '../mock/seed';
+import { renderWithApp, testApi } from '../test/render';
+import { LoginScreen } from './login';
 
-const pending = { login: 'login-123', userCode: 'WXYZ-1234' };
+type User = ReturnType<typeof userEvent.setup>;
 
-async function fillCredentials(
-  user: ReturnType<typeof userEvent.setup>,
-  email: string,
-  password = MOCK_PASSWORD,
-) {
+async function fillCredentials(user: User, email: string, password = MOCK_PASSWORD) {
   await user.type(await screen.findByLabelText('Email'), email);
   await user.type(screen.getByLabelText('Password'), password);
+  await user.click(screen.getByRole('button', { name: 'Sign in' }));
 }
 
-describe('pendingLoginFromSearch', () => {
-  it('is null on a plain sign-in page', () => {
-    expect(pendingLoginFromSearch(new URLSearchParams(''))).toBeNull();
-  });
-
-  it('reads the login id and a well-formed code', () => {
-    expect(pendingLoginFromSearch(new URLSearchParams('login=abc&code=wxyz-1234'))).toEqual({
-      login: 'abc',
-      userCode: 'WXYZ-1234',
-    });
-  });
-
-  it('refuses to display anything that is not a code', () => {
-    expect(
-      pendingLoginFromSearch(new URLSearchParams('login=abc&code=<b>call+this+number</b>')),
-    ).toEqual({ login: 'abc', userCode: null });
-  });
-});
-
 describe('sign-in', () => {
-  it('signs in with a local account', async () => {
+  it('asks for the authenticator code after the password, then signs in', async () => {
     const user = userEvent.setup();
-    const { api } = renderWithApp(<LoginScreen pending={null} />);
+    const { api } = renderWithApp(<LoginScreen />);
     const loginLocal = vi.spyOn(api, 'loginLocal');
 
     await fillCredentials(user, 'olga@acme.example');
+    // First request: no code, and never a pending-login id from this screen.
+    await waitFor(() =>
+      expect(loginLocal).toHaveBeenCalledWith({
+        email: 'olga@acme.example',
+        password: MOCK_PASSWORD,
+        totp: null,
+        login: null,
+      }),
+    );
+    await user.type(await screen.findByLabelText('Authenticator code'), MOCK_TOTP);
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
-    await waitFor(() => expect(loginLocal).toHaveBeenCalledTimes(1));
-    expect(loginLocal).toHaveBeenCalledWith({
-      email: 'olga@acme.example',
-      password: MOCK_PASSWORD,
-      totp: null,
-      login: null,
-    });
+    await waitFor(() =>
+      expect(loginLocal).toHaveBeenLastCalledWith({
+        email: 'olga@acme.example',
+        password: MOCK_PASSWORD,
+        totp: MOCK_TOTP,
+        login: null,
+      }),
+    );
     await expect(api.me()).resolves.toMatchObject({ member: { login: 'olga' } });
   });
 
-  it('asks for the TOTP code only when the server requires it', async () => {
+  it('rejects a wrong password without revealing more', async () => {
     const user = userEvent.setup();
-    const { api } = renderWithApp(<LoginScreen pending={null} />);
-    const loginLocal = vi.spyOn(api, 'loginLocal');
-
-    await fillCredentials(user, 'timur@acme.example');
-    expect(screen.queryByLabelText('Authenticator code')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(/requires a code/);
-    await user.type(screen.getByLabelText('Authenticator code'), MOCK_TOTP);
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
-
-    await waitFor(() => expect(loginLocal).toHaveBeenCalledTimes(2));
-    expect(loginLocal.mock.calls[1]?.[0]).toMatchObject({ totp: MOCK_TOTP });
-    await expect(api.me()).resolves.toMatchObject({ member: { login: 'timur' } });
-  });
-
-  it('shows a wrong password as such and stays on the form', async () => {
-    const user = userEvent.setup();
-    renderWithApp(<LoginScreen pending={null} />);
+    const { api } = renderWithApp(<LoginScreen />);
     await fillCredentials(user, 'olga@acme.example', 'wrong');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Wrong email or password.');
-    expect(screen.getByLabelText('Password')).toBeInTheDocument();
-  });
-
-  it('redirects to the OIDC start route for SSO', async () => {
-    const user = userEvent.setup();
-    const onRedirect = vi.fn();
-    renderWithApp(<LoginScreen pending={null} onRedirect={onRedirect} />);
-    await user.click(await screen.findByRole('button', { name: 'Sign in with SSO' }));
-    expect(onRedirect).toHaveBeenCalledWith('/auth/oidc/start');
-  });
-});
-
-describe('approving a Terminal/CLI login', () => {
-  it('shows the user code prominently', async () => {
-    renderWithApp(<LoginScreen pending={pending} />);
-    expect(
-      await screen.findByRole('heading', { name: 'Approve a Jafari Terminal sign-in' }),
-    ).toBeInTheDocument();
-    expect(screen.getByTestId('user-code')).toHaveTextContent('WXYZ-1234');
-    expect(screen.getByText(/Compare it with the code shown in Terminal/)).toBeInTheDocument();
-  });
-
-  it('says so when it has no code to show', async () => {
-    renderWithApp(<LoginScreen pending={{ login: 'login-123', userCode: null }} />);
-    expect(await screen.findByText(/did not receive the request code/)).toBeInTheDocument();
-    expect(screen.queryByTestId('user-code')).not.toBeInTheDocument();
-  });
-
-  it('sends nothing until the person presses Approve, then approves with the login id', async () => {
-    const user = userEvent.setup();
-    const { api } = renderWithApp(<LoginScreen pending={pending} />);
-    const loginLocal = vi.spyOn(api, 'loginLocal');
-
-    await fillCredentials(user, 'alice@acme.example');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-
-    // The explicit step: a question, Approve and Deny; no request yet.
-    expect(screen.getByText('Allow the sign-in as alice@acme.example?')).toBeInTheDocument();
-    expect(screen.getByTestId('user-code')).toHaveTextContent('WXYZ-1234');
-    expect(screen.getByRole('button', { name: 'Deny' })).toBeInTheDocument();
-    expect(loginLocal).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole('button', { name: 'Approve' }));
-
-    expect(await screen.findByText('Sign-in approved')).toBeInTheDocument();
-    expect(loginLocal).toHaveBeenCalledTimes(1);
-    expect(loginLocal).toHaveBeenCalledWith({
-      email: 'alice@acme.example',
-      password: MOCK_PASSWORD,
-      totp: null,
-      login: 'login-123',
-    });
-  });
-
-  it('denies without calling the server', async () => {
-    const user = userEvent.setup();
-    const { api } = renderWithApp(<LoginScreen pending={pending} />);
-    const loginLocal = vi.spyOn(api, 'loginLocal');
-
-    await fillCredentials(user, 'alice@acme.example');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await user.click(screen.getByRole('button', { name: 'Deny' }));
-
-    expect(screen.getByText('Request denied')).toBeInTheDocument();
-    expect(screen.getByText(/Nothing was sent to the server/)).toBeInTheDocument();
-    expect(loginLocal).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Authenticator code')).not.toBeInTheDocument();
     await expect(api.me()).rejects.toMatchObject({ code: 'unauthorized' });
   });
 
-  it('returns to the form when approval fails on the password', async () => {
+  it('rejects a wrong code and stays on the code step', async () => {
     const user = userEvent.setup();
-    renderWithApp(<LoginScreen pending={pending} />);
-    await fillCredentials(user, 'alice@acme.example', 'wrong');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await user.click(screen.getByRole('button', { name: 'Approve' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong email or password.');
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
+    const { api } = renderWithApp(<LoginScreen />);
+    await fillCredentials(user, 'timur@acme.example');
+    await user.type(await screen.findByLabelText('Authenticator code'), '000000');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/The code did not match/);
+    expect(screen.getByLabelText('Authenticator code')).toBeInTheDocument();
+    await expect(api.me()).rejects.toMatchObject({ code: 'unauthorized' });
   });
 
-  it('passes the login id to SSO', async () => {
+  it('does not send a code that is not 6 digits', async () => {
+    const user = userEvent.setup();
+    const { api } = renderWithApp(<LoginScreen />);
+    const loginLocal = vi.spyOn(api, 'loginLocal');
+    await fillCredentials(user, 'timur@acme.example');
+    await user.type(await screen.findByLabelText('Authenticator code'), '12');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The code is 6 digits.');
+    expect(loginLocal).toHaveBeenCalledTimes(1);
+  });
+
+  it('walks a first sign-in: new password, authenticator enrolment, code', async () => {
+    const user = userEvent.setup();
+    const api = testApi();
+    renderWithApp(<LoginScreen />, api);
+    const changeLocalPassword = vi.spyOn(api, 'changeLocalPassword');
+
+    await fillCredentials(user, 'erlan@acme.example', MOCK_INITIAL_PASSWORD);
+
+    // Step 1: the initial password must be replaced.
+    const next = await screen.findByLabelText('New password');
+    await user.type(next, 'short');
+    await user.type(screen.getByLabelText('Repeat the new password'), 'short');
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/shorter than 12 characters/);
+    expect(changeLocalPassword).not.toHaveBeenCalled();
+
+    await user.clear(next);
+    await user.clear(screen.getByLabelText('Repeat the new password'));
+    await user.type(next, 'a-long-new-password');
+    await user.type(screen.getByLabelText('Repeat the new password'), 'a-long-new-password');
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
+    await waitFor(() =>
+      expect(changeLocalPassword).toHaveBeenCalledWith({
+        email: 'erlan@acme.example',
+        currentPassword: MOCK_INITIAL_PASSWORD,
+        newPassword: 'a-long-new-password',
+        totp: null,
+      }),
+    );
+
+    // Step 2: the enrolment shows the key and the otpauth link as text.
+    expect(await screen.findByText(MOCK_TOTP_SECRET)).toBeInTheDocument();
+    expect(screen.getByText(/^otpauth:\/\/totp\//)).toBeInTheDocument();
+    await expect(api.me()).rejects.toMatchObject({ code: 'unauthorized' });
+
+    // Step 3: a code from the app confirms it and signs in.
+    await user.type(screen.getByLabelText('Authenticator code'), MOCK_TOTP);
+    await user.click(screen.getByRole('button', { name: 'Confirm and sign in' }));
+    await waitFor(() => expect(api.me()).resolves.toMatchObject({ member: { login: 'erlan' } }));
+    expect(api.data.credentials['m-erlan']).toMatchObject({
+      password: 'a-long-new-password',
+      mustChangePassword: false,
+      totpConfirmed: true,
+    });
+  });
+
+  it('says so when the account is locked after repeated failures', async () => {
+    const user = userEvent.setup();
+    const api = testApi();
+    api.data.credentials['m-alice']!.failures = 5;
+    renderWithApp(<LoginScreen />, api);
+    await fillCredentials(user, 'alice@acme.example');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Too many failed attempts/);
+  });
+
+  it('starts SSO at the server route, without any login id', async () => {
     const user = userEvent.setup();
     const onRedirect = vi.fn();
-    renderWithApp(<LoginScreen pending={pending} onRedirect={onRedirect} />);
-    await user.click(await screen.findByRole('button', { name: 'Approve with SSO' }));
-    expect(onRedirect).toHaveBeenCalledWith('/auth/oidc/start?login=login-123');
+    renderWithApp(<LoginScreen onRedirect={onRedirect} />);
+    await user.click(await screen.findByRole('button', { name: 'Sign in with SSO' }));
+    expect(onRedirect).toHaveBeenCalledWith('/auth/oidc/start');
+  });
+
+  it('hides the password form when local accounts are disabled', async () => {
+    const api = testApi();
+    const meta = await api.meta();
+    api.meta = () => Promise.resolve({ ...meta, localLoginEnabled: false });
+    renderWithApp(<LoginScreen />, api);
+    expect(await screen.findByRole('button', { name: 'Sign in with SSO' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
   });
 });

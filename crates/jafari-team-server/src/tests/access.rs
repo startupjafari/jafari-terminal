@@ -1311,7 +1311,14 @@ async fn client_events_and_presence_only_for_team_servers() {
     app.call(post(routes::PRESENCE, &heartbeat).bearer(&alice.token))
         .await
         .expect(StatusCode::NO_CONTENT);
-    app.state.clock.advance(91);
+    // One lost heartbeat (they come every 60–80 s) does not end a session.
+    app.state.clock.advance(140);
+    let seen: Vec<PresenceEntry> = app
+        .call(get(routes::ADMIN_PRESENCE).bearer(&auditor.token))
+        .await
+        .json();
+    assert_eq!(seen.len(), 1);
+    app.state.clock.advance(11);
     let seen: Vec<PresenceEntry> = app
         .call(get(routes::ADMIN_PRESENCE).bearer(&auditor.token))
         .await

@@ -1,10 +1,27 @@
 import type { AuditRecord } from '@jafari-terminal/shared-types/team';
 
 import { t } from '../i18n';
-import { detailsPreview } from '../lib/audit';
+import { detailsPreview, isBypassLogin } from '../lib/audit';
+import { Badge } from '../ui/badge';
 import { formatTime, isoTime } from '../lib/format';
 import { AuditSourceBadge, EnvBadge } from './badges';
 import type { Column } from './data-table';
+
+/**
+ * The kind of a record. A login that bypassed team certificates is named in
+ * words and coloured as a danger, so it cannot be mistaken for `sshd.accepted`.
+ */
+export function AuditKind({ record }: { record: Pick<AuditRecord, 'kind'> }) {
+  if (!isBypassLogin(record)) return <span className="font-mono text-mono">{record.kind}</span>;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <Badge variant="destructive" title={t('audit.kind.bypass.hint')}>
+        {t('audit.kind.bypass')}
+      </Badge>
+      <span className="font-mono text-mono text-muted-foreground">{record.kind}</span>
+    </span>
+  );
+}
 
 /** Columns shared by the Audit screen and «Recent security events». */
 export function auditColumns(options: { seq?: boolean } = {}): Column<AuditRecord>[] {
@@ -32,7 +49,7 @@ export function auditColumns(options: { seq?: boolean } = {}): Column<AuditRecor
     {
       id: 'kind',
       header: t('audit.col.kind'),
-      cell: (r) => <span className="font-mono text-mono">{r.kind}</span>,
+      cell: (r) => <AuditKind record={r} />,
     },
     {
       id: 'member',

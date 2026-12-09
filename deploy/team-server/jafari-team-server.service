@@ -8,8 +8,10 @@
 #   cp -r admin /usr/share/jafari-team-server/admin
 #   systemctl daemon-reload && systemctl enable --now jafari-team-server
 #
-# TODO(reconcile): subcommand flags and the JAFARI_TEAM_* names in the
-# environment file are placeholders (docs/teams/OPEN_DETAILS.md D-01…D-08).
+# The environment file must set JAFARI_TEAM_PUBLIC_URL, JAFARI_TEAM_DATABASE_URL
+# and JAFARI_TEAM_SECRET (or JAFARI_TEAM_SECRET_FILE); here JAFARI_TEAM_LISTEN
+# is best left at its default 127.0.0.1:8080, behind a TLS reverse proxy.
+# Before the first start run `jafari-team-server init` once (ADMIN_GUIDE §4).
 
 [Unit]
 Description=Jafari Team Server
@@ -23,7 +25,6 @@ User=jafari-team
 Group=jafari-team
 EnvironmentFile=/etc/jafari-team-server/env
 Environment=JAFARI_TEAM_ADMIN_DIR=/usr/share/jafari-team-server/admin
-Environment=JAFARI_TEAM_DATA_DIR=/var/lib/jafari-team-server
 # Migrations are idempotent; a failed migration keeps the old server from starting on a new schema.
 ExecStartPre=/usr/local/bin/jafari-team-server migrate
 ExecStart=/usr/local/bin/jafari-team-server serve
@@ -31,13 +32,14 @@ Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=30s
 
-# /var/lib/jafari-team-server, mode 0700, owned by the service user.
+# /var/lib/jafari-team-server, mode 0700, owned by the service user. Only a
+# working directory: the server writes no files (all state is in PostgreSQL).
 StateDirectory=jafari-team-server
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/jafari-team-server
 UMask=0077
 
-# Hardening: the process needs the network, its state directory and nothing else.
+# Hardening: the process needs the network and nothing else.
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=

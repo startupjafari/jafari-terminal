@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Download, FilterX, ScrollText, ShieldCheck, ShieldX } from 'lucide-react';
+import { Download, FilterX, ScrollText, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
 import { toast } from 'sonner';
 import type {
   AuditRecord,
@@ -24,7 +24,7 @@ import { CodeBlock } from '../components/copy';
 import { DataTable } from '../components/data-table';
 import { Page } from '../components/page';
 import { t, type MessageKey } from '../i18n';
-import { AUDIT_SOURCES, KNOWN_AUDIT_KINDS } from '../lib/audit';
+import { AUDIT_KIND_BYPASS, AUDIT_SOURCES, isBypassLogin, KNOWN_AUDIT_KINDS } from '../lib/audit';
 import { auditToCsv, downloadText } from '../lib/csv';
 import { formatTime, isoTime } from '../lib/format';
 import { ENVIRONMENTS } from '../lib/principals';
@@ -236,6 +236,17 @@ export function AuditFilterBar({
           />
         )}
       </FilterField>
+      <Button
+        type="button"
+        variant="outline"
+        aria-pressed={filters.kind === AUDIT_KIND_BYPASS}
+        onClick={() =>
+          set({ kind: filters.kind === AUDIT_KIND_BYPASS ? '' : AUDIT_KIND_BYPASS, source: '' })
+        }
+      >
+        <ShieldAlert aria-hidden />
+        {t('audit.filter.bypass')}
+      </Button>
       <Button
         type="button"
         variant="outline"
@@ -511,6 +522,14 @@ function RecordDrawer({
             <DialogDescription className="font-mono text-mono">{record.kind}</DialogDescription>
           </DialogHeader>
           <DialogBody className="flex flex-col gap-4">
+            {isBypassLogin(record) && (
+              <p
+                role="note"
+                className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-caption"
+              >
+                <strong>{t('audit.kind.bypass')}.</strong> {t('audit.kind.bypass.hint')}
+              </p>
+            )}
             {record.source === 'client' && (
               <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-caption">
                 {t('audit.record.clientNote')}

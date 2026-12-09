@@ -171,11 +171,14 @@ function GroupDialog({
   const reserved = ENVIRONMENTS.map((e) => ENV_PRINCIPAL[e]);
   const errors = {
     name: name.trim() ? undefined : t('common.required'),
+    // The server refuses a group principal outside the `grp-` namespace.
     principal: !isValidPrincipal(principal)
       ? t('principals.problem.invalid')
-      : reserved.includes(principal) || taken.includes(principal)
-        ? t('groups.form.principalTaken')
-        : undefined,
+      : !/^grp-./.test(principal)
+        ? t('groups.form.principalPrefix')
+        : reserved.includes(principal) || taken.includes(principal)
+          ? t('groups.form.principalTaken')
+          : undefined,
   };
 
   const submit = () => {

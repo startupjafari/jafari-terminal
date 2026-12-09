@@ -199,6 +199,9 @@ pub struct ServerRow {
     pub agent_version: Option<String>,
     pub agent_error: String,
     pub sshd_ok: Option<bool>,
+    /// Sequence number of the last sshd event recorded from this agent
+    /// (`AgentReport::first_seq`): a report sent twice is not recorded twice.
+    pub agent_event_seq: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

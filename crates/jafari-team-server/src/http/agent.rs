@@ -19,9 +19,24 @@ use crate::store::Tx;
 use crate::{AppState, ca, crypto};
 
 const MAX_EVENTS_PER_REPORT: usize = 2000;
+/// Audit kind of a login sshd accepted without a certificate of this space.
+pub const KIND_SSHD_BYPASS: &str = "sshd.accepted.bypass";
 
 fn clip(s: &str, max: usize) -> String {
     s.chars().filter(|c| !c.is_control()).take(max).collect()
+}
+
+/// The `SHA256:…` key fingerprint in sshd's reason for a refusal
+/// (`revoked: ED25519-CERT SHA256:… `), if there is one.
+fn key_fingerprint(reason: &str) -> Option<&str> {
+    reason.split_whitespace().find(|word| {
+        word.strip_prefix("SHA256:").is_some_and(|b64| {
+            b64.len() == 43
+                && b64
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/'))
+        })
+    })
 }
 
 /// `POST /api/v1/agent/enroll`: trades the one-time token for the agent's own
@@ -67,6 +82,8 @@ pub async fn enroll(
     server.agent_version = Some(clip(&req.agent_version, 64));
     server.agent_last_seen_at = Some(now);
     server.agent_error = String::new();
+    // A new agent numbers its events from wherever its own queue starts.
+    server.agent_event_seq = None;
     audit::append(
         tx.as_mut(),
         now,
@@ -176,6 +193,16 @@ pub async fn events(
     server.sshd_version = Some(clip(&report.sshd_version, 128));
     server.agent_version = Some(clip(&report.agent_version, 64));
     server.agent_error = clip(&report.error, 1000);
+    // Delivery is at-least-once: skip the events of a report (or of the
+    // start of one) that was already recorded.
+    let already = server.agent_event_seq;
+    let seq_of = |index: usize| -> Option<i64> {
+        let first = i64::try_from(report.first_seq?).ok()?;
+        first.checked_add(i64::try_from(index).ok()?)
+    };
+    if let Some(last) = report.events.len().checked_sub(1).and_then(seq_of) {
+        server.agent_event_seq = Some(already.map_or(last, |seen| seen.max(last)));
+    }
     tx.server_update(&server).await?;
 
     // A server that stops applying bundles keeps stale access rules (T10):
@@ -190,20 +217,15 @@ pub async fn events(
         )
         .await?;
     }
-    for ev in &report.events {
+    for (index, ev) in report.events.iter().enumerate() {
+        if let (Some(seq), Some(seen)) = (seq_of(index), already)
+            && seq <= seen
+        {
+            continue;
+        }
         if !matches!(ev.kind.as_str(), "accepted" | "rejected" | "closed") {
             continue;
         }
-        let mut draft = AuditDraft::new(SOURCE_AGENT, format!("sshd.{}", ev.kind))
-            .target_server(&server)
-            .details(json!({
-                "reportedAt": ev.at,
-                "osUser": clip(&ev.os_user, 64),
-                "keyId": clip(&ev.key_id, 256),
-                "serial": ev.serial,
-                "sourceIp": clip(&ev.source_ip, 64),
-                "reason": clip(&ev.reason, 256),
-            }));
         // Attribute the event to a member only through a certificate this
         // server issued: the serial and the key id must agree.
         let cert = match ev.serial.and_then(|s| i64::try_from(s).ok()) {
@@ -213,9 +235,39 @@ pub async fn events(
                 .filter(|c| c.key_id == ev.key_id),
             None => None,
         };
+        // sshd let somebody in without a certificate of this space (a
+        // password, a key in authorized_keys, another CA): access that went
+        // around the team gets a kind of its own, so it can be found.
+        let kind = if ev.kind == "accepted" && cert.is_none() {
+            KIND_SSHD_BYPASS.to_owned()
+        } else {
+            format!("sshd.{}", ev.kind)
+        };
+        let mut draft = AuditDraft::new(SOURCE_AGENT, kind)
+            .target_server(&server)
+            .details(json!({
+                "reportedAt": ev.at,
+                "osUser": clip(&ev.os_user, 64),
+                "keyId": clip(&ev.key_id, 256),
+                "serial": ev.serial,
+                "sourceIp": clip(&ev.source_ip, 64),
+                "reason": clip(&ev.reason, 256),
+            }));
         if let Some(cert) = cert {
             draft = draft.device(&cert.device_id);
             if let Some(member) = tx.member_get(&cert.member_id).await? {
+                draft = draft.member(&member);
+            }
+        } else if ev.kind == "rejected"
+            && let Some(fingerprint) = key_fingerprint(&ev.reason)
+            && let Some(device) = tx.device_by_fingerprint(fingerprint).await?
+        {
+            // sshd names a revoked certificate by the fingerprint of its key
+            // only (no key id, no serial): that is a device key of ours.
+            // Whoever holds the public certificate can cause this line, so
+            // it says "this device's key was presented", nothing more.
+            draft = draft.device(&device.id);
+            if let Some(member) = tx.member_get(&device.member_id).await? {
                 draft = draft.member(&member);
             }
         }

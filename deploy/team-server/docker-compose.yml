@@ -3,8 +3,8 @@
 #
 #   cp .env.example .env && chmod 600 .env     # fill in the empty values
 #   docker compose up -d postgres
-#   docker compose run --rm team-server migrate
-#   docker compose run --rm team-server init   # once; see ADMIN_GUIDE §4
+#   docker compose run --rm team-server init --space acme \
+#       --owner-email admin@example.com      # once; see ADMIN_GUIDE §4
 #   docker compose up -d
 #
 # TLS is expected to end at a reverse proxy in front of JAFARI_TEAM_BIND.
@@ -56,9 +56,7 @@ services:
         condition: service_completed_successfully
     ports:
       - "${JAFARI_TEAM_BIND:-127.0.0.1:8080}:8080"
-    volumes:
-      # TODO(reconcile) D-06: needed only if the CA keys are files on disk.
-      - team-data:/var/lib/jafari-team-server
+    # No volume: the server keeps no files; the sealed CA keys are in PostgreSQL.
     read_only: true
     tmpfs:
       - /tmp
@@ -69,7 +67,6 @@ services:
 
 volumes:
   postgres-data:
-  team-data:
 
 networks:
   internal:
