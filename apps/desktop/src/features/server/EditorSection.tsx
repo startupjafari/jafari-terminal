@@ -6,6 +6,7 @@ import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { Input } from '../../shared/ui/input';
+import { ControlSizeProvider } from '../../shared/ui/control-size-context';
 import { Panel, PanelLayout } from '../../shared/ui/panel';
 import type { ToolbarAction } from '../../shared/ui/toolbar';
 import { useLayout } from '../../stores/layout';
@@ -103,53 +104,57 @@ export default function EditorSection({ sessionId, tabId, compact }: SectionView
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div
-        role="tablist"
-        aria-label={t('editor.files')}
-        className="flex h-(--h-md) shrink-0 items-end gap-0.5 overflow-x-auto border-b border-border bg-sidebar px-2"
-      >
-        {docs.docs.map((doc) => {
-          const key = docKey(doc);
-          const selected = key === docs.active;
-          const dirty = docs.dirty.includes(key);
-          return (
-            <div
-              key={key}
-              className={cn(
-                'group flex h-(--h-sm) max-w-60 shrink-0 items-center gap-1 rounded-t-md border border-b-0 pr-0.5 pl-2 text-body',
-                selected
-                  ? cn('border-border text-foreground', compact ? 'bg-card' : 'bg-background')
-                  : 'border-transparent text-muted-foreground hover:bg-accent',
-              )}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                title={`${doc.where}: ${doc.path}`}
-                onClick={() => store().activate(sessionId, key)}
-                onAuxClick={(e) => e.button === 1 && void close(doc)}
-                className="flex min-w-0 items-center gap-1.5 outline-none focus-visible:underline"
-              >
-                <span className="truncate">{doc.name}</span>
-                {dirty && (
-                  <span
-                    role="img"
-                    aria-label={t('editor.unsaved')}
-                    className="size-2 shrink-0 rounded-full bg-primary"
-                  />
+      {/* The open files: a bar of the section's toolbar height, tabs of the
+          control height on its bottom edge, row-sized close buttons in them. */}
+      <ControlSizeProvider size="sm">
+        <div
+          role="tablist"
+          aria-label={t('editor.files')}
+          className="flex h-(--h-toolbar) shrink-0 items-end gap-0.5 overflow-x-auto overflow-y-hidden border-b border-border bg-sidebar px-(--pad-x)"
+        >
+          {docs.docs.map((doc) => {
+            const key = docKey(doc);
+            const selected = key === docs.active;
+            const dirty = docs.dirty.includes(key);
+            return (
+              <div
+                key={key}
+                className={cn(
+                  'group flex h-(--h-control) max-w-60 shrink-0 items-center gap-1 rounded-t-lg border border-b-0 pr-1 pl-3 text-body',
+                  selected
+                    ? cn('border-border text-foreground', compact ? 'bg-card' : 'bg-background')
+                    : 'border-transparent text-muted-foreground hover:bg-accent',
                 )}
-              </button>
-              <IconButton
-                label={`${t('editor.close')}: ${doc.name}`}
-                icon={<X size={14} />}
-                className={cn(!selected && 'opacity-60 group-hover:opacity-100')}
-                onClick={() => void close(doc)}
-              />
-            </div>
-          );
-        })}
-      </div>
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  title={`${doc.where}: ${doc.path}`}
+                  onClick={() => store().activate(sessionId, key)}
+                  onAuxClick={(e) => e.button === 1 && void close(doc)}
+                  className="flex min-w-0 items-center gap-1.5 outline-none focus-visible:underline"
+                >
+                  <span className="truncate">{doc.name}</span>
+                  {dirty && (
+                    <span
+                      role="img"
+                      aria-label={t('editor.unsaved')}
+                      className="size-2 shrink-0 rounded-full bg-primary"
+                    />
+                  )}
+                </button>
+                <IconButton
+                  label={`${t('editor.close')}: ${doc.name}`}
+                  icon={<X size={14} />}
+                  className={cn(!selected && 'opacity-60 group-hover:opacity-100')}
+                  onClick={() => void close(doc)}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </ControlSizeProvider>
       {/* The open file on a card with insets (ADR-0035 §8); the tabs above stay a bar. */}
       <Frame compact={!!compact}>
         {docs.docs.map((doc) => {

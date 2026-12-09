@@ -14,9 +14,8 @@ import { MenuButton, type MenuEntry } from '../../components/Menu';
 import { openDirectory } from '../../ipc/dialog';
 import { describeError } from '../../ipc/errors';
 import { t } from '../../shared/i18n';
+import { ControlSizeProvider } from '../../shared/ui/control-size-context';
 import { ErrorState } from '../../shared/ui/error-state';
-import { LoadingState } from '../../shared/ui/loading-state';
-import { PanelLayout } from '../../shared/ui/panel';
 import { useFiles } from '../../stores/files';
 import { useLayout } from '../../stores/layout';
 import { toast } from '../../stores/toasts';
@@ -25,7 +24,7 @@ import type { EditTarget } from '../files/editor/store';
 import { FilePanel } from '../files/FilePanel';
 import { FilesPanels } from '../files/FilesPanels';
 import { useOsDropUpload } from '../files/osDrop';
-import { TransferList } from '../files/TransferList';
+import { FilesWorkArea } from '../files/TransferList';
 import { specLabel } from '../workspace/titles';
 import { useBookmarks } from './bookmarks';
 import { editInServer, useServerFiles } from './files';
@@ -112,7 +111,6 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
       message={view.error}
       actions={
         <Button
-          size="sm"
           icon={<FolderSync size={16} />}
           onClick={() => void useFiles.getState().open(viewId, sessionId)}
         >
@@ -120,9 +118,7 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
         </Button>
       }
     />
-  ) : (
-    <LoadingState variant="block" label={t('files.opening')} />
-  );
+  ) : undefined;
 
   const lost = view.disconnected && connected && (
     <div
@@ -131,7 +127,6 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
     >
       <span className="min-w-0 flex-1">{t('files.lost')}</span>
       <Button
-        size="sm"
         icon={<FolderSync size={16} />}
         onClick={() => void useFiles.getState().reopen(viewId)}
       >
@@ -147,7 +142,10 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
       title={t('ui3.terminal.files.server', { name: server })}
       compact={compact}
       disabled={!view.browser || !connected}
+      loading={connected && !view.browser && !view.error}
       placeholder={placeholder}
+      // The narrow panel downloads into a folder named in its status line.
+      footerExtra={compact ? <DownloadFolder viewId={viewId} path={view.local.path} /> : undefined}
       onEdit={onEdit}
       // ── s7a: links ──
       extraMenu={(target) => filesLinks(tabId, sessionId, target)}
@@ -163,7 +161,10 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
             />
           )}
           {/* ── st3b: archives ── */}
-          <ArchiveMenu sessionId={sessionId} viewId={viewId} />
+          {/* The path bar's one control height for the archive menu's trigger too. */}
+          <span className="contents [&>button]:size-(--h-control) [&>button]:rounded-lg">
+            <ArchiveMenu sessionId={sessionId} viewId={viewId} />
+          </span>
           {/* ── end st3b ── */}
         </>
       }
@@ -189,7 +190,6 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
       <div data-sftp-tab={viewId} className="flex h-full min-h-0 flex-col">
         {lost}
         <div className="flex min-h-0 flex-1">{remote}</div>
-        <DownloadFolder viewId={viewId} path={view.local.path} />
       </div>
     );
   }
@@ -198,7 +198,7 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
     <div data-sftp-tab={viewId} className="flex h-full min-h-0 flex-col bg-background">
       {lost}
       {/* Cards with insets (ADR-0035 §8): the two panels, the queue under them. */}
-      <PanelLayout>
+      <FilesWorkArea browserId={view.browser?.id}>
         <FilesPanels id="server-files-panels">
           <FilePanel
             tabId={viewId}
@@ -208,14 +208,13 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
           />
           {remote}
         </FilesPanels>
-        <TransferList browserId={view.browser?.id} />
-      </PanelLayout>
+      </FilesWorkArea>
       <CompareDialog open={comparing} tabId={viewId} onClose={() => setComparing(false)} />
     </div>
   );
 }
 
-/** Where downloads from the narrow panel go, and a way to change it. */
+/** Where downloads from the narrow panel go, and a way to change it (in its status line). */
 function DownloadFolder({ viewId, path }: { viewId: string; path: string }) {
   const choose = async () => {
     try {
@@ -229,16 +228,19 @@ function DownloadFolder({ viewId, path }: { viewId: string; path: string }) {
     }
   };
   return (
-    <footer className="flex h-(--h-md) shrink-0 items-center gap-2 border-t border-border pr-1 pl-(--pad-x) text-caption text-muted-foreground">
-      <span className="min-w-0 flex-1 truncate" title={path}>
-        {t('files.downloadTo')}: {path || '…'}
+    <span className="-mr-2 flex min-w-0 flex-1 items-center justify-end gap-1">
+      <span className="min-w-0 truncate" title={path}>
+        {t('files.downloadTo')}: {path || '—'}
       </span>
-      <IconButton
-        label={t('files.chooseDownload')}
-        icon={<FolderOpen size={16} />}
-        onClick={() => void choose()}
-      />
-    </footer>
+      {/* A control of the status line: the row size. */}
+      <ControlSizeProvider size="sm">
+        <IconButton
+          label={t('files.chooseDownload')}
+          icon={<FolderOpen size={16} />}
+          onClick={() => void choose()}
+        />
+      </ControlSizeProvider>
+    </span>
   );
 }
 
@@ -276,7 +278,7 @@ function Bookmarks({
       label={t('files.bookmarks')}
       items={items}
       align="right"
-      className="grid size-(--control-sm) shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+      className="grid size-(--h-control) shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
     >
       <Bookmark
         size={16}

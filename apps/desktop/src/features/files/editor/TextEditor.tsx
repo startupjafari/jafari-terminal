@@ -19,7 +19,7 @@ import { describeError, toIpcError } from '../../../ipc/errors';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { ErrorState } from '../../../shared/ui/error-state';
-import { LoadingState } from '../../../shared/ui/loading-state';
+import { TextSkeleton } from '../../../shared/ui/skeletons';
 import { Panel } from '../../../shared/ui/panel';
 import { Toolbar, ToolbarActions, type ToolbarAction } from '../../../shared/ui/toolbar';
 import { toast } from '../../../stores/toasts';
@@ -305,22 +305,21 @@ export function EditorDoc({
       {conflict && (
         <div
           role="alert"
-          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warning/40 bg-warning/10 px-(--pad-x) py-2 text-body"
+          className="flex min-h-(--h-toolbar) shrink-0 flex-wrap items-center gap-2 border-b border-warning/40 bg-warning/10 px-(--pad-x) py-1 text-body"
         >
           <AlertTriangle size={16} className="shrink-0 text-warning" />
           <span className="min-w-0 flex-1">
             Файл изменился с момента открытия (или был удалён). Ваши правки не сохранены.
           </span>
-          <Button size="sm" onClick={() => void reload()}>
-            Загрузить заново
-          </Button>
-          <Button size="sm" variant="danger" onClick={() => void save(true)}>
+          <Button onClick={() => void reload()}>Загрузить заново</Button>
+          <Button variant="danger" onClick={() => void save(true)}>
             Перезаписать
           </Button>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-hidden">
-        {load.state === 'loading' && <LoadingState variant="block" className="h-full" />}
+      {/* The editor scrolls inside (CodeMirror's scroller): one scrollbar, no page scroll. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {load.state === 'loading' && <TextSkeleton />}
         {load.state === 'error' && (
           <ErrorState
             className="h-full"
@@ -330,7 +329,7 @@ export function EditorDoc({
           />
         )}
         {file && (
-          <Suspense fallback={<LoadingState variant="block" className="h-full" />}>
+          <Suspense fallback={<TextSkeleton />}>
             <CodeEditor
               key={generation}
               initial={file.content}
