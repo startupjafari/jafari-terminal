@@ -6,9 +6,9 @@ import { IconButton } from '../../../components/Button';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { Checkbox } from '../../../shared/ui/checkbox';
 import { ErrorState } from '../../../shared/ui/error-state';
-import { LoadingState } from '../../../shared/ui/loading-state';
 import { cn } from '../../../shared/lib/utils';
 import { Panel } from '../../../shared/ui/panel';
+import { TableSkeleton } from '../../../shared/ui/skeletons';
 import { Toolbar } from '../../../shared/ui/toolbar';
 import { dbApi } from './api';
 import { describeDbError } from './errors';
@@ -88,7 +88,8 @@ export function ActivityView({ sessionId, conn }: { sessionId: string; conn: DbC
           className="m-2"
         />
       )}
-      {!rs && loading && !error && <LoadingState variant="rows" rows={4} />}
+      {/* First load: the result grid's shape (strip + header + rows). */}
+      {!rs && loading && !error && <TableSkeleton columns={6} className="mt-(--h-md)" />}
       {rs && (
         <div className="min-h-0 flex-1">
           <ResultTable rs={rs} label={t('db.tab.activity')} exportName="activity" />
@@ -155,6 +156,7 @@ export function DiagnosticsView({ sessionId, conn }: { sessionId: string; conn: 
           className="m-2"
         />
       )}
+      {!diag && loading && !error && <TableSkeleton columns={4} />}
       <div className="min-h-0 flex-1 overflow-auto">
         {diag?.sections.map((s) => (
           <section key={s.id} className="border-b border-border">
