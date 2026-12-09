@@ -22,6 +22,14 @@ vi.mock('./api', () => ({
 
 const api = vi.mocked(firewallApi);
 
+/**
+ * The add-rule dialog opens slowly on a loaded CI runner: its waits get 5 s each and
+ * the tests that go through it 20 s in all (vitest's default 5 s for the whole test
+ * was shorter than its own waits — CI, 2026-12-09).
+ */
+const SLOW = { timeout: 5000 };
+const DIALOG_TEST_MS = 20_000;
+
 const overview: FirewallOverview = {
   backends: [
     { backend: 'ufw', version: '0.36.2', active: true },
@@ -136,73 +144,86 @@ describe('FirewallSection', () => {
     expect(await screen.findByText('Чтение правил требует прав root')).toBeInTheDocument();
   });
 
-  it('refuses a change that would cut SSH', async () => {
-    api.review.mockResolvedValue(review('block'));
-    show();
-    // Generous waits: the dialog opens slowly on a loaded CI runner.
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Добавить правило' }, { timeout: 5000 }),
-    );
-    fireEvent.click(await screen.findByRole('button', { name: 'Проверить' }, { timeout: 5000 }));
-    expect(
-      await screen.findByText('Изменение отклонено: оно закроет SSH-доступ', undefined, {
-        timeout: 5000,
-      }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Применить с откатом' })).toBeDisabled();
-    expect(api.apply).not.toHaveBeenCalled();
-  });
+  it(
+    'refuses a change that would cut SSH',
+    async () => {
+      api.review.mockResolvedValue(review('block'));
+      show();
+      fireEvent.click(await screen.findByRole('button', { name: 'Добавить правило' }, SLOW));
+      fireEvent.click(await screen.findByRole('button', { name: 'Проверить' }, SLOW));
+      expect(
+        await screen.findByText('Изменение отклонено: оно закроет SSH-доступ', undefined, SLOW),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Применить с откатом' })).toBeDisabled();
+      expect(api.apply).not.toHaveBeenCalled();
+    },
+    DIALOG_TEST_MS,
+  );
 
-  it('applies with a rollback window and confirms in time', async () => {
-    api.review.mockResolvedValue(review('none'));
-    // The server records the waiting change before it answers.
-    api.apply.mockImplementation(async () => {
-      api.overview.mockResolvedValue({
-        ...overview,
-        pending: { token: '0123456789abcdef', backend: 'ufw', deadline: 0, secondsLeft: 60 },
+  it(
+    'applies with a rollback window and confirms in time',
+    async () => {
+      api.review.mockResolvedValue(review('none'));
+      // The server records the waiting change before it answers.
+      api.apply.mockImplementation(async () => {
+        api.overview.mockResolvedValue({
+          ...overview,
+          pending: { token: '0123456789abcdef', backend: 'ufw', deadline: 0, secondsLeft: 60 },
+        });
+        return applied;
       });
-      return applied;
-    });
-    const applied = {
-      state: 'applied' as const,
-      token: '0123456789abcdef',
-      deadline: Date.now() + 60_000,
-      watchdog: 'systemd',
-      output: '',
-      risk: null,
-      commands: [],
-    };
-    api.confirm.mockImplementation(async () => {
-      api.overview.mockResolvedValue(overview);
-      return confirmed;
-    });
-    const confirmed = {
-      state: 'confirmed' as const,
-      token: '0123456789abcdef',
-      deadline: null,
-      watchdog: null,
-      output: '',
-      risk: null,
-      commands: [],
-    };
-    show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Добавить правило' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Проверить' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Применить с откатом' }));
-    const banner = await screen.findByRole('alert', { name: 'Изменение ждёт подтверждения' });
-    expect(api.apply.mock.calls[0]?.[3]).toBe(60);
-    await waitFor(() => expect(api.probeSsh).toHaveBeenCalledWith('s1'), { timeout: 3000 });
-    expect(
-      await within(banner).findByText('Новое подключение к SSH-порту открывается'),
-    ).toBeInTheDocument();
-    await act(async () => {
-      fireEvent.click(within(banner).getByRole('button', { name: 'Подтвердить' }));
-    });
-    expect(api.confirm).toHaveBeenCalledWith('s1', '0123456789abcdef', { mode: 'none' });
-    await waitFor(() =>
-      expect(screen.queryByRole('alert', { name: 'Изменение ждёт подтверждения' })).toBeNull(),
-    );
-  });
+      const applied = {
+        state: 'applied' as const,
+        token: '0123456789abcdef',
+        deadline: Date.now() + 60_000,
+        watchdog: 'systemd',
+        output: '',
+        risk: null,
+        commands: [],
+      };
+      api.confirm.mockImplementation(async () => {
+        api.overview.mockResolvedValue(overview);
+        return confirmed;
+      });
+      const confirmed = {
+        state: 'confirmed' as const,
+        token: '0123456789abcdef',
+        deadline: null,
+        watchdog: null,
+        output: '',
+        risk: null,
+        commands: [],
+      };
+      show();
+      fireEvent.click(await screen.findByRole('button', { name: 'Добавить правило' }, SLOW));
+      fireEvent.click(await screen.findByRole('button', { name: 'Проверить' }, SLOW));
+      fireEvent.click(await screen.findByRole('button', { name: 'Применить с откатом' }, SLOW));
+      const banner = await screen.findByRole(
+        'alert',
+        { name: 'Изменение ждёт подтверждения' },
+        SLOW,
+      );
+      expect(api.apply.mock.calls[0]?.[3]).toBe(60);
+      await waitFor(() => expect(api.probeSsh).toHaveBeenCalledWith('s1'), { timeout: 3000 });
+      expect(
+        await within(banner).findByText(
+          'Новое подключение к SSH-порту открывается',
+          undefined,
+          SLOW,
+        ),
+      ).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.click(within(banner).getByRole('button', { name: 'Подтвердить' }));
+      });
+      expect(api.confirm).toHaveBeenCalledWith('s1', '0123456789abcdef', { mode: 'none' });
+      await waitFor(
+        () =>
+          expect(screen.queryByRole('alert', { name: 'Изменение ждёт подтверждения' })).toBeNull(),
+        SLOW,
+      );
+    },
+    DIALOG_TEST_MS,
+  );
 
   it('keeps counting a change left waiting from before', async () => {
     api.overview.mockResolvedValue({
