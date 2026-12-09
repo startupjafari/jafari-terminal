@@ -1,0 +1,151 @@
+# Values of the jafari-team-server chart. Guide: docs/teams/ADMIN_GUIDE.md §3.2.
+#
+# TODO(reconcile): the JAFARI_TEAM_* environment names, the subcommand flags and
+# the container port are placeholders written before the server's configuration
+# landed. They are listed in docs/teams/OPEN_DETAILS.md (D-01…D-08).
+
+# -- Number of Team Server pods. Nodes are stateless (TD-011): two or more give
+# high availability. All state is in PostgreSQL.
+replicaCount: 2
+
+image:
+  # -- Image repository. There is no public registry: build the image
+  # (deploy/team-server/Dockerfile) and push it to your own registry.
+  repository: registry.example.com/jafari-team-server
+  # -- Image tag; defaults to the chart's appVersion.
+  tag: ""
+  # -- Pin by digest instead of a tag (recommended in production), e.g. sha256:…
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# -- Names of image pull secrets for a private registry.
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+server:
+  # -- The address employees and agents use, exactly as they type it
+  # (login links and the OIDC redirect URI are built from it). Required.
+  publicUrl: ""          # e.g. https://team.example.com   TODO(reconcile) D-02
+  # -- Port the server listens on inside the pod.           TODO(reconcile) D-03
+  port: 8080
+  # -- Log level: error, warn, info, debug.                 TODO(reconcile) D-05
+  logLevel: info
+  # -- Extra non-secret environment variables (name → value) added to the ConfigMap.
+  extraEnv: {}
+
+# Secrets. Either point at a Secret you manage yourself (recommended: External
+# Secrets, Vault, sealed-secrets) or let the chart create one from the values below.
+secrets:
+  # -- Name of an existing Secret holding the keys named in `keys`. When set,
+  # the chart creates no Secret and the values under `create` are ignored.
+  existingSecret: ""
+  keys:
+    # -- Key with the PostgreSQL URL (postgres://user:password@host:5432/db?sslmode=verify-full).
+    databaseUrl: database-url        # → JAFARI_TEAM_DATABASE_URL   TODO(reconcile) D-01
+    # -- Key with the master key that encrypts CA keys and other secrets at rest
+    # when no HSM is used (threat T1).
+    masterKey: master-key            # → JAFARI_TEAM_MASTER_KEY     TODO(reconcile) D-04
+  create:
+    # -- Database URL; used only when `existingSecret` is empty.
+    databaseUrl: ""
+    # -- Master key (`openssl rand -base64 32`); used only when `existingSecret` is empty.
+    masterKey: ""
+
+# CA private keys as files. Leave disabled when the server keeps the encrypted
+# CA keys in PostgreSQL or uses an HSM.                       TODO(reconcile) D-06
+caKeys:
+  # -- Mount an existing Secret with CA key files read-only at `mountPath`.
+  existingSecret: ""
+  mountPath: /etc/jafari-team-server/ca
+
+# Database migrations run as a Helm hook Job before install and before upgrade.
+migrations:
+  enabled: true
+  # -- Arguments of the migration command.                    TODO(reconcile) D-08
+  args: ["migrate"]
+  backoffLimit: 1
+  activeDeadlineSeconds: 600
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: team.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  # -- TLS is mandatory for real use (threat T8): clients refuse plain HTTP.
+  tls: []
+  #  - secretName: team-example-com-tls
+  #    hosts: [team.example.com]
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  # -- The server does not call the Kubernetes API.
+  automountServiceAccountToken: false
+
+# Probes use GET /api/v1/meta — the contract's unauthenticated route.
+#                                                             TODO(reconcile) D-07
+probes:
+  path: /api/v1/meta
+  startup:
+    periodSeconds: 3
+    failureThreshold: 40
+  liveness:
+    periodSeconds: 20
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+podDisruptionBudget:
+  # -- Keep at least `minAvailable` pods during node drains. Rendered only when
+  # replicaCount is 2 or more.
+  enabled: true
+  minAvailable: 1
+
+# -- Start with no requests/limits and set them from your own measurements.
+resources: {}
+#  requests:
+#    cpu: 100m
+#    memory: 128Mi
+#  limits:
+#    memory: 512Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+# -- Affinity; when empty the chart spreads pods across nodes (soft anti-affinity).
+affinity: {}
+# -- Spread across zones, e.g. topology.kubernetes.io/zone.
+topologySpreadConstraints: []
+terminationGracePeriodSeconds: 30
+# -- Extra volumes / mounts (for example a PKCS#11 module, when HSM support lands).
+extraVolumes: []
+extraVolumeMounts: []

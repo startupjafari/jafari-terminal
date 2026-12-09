@@ -1,0 +1,75 @@
+# Jafari Team Server — small production install: one Team Server and PostgreSQL
+# on one machine. Guide: docs/teams/ADMIN_GUIDE.md §3.1.
+#
+#   cp .env.example .env && chmod 600 .env     # fill in the empty values
+#   docker compose up -d postgres
+#   docker compose run --rm team-server migrate
+#   docker compose run --rm team-server init   # once; see ADMIN_GUIDE §4
+#   docker compose up -d
+#
+# TLS is expected to end at a reverse proxy in front of JAFARI_TEAM_BIND.
+# For high availability use the Helm chart and an external PostgreSQL.
+
+name: jafari-team
+
+services:
+  postgres:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?set in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+    # Not published: only the Team Server talks to the database.
+
+  # Applies database migrations and exits. Runs before every start of the server.
+  migrate:
+    image: ${JAFARI_TEAM_IMAGE:?set in .env}
+    build:
+      context: ../..
+      dockerfile: deploy/team-server/Dockerfile
+    command: ["migrate"]
+    env_file: [.env]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [internal]
+
+  team-server:
+    image: ${JAFARI_TEAM_IMAGE:?set in .env}
+    command: ["serve"]
+    env_file: [.env]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${JAFARI_TEAM_BIND:-127.0.0.1:8080}:8080"
+    volumes:
+      # TODO(reconcile) D-06: needed only if the CA keys are files on disk.
+      - team-data:/var/lib/jafari-team-server
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    networks: [internal]
+
+volumes:
+  postgres-data:
+  team-data:
+
+networks:
+  internal:

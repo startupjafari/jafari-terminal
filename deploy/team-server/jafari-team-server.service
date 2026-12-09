@@ -1,0 +1,66 @@
+# Jafari Team Server — systemd unit for the plain-binary install
+# (docs/teams/ADMIN_GUIDE.md §3.3).
+#
+#   install -m 0755 jafari-team-server /usr/local/bin/
+#   useradd --system --no-create-home --shell /usr/sbin/nologin jafari-team
+#   install -d -m 0750 -o root -g jafari-team /etc/jafari-team-server
+#   install -m 0640 -o root -g jafari-team .env.example /etc/jafari-team-server/env
+#   cp -r admin /usr/share/jafari-team-server/admin
+#   systemctl daemon-reload && systemctl enable --now jafari-team-server
+#
+# TODO(reconcile): subcommand flags and the JAFARI_TEAM_* names in the
+# environment file are placeholders (docs/teams/OPEN_DETAILS.md D-01…D-08).
+
+[Unit]
+Description=Jafari Team Server
+Documentation=https://github.com/startupjafari/jafari-terminal/tree/main/docs/teams
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=exec
+User=jafari-team
+Group=jafari-team
+EnvironmentFile=/etc/jafari-team-server/env
+Environment=JAFARI_TEAM_ADMIN_DIR=/usr/share/jafari-team-server/admin
+Environment=JAFARI_TEAM_DATA_DIR=/var/lib/jafari-team-server
+# Migrations are idempotent; a failed migration keeps the old server from starting on a new schema.
+ExecStartPre=/usr/local/bin/jafari-team-server migrate
+ExecStart=/usr/local/bin/jafari-team-server serve
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+
+# /var/lib/jafari-team-server, mode 0700, owned by the service user.
+StateDirectory=jafari-team-server
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/jafari-team-server
+UMask=0077
+
+# Hardening: the process needs the network, its state directory and nothing else.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target

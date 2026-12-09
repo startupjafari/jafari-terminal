@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "jafari-team-server.fullname" . }}
+  labels:
+    {{- include "jafari-team-server.labels" . | nindent 4 }}
+data:
+  # TODO(reconcile): placeholder names, see docs/teams/OPEN_DETAILS.md D-02, D-03, D-05, D-06.
+  JAFARI_TEAM_PUBLIC_URL: {{ required "server.publicUrl is required (for example https://team.example.com)" .Values.server.publicUrl | quote }}
+  JAFARI_TEAM_LISTEN_ADDR: {{ printf "0.0.0.0:%v" .Values.server.port | quote }}
+  JAFARI_TEAM_LOG_LEVEL: {{ .Values.server.logLevel | quote }}
+  JAFARI_TEAM_ADMIN_DIR: "/usr/share/jafari-team-server/admin"
+  {{- range $name, $value := .Values.server.extraEnv }}
+  {{ $name }}: {{ $value | quote }}
+  {{- end }}
