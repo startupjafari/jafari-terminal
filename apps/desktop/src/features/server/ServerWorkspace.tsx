@@ -98,7 +98,7 @@ export function ServerWorkspace({ tab, children }: { tab: TerminalTab; children:
             <div
               role="tabpanel"
               aria-label={`${t('hybrid.side')}: ${t(side.label)}`}
-              className="h-full min-h-0"
+              className="flex h-full min-h-0 flex-col"
             >
               <SectionHost def={side} server={server} tabId={tab.id} compact />
             </div>
@@ -125,7 +125,12 @@ export function ServerWorkspace({ tab, children }: { tab: TerminalTab; children:
           {/* ── end s7b ── */}
         </div>
         {!showTerminal && (
-          <div role="tabpanel" aria-label={t(def.label)} className="absolute inset-0 bg-background">
+          <div
+            role="tabpanel"
+            aria-label={t(def.label)}
+            // A flex column: the section root (`flex min-h-0 flex-1 flex-col`) fills it.
+            className="absolute inset-0 flex min-h-0 flex-col bg-background"
+          >
             <SectionHost def={def} server={server} tabId={tab.id} />
           </div>
         )}
@@ -148,7 +153,7 @@ function SectionHost({
   const entry = useCapabilities((s) => s.bySession[server.id]);
   if (server.state !== 'connected') {
     return (
-      <div className="flex h-full p-4">
+      <div className="flex h-full min-h-0 flex-1 flex-col p-(--panel-inset)">
         <EmptyState
           icon={<ServerOff size={24} />}
           title={t('caps.notConnected')}
@@ -160,7 +165,7 @@ function SectionHost({
   const state = sectionState(def, entry);
   if (!state.ok) {
     return (
-      <div className="flex h-full p-4">
+      <div className="flex h-full min-h-0 flex-1 flex-col p-(--panel-inset)">
         <EmptyState
           icon={<ServerOff size={24} />}
           title={t('section.unavailable')}
@@ -183,7 +188,7 @@ function SectionHost({
 const NAV_GAP = 4;
 /** A section button's box; the measuring copies use it too, so widths match. */
 const NAV_ITEM =
-  'flex h-(--h-sm) shrink-0 items-center gap-2 rounded-md px-2.5 text-sm whitespace-nowrap';
+  'flex h-(--h-control) shrink-0 items-center gap-2 rounded-md px-2.5 text-sm whitespace-nowrap';
 
 /**
  * Connection Navigation (ТЗ §8): the server's sections on one 40 px line.
@@ -357,7 +362,7 @@ function ServerBar({
           <MenuButton
             label={t('section.more')}
             items={moreItems}
-            className="flex h-(--h-sm) shrink-0 items-center gap-1.5 rounded-md px-2 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent"
+            className="flex h-(--h-control) shrink-0 items-center gap-1.5 rounded-md px-2 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent"
           >
             {t('section.more')}
             {hiddenCount > 0 && (
@@ -394,7 +399,7 @@ function ServerBar({
         label={t('mode.label')}
         items={modeItems}
         align="right"
-        className="grid size-(--h-sm) shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent"
+        className="grid size-(--h-control) shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent"
       >
         <LayoutPanelTop className="size-(--icon)" aria-hidden />
       </MenuButton>
@@ -468,12 +473,15 @@ function CustomizeDialog({ open, onClose }: { open: boolean; onClose: () => void
         />
       }
     >
-      <ul className="flex flex-col gap-1" aria-label={t('customize.title')}>
+      <ul className="flex flex-col" aria-label={t('customize.title')}>
         {prefs.order.map((id, i) => {
           const s = SECTIONS.find((x) => x.id === id)!;
           const fixed = id === 'terminal';
           return (
-            <li key={id} className="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-muted/50">
+            <li
+              key={id}
+              className="flex h-(--table-row-height) items-center gap-2 rounded-md px-2 hover:bg-accent"
+            >
               <s.icon size={16} aria-hidden className="text-muted-foreground" />
               <span className="flex-1 text-sm">{t(s.label)}</span>
               <label
@@ -496,20 +504,20 @@ function CustomizeDialog({ open, onClose }: { open: boolean; onClose: () => void
                   title={t('ui3.layout.nav.pin')}
                   onClick={() => prefs.setPinned(id, !prefs.pinned.includes(id))}
                   className={cn(
-                    'grid size-6 place-items-center rounded-sm hover:bg-accent',
+                    'grid size-(--h-control-row) place-items-center rounded-sm hover:bg-accent',
                     prefs.pinned.includes(id) ? 'text-primary' : 'text-muted-foreground',
                   )}
                 >
                   <Pin size={16} />
                 </button>
               )}
-              {fixed && <span aria-hidden className="size-6" />}
+              {fixed && <span aria-hidden className="size-(--h-control-row)" />}
               <button
                 type="button"
                 aria-label={`${t('customize.up')}: ${t(s.label)}`}
                 disabled={fixed || i <= 1}
                 onClick={() => prefs.move(id, -1)}
-                className="grid size-6 place-items-center rounded-sm text-muted-foreground hover:bg-accent disabled:opacity-30"
+                className="grid size-(--h-control-row) place-items-center rounded-sm text-muted-foreground hover:bg-accent disabled:opacity-30"
               >
                 <ArrowUp size={16} />
               </button>
@@ -518,7 +526,7 @@ function CustomizeDialog({ open, onClose }: { open: boolean; onClose: () => void
                 aria-label={`${t('customize.down')}: ${t(s.label)}`}
                 disabled={fixed || i === prefs.order.length - 1}
                 onClick={() => prefs.move(id, 1)}
-                className="grid size-6 place-items-center rounded-sm text-muted-foreground hover:bg-accent disabled:opacity-30"
+                className="grid size-(--h-control-row) place-items-center rounded-sm text-muted-foreground hover:bg-accent disabled:opacity-30"
               >
                 <ArrowDown size={16} />
               </button>

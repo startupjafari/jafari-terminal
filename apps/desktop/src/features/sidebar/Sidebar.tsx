@@ -490,17 +490,13 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
           <Input
             ref={filterField}
             type="search"
-            size="md"
             aria-label={t('ui3.layout.sidebar.searchLabel')}
             aria-keyshortcuts={filterChord ? ariaChord(filterChord) : undefined}
             placeholder={t('ui3.layout.sidebar.search')}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={onFilterKey}
-            className={cn(
-              'h-(--h-md) rounded-md pl-(--h-md)',
-              filterChord && !filter ? 'pr-16' : 'pr-2',
-            )}
+            className={cn('rounded-md pl-(--h-control)', filterChord && !filter ? 'pr-16' : 'pr-2')}
           />
           {/* The hint gives way to the field's own clear button once there is text. */}
           {filterChord && !filter && (

@@ -265,6 +265,23 @@ describe('DialogActions', () => {
       expect(screen.queryByRole('button', { name: 'Закрыть' })).toBeNull();
     });
 
+    it("moves the form's answer row into the fixed footer, still submitting the form", async () => {
+      const onSubmit = vi.fn();
+      render(<Form onSubmit={onSubmit} />);
+      const button = screen.getByRole('button', { name: 'Создать' });
+      const footer = document.querySelector('[data-slot="dialog-footer"]')!;
+      const body = document.querySelector('[data-slot="dialog-body"]')!;
+      expect(footer).toContainElement(button);
+      expect(body).not.toContainElement(button);
+      const form = body.querySelector('form')!;
+      expect(form.id).not.toBe('');
+      expect(button).toHaveAttribute('form', form.id);
+      const user = userEvent.setup();
+      await user.type(screen.getByLabelText('Имя'), 'web');
+      await user.click(button);
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+
     it('Enter does not submit when the main answer is destructive', async () => {
       const onSubmit = vi.fn();
       render(<Form destructive onSubmit={onSubmit} />);

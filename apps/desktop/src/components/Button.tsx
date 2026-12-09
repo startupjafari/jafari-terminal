@@ -7,9 +7,11 @@ import { useScopedControlSize } from '../shared/ui/control-size-context';
  * Jafari Terminal API over StudentHub's Button (`shared/ui/button`): the same look,
  * focus ring and loading state everywhere. Variants map onto the kit's:
  * primary → default, secondary → outline, ghost → ghost, danger → destructive.
- * Sizes follow the height scale (`--control-*` → `--h-*`, styles/desktop.css):
- * `md` (32 px) is the default control and `lg` (32 px) matches form fields,
- * `sm` (24 px) is for toolbars, table rows and icon buttons. Icons are 16 px.
+ * Height (v4, ADR-0037): leave `size` out — the button takes its area's control height,
+ * `--h-control` (32 px; 40 comfortable) in bars, panel headers, forms and dialog footers,
+ * `--h-control-row` (24 px) inside a `ControlSizeProvider size="sm"` (table/tree/list
+ * rows — DataTable and ListRow set it). An explicit `size` only for a deliberate
+ * exception. Icons are 16 px.
  */
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 type Size = 'sm' | 'md' | 'lg';
