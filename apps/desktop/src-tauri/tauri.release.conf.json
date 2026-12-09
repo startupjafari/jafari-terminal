@@ -5,7 +5,12 @@
     "targets": ["deb", "rpm", "appimage", "nsis", "msi", "app", "dmg"],
     "externalBin": ["binaries/jafari"],
     "publisher": "Jafari",
-    "copyright": "© 2026 Jafari. All rights reserved.",
+    "copyright": "© 2026 Jafari. Licensed under the Apache License 2.0.",
+    "resources": {
+      "licenses/LICENSE": "licenses/LICENSE",
+      "licenses/NOTICE": "licenses/NOTICE",
+      "licenses/THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md"
+    },
     "category": "DeveloperTool",
     "shortDescription": "Terminals, SSH, SFTP and tunnels on one local core",
     "longDescription": "Jafari Terminal — local-first infrastructure management: terminals, SSH with mandatory host key verification, SFTP, SSH tunnels, workspaces and the `jafari` CLI on one Rust core. No accounts, no cloud, no AI.",
