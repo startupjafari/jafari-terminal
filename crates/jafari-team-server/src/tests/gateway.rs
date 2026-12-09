@@ -953,3 +953,48 @@ async fn a_deleted_gateway_loses_its_token_and_agentless_servers_get_host_certif
         .await
         .expect(StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn refused_requests_inside_a_session_are_audited_up_to_a_cap() {
+    let f = fixture().await;
+    let id = f.open().await.session_id;
+    let event = |kind: &str| jafari_team_proto::gateway::GatewaySessionEvent {
+        kind: kind.into(),
+        detail: "db.internal:5432\u{7}".into(),
+    };
+    let url = path(g::GATEWAY_SESSION_EVENTS, &id);
+    f.app
+        .call(post(&url, &event("direct-tcpip")).bearer(&f.gateway_token))
+        .await
+        .expect(StatusCode::NO_CONTENT);
+    let audited = f.audit("gateway.session.denied_request").await;
+    assert_eq!(audited.len(), 1);
+    assert_eq!(audited[0].details["request"], json!("direct-tcpip"));
+    assert_eq!(audited[0].details["detail"], json!("db.internal:5432?"));
+    assert_eq!(audited[0].member_login.as_deref(), Some("alice"));
+    for _ in 0..60 {
+        f.app
+            .call(post(&url, &event("x11")).bearer(&f.gateway_token))
+            .await
+            .expect(StatusCode::NO_CONTENT);
+    }
+    let all: Page<AuditRecord> = f
+        .app
+        .call(
+            get(&format!(
+                "{}?kind=gateway.session.denied_request&limit=200",
+                routes::ADMIN_AUDIT
+            ))
+            .bearer(&f.owner.token),
+        )
+        .await
+        .json();
+    assert_eq!(all.items.len(), 50);
+    // Another gateway's session is not this gateway's business.
+    f.app
+        .call(
+            post(&path(g::GATEWAY_SESSION_EVENTS, "other"), &event("x11")).bearer(&f.gateway_token),
+        )
+        .await
+        .expect(StatusCode::NOT_FOUND);
+}

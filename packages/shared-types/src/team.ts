@@ -41,6 +41,7 @@ export type { GatewayInput } from './generated/team/GatewayInput';
 export type { GatewayRoute } from './generated/team/GatewayRoute';
 export type { GatewaySession } from './generated/team/GatewaySession';
 export type { GatewaySessionEnd } from './generated/team/GatewaySessionEnd';
+export type { GatewaySessionEvent } from './generated/team/GatewaySessionEvent';
 export type { GatewaySessionGrant } from './generated/team/GatewaySessionGrant';
 export type { GatewaySessionQuery } from './generated/team/GatewaySessionQuery';
 export type { GatewaySessionRequest } from './generated/team/GatewaySessionRequest';

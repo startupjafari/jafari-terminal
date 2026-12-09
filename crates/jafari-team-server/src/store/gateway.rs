@@ -51,6 +51,9 @@ pub struct GwSessionRow {
     /// Why an admin asked for it to end, until the gateway has done it.
     #[serde(default)]
     pub terminate_requested: Option<String>,
+    /// Requests refused inside the session, as reported by the gateway.
+    #[serde(default)]
+    pub denied: i64,
 }
 
 /// Filters of a session listing; newest first.

@@ -155,6 +155,11 @@ pub mod routes {
     /// live sessions it must end (revocation, deactivation, access removed,
     /// an admin's request).
     pub const GATEWAY_HEARTBEAT: &str = "/api/v1/gateway/heartbeat";
+    /// `POST`: something the gateway refused inside a live session
+    /// ([`super::GatewaySessionEvent`]); written to the audit log as
+    /// `gateway.session.denied_request`, at most
+    /// [`super::MAX_DENIED_EVENTS`] times per session.
+    pub const GATEWAY_SESSION_EVENTS: &str = "/api/v1/gateway/sessions/{id}/events";
 }
 
 // ───────────────────────── server settings ─────────────────────────
@@ -486,6 +491,25 @@ pub struct GatewayTermination {
 pub struct GatewayHeartbeatReply {
     pub terminate: Vec<GatewayTermination>,
     pub poll_interval_secs: u32,
+}
+
+/// How many refused requests of one session reach the audit log; later
+/// ones are only counted (a hostile client must not flood the log).
+pub const MAX_DENIED_EVENTS: u32 = 50;
+
+/// Body of [`routes::GATEWAY_SESSION_EVENTS`]: a request the gateway refused
+/// inside a session.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "team/")]
+pub struct GatewaySessionEvent {
+    /// `direct-tcpip`, `direct-streamlocal`, `tcpip-forward`,
+    /// `streamlocal-forward`, `x11`, `agent`, `subsystem`, `env`, `pty`,
+    /// `channel-limit`.
+    pub kind: String,
+    /// What was asked for (a host:port, a subsystem or a variable name);
+    /// at most 200 characters are kept.
+    pub detail: String,
 }
 
 // ───────────────────────── sessions and recordings ─────────────────────────

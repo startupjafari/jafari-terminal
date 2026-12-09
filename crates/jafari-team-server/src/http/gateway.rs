@@ -16,10 +16,10 @@ use jafari_team_ca::{
 use jafari_team_proto::gateway::{
     CHAIN_HEADER, Gateway, GatewayConfig, GatewayEndpoint, GatewayEnrollRequest,
     GatewayEnrollResponse, GatewayHeartbeat, GatewayHeartbeatReply, GatewayInput, GatewayRoute,
-    GatewaySession, GatewaySessionEnd, GatewaySessionGrant, GatewaySessionQuery,
-    GatewaySessionRequest, GatewaySessionStatus, GatewaySettings, GatewayTarget, MAX_CHUNK_BYTES,
-    RECORDING_CONTENT_TYPE, RecordingChunkAck, ServerAccess, ServerGatewayInfo,
-    ServerGatewaySettings, TerminateRequest, routes as g,
+    GatewaySession, GatewaySessionEnd, GatewaySessionEvent, GatewaySessionGrant,
+    GatewaySessionQuery, GatewaySessionRequest, GatewaySessionStatus, GatewaySettings,
+    GatewayTarget, MAX_CHUNK_BYTES, MAX_DENIED_EVENTS, RECORDING_CONTENT_TYPE, RecordingChunkAck,
+    ServerAccess, ServerGatewayInfo, ServerGatewaySettings, TerminateRequest, routes as g,
 };
 use jafari_team_proto::{DeviceStatus, EnrollmentToken, OsUser, Page};
 use serde_json::json;
@@ -84,6 +84,7 @@ pub fn routes() -> Router<AppState> {
         .route(g::GATEWAY_SESSION_CHUNK, put(chunk))
         .route(g::GATEWAY_SESSION_END, post(end))
         .route(g::GATEWAY_HEARTBEAT, post(heartbeat))
+        .route(g::GATEWAY_SESSION_EVENTS, post(session_event))
 }
 
 // ───────────────────────── gateway authentication ─────────────────────────
@@ -1432,6 +1433,7 @@ pub async fn authorize(
         sha256: String::new(),
         purged_at: None,
         terminate_requested: None,
+        denied: 0,
     };
     tx.gw_session_put(&row).await?;
     audit::append(
@@ -1626,6 +1628,58 @@ pub async fn end(
     gw::end_session(tx.as_mut(), &mut row, req.terminated, &reason, extra, now).await?;
     tx.commit().await?;
     Ok(Json(session_out(&row, &gateway.name)))
+}
+
+/// `POST …/sessions/{id}/events`: a request the gateway refused inside a
+/// live session. The first [`MAX_DENIED_EVENTS`] of a session are audited;
+/// the rest are only counted.
+pub async fn session_event(
+    State(state): State<AppState>,
+    auth: GatewayAuth,
+    Path(id): Path<String>,
+    Body(req): Body<GatewaySessionEvent>,
+) -> ApiResult<StatusCode> {
+    let kind: String = req
+        .kind
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(32)
+        .collect();
+    if kind.is_empty() {
+        return Err(ApiErr::invalid("kind is required"));
+    }
+    let detail: String = req
+        .detail
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .take(200)
+        .collect();
+    let now = state.now();
+    let mut tx = state.store.begin().await?;
+    this_gateway(tx.as_mut(), &auth).await?;
+    let mut row = own_session(tx.as_mut(), &auth, &id).await?;
+    row.denied += 1;
+    tx.gw_session_put(&row).await?;
+    if row.denied <= i64::from(MAX_DENIED_EVENTS) {
+        let mut draft = AuditDraft::server("gateway.session.denied_request")
+            .device(&row.device_id)
+            .details(json!({
+                "sessionId": row.id,
+                "gatewayId": row.gateway_id,
+                "osUser": row.os_user,
+                "request": kind,
+                "detail": detail,
+                "count": row.denied,
+            }));
+        draft.member_id = Some(row.member_id.clone());
+        draft.member_login = Some(row.member_login.clone());
+        draft.server_id = Some(row.server_id.clone());
+        draft.server_name = Some(row.server_name.clone());
+        draft.environment = Some(row.environment);
+        audit::append(tx.as_mut(), now, draft).await?;
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `POST /api/v1/gateway/heartbeat`.
