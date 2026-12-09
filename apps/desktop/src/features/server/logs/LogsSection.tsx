@@ -26,11 +26,10 @@ import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { Input } from '../../../shared/ui/input';
-import { LoadingState } from '../../../shared/ui/loading-state';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { ControlSizeProvider } from '../../../shared/ui/control-size-context';
-import { TextSkeleton } from '../../../shared/ui/skeletons';
+import { ListSkeleton, TextSkeleton } from '../../../shared/ui/skeletons';
 import { SplitPane } from '../../../shared/ui/split-pane';
 import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
 import {
@@ -150,11 +149,11 @@ export default function LogsSection({ sessionId, tabId, compact }: SectionViewPr
       }
   }, [tabs]);
 
-  if (!caps) {
-    return <LoadingState variant="block" label={t('caps.detecting')} />;
-  }
-
-  const picker = (
+  // While the server's capabilities are being found out, the layout is already the real
+  // one (sources panel + log panel), with skeletons of the source list and of the lines.
+  const picker = !caps ? (
+    <ListSkeleton rows={12} />
+  ) : (
     <SourcePicker
       sessionId={sessionId}
       caps={caps}
@@ -195,14 +194,15 @@ export default function LogsSection({ sessionId, tabId, compact }: SectionViewPr
     </div>
   );
 
-  const main =
-    compact && (showSources || !active) ? (
-      <div className="flex min-h-0 flex-1 flex-col">{picker}</div>
-    ) : active ? (
-      <TabView key={active.id} tab={active} />
-    ) : (
-      <EmptyState icon={<ScrollText />} title={t('logs.empty')} description={t('logs.emptyHint')} />
-    );
+  const main = !caps ? (
+    <TextSkeleton lines={24} />
+  ) : compact && (showSources || !active) ? (
+    <div className="flex min-h-0 flex-1 flex-col">{picker}</div>
+  ) : active ? (
+    <TabView key={active.id} tab={active} />
+  ) : (
+    <EmptyState icon={<ScrollText />} title={t('logs.empty')} description={t('logs.emptyHint')} />
+  );
 
   // The log view: its tabs on top, the lines edge to edge in the panel.
   const view = (
