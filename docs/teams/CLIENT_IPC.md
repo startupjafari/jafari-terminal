@@ -34,6 +34,17 @@
 | `lastError` | последняя ошибка синхронизации/сертификата (`ErrorPayload`) или `null` |
 | `pendingEvents` | сколько событий ждёт отправки в журнал пространства |
 | `openSessions` | сколько командных сессий открыто в этом процессе |
+| `capabilities` | `TeamCapabilities` (Ф2): `{ openAdmin, approveAccess, requestAccess }` — какие кнопки показывать. Все `false`, если не `signedIn` |
+| `access` | `TeamAccessSummary` (Ф2): `{ pendingMine, awaitingMyDecision, activeGrants, nextGrantEnd, checkedAt }` — счётчики для значков; нули до первой проверки в этом запуске (`checkedAt = null`) |
+
+`capabilities`:
+
+- `openAdmin` — роль `owner`, `admin` или `auditor`: показать кнопку «Управление командой»
+  (`team_open_admin`);
+- `approveAccess` — роль `owner`/`admin`, либо участнику уже приходили запросы на решение
+  (политика назвала его одобряющим): показать «Запросы на одобрение» (`team_access_inbox`);
+- `requestAccess` — Team Server умеет доступ по запросу (Ф2): показать «Запросить доступ»
+  (`team_access_requestable`, `team_access_request`). У сервера Ф1 — `false`.
 
 Все времена в командном режиме — **Unix-секунды** (как в контракте Team Server), в отличие
 от миллисекунд в остальном IPC.
@@ -52,13 +63,25 @@
   умолчанию 12 часов, продления нет). Ядро стирает токен и сертификат, ключ устройства и
   адрес пространства остаются. Каталог скрыт, подключения отклоняются с `team.signed_out`;
   повторный вход тем же участником сохраняет устройство (повторное одобрение не требуется).
+  `lastError.code`: `team.signed_out` (401) или `team.device_mismatch` (Ф2: сессия
+  привязана к другому устройству этого участника — например, ключ устройства пропал из
+  keychain и создан заново; войти снова на этом устройстве).
+- Ф2: администратор **отключил устройство**. Team Server завершает сессии этого устройства,
+  поэтому клиент сначала видит обычный 401 → `needsSignIn` (`team.signed_out`): причину
+  сервер до входа не сообщает. После повторного входа — `signedIn` + `device.status =
+  disabled` + `certificate = null` + `lastError.code = team.device_disabled`: показать
+  «Устройство отключено администратором». Если клиент узнал об отключении, пока сессия ещё
+  действовала (список устройств или ответ `device_disabled`), он сразу стирает сертификат и
+  **больше не предлагает его** для подключения, даже без связи с Team Server; подключение
+  тогда отклоняется с `team.device_disabled`. Когда устройство снова включат, следующая
+  синхронизация (`team_refresh` или фон) принесёт сертификат.
 
 ## Команды
 
 | Команда | Аргументы | Результат | Что делает |
 |---|---|---|---|
 | `team_status` | — | `TeamStatus` | Текущее состояние. Локально, без сети |
-| `team_login_start` | `serverUrl: string` | `TeamLoginInfo` | Проверяет адрес и версию API (`/api/v1/meta`), начинает вход. Вернёт `verificationUrl` (открыть в браузере) и `userCode` (показать: человек сверяет код с показанным на странице). Повторный вызов заменяет незавершённый вход |
+| `team_login_start` | `serverUrl: string` | `TeamLoginInfo` | Проверяет адрес и версию API (`/api/v1/meta`), начинает вход. Вернёт `verificationUrl` (открыть в браузере) и `userCode` — показать крупно с текстом «Введите этот код в браузере»: с Ф2 страница входа код **не показывает**, человек вводит его сам после входа. Повторный вызов заменяет незавершённый вход |
 | `team_login_open_browser` | — | `void` | Открывает страницу идущего входа в системном браузере. Адрес берётся из ядра, а не из аргументов |
 | `team_login_wait` | — | `TeamStatus` | Ждёт подтверждения в браузере (опрос с интервалом сервера), затем завершает вход: участник, регистрация устройства, доверие, каталог, первый сертификат. Долгий вызов — до `expiresAt`. Один ожидающий на вход |
 | `team_login_cancel` | — | `void` | Отменяет идущий вход; `team_login_wait` завершится ошибкой `team.login_cancelled` |
@@ -68,13 +91,22 @@
 | `team_renew_certificate` | — | `TeamStatus` | Запросить новый сертификат сейчас |
 | `team_connect` | `serverId: string`, `osUser: string`, `cols: number`, `rows: number`, `onOutput: Channel` | `SessionInfo` | Открывает терминал на командном сервере под одним из разрешённых пользователей ОС. Аналог `session_open_ssh` |
 
+| `team_access_requestable` | — | `RequestableAccess[]` | Ф2. Что участник может попросить: политики «по запросу», под которые он подходит, с их окружениями, группами и пределом срока. Сеть |
+| `team_access_requests` | — | `AccessRequest[]` | Ф2. Свои запросы, новые первыми, свежие с Team Server. Если разрешение за это время началось или закончилось, ядро сразу обновляет каталог и сертификат |
+| `team_access_request` | `input: AccessRequestInput` | `AccessRequest` | Ф2. Попросить доступ: ровно одно из `environment` и `groupId`, `durationSecs` (5 минут … предел политики), `reason` (1–500 символов; пробелы по краям обрезаются). Проверки формы — до сети (`validation.invalid`) |
+| `team_access_cancel` | `id: string` | `AccessRequest` | Ф2. Отозвать свой запрос, пока он `pending` (иначе `team.conflict`) |
+| `team_access_inbox` | — | `AccessRequest[]` | Ф2. Запросы других, ожидающие решения этого участника (`status = pending`), новые первыми |
+| `team_access_decide` | `id: string`, `approve: boolean`, `comment?: string` | `AccessRequest` | Ф2. Одобрить или отклонить. Комментарий до 500 символов. Свой запрос решить нельзя (`team.forbidden`), уже решённый — `team.conflict` |
+| `team_open_admin` | — | `TeamAdminOpened` | Ф2, «Управление командой». Сам открывает системный браузер с веб-админкой: при роли с админкой и включённом пропуске — **уже вошедшей** (одноразовый пропуск на 30 с), иначе — на её странице входа. Адрес в интерфейс не возвращается |
+
 `TeamCatalog = { servers: AccessibleServer[], syncedAt: number | null }`,
 `AccessibleServer = { id, name, host, port, environment, group?, osUsers, notes? }`
 (тип контракта Team Server, `@jafari-terminal/shared-types` → `team`).
 
 ### Вход: последовательность для интерфейса
 
-1. `team_login_start({ serverUrl })` → показать `spaceName`, `userCode`, кнопку «Открыть
+1. `team_login_start({ serverUrl })` → показать `spaceName`, `userCode` с текстом «Введите
+   этот код в браузере» (страница его не показывает и попросит ввести), кнопку «Открыть
    браузер» (`team_login_open_browser`) и сам адрес для копирования.
 2. Сразу вызвать `team_login_wait()` и ждать. Отмена пользователем — `team_login_cancel()`.
 3. Успех → `TeamStatus` (`state = signedIn`). Дальше смотреть `device.status`: `pending` —
@@ -84,6 +116,49 @@
 
 Адрес сервера: `https://…` (схема по умолчанию — https); `http://` принимается только для
 loopback (`127.0.0.1`, `localhost`, `::1`) — для разработки.
+
+### Доступ по запросу (Ф2): последовательность для интерфейса
+
+Типы контракта (`@jafari-terminal/shared-types` → `team`): `RequestableAccess = { policyId,
+policyName, environments, groups: ServerGroup[], maxDurationSecs }`, `AccessRequestInput = {
+environment: Environment | null, groupId: string | null, durationSecs, reason }`,
+`AccessRequest = { id, memberId, memberLogin, policyId, policyName, environment, groupId,
+principal, durationSecs, reason, status, createdAt, expiresAt, decidedByMemberId,
+decidedByLogin, decidedAt, comment, grantExpiresAt }`, `status`: `pending` · `approved` ·
+`denied` · `cancelled` · `expired` · `revoked`. Разрешение действует, пока `status =
+approved` и `grantExpiresAt` в будущем; после конца разрешения запрос остаётся `approved`.
+
+1. Кнопка «Запросить доступ» видна при `capabilities.requestAccess`. Форма —
+   `team_access_requestable()` (пусто → «Нет политик, по которым можно попросить доступ»).
+2. `team_access_request({ input })` → запрос `pending`; `access.pendingMine` растёт.
+3. **Ничего вручную обновлять не нужно.** Пока есть ожидающий запрос или действующее
+   разрешение, ядро проверяет свои запросы раз в 30 с. Когда запрос одобрен, оно получает
+   новый каталог и сертификат с меткой разрешения (сервер ограничивает срок сертификата
+   концом разрешения) и шлёт `teamAccessChanged`, `teamCatalogChanged` и
+   `teamStatusChanged`. Когда разрешение заканчивается (срок или досрочное прекращение) —
+   то же в обратную сторону: сертификат без метки, каталог без серверов разрешения. Конец по
+   сроку ядро замечает само, без сети.
+4. Одобряющим (`capabilities.approveAccess`) ядро проверяет входящие раз в 60 с;
+   `access.awaitingMyDecision` — значок. Список — `team_access_inbox()`, решение —
+   `team_access_decide({ id, approve, comment })`.
+5. Сервер Ф1 (без доступа по запросу): все `team_access_*` → `team.access_unsupported`,
+   `capabilities.requestAccess = false`, фон ничего не спрашивает.
+
+### «Управление командой» (Ф2)
+
+Кнопка видна при `capabilities.openAdmin`. `team_open_admin()` → `TeamAdminOpened = {
+signedIn, reason }`:
+
+- `signedIn: true` — браузер открыт с одноразовым пропуском, админка откроется вошедшей;
+- `signedIn: false` — открыта страница входа админки; `reason`: `team.handoff_disabled`
+  (владелец выключил пропуск в пространстве), `team.forbidden` (у роли нет админки),
+  `team.signed_out` (сессия Terminal закончилась), `team.handoff_unsupported` (Team Server
+  старше Ф2). Интерфейс может показать подсказку «Войдите в браузере».
+
+Ошибки команды: `team.not_signed_in` (личный режим), `team.browser_unavailable` (браузер не
+открылся; адрес **не** показывать — в нём одноразовый пропуск; предложить открыть
+`space.serverUrl` вручную), сетевые `team.unreachable` / `team.tls` / `team.server_error`.
+Сам адрес с пропуском в интерфейс не попадает никогда.
 
 ### Командная сессия
 
@@ -114,12 +189,13 @@ loopback (`127.0.0.1`, `localhost`, `::1`) — для разработки.
 ## События
 
 Все события ядра идут одним Tauri-событием `jafari-terminal://core-event` с полем `type`
-(тип `CoreEvent`). Командный режим добавляет два:
+(тип `CoreEvent`). Командный режим добавляет три:
 
 | `type` | Данные | Когда |
 |---|---|---|
 | `teamStatusChanged` | `{ status: TeamStatus }` | начало/отмена/завершение входа, выход, 401 от сервера, одобрение/отключение устройства, новый сертификат, сервер стал (не)доступен, изменилась очередь событий; также если состояние изменил другой процесс (CLI) — не позже чем через 20 с |
 | `teamCatalogChanged` | — | изменился кэш каталога или доверие (в том числе очищен при выходе): перечитать `team_servers` |
+| `teamAccessChanged` | — | Ф2: изменились свои запросы (создан, решён, отменён, истёк), началось или закончилось разрешение, изменились запросы, ожидающие решения участника: перечитать `team_access_requests` / `team_access_inbox`. Счётчики приходят и в `teamStatusChanged` (`access`) |
 
 Изменения командных сессий приходят обычными `sessionChanged` / `sessionClosed`.
 
@@ -158,10 +234,15 @@ loopback (`127.0.0.1`, `localhost`, `::1`) — для разработки.
 | `team.os_user_not_allowed` | этот пользователь ОС на сервере участнику не разрешён |
 | `team.no_host_ca` | пространство не опубликовало host CA — серверы нечем проверить |
 | `team.not_found`, `team.invalid`, `team.conflict` | 404/400/409 от сервера без более точного кода |
+| `team.device_mismatch` | Ф2: сессия привязана к другому устройству этого участника — ядро заканчивает её (`needsSignIn`), войти снова |
+| `team.access_unsupported` | Ф2: Team Server не умеет доступ по запросу (сервер Ф1) |
+| `team.handoff_disabled` | Ф2: пропуск в админку выключен в пространстве (команда `team_open_admin` сама переходит на страницу входа, это значение приходит в `TeamAdminOpened.reason`) |
+| `team.handoff_unsupported` | Ф2: Team Server без пропуска в админку (только в `TeamAdminOpened.reason`) |
+| `validation.invalid` | Ф2: форма запроса доступа или решения не прошла проверку (`details.field`) |
 
 Коды `ApiError.code` Team Server ядро переводит так: `unauthorized` → `team.signed_out`,
-`device_pending`, `device_disabled`, `no_access`, `proof_rejected`, `rate_limited` →
-одноимённые `team.*`; остальные — по HTTP-статусу.
+`device_pending`, `device_disabled`, `device_mismatch`, `handoff_disabled`, `no_access`,
+`proof_rejected`, `rate_limited` → одноимённые `team.*`; остальные — по HTTP-статусу.
 
 ### SSH для командных серверов
 
@@ -177,8 +258,11 @@ loopback (`127.0.0.1`, `localhost`, `::1`) — для разработки.
 
 Запускается вместе с приложением; в личном режиме не делает **ни одного** сетевого запроса.
 
-- каждые 5 минут — синхронизация участника, устройства, доверия и каталога (пока
-  устройство `pending` — каждые 30 с);
+- каждые 5 минут — синхронизация участника, устройства, запросов доступа, доверия и каталога
+  (пока устройство `pending` — каждые 30 с);
+- Ф2: свои запросы доступа — раз в 30 с, пока какой-то ждёт решения или действует
+  разрешение; входящие на решение — раз в 60 с у одобряющих; начало и конец разрешения —
+  сразу новый каталог и сертификат;
 - сертификат обновляется заранее, по `renewAfter`, и по требованию перед подключением;
 - события `session.open`, `session.close`, `action` (действия серверных инструментов,
   уже очищенные от секретов) — **только для командных серверов** — складываются в очередь
@@ -190,7 +274,9 @@ loopback (`127.0.0.1`, `localhost`, `::1`) — для разработки.
 
 ## CLI
 
-`jafari team login <url>` · `team status [--json]` · `team servers [--refresh] [--json]` ·
-`team connect <сервер> [--user <пользователь ОС>]` · `team logout` — см.
+`jafari team login <url>` (печатает страницу и код: «введите этот код в браузере») ·
+`team status [--json]` · `team servers [--refresh] [--json]` ·
+`team connect <сервер> [--user <пользователь ОС>]` · `team logout`; с Ф2 — `team admin`
+(«Управление командой») и `team access offer|list|request|cancel|inbox|approve|deny` — см.
 [docs/user/CLI.md](../user/CLI.md). CLI и Desktop используют одно состояние (каталог
 данных и keychain): вход в одном виден в другом.
