@@ -4,17 +4,7 @@ import { ShieldOff } from 'lucide-react';
 import { errorDetails, errorMessage } from '../api/errors';
 import { SIGNIN_PATH } from '../api/routes';
 import { t } from '../i18n';
-import { AuditScreen } from '../screens/audit';
-import { AuthoritiesScreen } from '../screens/authorities';
-import { DevicesScreen, MyDevicesScreen } from '../screens/devices';
-import { GroupsScreen } from '../screens/groups';
 import { LoginScreen } from '../screens/login';
-import { MembersScreen } from '../screens/members';
-import { OverviewScreen, PresenceScreen } from '../screens/overview';
-import { PoliciesScreen } from '../screens/policies';
-import { RevocationsScreen } from '../screens/revocations';
-import { ServersScreen } from '../screens/servers';
-import { SettingsScreen } from '../screens/settings';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { ErrorState } from '../ui/error-state';
@@ -26,23 +16,86 @@ import { navigate, useLocation } from './router';
 import { useSession } from './session';
 import { Shell, useLocale } from './shell';
 
-// Phase 2 screens: separate chunks, loaded when first opened.
-const AccessScreen = lazy(() =>
-  import('../screens/access').then((m) => ({ default: m.AccessScreen })),
+/**
+ * Every screen behind the sign-in is its own chunk, loaded when first opened:
+ * the entry chunk carries the shell, the kit and the sign-in page only.
+ */
+function lazyScreen<M>(load: () => Promise<M>, pick: (m: M) => React.ComponentType) {
+  return lazy(() => load().then((m) => ({ default: pick(m) })));
+}
+
+const OverviewScreen = lazyScreen(
+  () => import('../screens/overview'),
+  (m) => m.OverviewScreen,
 );
-const ChangesScreen = lazy(() =>
-  import('../screens/changes').then((m) => ({ default: m.ChangesScreen })),
+const PresenceScreen = lazyScreen(
+  () => import('../screens/overview'),
+  (m) => m.PresenceScreen,
 );
-const NotificationsScreen = lazy(() =>
-  import('../screens/notifications').then((m) => ({ default: m.NotificationsScreen })),
+const AuditScreen = lazyScreen(
+  () => import('../screens/audit'),
+  (m) => m.AuditScreen,
 );
-const SecurityScreen = lazy(() =>
-  import('../screens/security').then((m) => ({ default: m.SecurityScreen })),
+const MembersScreen = lazyScreen(
+  () => import('../screens/members'),
+  (m) => m.MembersScreen,
 );
-const BreakGlassScreen = lazy(() =>
-  import('../screens/break-glass').then((m) => ({ default: m.BreakGlassScreen })),
+const DevicesScreen = lazyScreen(
+  () => import('../screens/devices'),
+  (m) => m.DevicesScreen,
 );
-const ScimScreen = lazy(() => import('../screens/scim').then((m) => ({ default: m.ScimScreen })));
+const MyDevicesScreen = lazyScreen(
+  () => import('../screens/devices'),
+  (m) => m.MyDevicesScreen,
+);
+const ServersScreen = lazyScreen(
+  () => import('../screens/servers'),
+  (m) => m.ServersScreen,
+);
+const GroupsScreen = lazyScreen(
+  () => import('../screens/groups'),
+  (m) => m.GroupsScreen,
+);
+const PoliciesScreen = lazyScreen(
+  () => import('../screens/policies'),
+  (m) => m.PoliciesScreen,
+);
+const RevocationsScreen = lazyScreen(
+  () => import('../screens/revocations'),
+  (m) => m.RevocationsScreen,
+);
+const AuthoritiesScreen = lazyScreen(
+  () => import('../screens/authorities'),
+  (m) => m.AuthoritiesScreen,
+);
+const SettingsScreen = lazyScreen(
+  () => import('../screens/settings'),
+  (m) => m.SettingsScreen,
+);
+const AccessScreen = lazyScreen(
+  () => import('../screens/access'),
+  (m) => m.AccessScreen,
+);
+const ChangesScreen = lazyScreen(
+  () => import('../screens/changes'),
+  (m) => m.ChangesScreen,
+);
+const NotificationsScreen = lazyScreen(
+  () => import('../screens/notifications'),
+  (m) => m.NotificationsScreen,
+);
+const SecurityScreen = lazyScreen(
+  () => import('../screens/security'),
+  (m) => m.SecurityScreen,
+);
+const BreakGlassScreen = lazyScreen(
+  () => import('../screens/break-glass'),
+  (m) => m.BreakGlassScreen,
+);
+const ScimScreen = lazyScreen(
+  () => import('../screens/scim'),
+  (m) => m.ScimScreen,
+);
 
 const SCREENS: Record<ScreenId, () => React.ReactNode> = {
   overview: () => <OverviewScreen />,
