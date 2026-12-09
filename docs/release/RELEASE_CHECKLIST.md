@@ -9,6 +9,8 @@
 - [ ] `node scripts/version.mjs set X.Y.Z` → `cargo update -w` → `node scripts/version.mjs check`.
 - [ ] `CHANGELOG.md`: раздел `X.Y.Z` с датой; известные ограничения перенесены.
 - [ ] `cargo deny check advisories bans licenses sources` и `pnpm audit --prod` — без находок.
+- [ ] `node scripts/third-party-notices.mjs` проходит (ни одного пакета без текста лицензии);
+      в установщике есть `licenses/LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` (ADR-0040).
 - [ ] `scripts/test-ssh-openssh.sh` (OpenSSH в Docker) — всё зелёное.
 - [ ] Бенчмарк окна на Linux: `tests/performance/bench-window.sh 10` и `30` — нет регрессии
       к последнему отчёту в `docs/testing/benchmarks/`.

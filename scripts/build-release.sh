@@ -3,7 +3,9 @@
 #
 #   scripts/build-release.sh [bundle,…]     e.g. deb,appimage  (default: all for this OS)
 #
-# 1. checks that every version number agrees (scripts/version.mjs check)
+# 1. checks that every version number agrees (scripts/version.mjs check) and
+#    writes LICENSE, NOTICE and THIRD_PARTY_NOTICES.md for the installers
+#    (scripts/third-party-notices.mjs, ADR-0040)
 # 2. builds the CLI and places it where Tauri expects a sidecar
 #    (binaries/jafari-<target-triple>[.exe]) — installers ship both binaries
 # 3. `tauri build` with tauri.release.conf.json merged over tauri.conf.json;
@@ -14,6 +16,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 node scripts/version.mjs check
+node scripts/third-party-notices.mjs
 TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
 EXT=""; case "$TRIPLE" in *windows*) EXT=".exe" ;; esac
 cargo build --release --locked -p jafari-terminal-cli

@@ -11,8 +11,8 @@ yanked = "deny"
 [licenses]
 version = 2
 confidence-threshold = 0.9
-# Permissive licences only. Copyleft (GPL/LGPL/AGPL/MPL) is not allowed until
-# the product licence is decided — see ADR-0011.
+# Permissive licences only. The product is Apache-2.0 (ADR-0040): GPL/LGPL/AGPL
+# would impose their terms on it, and MPL-2.0 stays exception-only (ADR-0013).
 allow = [
     "MIT",
     "MIT-0",
