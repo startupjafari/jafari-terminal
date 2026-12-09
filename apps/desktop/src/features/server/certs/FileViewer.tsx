@@ -6,7 +6,7 @@ import { Spinner } from '../../../components/Button';
 import { t } from '../../../shared/i18n';
 import { Badge } from '../../../shared/ui/badge';
 import { ErrorState } from '../../../shared/ui/error-state';
-import { LoadingState } from '../../../shared/ui/loading-state';
+import { DetailsSkeleton } from '../../../shared/ui/skeletons';
 import { formatSize } from '../../files/format';
 import { certsApi } from './api';
 import { CertDetails, type Verification } from './CertDetails';
@@ -147,7 +147,8 @@ export function FileViewer({ ctx, path }: { ctx: CertsCtx; path: string }) {
   }
   const file: CertFile | undefined = load.data;
   if (!file) {
-    return <LoadingState variant="block" label={t('certs.reading')} />;
+    // The shape of the details while the file is read (UI v4 structural skeleton).
+    return <DetailsSkeleton rows={10} className="p-0" />;
   }
   const view = viewFor(file);
   return (

@@ -9,6 +9,7 @@ import { t, type MessageKey } from '../../../shared/i18n';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
+import { DetailsSkeleton } from '../../../shared/ui/skeletons';
 import { StatusIndicator } from '../../../shared/ui/status-indicator';
 import { certsApi } from './api';
 import { CertDetails, type Verification } from './CertDetails';
@@ -228,7 +229,7 @@ export function TlsTab({
             void run();
           }}
         >
-          <Field label={t('certs.tls.host')} className="w-64">
+          <Field label={t('certs.tls.host')} className="min-w-48 flex-2">
             {(id) => (
               <TextInput
                 id={id}
@@ -250,7 +251,7 @@ export function TlsTab({
               />
             )}
           </Field>
-          <Field label={t('certs.tls.sni')} className="w-56">
+          <Field label={t('certs.tls.sni')} className="min-w-40 flex-1">
             {(id) => (
               <TextInput
                 id={id}
@@ -296,6 +297,9 @@ export function TlsTab({
         )}
         {report ? (
           <Report key={report.checkedAt} ctx={ctx} r={report} />
+        ) : busy ? (
+          // The first check: the shape of the report while the handshake runs.
+          <DetailsSkeleton rows={8} className="p-0" />
         ) : (
           !error && (
             <EmptyState
