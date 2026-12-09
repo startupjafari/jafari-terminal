@@ -8,7 +8,7 @@ import { EmptyState } from '../../shared/ui/empty-state';
 import { StatusIndicator, type Status } from '../../shared/ui/status-indicator';
 import { runStatusLabel } from './labels';
 import { runCounts, runDuration } from './model';
-import { formatMs, formatTime } from './parts';
+import { formatMs, formatTime } from './runParts';
 
 /** A run's state as a status mark: shape + colour + its words. */
 export const RUN_STATUS: Record<AutoRunStatus, Status> = {

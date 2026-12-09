@@ -12,7 +12,7 @@ import { EnvironmentBadge } from '../server/environment';
 import { automationApi } from './api';
 import { commandLabel, reasonLabel, runStatusLabel } from './labels';
 import { formatValue, runCounts, runDuration } from './model';
-import { FactChips, RunStatusBadge, StepStatusIcon, formatMs, formatTime } from './parts';
+import { FactChips, RunStatusBadge, StepStatusIcon, formatMs, formatTime } from './runParts';
 import { RUN_STATUS } from './RunsList';
 import { useAutomation } from './store';
 

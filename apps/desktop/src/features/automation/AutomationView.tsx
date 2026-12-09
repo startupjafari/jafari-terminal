@@ -34,7 +34,7 @@ import { RunProgress } from './RunProgress';
 import { RUN_STATUS, RunsList } from './RunsList';
 import { sortedRuns, useAutomationRuns } from './runs';
 import { useAutomation } from './store';
-import { formatTime } from './parts';
+import { formatTime } from './runParts';
 import { DetailsSplit } from '../../shared/ui/details-split';
 
 type Tab = 'runbooks' | 'runs';

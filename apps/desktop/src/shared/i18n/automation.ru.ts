@@ -1,6 +1,12 @@
 // Automation strings (ТЗ §30 «Этап 7», ADR-0032), spread into ru.ts; the
 // English twin is automation.en.ts.
 
+import { auto5ServerRu } from './automation5/server.ru';
+import { auto5PageRu } from './automation5/page.ru';
+import { auto5EditorRu } from './automation5/editor.ru';
+import { auto5RunsRu } from './automation5/runs.ru';
+import { auto5CommonRu } from './automation5/common.ru';
+
 export const automationRu = {
   'section.automation': 'Автоматизация',
   'nav.automation': 'Автоматизация',
@@ -261,4 +267,10 @@ export const automationRu = {
   'auto.op.lt': '<',
   'auto.op.le': '≤',
   'auto.op.contains': 'содержит',
+  // layout v5 (ui/automation-v5): each part owns its file
+  ...auto5ServerRu,
+  ...auto5PageRu,
+  ...auto5EditorRu,
+  ...auto5RunsRu,
+  ...auto5CommonRu,
 } as const;
