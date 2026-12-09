@@ -212,7 +212,7 @@ INSTALL_COMMAND="$(jq -r '.installCommand' <<<"$ENROLL")"
 ENROLL_TOKEN="$(jq -r '.token' <<<"$ENROLL")"
 SERVICE_HALF=" && sudo systemctl enable --now jafari-team-agent"
 eq "enrolment: install_command feeds the token to the agent on standard input" "$INSTALL_COMMAND" \
-  "sudo jafari-team-agent enroll --server $URL --token-file /dev/stdin <<'JAFARI_TEAM_ENROLL_TOKEN'$SERVICE_HALF
+  "sudo jafari-team-agent enroll --server $URL --token-stdin <<'JAFARI_TEAM_ENROLL_TOKEN'$SERVICE_HALF
 $ENROLL_TOKEN
 JAFARI_TEAM_ENROLL_TOKEN"
 check "enrolment: the token is on no command line of install_command" \

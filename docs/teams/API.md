@@ -71,6 +71,7 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 | `proof_rejected` | 403 | Доказательство владения ключом устройства не принято (§4) |
 | `rate_limited` | 429 + `Retry-After` | Слишком много попыток входа (§3.1) |
 | `device_mismatch` | 403 | Сессия привязана к другому устройству (§6.9) |
+| `handoff_disabled` | 403 | Пропуск в веб-админку из Terminal выключен в пространстве (§6.10) |
 | `not_ready` | 503 | Сервер не готов: база недоступна или её схема не та, что знает этот бинарник |
 | `internal` | 500 | Ошибка сервера; подробности только в журнале сервера |
 
@@ -524,7 +525,7 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 стандартный ввод. По умолчанию это три строки:
 
 ```text
-sudo jafari-team-agent enroll --server <публичный адрес> --token-file /dev/stdin <<'JAFARI_TEAM_ENROLL_TOKEN' && sudo systemctl enable --now jafari-team-agent
+sudo jafari-team-agent enroll --server <публичный адрес> --token-stdin <<'JAFARI_TEAM_ENROLL_TOKEN' && sudo systemctl enable --now jafari-team-agent
 <token>
 JAFARI_TEAM_ENROLL_TOKEN
 ```
@@ -767,8 +768,10 @@ TypeScript — `packages/shared-types/src/generated/team/`). Клиент Ф1 п
 **`SecuritySettings`** — `fourEyes`; `pendingChangeTtlSecs` (1 час — 30 дней, по умолчанию
 7 дней); `accessRequestTtlSecs` (5 минут — 7 дней, 24 часа); `revocationLagSecs` (1 минута —
 1 день, 5 минут); `agentSilenceSecs` (1 минута — 7 дней, 10 минут); `breakGlassTtlDays`
-(1–90, 30); `notifyWebhook` (`NotifyWebhook` или `null`). Отдельно от `SpaceSettings`, чтобы
-старая админка, сохраняя `SpaceSettings` целиком, не могла их сбросить.
+(1–90, 30); `notifyWebhook` (`NotifyWebhook` или `null`); `adminHandoff` (пропуск в
+веб-админку из Terminal, §6.10; в ответах есть всегда, по умолчанию `true`; отсутствует в
+запросе — значение не меняется). Отдельно от `SpaceSettings`, чтобы старая админка, сохраняя
+`SpaceSettings` целиком, не могла их сбросить.
 **`NotifyWebhook`** — `url` (`https://…`; `http://` только на обратной петле), `token`
 (только для записи: в ответах пуст; пустой в запросе с тем же `url` — сохранить прежний).
 **`ServerDiagnostics`** — `serverVersion`, `schemaVersion`, `publicUrlHttps`,
@@ -919,4 +922,38 @@ TypeScript — `packages/shared-types/src/generated/team/`). Клиент Ф1 п
 | Агент | `AgentBundle.enforceCertificatesOnly` (последнее поле); метка `break-glass` в `osUsers` пакета для `breakGlassUsers`. Номера событий агента ограничены: скачок больше 1 000 000, первый номер больше 2^40 или откат больше чем на 100 000 не принимаются молча — запись `agent.sequence_jump` / `agent.sequence_reset` и уведомление `agent.error`. Новые виды событий: `terminated` → `sshd.terminated`; `revoked-active` → `sshd.revoked_active` и уведомление; `enforcement` → `agent.enforcement` (только при изменении состояния). Событие `accepted` с причиной `unverified log line (…)` записывается с `details.unverified = true` и **не приписывается** участнику и устройству (заявленные значения — в `claimedMemberId` / `claimedDeviceId`) |
 | Публичный адрес | Сервер отказывается стартовать с `http://` в `JAFARI_TEAM_PUBLIC_URL`, если это не обратная петля. Обход — только `JAFARI_TEAM_DANGEROUSLY_ALLOW_PLAIN_HTTP_PUBLIC_URL=true` (закрытые стенды); он виден в `ServerDiagnostics.insecureHttpOverride` и в журнале запуска |
 | Ошибки | Новые коды `device_mismatch`, `not_ready` (§1.3) |
-| Журнал | Новые виды: `member.login.verified` (личность подтверждена для ожидающего входа), `member.login.denied` (отказ или неверный код), `member.login.lockout`, `member.login.after_reset`, `settings.security.update`, `access.request.*`, `change.*`, `ca.rotate.start`, `ca.retire`, `breakglass.*`, `scim.*`, `sshd.terminated`, `sshd.revoked_active`, `agent.enforcement`, `agent.sequence_jump`, `agent.sequence_reset`, `secret.rotate` (команда `rotate-secret`) |
+| Журнал | Новые виды: `member.login.verified` (личность подтверждена для ожидающего входа), `member.login.denied` (отказ или неверный код), `member.login.lockout`, `member.login.after_reset`, `settings.security.update`, `access.request.*`, `change.*`, `ca.rotate.start`, `ca.retire`, `breakglass.*`, `scim.*`, `sshd.terminated`, `sshd.revoked_active`, `agent.enforcement`, `agent.sequence_jump`, `agent.sequence_reset`, `secret.rotate` (команда `rotate-secret`), `session.handoff` (§6.10) |
+
+### 6.10. Пропуск в веб-админку («Управление командой», TD-029)
+
+Контракт — `crates/jafari-team-proto/src/handoff.rs`.
+
+| Метод | Путь | Кто | Тело → ответ |
+|---|---|---|---|
+| POST | `/api/v1/auth/handoff` | Ау; **только** bearer-сессия Terminal/CLI (не cookie браузера и не сессия, открытая пропуском) | — → `HandoffTicket` |
+| GET | `/auth/handoff?ticket=<пропуск>` | — (переход браузера) | `303` на `/` (админка) или на `/login`, если админка не отдаётся этим сервером; с cookie `jts_session`, если пропуск годен |
+
+- Пропуск — 256 случайных бит с префиксом `jth_`, живёт **30 секунд**, хранится только
+  хешем, привязан к выпустившей сессии и гасится **при первом предъявлении**, чем бы оно ни
+  кончилось. Негодный (неизвестный, использованный, просроченный, сессия Terminal закончилась,
+  роль уже не та, пропуск выключен) — тот же `303` без cookie: человек попадает на обычную
+  страницу входа.
+- Сессия, которую открывает пропуск, — **отдельная** сессия админки (обычный срок,
+  `client = web-handoff`), привязанная к устройству сессии Terminal: отключение или отзыв
+  устройства её завершает. Она не может подтверждать входы Terminal/CLI (`403`) и выпускать
+  пропуски.
+- Ответ на `GET` не кешируется (`Cache-Control: no-store`) и не отдаёт `Referer`
+  (`Referrer-Policy: no-referrer`); журнал запросов сервера пишет только шаблон маршрута,
+  пропуск не попадает ни в журнал сервера, ни в журнал аудита.
+- Ограничения частоты: выпуск — 20 пропусков на участника за 10 минут, предъявление — 30
+  попыток с адреса за 10 минут (`429`).
+- Пропуск выключен (`SecuritySettings.adminHandoff = false`) → выпуск отвечает
+  `403 handoff_disabled`; клиенты открывают обычный адрес админки.
+- Журнал: `session.handoff` (выпущен), `member.login` с `details.method = "handoff"`,
+  `fromSessionId`, `fromClient`, `deviceId` (вход), `member.login.failed` с
+  `method = "handoff"` и `reason` (`unknown_or_used`, `expired`, `session_ended`, `role`,
+  `handoff_disabled`).
+
+**`HandoffTicket`** — `url` (открыть в системном браузере сразу; это секрет, пока пропуск
+жив: не показывать, не писать в журналы, не передавать в веб-представление),
+`expiresInSecs`.
