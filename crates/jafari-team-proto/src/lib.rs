@@ -850,6 +850,8 @@ pub struct AgentBundle {
     /// Base64 of the binary KRL for `RevokedKeys`.
     pub krl: String,
     pub poll_interval_secs: u32,
+    #[serde(default)]
+    pub enforce_certificates_only: bool,
 }
 
 /// What sshd logged, parsed by the agent. The authoritative access trail.
