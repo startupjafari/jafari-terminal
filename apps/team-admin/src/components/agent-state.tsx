@@ -69,7 +69,10 @@ export function AgentCell({ server, now }: { server: TeamServer; now: number }) 
         </span>
       )}
       {enforcement.detail && !a.lastError?.includes(enforcement.detail) && (
-        <span className="line-clamp-2 text-caption break-words text-warning" title={enforcement.detail}>
+        <span
+          className="line-clamp-2 text-caption break-words text-warning"
+          title={enforcement.detail}
+        >
           {enforcement.detail}
         </span>
       )}

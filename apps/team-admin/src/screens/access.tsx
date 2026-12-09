@@ -94,9 +94,7 @@ export function AccessScreen() {
   // Names of members and groups: the lists are the administrators' only.
   const lookups = useQuery(
     async (): Promise<Lookups | undefined> =>
-      manages
-        ? { members: await api.listMembers(), groups: await api.listGroups() }
-        : undefined,
+      manages ? { members: await api.listMembers(), groups: await api.listGroups() } : undefined,
     `access:lookups:${manages}`,
   );
 
@@ -196,9 +194,7 @@ export function AccessScreen() {
           <div className="flex flex-col">
             <span>
               {r.decidedByLogin}{' '}
-              <span className="text-caption text-muted-foreground">
-                {formatTime(r.decidedAt)}
-              </span>
+              <span className="text-caption text-muted-foreground">{formatTime(r.decidedAt)}</span>
             </span>
             {r.comment && (
               <span className="text-caption break-words text-muted-foreground">{r.comment}</span>
@@ -229,7 +225,10 @@ export function AccessScreen() {
   return (
     <Page title={t('nav.access')} subtitle={t('access.subtitle')}>
       {focusId && (
-        <p role="status" className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+        <p
+          role="status"
+          className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground"
+        >
           {t('access.focused')}
           <Button variant="link" className="h-auto p-0" onClick={() => setFocusId('')}>
             {t('access.focused.showAll')}

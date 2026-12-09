@@ -56,7 +56,9 @@ export function formatValue(field: string, value: unknown, ctx: DiffContext): st
   if (typeof value === 'boolean') return value ? t('change.yes') : t('change.no');
   if (typeof value === 'number') {
     if (DURATION_FIELDS.has(field)) {
-      return value === 0 && field === 'maxRequestSecs' ? t('change.default') : formatDuration(value);
+      return value === 0 && field === 'maxRequestSecs'
+        ? t('change.default')
+        : formatDuration(value);
     }
     if (field === 'breakGlassTtlDays') return t('change.days', { n: value });
     return String(value);
@@ -73,15 +75,17 @@ export function formatValue(field: string, value: unknown, ctx: DiffContext): st
     if (value.length === 0) return dash;
     if (field === 'osUsers') {
       return value
-        .map((u: { user?: string; principals?: string[] }) =>
-          `${u.user ?? '?'} ← ${(u.principals ?? []).join(', ')}`,
+        .map(
+          (u: { user?: string; principals?: string[] }) =>
+            `${u.user ?? '?'} ← ${(u.principals ?? []).join(', ')}`,
         )
         .join('; ');
     }
     if (field === 'groupIds') {
       return value.map((id: string) => ctx.groups?.find((g) => g.id === id)?.name ?? id).join(', ');
     }
-    if (field === 'approverMemberIds') return value.map((id: string) => memberName(ctx, id)).join(', ');
+    if (field === 'approverMemberIds')
+      return value.map((id: string) => memberName(ctx, id)).join(', ');
     if (field === 'environments') {
       return value
         .map((e: string) => (hasMessage(`env.${e}`) ? t(`env.${e}` as MessageKey) : e))
@@ -96,9 +100,12 @@ export function formatValue(field: string, value: unknown, ctx: DiffContext): st
       const roles = (o.roles as string[] | undefined) ?? [];
       const members = (o.memberIds as string[] | undefined) ?? [];
       const groups = (o.idpGroups as string[] | undefined) ?? [];
-      if (roles.length) parts.push(`${t('change.subjects.roles')}: ${formatValue('roles', roles, ctx)}`);
+      if (roles.length)
+        parts.push(`${t('change.subjects.roles')}: ${formatValue('roles', roles, ctx)}`);
       if (members.length) {
-        parts.push(`${t('change.subjects.members')}: ${members.map((id) => memberName(ctx, id)).join(', ')}`);
+        parts.push(
+          `${t('change.subjects.members')}: ${members.map((id) => memberName(ctx, id)).join(', ')}`,
+        );
       }
       if (groups.length) parts.push(`${t('change.subjects.idpGroups')}: ${groups.join(', ')}`);
       return parts.length ? parts.join('; ') : dash;

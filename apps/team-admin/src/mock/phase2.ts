@@ -1,4 +1,5 @@
 import type {
+  BreakGlassCertificate,
   AccessRequest,
   AuditRecord,
   CaInfo,
@@ -17,7 +18,7 @@ import type {
 import type { Outcome, TeamApi } from '../api/types';
 import { ENV_PRINCIPAL } from '../lib/principals';
 import type { MockData } from './seed';
-import type { MockAction } from './seed-phase2';
+import type { MockAction, MockBreakGlass } from './seed-phase2';
 import { fail, rfc3339 } from './util';
 
 /** Limits of the real server (crates/jafari-team-server/src/http/ops.rs, access.rs). */
@@ -109,6 +110,13 @@ function cleanComment(comment: string): string {
     fail(400, 'invalid', 'the comment must be at most 500 characters without control characters');
   }
   return c;
+}
+
+/** The wire shape: the mock-only CA link stays inside the fake. */
+function publicBreakGlass(bg: MockBreakGlass): BreakGlassCertificate {
+  const out: Partial<MockBreakGlass> = { ...bg };
+  delete out.caId;
+  return out as BreakGlassCertificate;
 }
 
 export function createPhase2(ctx: MockContext) {
@@ -269,7 +277,7 @@ export function createPhase2(ctx: MockContext) {
     within(input.breakGlassTtlDays, 1, 90, 'breakGlassTtlDays');
     const w = input.notifyWebhook;
     if (w) {
-      let ok = false;
+      let ok: boolean;
       try {
         const u = new URL(w.url);
         const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
@@ -567,9 +575,7 @@ export function createPhase2(ctx: MockContext) {
         return propose(
           me,
           'settings.security',
-          input.fourEyes
-            ? 'security settings: change'
-            : 'security settings: switch four-eyes OFF',
+          input.fourEyes ? 'security settings: change' : 'security settings: switch four-eyes OFF',
           null,
           { kind: 'settings.security', input: shown, token },
           { ...shown },
@@ -609,11 +615,7 @@ export function createPhase2(ctx: MockContext) {
       }
       const ofKind = data.cas.filter((c) => c.kind === kind && c.active);
       if (ofKind.length > 1) {
-        fail(
-          409,
-          'conflict',
-          'a rotation of this CA is still open: retire the previous CA first',
-        );
+        fail(409, 'conflict', 'a rotation of this CA is still open: retire the previous CA first');
       }
       const previous = ofKind[0];
       if (!previous) fail(500, 'internal', `no active ${kind} CA`);
@@ -651,10 +653,19 @@ export function createPhase2(ctx: MockContext) {
         previousFingerprint: previous.fingerprint,
         signer: fresh.signer,
       });
-      raise('ca.rotation.started', 'warning', `Rotation of the ${kind} CA was started by ${me.login}`, {
-        memberId: me.id,
-        details: { kind, fingerprint: fresh.fingerprint, previousFingerprint: previous.fingerprint },
-      });
+      raise(
+        'ca.rotation.started',
+        'warning',
+        `Rotation of the ${kind} CA was started by ${me.login}`,
+        {
+          memberId: me.id,
+          details: {
+            kind,
+            fingerprint: fresh.fingerprint,
+            previousFingerprint: previous.fingerprint,
+          },
+        },
+      );
       return caList();
     },
 
@@ -688,7 +699,11 @@ export function createPhase2(ctx: MockContext) {
       return p2.notifications
         .filter((n) => !query.unread || !n.read)
         .filter((n) =>
-          !kind ? true : kind.endsWith('*') ? n.kind.startsWith(kind.slice(0, -1)) : n.kind === kind,
+          !kind
+            ? true
+            : kind.endsWith('*')
+              ? n.kind.startsWith(kind.slice(0, -1))
+              : n.kind === kind,
         )
         .slice(0, limit);
     },
@@ -710,7 +725,7 @@ export function createPhase2(ctx: MockContext) {
     listBreakGlass: async () => {
       ctx.reader();
       // The server never answers which CA signed it.
-      return p2.breakGlass.map(({ caId: _caId, ...pub }) => pub);
+      return p2.breakGlass.map(publicBreakGlass);
     },
 
     issueBreakGlass: async (input) => {
@@ -758,7 +773,13 @@ export function createPhase2(ctx: MockContext) {
         lastUsedAt: null,
       };
       p2.breakGlass.unshift({ ...info, caId: signing?.id ?? '' });
-      const details = { id: info.id, serial, keyId: info.keyId, label, validBefore: info.validBefore };
+      const details = {
+        id: info.id,
+        serial,
+        keyId: info.keyId,
+        label,
+        validBefore: info.validBefore,
+      };
       ctx.log(me, 'breakglass.issued', details);
       raise(
         'breakglass.issued',
@@ -795,8 +816,7 @@ export function createPhase2(ctx: MockContext) {
         `Break-glass certificate \`${bg.label}\` was revoked by ${me.login}`,
         { memberId: me.id, details },
       );
-      const { caId: _caId, ...pub } = bg;
-      return pub;
+      return publicBreakGlass(bg);
     },
 
     scimStatus: async () => {
@@ -817,8 +837,10 @@ export function createPhase2(ctx: MockContext) {
       p2.scim.tokenCreatedAt = now();
       p2.scim.tokenLastUsedAt = null;
       ctx.log(me, rotated ? 'scim.token.rotate' : 'scim.token.create', {});
-      const random = Array.from({ length: 40 }, (_, i) =>
-        'abcdefghijkmnopqrstuvwxyz23456789'.charAt((now() * (i + 7) + i * i * 13) % 33),
+      // A fresh value on every call, like the server's 32 random bytes.
+      const bytes = crypto.getRandomValues(new Uint8Array(40));
+      const random = Array.from(bytes, (b) =>
+        'abcdefghijkmnopqrstuvwxyz23456789'.charAt(b % 33),
       ).join('');
       return {
         token: `jtscim_${random}`,

@@ -180,9 +180,11 @@ export function SecurityForm({
       notifyWebhook: webhookOn ? { url: url.trim(), token } : null,
     };
     // With four-eyes on, the save itself is only a proposal (`202`).
-    void action.gated(() => api.saveSecuritySettings(body), t('security.saved')).then((result) => {
-      if (result !== 'failed') onDone();
-    });
+    void action
+      .gated(() => api.saveSecuritySettings(body), t('security.saved'))
+      .then((result) => {
+        if (result !== 'failed') onDone();
+      });
   };
 
   const show = (e: string | undefined) => (tried ? e : undefined);
@@ -233,7 +235,10 @@ export function SecurityForm({
           )}
         </Card>
 
-        <Card title={t('security.thresholds.title')} description={t('security.thresholds.description')}>
+        <Card
+          title={t('security.thresholds.title')}
+          description={t('security.thresholds.description')}
+        >
           <div className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
             {SECURITY_LIMITS.map((l) => (
               <Field
@@ -340,9 +345,7 @@ export function diagnosticChecks(d: ServerDiagnostics): Check[] {
     },
     {
       ok: !d.insecureHttpOverride,
-      label: d.insecureHttpOverride
-        ? t('diagnostics.override.on')
-        : t('diagnostics.override.off'),
+      label: d.insecureHttpOverride ? t('diagnostics.override.on') : t('diagnostics.override.off'),
     },
     {
       ok: d.proxyWarnings.length === 0,
@@ -395,7 +398,10 @@ function DiagnosticsList({ diagnostics: d }: { diagnostics: ServerDiagnostics })
             ) : c.ok ? (
               <CheckCircle2 className="mt-0.5 size-(--icon-lg) shrink-0 text-success" aria-hidden />
             ) : (
-              <AlertTriangle className="mt-0.5 size-(--icon-lg) shrink-0 text-warning" aria-hidden />
+              <AlertTriangle
+                className="mt-0.5 size-(--icon-lg) shrink-0 text-warning"
+                aria-hidden
+              />
             )}
             <div className="min-w-0">
               <p className={cn('text-body', c.ok === false && 'font-medium')}>

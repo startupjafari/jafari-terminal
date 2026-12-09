@@ -51,8 +51,7 @@ export type { ServerGroupInput };
  * for a second administrator. Nothing has changed in the second case.
  */
 export type Outcome<T> =
-  | { status: 'applied'; value: T }
-  | { status: 'pending'; change: PendingChange };
+  { status: 'applied'; value: T } | { status: 'pending'; change: PendingChange };
 
 /**
  * Everything the admin console asks the Team Server. One interface, two

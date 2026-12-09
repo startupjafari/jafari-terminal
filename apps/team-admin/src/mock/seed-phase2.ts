@@ -244,25 +244,82 @@ export function createPhase2Seed(now: number, fourEyes: boolean) {
   });
 
   const accessRequests: AccessRequest[] = [
-    request('ar-7', 'm-alice', 'alice', prod, hour, 'INC-2041: invoices stuck in the billing queue', 12 * min),
-    request('ar-6', 'm-daniyar', 'daniyar', billing, 2 * hour, 'CHG-311: rotate the billing DB credentials', 40 * min),
-    request('ar-5', 'm-alice', 'alice', billing, hour, 'INC-2039: replica lag on billing-prod-2', 80 * min, {
-      status: 'approved',
-      ...decided('m-timur', 'timur', now - 20 * min, 'Incident is open, go ahead'),
-      grantExpiresAt: now + 40 * min,
-    }),
-    request('ar-4', 'm-daniyar', 'daniyar', prod, 4 * hour, 'Check a slow query in production', day + 2 * hour, {
-      status: 'denied',
-      ...decided('m-olga', 'olga', now - day, 'Reproduce it on staging first'),
-    }),
-    request('ar-3', 'm-alice', 'alice', prod, 30 * min, 'Look at the logs of the nightly export', 2 * day, {
-      expiresAt: now - day,
-    }),
-    request('ar-2', 'm-daniyar', 'daniyar', billing, 3 * hour, 'CHG-298: billing schema migration', 3 * day, {
-      status: 'revoked',
-      ...decided('m-timur', 'timur', now - 3 * day + 10 * min, 'Migration finished, access no longer needed'),
-      grantExpiresAt: now - 3 * day + hour,
-    }),
+    request(
+      'ar-7',
+      'm-alice',
+      'alice',
+      prod,
+      hour,
+      'INC-2041: invoices stuck in the billing queue',
+      12 * min,
+    ),
+    request(
+      'ar-6',
+      'm-daniyar',
+      'daniyar',
+      billing,
+      2 * hour,
+      'CHG-311: rotate the billing DB credentials',
+      40 * min,
+    ),
+    request(
+      'ar-5',
+      'm-alice',
+      'alice',
+      billing,
+      hour,
+      'INC-2039: replica lag on billing-prod-2',
+      80 * min,
+      {
+        status: 'approved',
+        ...decided('m-timur', 'timur', now - 20 * min, 'Incident is open, go ahead'),
+        grantExpiresAt: now + 40 * min,
+      },
+    ),
+    request(
+      'ar-4',
+      'm-daniyar',
+      'daniyar',
+      prod,
+      4 * hour,
+      'Check a slow query in production',
+      day + 2 * hour,
+      {
+        status: 'denied',
+        ...decided('m-olga', 'olga', now - day, 'Reproduce it on staging first'),
+      },
+    ),
+    request(
+      'ar-3',
+      'm-alice',
+      'alice',
+      prod,
+      30 * min,
+      'Look at the logs of the nightly export',
+      2 * day,
+      {
+        expiresAt: now - day,
+      },
+    ),
+    request(
+      'ar-2',
+      'm-daniyar',
+      'daniyar',
+      billing,
+      3 * hour,
+      'CHG-298: billing schema migration',
+      3 * day,
+      {
+        status: 'revoked',
+        ...decided(
+          'm-timur',
+          'timur',
+          now - 3 * day + 10 * min,
+          'Migration finished, access no longer needed',
+        ),
+        grantExpiresAt: now - 3 * day + hour,
+      },
+    ),
     request('ar-1', 'm-alice', 'alice', prod, hour, 'Wrong environment, sorry', 5 * day, {
       status: 'cancelled',
       decidedAt: now - 5 * day + 2 * min,
@@ -391,65 +448,157 @@ export function createPhase2Seed(now: number, fourEyes: boolean) {
   });
   const readBy = (login: string, at: number) => ({ read: true, readByLogin: login, readAt: at });
   const notifications: Notification[] = [
-    note('n-12', 4 * min, 'revocation.lag', 'critical', 'Server billing-prod-2 has not applied KRL version 14', {
-      serverId: 's-billing-2',
-      details: { reason: 'krl', krlVersion: 12, expectedKrlVersion: 14 },
-      delivery: 'pending',
-    }),
-    note('n-11', 12 * min, 'approval.pending', 'info', 'alice asks for env-prod for 60 min: INC-2041', {
-      memberId: 'm-alice',
-      details: { requestId: 'ar-7', principal: 'env-prod', what: 'request' },
-    }),
-    note('n-10', 20 * min, 'access.production_granted', 'warning', 'timur approved production access `grp-billing` for alice (60 min)', {
-      memberId: 'm-alice',
-      details: { requestId: 'ar-5', principal: 'grp-billing', approvedBy: 'timur', standing: false },
-    }),
-    note('n-9', 30 * min, 'approval.pending', 'info', 'A change by olga waits for a second approval: member alice: role member -> admin', {
-      memberId: 'm-olga',
-      details: { changeId: 'pc-5', kind: 'member.role', what: 'change' },
-    }),
-    note('n-8', 47 * min, 'revocation.lag', 'critical', 'Server web-prod-1: the agent has been silent for 47 min', {
-      serverId: 's-web-1',
-      details: { reason: 'silent' },
-      delivery: 'failed',
-    }),
-    note('n-7', 2 * hour, 'agent.enforcement', 'critical', 'Server web-stage: certificates-only is not in effect', {
-      serverId: 's-web-stage',
-      details: {
-        enforcement:
-          'not in effect: sshd uses passwordauthentication yes … /etc/ssh/sshd_config.d/50-cloud-init.conf line 1 sets it',
+    note(
+      'n-12',
+      4 * min,
+      'revocation.lag',
+      'critical',
+      'Server billing-prod-2 has not applied KRL version 14',
+      {
+        serverId: 's-billing-2',
+        details: { reason: 'krl', krlVersion: 12, expectedKrlVersion: 14 },
+        delivery: 'pending',
       },
-    }),
-    note('n-6', 3 * hour, 'agent.error', 'warning', 'Server dev-sandbox: sshd -t failed after applying the bundle', {
-      serverId: 's-dev-1',
-      details: { error: 'sshd -t: /etc/ssh/sshd_config line 88: Bad configuration option: PubkeyAcceptedAlgoritms' },
-      ...readBy('timur', now - 2 * hour),
-    }),
-    note('n-5', 2 * day, 'breakglass.used', 'critical', 'BREAK-GLASS certificate `safe-1` was used on server billing-prod-1', {
-      serverId: 's-billing-1',
-      details: { label: 'safe-1', serial: 1098, osUser: 'root', sourceIp: '10.8.9.2' },
-      ...readBy('olga', now - 2 * day + 600),
-    }),
-    note('n-4', 3 * day, 'breakglass.issued', 'critical', 'Break-glass certificate `safe-1` was issued by olga (30 days)', {
-      memberId: 'm-olga',
-      details: { id: 'bg-2', serial: 1098, label: 'safe-1' },
-      ...readBy('olga', now - 3 * day + 60),
-    }),
-    note('n-3', 4 * day, 'ca.rotation.started', 'warning', 'Rotation of the user CA was started by olga', {
-      memberId: 'm-olga',
-      details: { kind: 'user' },
-      ...readBy('timur', now - 4 * day + hour),
-    }),
-    note('n-2', 5 * day, 'login.lockout', 'warning', 'Account maria@acme.example is locked after 5 failed sign-ins', {
-      memberId: 'm-maria',
-      ...readBy('timur', now - 5 * day + hour),
-      delivery: 'none',
-    }),
-    note('n-1', 8 * day, 'sshd.bypass', 'warning', 'Server web-stage: a login without a team certificate was accepted', {
-      serverId: 's-web-stage',
-      details: { osUser: 'www', sourceIp: '10.8.4.77', reason: 'Accepted password for www' },
-      ...readBy('olga', now - 8 * day + hour),
-    }),
+    ),
+    note(
+      'n-11',
+      12 * min,
+      'approval.pending',
+      'info',
+      'alice asks for env-prod for 60 min: INC-2041',
+      {
+        memberId: 'm-alice',
+        details: { requestId: 'ar-7', principal: 'env-prod', what: 'request' },
+      },
+    ),
+    note(
+      'n-10',
+      20 * min,
+      'access.production_granted',
+      'warning',
+      'timur approved production access `grp-billing` for alice (60 min)',
+      {
+        memberId: 'm-alice',
+        details: {
+          requestId: 'ar-5',
+          principal: 'grp-billing',
+          approvedBy: 'timur',
+          standing: false,
+        },
+      },
+    ),
+    note(
+      'n-9',
+      30 * min,
+      'approval.pending',
+      'info',
+      'A change by olga waits for a second approval: member alice: role member -> admin',
+      {
+        memberId: 'm-olga',
+        details: { changeId: 'pc-5', kind: 'member.role', what: 'change' },
+      },
+    ),
+    note(
+      'n-8',
+      47 * min,
+      'revocation.lag',
+      'critical',
+      'Server web-prod-1: the agent has been silent for 47 min',
+      {
+        serverId: 's-web-1',
+        details: { reason: 'silent' },
+        delivery: 'failed',
+      },
+    ),
+    note(
+      'n-7',
+      2 * hour,
+      'agent.enforcement',
+      'critical',
+      'Server web-stage: certificates-only is not in effect',
+      {
+        serverId: 's-web-stage',
+        details: {
+          enforcement:
+            'not in effect: sshd uses passwordauthentication yes … /etc/ssh/sshd_config.d/50-cloud-init.conf line 1 sets it',
+        },
+      },
+    ),
+    note(
+      'n-6',
+      3 * hour,
+      'agent.error',
+      'warning',
+      'Server dev-sandbox: sshd -t failed after applying the bundle',
+      {
+        serverId: 's-dev-1',
+        details: {
+          error:
+            'sshd -t: /etc/ssh/sshd_config line 88: Bad configuration option: PubkeyAcceptedAlgoritms',
+        },
+        ...readBy('timur', now - 2 * hour),
+      },
+    ),
+    note(
+      'n-5',
+      2 * day,
+      'breakglass.used',
+      'critical',
+      'BREAK-GLASS certificate `safe-1` was used on server billing-prod-1',
+      {
+        serverId: 's-billing-1',
+        details: { label: 'safe-1', serial: 1098, osUser: 'root', sourceIp: '10.8.9.2' },
+        ...readBy('olga', now - 2 * day + 600),
+      },
+    ),
+    note(
+      'n-4',
+      3 * day,
+      'breakglass.issued',
+      'critical',
+      'Break-glass certificate `safe-1` was issued by olga (30 days)',
+      {
+        memberId: 'm-olga',
+        details: { id: 'bg-2', serial: 1098, label: 'safe-1' },
+        ...readBy('olga', now - 3 * day + 60),
+      },
+    ),
+    note(
+      'n-3',
+      4 * day,
+      'ca.rotation.started',
+      'warning',
+      'Rotation of the user CA was started by olga',
+      {
+        memberId: 'm-olga',
+        details: { kind: 'user' },
+        ...readBy('timur', now - 4 * day + hour),
+      },
+    ),
+    note(
+      'n-2',
+      5 * day,
+      'login.lockout',
+      'warning',
+      'Account maria@acme.example is locked after 5 failed sign-ins',
+      {
+        memberId: 'm-maria',
+        ...readBy('timur', now - 5 * day + hour),
+        delivery: 'none',
+      },
+    ),
+    note(
+      'n-1',
+      8 * day,
+      'sshd.bypass',
+      'warning',
+      'Server web-stage: a login without a team certificate was accepted',
+      {
+        serverId: 's-web-stage',
+        details: { osUser: 'www', sourceIp: '10.8.4.77', reason: 'Accepted password for www' },
+        ...readBy('olga', now - 8 * day + hour),
+      },
+    ),
   ];
 
   const phase2: MockPhase2 = {
@@ -465,7 +614,7 @@ export function createPhase2Seed(now: number, fourEyes: boolean) {
     caNeeds: { 'ca-user-2': { certsValidUntil: null, hosts: [] } },
     diagnostics: {
       proxyWarnings: [
-        'requests arrive with X-Forwarded-For, but trusted_proxy_hops is 0: every client is seen under the proxy\'s address (shared throttling, wrong addresses in the audit log). Set trusted_proxy_hops to the number of your reverse proxies',
+        "requests arrive with X-Forwarded-For, but trusted_proxy_hops is 0: every client is seen under the proxy's address (shared throttling, wrong addresses in the audit log). Set trusted_proxy_hops to the number of your reverse proxies",
       ],
       insecureHttpOverride: false,
       publicUrlHttps: true,
@@ -522,7 +671,12 @@ export function phase2AuditSeed(
       source: 'server',
       kind: 'change.approved',
       ...who('m-olga'),
-      details: { changeId: 'pc-3', kind: 'server.update', author: 'timur', comment: 'Matches CHG-290' },
+      details: {
+        changeId: 'pc-3',
+        kind: 'server.update',
+        author: 'timur',
+        comment: 'Matches CHG-290',
+      },
     },
     {
       ...base,
@@ -580,7 +734,11 @@ export function phase2AuditSeed(
       source: 'server',
       kind: 'change.proposed',
       ...who('m-timur'),
-      details: { changeId: 'pc-4', kind: 'policy.update', summary: 'policy DevOps: production: change (grants production)' },
+      details: {
+        changeId: 'pc-4',
+        kind: 'policy.update',
+        summary: 'policy DevOps: production: change (grants production)',
+      },
     },
     {
       ...base,
@@ -596,7 +754,12 @@ export function phase2AuditSeed(
       source: 'agent',
       kind: 'sshd.terminated',
       ...on('s-billing-1'),
-      details: { osUser: 'deploy', serial: 1087, keyId: 'timur@acme/timur-ws/1087', reason: 'certificate revoked' },
+      details: {
+        osUser: 'deploy',
+        serial: 1087,
+        keyId: 'timur@acme/timur-ws/1087',
+        reason: 'certificate revoked',
+      },
     },
     {
       ...base,
@@ -604,7 +767,12 @@ export function phase2AuditSeed(
       source: 'agent',
       kind: 'sshd.revoked_active',
       ...on('s-web-1'),
-      details: { osUser: 'www', serial: 1087, keyId: 'timur@acme/timur-ws/1087', reason: 'kill failed: EPERM' },
+      details: {
+        osUser: 'www',
+        serial: 1087,
+        keyId: 'timur@acme/timur-ws/1087',
+        reason: 'kill failed: EPERM',
+      },
     },
     {
       ...base,
@@ -612,7 +780,11 @@ export function phase2AuditSeed(
       source: 'server',
       kind: 'change.proposed',
       ...who('m-olga'),
-      details: { changeId: 'pc-5', kind: 'member.role', summary: 'member alice: role member -> admin' },
+      details: {
+        changeId: 'pc-5',
+        kind: 'member.role',
+        summary: 'member alice: role member -> admin',
+      },
     },
     {
       ...base,

@@ -64,17 +64,27 @@ const COUNTED: Partial<Record<ScreenId, keyof Counts>> = {
   changes: 'changes',
 };
 
-function CountBadge({ n, label, tone = 'info' }: { n: number; label: string; tone?: 'info' | 'danger' }) {
+function CountBadge({
+  n,
+  label,
+  tone = 'info',
+}: {
+  n: number;
+  label: string;
+  tone?: 'info' | 'danger';
+}) {
   if (n <= 0) return null;
   return (
     <span
-      aria-label={label}
+      data-count
       className={cn(
         'ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-caption font-semibold tabular-nums',
         tone === 'danger' ? 'bg-destructive text-white' : 'bg-primary text-primary-foreground',
       )}
     >
-      {n > 99 ? '99+' : n}
+      <span aria-hidden>{n > 99 ? '99+' : n}</span>
+      {/* Spoken after the section name: «Notifications, need attention: 6». */}
+      <span className="sr-only">, {label}</span>
     </span>
   );
 }
@@ -212,12 +222,15 @@ function ShellFrame({ active, children }: { active: ScreenId | undefined; childr
                           )}
                         >
                           <Icon className="size-(--icon-lg) shrink-0" aria-hidden />
-                          <span className="truncate">{t(item.label)}</span>
+                          <span data-nav-label className="truncate">
+                            {t(item.label)}
+                          </span>
                           <CountBadge
                             n={n}
                             label={t('shell.count', { n })}
                             tone={
-                              item.id === 'notifications' && (counts?.criticalNotifications ?? 0) > 0
+                              item.id === 'notifications' &&
+                              (counts?.criticalNotifications ?? 0) > 0
                                 ? 'danger'
                                 : 'info'
                             }

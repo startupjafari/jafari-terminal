@@ -12,14 +12,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { CodeBlock, CopyIconButton } from '../components/copy';
 import { Page, QueryView, Section } from '../components/page';
 import { t, type MessageKey } from '../i18n';
-import {
-  caState,
-  isTrusted,
-  openRotation,
-  retireBlockers,
-  sortCas,
-  type CaKind,
-} from '../lib/ca';
+import { caState, isTrusted, openRotation, retireBlockers, sortCas, type CaKind } from '../lib/ca';
 import { formatTime } from '../lib/format';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
@@ -261,9 +254,7 @@ export function AuthoritiesScreen() {
         <ul className="list-disc pl-5">
           <li>{t('cas.rotate.step1')}</li>
           <li>{t('cas.rotate.step2')}</li>
-          <li>
-            {rotating === 'host' ? t('cas.rotate.step3.host') : t('cas.rotate.step3.user')}
-          </li>
+          <li>{rotating === 'host' ? t('cas.rotate.step3.host') : t('cas.rotate.step3.user')}</li>
           <li>{t('cas.rotate.step4')}</li>
         </ul>
         <p className="text-warning">{t('cas.rotate.check')}</p>

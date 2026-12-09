@@ -393,7 +393,17 @@ export function createSeed(now: number, options: { fourEyes?: boolean } = {}): M
       appliedConfigVersion: 40,
     },
   );
-  tune('s-qa-1', {}, { lastError: '', appliedConfigVersion: null, expectedConfigVersion: null, agentVersion: '', enforcement: '' });
+  tune(
+    's-qa-1',
+    {},
+    {
+      lastError: '',
+      appliedConfigVersion: null,
+      expectedConfigVersion: null,
+      agentVersion: '',
+      enforcement: '',
+    },
+  );
 
   const policies: Policy[] = [
     {

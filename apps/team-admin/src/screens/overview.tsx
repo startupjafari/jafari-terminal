@@ -108,7 +108,8 @@ export function OverviewScreen() {
       header: t('overview.lag.krl'),
       cell: ({ server }) => (
         <span className="font-mono text-mono">
-          {server.agent.krlVersion ?? '—'} / {server.agent.expectedKrlVersion ?? f?.trust.krlVersion}
+          {server.agent.krlVersion ?? '—'} /{' '}
+          {server.agent.expectedKrlVersion ?? f?.trust.krlVersion}
         </span>
       ),
     },

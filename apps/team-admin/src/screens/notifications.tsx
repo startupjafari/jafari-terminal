@@ -62,12 +62,14 @@ export function NotificationsScreen() {
   const unread = query.data ? unreadCount(query.data) : 0;
 
   const markRead = (n: Notification) =>
-    void action.run(() => api.readNotification(n.id)).then((ok) => {
-      if (ok) {
-        query.reload();
-        refreshCounts();
-      }
-    });
+    void action
+      .run(() => api.readNotification(n.id))
+      .then((ok) => {
+        if (ok) {
+          query.reload();
+          refreshCounts();
+        }
+      });
 
   return (
     <Page
@@ -121,7 +123,9 @@ export function NotificationsScreen() {
         </>
       }
     >
-      {!manages && <p className="text-caption text-muted-foreground">{t('notifications.readOnly')}</p>}
+      {!manages && (
+        <p className="text-caption text-muted-foreground">{t('notifications.readOnly')}</p>
+      )}
       <QueryView
         query={query}
         isEmpty={(list) => list.length === 0}
@@ -137,12 +141,7 @@ export function NotificationsScreen() {
               }}
             />
           ) : (
-            <EmptyState
-              bordered
-              fill={false}
-              icon={<Bell />}
-              title={t('notifications.empty')}
-            />
+            <EmptyState bordered fill={false} icon={<Bell />} title={t('notifications.empty')} />
           )
         }
       >

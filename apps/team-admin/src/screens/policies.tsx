@@ -364,7 +364,9 @@ export function PolicyDialog({
   const setMax = (text: string) => {
     setMaxHours(text);
     const n = Number(text);
-    set({ maxRequestSecs: text.trim() === '' ? 0 : Number.isFinite(n) ? Math.round(n * 3600) : -1 });
+    set({
+      maxRequestSecs: text.trim() === '' ? 0 : Number.isFinite(n) ? Math.round(n * 3600) : -1,
+    });
   };
 
   const errors = {
@@ -682,7 +684,9 @@ export function PolicyDialog({
                   </CheckRow>
                 ))}
               </div>
-              <p className="text-caption text-muted-foreground">{t('policies.form.approversHint')}</p>
+              <p className="text-caption text-muted-foreground">
+                {t('policies.form.approversHint')}
+              </p>
             </div>
           </div>
         )}

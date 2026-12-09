@@ -125,7 +125,9 @@ function ChangeCard({
       )}
       {change.status === 'pending' && (
         <footer className="flex flex-wrap items-center justify-end gap-2">
-          {mine && <p className="mr-auto text-caption text-muted-foreground">{t('changes.mine')}</p>}
+          {mine && (
+            <p className="mr-auto text-caption text-muted-foreground">{t('changes.mine')}</p>
+          )}
           {!canManage(meRole) && (
             <p className="mr-auto text-caption text-muted-foreground">{t('changes.readOnly')}</p>
           )}
@@ -219,7 +221,10 @@ export function ChangesScreen() {
     >
       <p className="text-caption text-muted-foreground">{t('changes.rules')}</p>
       {focusId && (
-        <p role="status" className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+        <p
+          role="status"
+          className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground"
+        >
           {t('changes.focused')}
           <Button variant="link" className="h-auto p-0" onClick={() => setFocusId('')}>
             {t('changes.focused.showAll')}

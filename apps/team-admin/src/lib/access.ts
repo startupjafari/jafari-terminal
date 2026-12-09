@@ -19,9 +19,7 @@ export function maxRequestValid(secs: number): boolean {
 /** An approved request whose grant still runs: the only kind an admin can revoke. */
 export function grantRunning(request: AccessRequest, now: number): boolean {
   return (
-    request.status === 'approved' &&
-    request.grantExpiresAt !== null &&
-    request.grantExpiresAt > now
+    request.status === 'approved' && request.grantExpiresAt !== null && request.grantExpiresAt > now
   );
 }
 

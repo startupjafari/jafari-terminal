@@ -27,7 +27,9 @@ import { useSession } from './session';
 import { Shell, useLocale } from './shell';
 
 // Phase 2 screens: separate chunks, loaded when first opened.
-const AccessScreen = lazy(() => import('../screens/access').then((m) => ({ default: m.AccessScreen })));
+const AccessScreen = lazy(() =>
+  import('../screens/access').then((m) => ({ default: m.AccessScreen })),
+);
 const ChangesScreen = lazy(() =>
   import('../screens/changes').then((m) => ({ default: m.ChangesScreen })),
 );

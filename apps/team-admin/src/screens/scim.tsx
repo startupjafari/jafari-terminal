@@ -51,7 +51,9 @@ export function ScimScreen() {
               <MetricCard label={t('scim.groups')} value={s.groups} />
               <MetricCard
                 label={t('scim.lastUsed')}
-                value={s.tokenLastUsedAt === null ? t('time.never') : formatAgo(s.tokenLastUsedAt, now)}
+                value={
+                  s.tokenLastUsedAt === null ? t('time.never') : formatAgo(s.tokenLastUsedAt, now)
+                }
                 secondary={
                   s.tokenCreatedAt !== null
                     ? t('scim.createdAt', { time: formatTime(s.tokenCreatedAt) })

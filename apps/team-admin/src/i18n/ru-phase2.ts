@@ -13,7 +13,8 @@ export const ruPhase2 = {
   // ── errors of phase 2 ──
   'error.device_mismatch':
     'Эта сессия привязана к другому устройству. Войдите заново на этом устройстве.',
-  'error.not_ready': 'Team Server ещё не готов (база данных недоступна или схема не та). Повторите позже.',
+  'error.not_ready':
+    'Team Server ещё не готов (база данных недоступна или схема не та). Повторите позже.',
   'login.notHere':
     'Это подтверждение входа из Jafari Terminal. Его завершают на странице входа Team Server, где вы вводите код из приложения, а не здесь.',
 
@@ -21,7 +22,8 @@ export const ruPhase2 = {
   'fourEyes.sent': 'Отправлено на подтверждение второму администратору',
   'fourEyes.sentHint': '«{summary}» пока не применено: изменение вступит в силу после одобрения.',
   'fourEyes.open': 'Открыть ожидающие изменения',
-  'fourEyes.notice': 'Изменений, ждущих второго администратора: {n}. Пока их не одобрили, они не действуют.',
+  'fourEyes.notice':
+    'Изменений, ждущих второго администратора: {n}. Пока их не одобрили, они не действуют.',
   'fourEyes.badge': 'Ждёт подтверждения',
   'decision.status.pending': 'Ожидает',
   'decision.status.approved': 'Одобрено',
@@ -70,7 +72,8 @@ export const ruPhase2 = {
   'members.reset.self': 'Свой вход здесь не сбрасывают: смените пароль на странице входа',
   'members.reset.password': 'Задать новый начальный пароль',
   'members.reset.totp': 'Сбросить второй фактор (приложение-аутентификатор)',
-  'members.reset.sessions': 'Все сессии участника завершатся. Устройства и сертификаты не затрагиваются.',
+  'members.reset.sessions':
+    'Все сессии участника завершатся. Устройства и сертификаты не затрагиваются.',
   'members.reset.full':
     'Это полный сброс: пароль и второй фактор вместе. Сервер поднимет критическое уведомление, первый вход после сброса попадёт в журнал, а при правиле «четырёх глаз» сброс подтвердит второй администратор.',
   'members.reset.adminFourEyes':
@@ -92,11 +95,14 @@ export const ruPhase2 = {
   'policies.form.maxInvalid': 'От {min} до {max}, или пусто.',
   'policies.form.approvers': 'Кроме администраторов и владельца решают ({n})',
   'policies.form.approversLabel': 'Одобряющие запросы',
-  'policies.form.approversHint': 'Например, руководитель группы. Свой собственный запрос не решает никто.',
+  'policies.form.approversHint':
+    'Например, руководитель группы. Свой собственный запрос не решает никто.',
   'policy.summary.onRequest':
     'Ничего не выдаётся постоянно: {who} могут попросить доступ к {what} не дольше чем на {max}. Срок сертификата — {ttl}, и не дольше разрешения.',
-  'policy.summary.approvers': 'Решают администраторы, владелец и {list}; свой запрос никто не решает.',
-  'policy.summary.approversAdmins': 'Решают администраторы и владелец; свой запрос никто не решает.',
+  'policy.summary.approvers':
+    'Решают администраторы, владелец и {list}; свой запрос никто не решает.',
+  'policy.summary.approversAdmins':
+    'Решают администраторы и владелец; свой запрос никто не решает.',
 
   // ── overview ──
   'overview.kpi.critical': 'Критические уведомления',
@@ -189,7 +195,8 @@ export const ruPhase2 = {
   'access.comment': 'Комментарий',
   'access.comment.hint': 'Увидит автор запроса; попадёт в журнал.',
   'access.comment.long': 'Не длиннее {n} символов.',
-  'access.decide.self': 'Свой собственный запрос решает другой человек — так требует сервер, даже для владельца.',
+  'access.decide.self':
+    'Свой собственный запрос решает другой человек — так требует сервер, даже для владельца.',
   'access.approved': 'Доступ для {login} одобрен',
   'access.denied': 'Запрос {login} отклонён',
   'access.revoke.action': 'Прекратить',
@@ -198,7 +205,8 @@ export const ruPhase2 = {
   'access.revoke.effect.new': 'Новых сертификатов по этому разрешению не будет.',
   'access.revoke.effect.issued':
     'Уже выданный сертификат продолжит действовать до своего (короткого) срока — не дольше конца разрешения.',
-  'access.revoke.effect.now': 'Нужно немедленно — отзовите устройство участника в разделе «Отзыв доступа».',
+  'access.revoke.effect.now':
+    'Нужно немедленно — отзовите устройство участника в разделе «Отзыв доступа».',
   'access.revoke.done': 'Разрешение {login} прекращено',
 
   // ── pending changes ──
@@ -210,7 +218,8 @@ export const ruPhase2 = {
   'changes.focused': 'Показано одно изменение из уведомления.',
   'changes.focused.showAll': 'Показать все',
   'changes.empty': 'Ничего не ждёт подтверждения',
-  'changes.emptyHint': 'Когда правило «четырёх глаз» включено, сюда попадают изменения, затрагивающие PROD.',
+  'changes.emptyHint':
+    'Когда правило «четырёх глаз» включено, сюда попадают изменения, затрагивающие PROD.',
   'changes.proposedBy': 'Предложил {login} {ago}',
   'changes.expiresAt': 'истекает {time}',
   'changes.decidedBy': 'решение: {login}, {time}',
@@ -281,7 +290,8 @@ export const ruPhase2 = {
   'change.field.notifyWebhook': 'Webhook уведомлений',
 
   // ── notifications ──
-  'notifications.subtitle': 'На что администратору стоит посмотреть. Признак «прочитано» общий для всех администраторов.',
+  'notifications.subtitle':
+    'На что администратору стоит посмотреть. Признак «прочитано» общий для всех администраторов.',
   'notifications.filter.kind': 'Тип уведомления',
   'notifications.filter.anyKind': 'Все типы',
   'notifications.filter.unread': 'Только непрочитанные',
@@ -326,7 +336,8 @@ export const ruPhase2 = {
 
   // ── security settings, diagnostics ──
   'security.subtitle': 'Правило «четырёх глаз», пороги отставания и webhook уведомлений',
-  'security.ownerOnly': 'Эти настройки меняет только владелец пространства. Администратору они видны только для чтения.',
+  'security.ownerOnly':
+    'Эти настройки меняет только владелец пространства. Администратору они видны только для чтения.',
   'security.fourEyes.title': 'Правило «четырёх глаз»',
   'security.fourEyes.description':
     'Пока оно включено, следующие действия одного администратора не вступают в силу, а ждут одобрения другого администратора или владельца:',
@@ -337,8 +348,10 @@ export const ruPhase2 = {
   'security.fourEyes.covers.servers':
     'пользователи ОС, аварийный доступ, «только сертификаты» или окружение сервера PROD;',
   'security.fourEyes.covers.roles': 'назначение роли администратора или владельца;',
-  'security.fourEyes.covers.resets': 'сброс входа администратора или владельца и любой полный сброс;',
-  'security.fourEyes.covers.settings': 'эти настройки безопасности — в том числе выключение правила.',
+  'security.fourEyes.covers.resets':
+    'сброс входа администратора или владельца и любой полный сброс;',
+  'security.fourEyes.covers.settings':
+    'эти настройки безопасности — в том числе выключение правила.',
   'security.fourEyes.onPending':
     'Правило сейчас включено: сохранение этих настроек тоже уйдёт на подтверждение второму администратору.',
   'security.fourEyes.offPending':
@@ -369,7 +382,8 @@ export const ruPhase2 = {
   'security.webhook.token': 'Токен',
   'security.webhook.tokenKeep': 'Пусто — оставить сохранённый токен. Сервер его не показывает.',
   'security.webhook.tokenNew': 'Для нового адреса задайте токен: прежний к нему не переносится.',
-  'security.webhook.noEmail': 'Писем Team Server не отправляет: направьте webhook в систему, которая умеет.',
+  'security.webhook.noEmail':
+    'Писем Team Server не отправляет: направьте webhook в систему, которая умеет.',
   'security.propose': 'Предложить изменение',
   'security.saved': 'Настройки безопасности сохранены',
   'diagnostics.title': 'Диагностика',
@@ -386,7 +400,8 @@ export const ruPhase2 = {
   'diagnostics.proxy.ok': 'Доверенных прокси: {n}; признаков неверной настройки нет.',
   'diagnostics.proxy.bad': 'Доверенных прокси: {n}; похоже, число не совпадает с установкой:',
   'diagnostics.lagging.ok': 'Отстающих серверов нет.',
-  'diagnostics.lagging.bad': 'Отстающих серверов: {n}. Отозванный сертификат на них может ещё действовать.',
+  'diagnostics.lagging.bad':
+    'Отстающих серверов: {n}. Отозванный сертификат на них может ещё действовать.',
   'diagnostics.fourEyes.on': 'Правило «четырёх глаз» включено.',
   'diagnostics.fourEyes.off': 'Правило «четырёх глаз» выключено.',
   'diagnostics.local.on': 'Локальный вход (пароль и TOTP) включён.',
@@ -420,11 +435,13 @@ export const ruPhase2 = {
   'cas.rotate.confirm': 'Начать ротацию',
   'cas.rotate.lead': 'Что произойдёт:',
   'cas.rotate.step1': 'Сервер создаст новый CA и сразу начнёт подписывать им.',
-  'cas.rotate.step2': 'Прежний CA станет «только доверие»: агенты при следующем опросе впишут оба ключа.',
+  'cas.rotate.step2':
+    'Прежний CA станет «только доверие»: агенты при следующем опросе впишут оба ключа.',
   'cas.rotate.step3.user':
     'Действующие сертификаты продолжат работать; аварийные сертификаты нужно будет перевыпустить новым CA.',
   'cas.rotate.step3.host': 'Каждый подключённый сервер получит сертификат хоста от нового CA.',
-  'cas.rotate.step4': 'Прежний CA вы выведете сами, когда он перестанет быть нужен; сервер покажет, что мешает.',
+  'cas.rotate.step4':
+    'Прежний CA вы выведете сами, когда он перестанет быть нужен; сервер покажет, что мешает.',
   'cas.rotate.check':
     'Перед началом убедитесь, что все агенты на связи: сервер без агента не узнает о новом CA. Серверы без агента обновите вручную.',
   'cas.rotate.done': 'Ротация начата: {kind}',
@@ -445,7 +462,8 @@ export const ruPhase2 = {
     'На сервере он действует, только если у сервера заданы «пользователи аварийного доступа» (раздел «Серверы»).',
   'breakGlass.ownerOnly': 'Выпускает и отзывает аварийные сертификаты только владелец.',
   'breakGlass.empty': 'Аварийных сертификатов нет',
-  'breakGlass.emptyHint': 'Подготовьте его заранее: без Team Server обычные сертификаты живут лишь часы.',
+  'breakGlass.emptyHint':
+    'Подготовьте его заранее: без Team Server обычные сертификаты живут лишь часы.',
   'breakGlass.col.label': 'Метка',
   'breakGlass.col.serial': 'Серийный номер',
   'breakGlass.col.state': 'Состояние',
@@ -464,9 +482,11 @@ export const ruPhase2 = {
   'breakGlass.issue.description':
     'Ключ создают на машине без сети: ssh-keygen -t ed25519 -f break-glass -C break-glass (с паролем на ключ).',
   'breakGlass.issue.submit': 'Выпустить',
-  'breakGlass.issue.privateKey': 'Передайте только ОТКРЫТЫЙ ключ. Закрытый ключ серверу не нужен и не должен покидать сейф.',
+  'breakGlass.issue.privateKey':
+    'Передайте только ОТКРЫТЫЙ ключ. Закрытый ключ серверу не нужен и не должен покидать сейф.',
   'breakGlass.form.publicKey': 'Открытый ключ ed25519',
-  'breakGlass.form.publicKeyHint': 'Строка из файла break-glass.pub. Ключ устройства использовать нельзя.',
+  'breakGlass.form.publicKeyHint':
+    'Строка из файла break-glass.pub. Ключ устройства использовать нельзя.',
   'breakGlass.form.keyInvalid': 'Нужна строка открытого ключа «ssh-ed25519 AAAA…».',
   'breakGlass.form.label': 'Метка',
   'breakGlass.form.labelHint': 'Например, safe-1: буквы, цифры, «-», «_», «.», до 32 символов.',
@@ -525,12 +545,14 @@ export const ruPhase2 = {
   'scim.setup.title': 'Настройка IdP',
   'scim.setup.entra.1': 'Enterprise applications → приложение → Provisioning, режим Automatic.',
   'scim.setup.entra.2': 'Tenant URL — адрес выше; Secret Token — токен; Test Connection.',
-  'scim.setup.entra.3': 'Mappings: userName ← userPrincipalName (или mail), active, displayName, emails, externalId.',
+  'scim.setup.entra.3':
+    'Mappings: userName ← userPrincipalName (или mail), active, displayName, emails, externalId.',
   'scim.setup.entra.4': 'Users and groups — назначьте группы; Provisioning Status — On.',
   'scim.setup.okta.1': 'Приложение → General → Provisioning: SCIM.',
   'scim.setup.okta.2': 'SCIM connector base URL — адрес выше; Unique identifier — userName.',
   'scim.setup.okta.3': 'Authentication Mode — HTTP Header, Authorization — токен.',
-  'scim.setup.okta.4': 'To App: Create Users, Update User Attributes, Deactivate Users; Push Groups.',
+  'scim.setup.okta.4':
+    'To App: Create Users, Update User Attributes, Deactivate Users; Push Groups.',
   'scim.setup.limits':
     'SCIM создаёт участников только с ролью «Участник», не меняет роли и не удаляет: удаление в IdP — отключение.',
 } as const;

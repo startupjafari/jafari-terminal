@@ -14,14 +14,17 @@ import { Badge } from '../ui/badge';
 export function usePendingChanges(kinds: readonly string[]): QueryState<PendingChange[]> {
   const api = useApi();
   return useQuery(
-    async () =>
-      (await api.listPendingChanges('pending')).filter((c) => kinds.includes(c.kind)),
+    async () => (await api.listPendingChanges('pending')).filter((c) => kinds.includes(c.kind)),
     `pending:${kinds.join(',')}`,
   );
 }
 
 /** «N changes wait for a second administrator» above a list; nothing when there are none. */
-export function PendingChangesNotice({ changes }: { changes: readonly PendingChange[] | undefined }) {
+export function PendingChangesNotice({
+  changes,
+}: {
+  changes: readonly PendingChange[] | undefined;
+}) {
   if (!changes?.length) return null;
   return (
     <div

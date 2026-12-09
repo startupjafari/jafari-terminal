@@ -13,8 +13,7 @@ export const enPhase2: Record<keyof typeof ruPhase2, string> = {
   'shell.count': 'Need attention: {n}',
 
   // ── errors of phase 2 ──
-  'error.device_mismatch':
-    'This session is bound to another device. Sign in again on this device.',
+  'error.device_mismatch': 'This session is bound to another device. Sign in again on this device.',
   'error.not_ready':
     'Team Server is not ready yet (the database is unreachable or has the wrong schema). Try again later.',
   'login.notHere':
@@ -71,10 +70,12 @@ export const enPhase2: Record<keyof typeof ruPhase2, string> = {
     'PROD server: with the four-eyes rule on, changing OS users, break-glass, certificates-only or the environment goes to a second administrator for approval.',
 
   // ── members: credential reset, roles ──
-  'members.reset.self': 'Your own sign-in is not reset here: change the password on the sign-in page',
+  'members.reset.self':
+    'Your own sign-in is not reset here: change the password on the sign-in page',
   'members.reset.password': 'Set a new initial password',
   'members.reset.totp': 'Reset the second factor (authenticator app)',
-  'members.reset.sessions': 'All sessions of the member end. Devices and certificates are not affected.',
+  'members.reset.sessions':
+    'All sessions of the member end. Devices and certificates are not affected.',
   'members.reset.full':
     'This is a full reset: password and second factor together. The server raises a critical notification, the first sign-in after the reset is audited, and with four-eyes on a second administrator approves the reset.',
   'members.reset.adminFourEyes':
@@ -347,7 +348,8 @@ export const enPhase2: Record<keyof typeof ruPhase2, string> = {
   'security.fourEyes.covers.servers':
     'OS users, break-glass, certificates-only or the environment of a PROD server;',
   'security.fourEyes.covers.roles': 'making somebody administrator or owner;',
-  'security.fourEyes.covers.resets': 'resetting the sign-in of an administrator or owner, and any full reset;',
+  'security.fourEyes.covers.resets':
+    'resetting the sign-in of an administrator or owner, and any full reset;',
   'security.fourEyes.covers.settings': 'these security settings — turning the rule off included.',
   'security.fourEyes.onPending':
     'The rule is on now: saving these settings also goes to a second administrator for approval.',
@@ -482,8 +484,7 @@ export const enPhase2: Record<keyof typeof ruPhase2, string> = {
   'breakGlass.issue.privateKey':
     'Paste only the PUBLIC key. The server does not need the private key, and it must not leave the safe.',
   'breakGlass.form.publicKey': 'ed25519 public key',
-  'breakGlass.form.publicKeyHint':
-    'The line from break-glass.pub. A device key cannot be used.',
+  'breakGlass.form.publicKeyHint': 'The line from break-glass.pub. A device key cannot be used.',
   'breakGlass.form.keyInvalid': 'Needs a public key line “ssh-ed25519 AAAA…”.',
   'breakGlass.form.label': 'Label',
   'breakGlass.form.labelHint': 'For example safe-1: letters, digits, “-”, “_”, “.”, up to 32.',
@@ -549,7 +550,8 @@ export const enPhase2: Record<keyof typeof ruPhase2, string> = {
   'scim.setup.okta.1': 'The app → General → Provisioning: SCIM.',
   'scim.setup.okta.2': 'SCIM connector base URL — the URL above; Unique identifier — userName.',
   'scim.setup.okta.3': 'Authentication Mode — HTTP Header, Authorization — the token.',
-  'scim.setup.okta.4': 'To App: Create Users, Update User Attributes, Deactivate Users; Push Groups.',
+  'scim.setup.okta.4':
+    'To App: Create Users, Update User Attributes, Deactivate Users; Push Groups.',
   'scim.setup.limits':
     'SCIM creates members with the Member role only, never changes roles and never deletes: a delete in the IdP deactivates.',
 };

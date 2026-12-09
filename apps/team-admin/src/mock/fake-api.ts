@@ -436,7 +436,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
   }
 
   const fourEyes = () => data.phase2.security.fourEyes;
-  const applied = <T,>(value: T): Outcome<T> => ({ status: 'applied', value });
+  const applied = <T>(value: T): Outcome<T> => ({ status: 'applied', value });
 
   /** Four-eyes for policies: creating or changing one that reaches production waits. */
   function policyChange(by: Member, policyId: string | null, input: PolicyInput) {
@@ -465,7 +465,9 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
             );
       }
     }
-    return applied(policyId ? apply.policyUpdate(by, policyId, input) : apply.policyCreate(by, input));
+    return applied(
+      policyId ? apply.policyUpdate(by, policyId, input) : apply.policyCreate(by, input),
+    );
   }
 
   const phase2 = createPhase2({
@@ -749,7 +751,11 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
         const by = admin();
         const resetTotp = req.resetTotp ?? false;
         if (!req.initialPassword && !resetTotp) {
-          fail(400, 'invalid', 'nothing to reset: give an initial password, set resetTotp, or both');
+          fail(
+            400,
+            'invalid',
+            'nothing to reset: give an initial password, set resetTotp, or both',
+          );
         }
         if (req.initialPassword) checkInitialPassword(req.initialPassword);
         const member = find(data.members, memberId, 'member');
@@ -767,14 +773,24 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
         // administrator's account, or fully into anybody's.
         if (fourEyes() && (privileged(member.role) || full)) {
           const what =
-            password && resetTotp ? 'password and second factor' : password ? 'password' : 'second factor';
+            password && resetTotp
+              ? 'password and second factor'
+              : password
+                ? 'password'
+                : 'second factor';
           return phase2.propose(
             by,
             'member.credentials.reset',
             `member ${member.login}: reset ${what}`,
             member.id,
             { kind: 'member.credentials.reset', id: member.id, password, resetTotp },
-            { memberId: member.id, login: member.login, password: password !== null, totp: resetTotp, full },
+            {
+              memberId: member.id,
+              login: member.login,
+              password: password !== null,
+              totp: resetTotp,
+              full,
+            },
           );
         }
         return applied(apply.credentialsReset(by, member.id, password, resetTotp));

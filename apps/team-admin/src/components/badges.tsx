@@ -143,9 +143,7 @@ const STATUS_VARIANT: Record<string, BadgeProps['variant']> = {
 export function DecisionStatusBadge({ status }: { status: string }) {
   const key = `decision.status.${status}`;
   return (
-    <Badge variant={STATUS_VARIANT[status] ?? 'outline'}>
-      {hasMessage(key) ? t(key) : status}
-    </Badge>
+    <Badge variant={STATUS_VARIANT[status] ?? 'outline'}>{hasMessage(key) ? t(key) : status}</Badge>
   );
 }
 

@@ -121,7 +121,11 @@ export function ServersScreen() {
               </li>
             ))}
             {s.breakGlassUsers?.map((user) => (
-              <li key={`bg-${user}`} className="text-destructive" title={t('servers.breakGlass.hint')}>
+              <li
+                key={`bg-${user}`}
+                className="text-destructive"
+                title={t('servers.breakGlass.hint')}
+              >
                 {user} ← break-glass
               </li>
             ))}
@@ -191,7 +195,10 @@ export function ServersScreen() {
     >
       <PendingChangesNotice changes={pending.data} />
       {focusId && (
-        <p role="status" className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+        <p
+          role="status"
+          className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground"
+        >
           {t('servers.focused')}
           <Button variant="link" className="h-auto p-0" onClick={() => setFocusId('')}>
             {t('servers.focused.showAll')}
@@ -463,7 +470,9 @@ function ServerDialog({
         )}
       </fieldset>
       <fieldset className="flex min-w-0 flex-col gap-2 rounded-lg border border-destructive/40 p-3">
-        <legend className="px-1 text-label text-destructive">{t('servers.breakGlass.title')}</legend>
+        <legend className="px-1 text-label text-destructive">
+          {t('servers.breakGlass.title')}
+        </legend>
         <Field label={t('servers.breakGlass.users')} hint={t('servers.breakGlass.hint')}>
           {({ id, describedBy }) => (
             <ChipsInput
