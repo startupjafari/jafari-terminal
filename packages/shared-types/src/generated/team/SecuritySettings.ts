@@ -38,4 +38,11 @@ breakGlassTtlDays: number,
 /**
  * Where notifications are posted; none = they are only listed.
  */
-notifyWebhook: NotifyWebhook | null, };
+notifyWebhook: NotifyWebhook | null, 
+/**
+ * Terminal may open the web admin already signed in with a one-time
+ * ticket (`crate::handoff`). Always present in answers (on by default);
+ * absent in a request = keep the current value, so an admin UI that does
+ * not know the setting cannot switch it back on.
+ */
+adminHandoff?: boolean, };

@@ -102,6 +102,11 @@ pub struct SpaceExt {
     /// When `krl_version` moved last: the start of the revocation-lag clock.
     #[serde(default)]
     pub krl_changed_at: i64,
+    /// The owner switched off the Terminal → web admin hand-off
+    /// (`jafari_team_proto::handoff`). Stored negated so that a row written
+    /// before the setting existed reads as "on", its default.
+    #[serde(default)]
+    pub admin_handoff_disabled: bool,
 }
 
 impl Default for SpaceExt {
@@ -116,6 +121,7 @@ impl Default for SpaceExt {
             notify: None,
             scim: None,
             krl_changed_at: 0,
+            admin_handoff_disabled: false,
         }
     }
 }

@@ -7,6 +7,7 @@ pub mod admin;
 pub mod agent;
 pub mod auth;
 pub mod changes;
+pub mod handoff;
 pub mod member;
 pub mod oidc;
 pub mod ops;
@@ -139,6 +140,15 @@ pub fn router(state: AppState) -> Router {
         .route(r::OIDC_START, get(oidc::start))
         .route(r::OIDC_CALLBACK, get(oidc::callback))
         .route(r::LOGOUT, post(auth::logout))
+        // ── hand-off to the web admin (TD-029) ──
+        .route(
+            jafari_team_proto::handoff::routes::HANDOFF_TICKET,
+            post(handoff::mint),
+        )
+        .route(
+            jafari_team_proto::handoff::routes::HANDOFF_REDEEM,
+            get(handoff::redeem),
+        )
         .route(r::ME, get(auth::me))
         // ── member ──
         .route(

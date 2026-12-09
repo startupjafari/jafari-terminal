@@ -9,7 +9,7 @@ export type ApiError = {
  * `invalid`, `conflict`, `device_pending`, `device_disabled`,
  * `no_access`, `proof_rejected`, `rate_limited`, `internal`; since
  * phase 2 also `device_mismatch` (the session is bound to another device)
- * and `not_ready`.
+ * and `not_ready`; with the hand-off (`handoff`) `handoff_disabled`.
  */
 code: string, 
 /**

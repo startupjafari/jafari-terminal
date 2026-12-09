@@ -348,6 +348,13 @@ pub struct SecuritySettings {
     pub break_glass_ttl_days: u32,
     /// Where notifications are posted; none = they are only listed.
     pub notify_webhook: Option<NotifyWebhook>,
+    /// Terminal may open the web admin already signed in with a one-time
+    /// ticket (`crate::handoff`). Always present in answers (on by default);
+    /// absent in a request = keep the current value, so an admin UI that does
+    /// not know the setting cannot switch it back on.
+    #[serde(default)]
+    #[ts(optional)]
+    pub admin_handoff: Option<bool>,
 }
 
 /// `POST <url>` with `Authorization: Bearer <token>` and the JSON body
