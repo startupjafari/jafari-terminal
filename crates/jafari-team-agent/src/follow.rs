@@ -3,11 +3,23 @@
 //! so a restart neither loses nor repeats lines.
 //!
 //! Trust: with journald only records written by a root process (`_UID=0`,
-//! a field journald sets itself) are parsed, so a local user cannot forge a
-//! login with `logger -t sshd`. sshd's logins, refusals and PAM's session
+//! a field journald sets itself and `journalctl` is asked to match) whose
+//! executable is sshd (`_COMM`, when journald could still read it) are
+//! parsed, so a local user cannot forge a login with `logger -t sshd`, and
+//! neither can `sudo logger`. sshd's logins, refusals and PAM's session
 //! close all come from its root process; the unit is not used, because
-//! logind moves that process into the user's session scope at login. A
-//! syslog file carries no such proof: there any local user can forge lines.
+//! logind moves that process into the user's session scope at login.
+//!
+//! A syslog file carries no such proof: any local user can write lines
+//! into it. There the agent asks the process table instead
+//! ([`crate::sshlog::Witness`]): a login is tied to a live root sshd
+//! process of that user or its event is marked
+//! ([`crate::sshlog::UNVERIFIED`]) and its session is never ended by the
+//! agent; a close is believed only once the process is gone. That is best
+//! effort — a session shorter than the one-second read interval is
+//! indistinguishable from a forged line, and a forged line that names a
+//! real session's process before sshd's own line arrives wins. journald is
+//! the source to prefer, and the one `auto` picks when it is there.
 
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
@@ -22,8 +34,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::log;
 use crate::paths::Paths;
+use crate::proc::ProcTable;
 use crate::spool::Spool;
-use crate::sshlog::{self, Correlator, LogLine};
+use crate::sshlog::{self, Correlator, LogLine, Witness};
 use crate::system::{self, System};
 use crate::timeutil;
 
@@ -90,7 +103,8 @@ pub struct JournalEntry {
     pub at: i64,
     pub pid: Option<u32>,
     pub message: String,
-    /// Tagged sshd and written by a root process, as journald itself saw it.
+    /// Tagged sshd and written by a root sshd process, as journald itself
+    /// saw it.
     pub from_sshd: bool,
 }
 
@@ -100,6 +114,9 @@ pub fn decode_journal(line: &str) -> Option<JournalEntry> {
     let cursor = field("__CURSOR")?.to_owned();
     let micros: i64 = field("__REALTIME_TIMESTAMP")?.parse().ok()?;
     let tag_ok = field("SYSLOG_IDENTIFIER").is_some_and(sshlog::is_sshd_tag);
+    // journald reads `_COMM` from /proc when the record arrives; for the
+    // last line of a process that is already gone the field is missing.
+    let comm_ok = field("_COMM").is_none_or(sshlog::is_sshd_tag);
     Some(JournalEntry {
         cursor,
         at: micros / 1_000_000,
@@ -107,7 +124,7 @@ pub fn decode_journal(line: &str) -> Option<JournalEntry> {
         // A message with bytes that are not UTF-8 arrives as an array of
         // numbers; no sshd line the agent reports looks like that.
         message: field("MESSAGE").unwrap_or_default().to_owned(),
-        from_sshd: tag_ok && field("_UID") == Some("0"),
+        from_sshd: tag_ok && comm_ok && field("_UID") == Some("0"),
     })
 }
 
@@ -121,6 +138,9 @@ pub fn journalctl_args(cursor: &Cursor) -> Vec<String> {
         args.push("-t".into());
         args.push(tag.into());
     }
+    // Trusted field, set by journald from the sender's credentials. Matches
+    // on different fields are ANDed with the tags above.
+    args.push("_UID=0".into());
     match cursor {
         Cursor::Journal { cursor } => {
             args.push("--after-cursor".into());
@@ -258,6 +278,8 @@ pub struct Record {
 /// A position alone (no new events) is saved at most this often; replaying
 /// lines that gave no events is harmless.
 const CURSOR_SAVE_SECS: u64 = 15;
+/// The session table is compared with the process table this often.
+const SETTLE_SECS: u64 = 5;
 
 /// Records → events → spool, with the read position in the same write.
 #[derive(Debug)]
@@ -266,19 +288,35 @@ pub struct Pipeline {
     correlator: Correlator,
     saved: Cursor,
     saved_at: Instant,
+    /// Last comparison of the session table with the process table.
+    settled_at: Option<Instant>,
 }
 
 impl Pipeline {
     pub fn new(spool: Arc<Mutex<Spool>>) -> Self {
+        Self::build(spool, None)
+    }
+
+    /// A pipeline that ties logins to their sshd processes.
+    pub fn with_witness(spool: Arc<Mutex<Spool>>, witness: Witness) -> Self {
+        Self::build(spool, Some(witness))
+    }
+
+    fn build(spool: Arc<Mutex<Spool>>, witness: Option<Witness>) -> Self {
         let (saved, sessions) = spool
             .lock()
             .map(|s| (s.cursor().clone(), s.sessions().to_vec()))
             .unwrap_or_default();
+        let correlator = Correlator::new(sessions);
         Self {
             spool,
-            correlator: Correlator::new(sessions),
+            correlator: match witness {
+                Some(witness) => correlator.with_witness(witness),
+                None => correlator,
+            },
             saved,
             saved_at: Instant::now(),
+            settled_at: None,
         }
     }
 
@@ -309,6 +347,22 @@ impl Pipeline {
             }));
         }
         events.extend(self.correlator.flush_stale(now));
+        // Sessions against the process table: every few seconds, and at
+        // once while a close line waits for its process to go.
+        let closing = self
+            .correlator
+            .sessions()
+            .iter()
+            .any(|s| s.closing.is_some());
+        if closing
+            || self
+                .settled_at
+                .is_none_or(|at| at.elapsed().as_secs() >= SETTLE_SECS)
+        {
+            events.extend(self.correlator.settle(now));
+            self.settled_at = Some(Instant::now());
+        }
+        let cert_logins = self.correlator.take_cert_logins();
         let count = events.len();
         let moved = cursor != self.saved;
         if count == 0 && !(moved && self.saved_at.elapsed().as_secs() >= CURSOR_SAVE_SECS) {
@@ -321,6 +375,7 @@ impl Pipeline {
             .map_err(|_| io::Error::other("spool lock poisoned"))?;
         self.saved = cursor.clone();
         self.saved_at = Instant::now();
+        spool.note_cert_logins(&cert_logins);
         spool.commit(events, cursor, sessions)?;
         Ok(count)
     }
@@ -334,6 +389,8 @@ pub struct Follower {
     pub source: LogSource,
     pub sys: Arc<dyn System>,
     pub spool: Arc<Mutex<Spool>>,
+    /// The process table logins are tied to.
+    pub procs: Arc<dyn ProcTable>,
     /// Told (without blocking) that new events are queued.
     pub wake: SyncSender<()>,
     /// Last problem reading the log; empty when fine. Reported to the Team
@@ -389,7 +446,13 @@ impl Follower {
     }
 
     fn run_file(&self, path: PathBuf) {
-        let mut pipeline = Pipeline::new(self.spool.clone());
+        let mut pipeline = Pipeline::with_witness(
+            self.spool.clone(),
+            Witness {
+                table: self.procs.clone(),
+                forgeable_log: true,
+            },
+        );
         let mut tail = FileTail::resume(path.clone(), pipeline.cursor());
         let mut offset = self.utc_offset();
         let mut offset_at = Instant::now();
@@ -421,7 +484,13 @@ impl Follower {
     }
 
     fn run_journald(&self) {
-        let mut pipeline = Pipeline::new(self.spool.clone());
+        let mut pipeline = Pipeline::with_witness(
+            self.spool.clone(),
+            Witness {
+                table: self.procs.clone(),
+                forgeable_log: false,
+            },
+        );
         let mut delay = Duration::from_secs(2);
         loop {
             let started = Instant::now();
@@ -550,6 +619,17 @@ mod tests {
             let e = decode_journal(&journal(uid, tag, "c", ACCEPTED)).unwrap();
             assert_eq!(e.from_sshd, trusted, "{uid} {tag}");
         }
+        // journald's own view of the executable: `sudo logger -t sshd` is
+        // root, but it is not sshd. A record without `_COMM` (the process
+        // was gone before journald looked) is judged by its uid alone.
+        let with_comm = |comm: &str| {
+            let mut value: serde_json::Value =
+                serde_json::from_str(&journal("0", "sshd", "c", ACCEPTED)).unwrap();
+            value["_COMM"] = comm.into();
+            decode_journal(&value.to_string()).unwrap().from_sshd
+        };
+        assert!(with_comm("sshd") && with_comm("sshd-session"));
+        assert!(!with_comm("logger") && !with_comm("bash"));
         // Binary message, missing fields, garbage.
         let binary = r#"{"__CURSOR":"c","__REALTIME_TIMESTAMP":"1","MESSAGE":[1,2,3],"_UID":"0","SYSLOG_IDENTIFIER":"sshd"}"#;
         assert_eq!(decode_journal(binary).unwrap().message, "");
@@ -563,6 +643,8 @@ mod tests {
         let fresh = journalctl_args(&Cursor::None);
         assert!(fresh.ends_with(&["-n".to_owned(), "0".to_owned()]));
         assert!(fresh.contains(&"sshd-session".to_owned()));
+        // journald itself filters on the trusted uid of the sender.
+        assert!(fresh.contains(&"_UID=0".to_owned()));
         let resumed = journalctl_args(&Cursor::Journal {
             cursor: "s=1;i=a".into(),
         });
@@ -691,6 +773,49 @@ mod tests {
         assert_eq!(events[1].kind, "closed");
         assert_eq!(events[1].key_id, "alice@acme/laptop-1/1001");
         assert!(spool.sessions().is_empty());
+    }
+
+    #[test]
+    fn a_pipeline_with_a_witness_saves_identity_and_the_certificate_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let proc_dir = dir.path().join("proc");
+        crate::proc::fake::write(&proc_dir, 812, 1, "sshd", 0, 5_000, "sshd: deploy [priv]");
+        let spool = Arc::new(Mutex::new(
+            Spool::open(dir.path().join("spool.json"), 100).unwrap().0,
+        ));
+        let witness = Witness {
+            table: Arc::new(crate::proc::ProcFs::new(proc_dir.clone())),
+            forgeable_log: true,
+        };
+        let mut pipeline = Pipeline::with_witness(spool.clone(), witness.clone());
+        let full = "Accepted publickey for deploy from 172.17.0.1 port 41464 ssh2: ED25519-CERT SHA256:XKTik/e2sPlp6nW819DV4pATVPj0gXuTPxMbLcsqi8s ID alice@acme/laptop-1/1001 (serial 1001) CA ED25519 SHA256:yEEv8PEONh6QWxojWI2JYH2gf6ZXXRsX176B1rks16s";
+        let record = Record {
+            at: 100,
+            pid: Some(812),
+            message: full.to_owned(),
+        };
+        assert_eq!(pipeline.ingest(&[record], Cursor::None, 100).unwrap(), 1);
+        let ca = "SHA256:yEEv8PEONh6QWxojWI2JYH2gf6ZXXRsX176B1rks16s".to_owned();
+        {
+            let spool = spool.lock().unwrap();
+            assert_eq!(spool.sessions()[0].start_ticks, Some(5_000));
+            assert_eq!(spool.sessions()[0].ca_fp, ca);
+            assert_eq!(spool.last_cert_login(std::slice::from_ref(&ca)), Some(100));
+        }
+        drop(pipeline);
+
+        // After a restart the table is back; the process has gone meanwhile
+        // and no line said so: the session is closed by the process table.
+        crate::proc::fake::remove(&proc_dir, 812);
+        let mut pipeline = Pipeline::with_witness(spool.clone(), witness);
+        assert_eq!(pipeline.ingest(&[], Cursor::None, 200).unwrap(), 0);
+        pipeline.settled_at = None;
+        assert_eq!(pipeline.ingest(&[], Cursor::None, 205).unwrap(), 1);
+        let spool = spool.lock().unwrap();
+        assert!(spool.sessions().is_empty());
+        let (events, _) = spool.peek(10);
+        assert_eq!(events[1].kind, "closed");
+        assert_eq!(events[1].reason, sshlog::CLOSED_UNSEEN);
     }
 
     #[test]

@@ -93,3 +93,34 @@ impl Root {
         self.dir.path().to_string_lossy().into_owned()
     }
 }
+
+/// Writes `/proc/<pid>/{stat,status,cmdline}` under the root, as the agent
+/// reads them: the test's process table.
+pub fn fake_process(
+    paths: &Paths,
+    pid: u32,
+    ppid: u32,
+    comm: &str,
+    uid: u32,
+    start_ticks: u64,
+    title: &str,
+) {
+    let dir = paths.at("/proc").join(pid.to_string());
+    fs::create_dir_all(&dir).unwrap();
+    let zeros = "0 ".repeat(14);
+    fs::write(
+        dir.join("stat"),
+        format!("{pid} ({comm}) S {ppid} {pid} {pid} 0 {zeros}{start_ticks} 1000 200\n"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("status"),
+        format!("Name:\t{comm}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n"),
+    )
+    .unwrap();
+    fs::write(dir.join("cmdline"), title.replace(' ', "\0")).unwrap();
+}
+
+pub fn remove_process(paths: &Paths, pid: u32) {
+    let _ = fs::remove_dir_all(paths.at("/proc").join(pid.to_string()));
+}

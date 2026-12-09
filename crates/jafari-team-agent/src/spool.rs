@@ -9,7 +9,7 @@
 //! The queue is bounded. While the Team Server is unreachable the oldest
 //! events are dropped first and counted, and the count is reported.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::path::PathBuf;
 
@@ -36,8 +36,17 @@ struct Data {
     /// Events dropped because the queue was full, not yet reported.
     dropped: u64,
     cursor: Cursor,
+    /// Logins without a seen end: the live-session table. It survives a
+    /// restart, so a certificate revoked later still ends its session.
     sessions: Vec<OpenSession>,
+    /// Time of the latest accepted certificate login per CA fingerprint:
+    /// the evidence that certificate login works on this server.
+    cert_logins: BTreeMap<String, i64>,
 }
+
+/// CAs remembered in `cert_logins` (two during a rotation; the rest are
+/// foreign CAs somebody's `authorized_keys` trusts).
+const CERT_LOGIN_CAS_MAX: usize = 16;
 
 #[derive(Debug)]
 pub struct Spool {
@@ -94,6 +103,16 @@ impl Spool {
             .map_or((0, 0), |data| (data.events.len(), data.dropped))
     }
 
+    /// Number of live sessions recorded in the spool at `path` (for
+    /// `status`).
+    pub fn session_count(path: &std::path::Path) -> usize {
+        fsutil::read_opt(path)
+            .ok()
+            .flatten()
+            .and_then(|bytes| serde_json::from_slice::<Data>(&bytes).ok())
+            .map_or(0, |data| data.sessions.len())
+    }
+
     fn trim(&mut self) {
         while self.data.events.len() > self.max {
             self.data.events.pop_front();
@@ -123,6 +142,52 @@ impl Spool {
         self.data.cursor = cursor;
         self.data.sessions = sessions;
         self.persist()
+    }
+
+    /// Queues events that did not come from the log (sessions the agent
+    /// ended, changes of enforcement), keeping the log position.
+    pub fn enqueue(&mut self, events: Vec<SshdEvent>) -> io::Result<()> {
+        if events.is_empty() {
+            return Ok(());
+        }
+        for event in events {
+            let seq = self.data.next_seq;
+            self.data.next_seq += 1;
+            self.data.events.push_back(Queued { seq, event });
+        }
+        self.trim();
+        self.persist()
+    }
+
+    /// Remembers accepted certificate logins (CA fingerprint, time); saved
+    /// with the next [`Spool::commit`].
+    pub fn note_cert_logins(&mut self, logins: &[(String, i64)]) {
+        for (ca, at) in logins {
+            let latest = self.data.cert_logins.entry(ca.clone()).or_insert(*at);
+            *latest = (*latest).max(*at);
+        }
+        while self.data.cert_logins.len() > CERT_LOGIN_CAS_MAX {
+            let oldest = self
+                .data
+                .cert_logins
+                .iter()
+                .min_by_key(|(_, at)| **at)
+                .map(|(ca, _)| ca.clone());
+            match oldest {
+                Some(ca) => self.data.cert_logins.remove(&ca),
+                None => break,
+            };
+        }
+    }
+
+    /// Time of the latest accepted login with a certificate of one of the
+    /// CAs in `ca_fingerprints`.
+    pub fn last_cert_login(&self, ca_fingerprints: &[String]) -> Option<i64> {
+        ca_fingerprints
+            .iter()
+            .filter_map(|ca| self.data.cert_logins.get(ca))
+            .max()
+            .copied()
     }
 
     pub fn cursor(&self) -> &Cursor {
@@ -257,5 +322,70 @@ mod tests {
         let (spool, damaged) = Spool::open(dir.path().join("spool.json"), 10).unwrap();
         assert!(damaged && spool.is_empty());
         assert!(dir.path().join("spool.json.corrupt").exists());
+    }
+
+    fn session(pid: u32) -> OpenSession {
+        OpenSession {
+            ip: "10.0.0.7".into(),
+            port: 40_000,
+            os_user: "deploy".into(),
+            key_id: "alice@acme/laptop/1001".into(),
+            serial: Some(1001),
+            at: 100,
+            pid: Some(pid),
+            key_fp: "SHA256:key".into(),
+            ca_fp: "SHA256:ca".into(),
+            start_ticks: Some(5_000),
+            closing: None,
+            gone: false,
+        }
+    }
+
+    #[test]
+    fn the_live_session_table_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut spool = open(&dir, 100);
+        spool
+            .commit(
+                vec![event(1)],
+                Cursor::None,
+                vec![session(812), session(813)],
+            )
+            .unwrap();
+        // The agent's own events do not disturb it.
+        spool.enqueue(vec![event(2)]).unwrap();
+        spool.enqueue(vec![]).unwrap();
+        drop(spool);
+        let spool = open(&dir, 100);
+        assert_eq!(spool.sessions(), [session(812), session(813)]);
+        assert_eq!(spool.sessions()[0].start_ticks, Some(5_000));
+        assert_eq!(spool.peek(10).0, [event(1), event(2)]);
+        assert_eq!(Spool::session_count(&dir.path().join("spool.json")), 2);
+    }
+
+    #[test]
+    fn certificate_logins_are_remembered_per_ca_and_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut spool = open(&dir, 100);
+        assert_eq!(spool.last_cert_login(&["SHA256:a".into()]), None);
+        spool.note_cert_logins(&[("SHA256:a".into(), 100), ("SHA256:b".into(), 300)]);
+        spool.note_cert_logins(&[("SHA256:a".into(), 50)]);
+        spool.commit(vec![event(1)], Cursor::None, vec![]).unwrap();
+        drop(spool);
+        let mut spool = open(&dir, 100);
+        assert_eq!(spool.last_cert_login(&["SHA256:a".into()]), Some(100));
+        assert_eq!(
+            spool.last_cert_login(&["SHA256:a".into(), "SHA256:b".into()]),
+            Some(300)
+        );
+        assert_eq!(spool.last_cert_login(&["SHA256:other".into()]), None);
+        assert_eq!(spool.last_cert_login(&[]), None);
+        for i in 0..100 {
+            spool.note_cert_logins(&[(format!("SHA256:ca{i}"), 1_000 + i)]);
+        }
+        // The oldest go first; the newest stay.
+        assert_eq!(spool.last_cert_login(&["SHA256:a".into()]), None);
+        assert_eq!(spool.last_cert_login(&["SHA256:ca99".into()]), Some(1_099));
+        assert!(spool.data.cert_logins.len() <= CERT_LOGIN_CAS_MAX);
     }
 }

@@ -22,21 +22,41 @@
 //! invalid: expired`) and names the user and address on another, of the
 //! same process; the [`Correlator`] joins them by pid.
 //!
+//! With a process table ([`Correlator::with_witness`]) every login is tied
+//! to its sshd process ([`crate::proc`]): the session table then says which
+//! process to end when a certificate is revoked ([`crate::terminate`]), a
+//! session whose process is gone is closed even when its last log line
+//! never arrived, and — for a log any local user can write to — lines that
+//! no sshd process stands behind are marked ([`UNVERIFIED`]).
+//!
 //! Text in these lines is partly chosen by whoever connects (user names of
 //! failed logins, key ids of foreign certificates). Lines for invalid users
 //! are dropped, user names are taken up to the first separator, and nothing
 //! parsed here is ever executed or used as a path.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use jafari_team_proto::SshdEvent;
 use serde::{Deserialize, Serialize};
 
+use crate::proc::{self, ProcTable};
 use crate::timeutil;
 
 pub const KIND_ACCEPTED: &str = "accepted";
 pub const KIND_REJECTED: &str = "rejected";
 pub const KIND_CLOSED: &str = "closed";
+
+/// In the `reason` of an `accepted` event read from a syslog file: no sshd
+/// process stands behind the line. Either the session was over before the
+/// agent looked (a second or less), or a local user wrote the line.
+pub const UNVERIFIED: &str = "unverified log line";
+/// `reason` of a `closed` event for a session whose process ended without
+/// a closing line in the log.
+pub const CLOSED_UNSEEN: &str = "session process is gone; its end was not in the log";
+/// A close line is believed only once the process is gone; one whose
+/// process is still there after this long was not written by sshd.
+const CLOSING_SECS: i64 = 15;
 
 /// A refusal waits this long for the line that names its user.
 const PENDING_SECS: i64 = 120;
@@ -65,6 +85,55 @@ pub struct OpenSession {
     /// The sshd process that logged the login (it also logs PAM's close).
     #[serde(default)]
     pub pid: Option<u32>,
+    /// `SHA256:…` of the key of the login (for a certificate: of the key it
+    /// certifies); empty for a password.
+    #[serde(default)]
+    pub key_fp: String,
+    /// `SHA256:…` of the certificate's CA; empty without a certificate.
+    #[serde(default)]
+    pub ca_fp: String,
+    /// Start time of `pid` (clock ticks since boot), read when the login
+    /// was seen. Only a session that has it can be ended by the agent.
+    #[serde(default)]
+    pub start_ticks: Option<u64>,
+    /// A close line was read at this time while the process was still there.
+    #[serde(default)]
+    pub closing: Option<i64>,
+    /// The process was found gone once; the next look closes the session
+    /// if its close line has still not arrived.
+    #[serde(skip)]
+    pub gone: bool,
+}
+
+impl OpenSession {
+    /// The credential of this login, for a look-up in the revocation list.
+    pub fn credential(&self) -> crate::krl::Credential<'_> {
+        crate::krl::Credential {
+            key_fingerprint: &self.key_fp,
+            ca_fingerprint: &self.ca_fp,
+            key_id: &self.key_id,
+            serial: self.serial,
+        }
+    }
+}
+
+/// How a [`Correlator`] uses the process table.
+#[derive(Clone)]
+pub struct Witness {
+    pub table: Arc<dyn ProcTable>,
+    /// The log can be written by local users (a syslog file): logins without
+    /// an sshd process behind them are marked, a close is believed only
+    /// when the process is gone, and a second login line of a live session
+    /// is ignored.
+    pub forgeable_log: bool,
+}
+
+impl std::fmt::Debug for Witness {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Witness")
+            .field("forgeable_log", &self.forgeable_log)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug)]
@@ -79,6 +148,10 @@ struct Pending {
 pub struct Correlator {
     pending: HashMap<u32, Vec<Pending>>,
     sessions: Vec<OpenSession>,
+    witness: Option<Witness>,
+    /// Certificate logins since the last [`Correlator::take_cert_logins`]:
+    /// CA fingerprint and time.
+    cert_logins: Vec<(String, i64)>,
 }
 
 fn token(rest: &mut &str) -> Option<String> {
@@ -125,6 +198,39 @@ struct AuthLine {
     port: u32,
     /// Key id and serial when a certificate was presented.
     cert: Option<(String, u64)>,
+    /// `SHA256:…` of the key, when sshd named one.
+    key_fp: String,
+    /// `SHA256:…` of the certificate's CA.
+    ca_fp: String,
+}
+
+fn looks_like_fingerprint(s: &str) -> bool {
+    s.strip_prefix("SHA256:").is_some_and(|b64| {
+        (40..=48).contains(&b64.len())
+            && b64
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/'))
+    })
+}
+
+/// The key fingerprint of `KEYTYPE SHA256:… …`.
+fn key_fingerprint(info: &str) -> String {
+    info.split(' ')
+        .nth(1)
+        .filter(|fp| looks_like_fingerprint(fp))
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// The CA fingerprint of `… CA KEYTYPE SHA256:…` (the end of the line, so a
+/// key id cannot imitate it).
+fn ca_fingerprint(info: &str) -> String {
+    info.rfind(" CA ")
+        .map(|at| &info[at + 4..])
+        .and_then(|ca| ca.split(' ').nth(1))
+        .filter(|fp| looks_like_fingerprint(fp))
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// `ED25519-CERT SHA256:… ID <key id> (serial N) CA ED25519 SHA256:…`.
@@ -164,13 +270,20 @@ fn auth_line(message: &str) -> Option<AuthLine> {
     if !looks_like_user(user) || !looks_like_address(ip) {
         return None;
     }
+    let key = info.strip_prefix(": ");
+    let cert = key.and_then(cert_info);
     Some(AuthLine {
         accepted,
         method: method.to_owned(),
         user: user.to_owned(),
         ip: ip.to_owned(),
         port: port.parse().ok()?,
-        cert: info.strip_prefix(": ").and_then(cert_info),
+        key_fp: key.map(key_fingerprint).unwrap_or_default(),
+        ca_fp: match (&cert, key) {
+            (Some(_), Some(info)) => ca_fingerprint(info),
+            _ => String::new(),
+        },
+        cert,
     })
 }
 
@@ -209,7 +322,103 @@ impl Correlator {
         Self {
             pending: HashMap::new(),
             sessions,
+            witness: None,
+            cert_logins: Vec::new(),
         }
+    }
+
+    /// Ties logins to their sshd processes through `witness`.
+    pub fn with_witness(mut self, witness: Witness) -> Self {
+        self.witness = Some(witness);
+        self
+    }
+
+    /// Certificate logins (CA fingerprint, time) seen since the last call.
+    /// From a forgeable log only those with an sshd process behind them.
+    pub fn take_cert_logins(&mut self) -> Vec<(String, i64)> {
+        std::mem::take(&mut self.cert_logins)
+    }
+
+    fn forgeable(&self) -> bool {
+        self.witness.as_ref().is_some_and(|w| w.forgeable_log)
+    }
+
+    /// Is the process of `session` still the one that logged its login?
+    /// `None` when that cannot be said (no process table, no identity).
+    fn alive(&self, session: &OpenSession) -> Option<bool> {
+        let witness = self.witness.as_ref()?;
+        let pid = session.pid?;
+        let Some(start) = session.start_ticks else {
+            // Never identified: all that can be said is that a pid nobody
+            // has any more is not this session's.
+            return proc::inspect(witness.table.as_ref(), pid)
+                .is_none()
+                .then_some(false);
+        };
+        Some(proc::same_session(witness.table.as_ref(), pid, &session.os_user, start).is_ok())
+    }
+
+    /// Ends session `index` because of a close line at `at` — unless the
+    /// log is forgeable and the session's process is still there: then the
+    /// line is only noted, and [`Correlator::settle`] decides.
+    fn close(&mut self, index: usize, at: i64) -> Option<OpenSession> {
+        if self.forgeable() && self.alive(&self.sessions[index]) == Some(true) {
+            let session = &mut self.sessions[index];
+            session.closing.get_or_insert(at);
+            return None;
+        }
+        Some(self.sessions.remove(index))
+    }
+
+    /// Sessions against the process table: a session whose process is gone
+    /// is closed (at the time of its close line, when one was read); a
+    /// close line whose process outlived it is forgotten. Without a process
+    /// table nothing happens.
+    pub fn settle(&mut self, now: i64) -> Vec<SshdEvent> {
+        let mut out = Vec::new();
+        if self.witness.is_none() {
+            return out;
+        }
+        let mut index = 0;
+        while index < self.sessions.len() {
+            match self.alive(&self.sessions[index]) {
+                // The close line of a process that has just exited may
+                // still be on its way: give it until the next look.
+                Some(false)
+                    if self.sessions[index].closing.is_none() && !self.sessions[index].gone =>
+                {
+                    self.sessions[index].gone = true;
+                }
+                Some(false) => {
+                    let s = self.sessions.remove(index);
+                    let (at, reason) = match s.closing {
+                        Some(at) => (at, ""),
+                        None => (now, CLOSED_UNSEEN),
+                    };
+                    out.push(event(
+                        at,
+                        KIND_CLOSED,
+                        &s.os_user,
+                        &s.key_id,
+                        s.serial,
+                        &s.ip,
+                        reason,
+                    ));
+                    continue;
+                }
+                Some(true) => {
+                    let s = &mut self.sessions[index];
+                    if s.closing
+                        .is_some_and(|at| now.saturating_sub(at) > CLOSING_SECS)
+                    {
+                        s.closing = None;
+                    }
+                }
+                None => {}
+            }
+            index += 1;
+        }
+        out
     }
 
     /// Logins without a seen end, oldest first (persisted by the follower).
@@ -247,7 +456,18 @@ impl Correlator {
         out
     }
 
-    fn open(&mut self, session: OpenSession) {
+    /// Records a login. False when the line was ignored: a forgeable log
+    /// named the process of a session that is already recorded and alive.
+    fn open(&mut self, session: OpenSession) -> bool {
+        if self.forgeable()
+            && session.start_ticks.is_some()
+            && self
+                .sessions
+                .iter()
+                .any(|s| s.pid == session.pid && s.start_ticks == session.start_ticks)
+        {
+            return false;
+        }
         // The same peer or the same pid again means the earlier session
         // ended without the agent seeing it.
         self.sessions.retain(|s| {
@@ -258,6 +478,7 @@ impl Correlator {
             self.sessions.remove(0);
         }
         self.sessions.push(session);
+        true
     }
 
     /// Events of one log line; unknown lines give none.
@@ -289,11 +510,51 @@ impl Correlator {
                         &p.reason,
                     ));
                 }
-                let reason = if auth.cert.is_some() {
+                let mut reason = if auth.cert.is_some() {
                     String::new()
                 } else {
-                    clip(&format!("no certificate: {}", auth.method))
+                    format!("no certificate: {}", auth.method)
                 };
+                // Which process is this login? Without an answer the
+                // session is reported but never ended by the agent.
+                let identity = self.witness.as_ref().map(|w| match line.pid {
+                    Some(pid) => proc::identify(w.table.as_ref(), pid, &auth.user, line.at),
+                    None => Err("the line names no process".to_owned()),
+                });
+                let mut session = OpenSession {
+                    ip: auth.ip.clone(),
+                    port: auth.port,
+                    os_user: auth.user.clone(),
+                    key_id: key_id.to_owned(),
+                    serial,
+                    at: line.at,
+                    pid: line.pid,
+                    key_fp: auth.key_fp.clone(),
+                    ca_fp: auth.ca_fp.clone(),
+                    start_ticks: None,
+                    closing: None,
+                    gone: false,
+                };
+                let mut unverified = None;
+                match identity {
+                    Some(Ok(start)) => session.start_ticks = Some(start),
+                    Some(Err(why)) if self.forgeable() => unverified = Some(why),
+                    _ => {}
+                }
+                if !self.open(session) {
+                    unverified = Some("a second login line of a live session".to_owned());
+                }
+                if let Some(why) = &unverified {
+                    if !reason.is_empty() {
+                        reason.push_str("; ");
+                    }
+                    reason.push_str(&format!("{UNVERIFIED} ({why})"));
+                } else if auth.cert.is_some() && !auth.ca_fp.is_empty() {
+                    self.cert_logins.push((auth.ca_fp.clone(), line.at));
+                    if self.cert_logins.len() > 64 {
+                        self.cert_logins.remove(0);
+                    }
+                }
                 out.push(event(
                     line.at,
                     KIND_ACCEPTED,
@@ -301,17 +562,8 @@ impl Correlator {
                     key_id,
                     serial,
                     &auth.ip,
-                    &reason,
+                    &clip(&reason),
                 ));
-                self.open(OpenSession {
-                    ip: auth.ip,
-                    port: auth.port,
-                    os_user: auth.user,
-                    key_id: key_id.to_owned(),
-                    serial,
-                    at: line.at,
-                    pid: line.pid,
-                });
             } else if auth.cert.is_some() {
                 let reason = reasons
                     .first()
@@ -419,7 +671,7 @@ impl Correlator {
                         && s.pid == line.pid
                         && s.os_user == user
                 })
-                .map(|i| self.sessions.remove(i));
+                .and_then(|i| self.close(i, line.at));
             if let Some(s) = known {
                 out.push(event(
                     line.at,
@@ -436,13 +688,28 @@ impl Correlator {
         if let Some(rest) = SESSION_END.iter().find_map(|p| message.strip_prefix(p))
             && let Some((user, ip, port)) = user_address_port(rest)
         {
-            let known = self
+            let index = self
                 .sessions
                 .iter()
-                .position(|s| s.ip == ip && s.port == port && s.os_user == user)
-                .map(|i| self.sessions.remove(i));
-            let (key_id, serial) = known.map(|s| (s.key_id, s.serial)).unwrap_or_default();
-            out.push(event(line.at, KIND_CLOSED, &user, &key_id, serial, &ip, ""));
+                .position(|s| s.ip == ip && s.port == port && s.os_user == user);
+            match index {
+                // A session of the table ends when [`Correlator::close`]
+                // says so (at once, or when its process is gone).
+                Some(i) => {
+                    if let Some(s) = self.close(i, line.at) {
+                        out.push(event(
+                            line.at,
+                            KIND_CLOSED,
+                            &s.os_user,
+                            &s.key_id,
+                            s.serial,
+                            &s.ip,
+                            "",
+                        ));
+                    }
+                }
+                None => out.push(event(line.at, KIND_CLOSED, &user, "", None, &ip, "")),
+            }
         }
         out
     }
@@ -977,5 +1244,267 @@ mod tests {
         ] {
             assert_eq!(parse_syslog_line(other, now, 0), None, "{other:?}");
         }
+    }
+
+    // ── fingerprints, and the process table as a witness ──
+
+    const CERT_KEY: &str = "SHA256:XKTik/e2sPlp6nW819DV4pATVPj0gXuTPxMbLcsqi8s";
+    const CERT_CA: &str = "SHA256:yEEv8PEONh6QWxojWI2JYH2gf6ZXXRsX176B1rks16s";
+
+    #[test]
+    fn a_login_carries_the_fingerprints_of_its_key_and_ca() {
+        let mut c = Correlator::default();
+        c.feed(&line(100, 812, ACCEPTED_CERT));
+        let s = &c.sessions()[0];
+        assert_eq!((s.key_fp.as_str(), s.ca_fp.as_str()), (CERT_KEY, CERT_CA));
+        assert_eq!(c.take_cert_logins(), [(CERT_CA.to_owned(), 100)]);
+        assert!(c.take_cert_logins().is_empty());
+
+        // A plain key: its fingerprint, no CA, and no certificate login.
+        c.feed(&line(
+            101,
+            813,
+            "Accepted publickey for deploy from 10.0.0.9 port 5000 ssh2: ED25519 SHA256:oooooooooooooooooooooooooooooooooooooooooo0",
+        ));
+        let s = &c.sessions()[1];
+        assert_eq!(
+            s.key_fp,
+            "SHA256:oooooooooooooooooooooooooooooooooooooooooo0"
+        );
+        assert_eq!(s.ca_fp, "");
+        // A password: neither.
+        c.feed(&line(
+            102,
+            814,
+            "Accepted password for deploy from 10.0.0.9 port 5001 ssh2",
+        ));
+        assert_eq!(c.sessions()[2].key_fp, "");
+        assert!(c.take_cert_logins().is_empty());
+
+        // A key id that imitates the end of the line cannot set the CA.
+        let forged = "Accepted publickey for deploy from 10.0.0.9 port 5002 ssh2: ED25519-CERT SHA256:XKTik/e2sPlp6nW819DV4pATVPj0gXuTPxMbLcsqi8s ID x CA ED25519 SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA (serial 7) CA ED25519 SHA256:yEEv8PEONh6QWxojWI2JYH2gf6ZXXRsX176B1rks16s";
+        c.feed(&line(103, 815, forged));
+        assert_eq!(c.sessions()[3].ca_fp, CERT_CA);
+        assert_eq!(c.sessions()[3].serial, Some(7));
+    }
+
+    struct Table {
+        _dir: tempfile::TempDir,
+        dir: std::path::PathBuf,
+        witness: Witness,
+    }
+
+    fn table(forgeable_log: bool) -> Table {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_owned();
+        Table {
+            witness: Witness {
+                table: Arc::new(crate::proc::ProcFs::new(path.clone())),
+                forgeable_log,
+            },
+            dir: path,
+            _dir: dir,
+        }
+    }
+
+    fn sshd(t: &Table, pid: u32, start: u64, user: &str) {
+        crate::proc::fake::write(
+            &t.dir,
+            pid,
+            1,
+            "sshd",
+            0,
+            start,
+            &format!("sshd: {user} [priv]"),
+        );
+    }
+
+    #[test]
+    fn a_login_is_tied_to_its_process_and_survives_in_the_saved_table() {
+        let t = table(false);
+        sshd(&t, 812, 5_000, "deploy");
+        let mut c = Correlator::default().with_witness(t.witness.clone());
+        let events = c.feed(&line(100, 812, ACCEPTED_CERT));
+        assert_eq!(events[0].reason, "");
+        assert_eq!(c.sessions()[0].start_ticks, Some(5_000));
+
+        // The table is what the follower saves: a restart keeps identity,
+        // fingerprints and all.
+        let saved = serde_json::to_string(c.sessions()).unwrap();
+        let restored: Vec<OpenSession> = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored, c.sessions());
+        // A table saved by an agent from before these fields still loads —
+        // without an identity, so its sessions are never signalled.
+        let old =
+            r#"[{"ip":"10.0.0.1","port":1,"os_user":"deploy","key_id":"k","serial":4,"at":9}]"#;
+        let old: Vec<OpenSession> = serde_json::from_str(old).unwrap();
+        assert_eq!(
+            (old[0].pid, old[0].start_ticks, old[0].key_fp.as_str()),
+            (None, None, "")
+        );
+
+        // journald is trusted: a login whose process is already gone is not
+        // marked, it just has no identity.
+        let mut c = Correlator::new(restored).with_witness(t.witness.clone());
+        let events = c.feed(&line(
+            200,
+            999,
+            "Accepted password for deploy from 10.0.0.9 port 5001 ssh2",
+        ));
+        assert_eq!(events[0].reason, "no certificate: password");
+        assert_eq!(c.sessions()[1].start_ticks, None);
+    }
+
+    #[test]
+    fn a_session_whose_process_is_gone_is_closed_without_its_log_line() {
+        let t = table(false);
+        sshd(&t, 812, 5_000, "deploy");
+        let mut c = Correlator::default().with_witness(t.witness.clone());
+        c.feed(&line(100, 812, ACCEPTED_CERT));
+        assert!(c.settle(110).is_empty());
+        crate::proc::fake::remove(&t.dir, 812);
+        // The close line may still be on its way: one look of patience.
+        assert!(c.settle(120).is_empty());
+        assert_eq!(c.sessions().len(), 1);
+        let events = c.settle(125);
+        assert_eq!(events.len(), 1);
+        assert_eq!((events[0].kind.as_str(), events[0].at), ("closed", 125));
+        assert_eq!(events[0].key_id, "alice@acme/laptop-1/1001");
+        assert_eq!(events[0].reason, CLOSED_UNSEEN);
+        assert!(c.sessions().is_empty());
+
+        // The line arrives in time: an ordinary close, once.
+        sshd(&t, 813, 6_000, "deploy");
+        c.feed(&line(200, 813, ACCEPTED_CERT));
+        crate::proc::fake::remove(&t.dir, 813);
+        assert!(c.settle(201).is_empty());
+        let events = c.feed(&line(
+            202,
+            813,
+            "pam_unix(sshd:session): session closed for user deploy",
+        ));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].reason, "");
+        assert!(c.settle(210).is_empty());
+
+        // A login that was never identified (its process was gone before
+        // the agent looked) is closed once nobody has its pid.
+        c.feed(&line(250, 4_000, ACCEPTED_CERT));
+        assert_eq!(c.sessions()[0].start_ticks, None);
+        c.settle(251);
+        let events = c.settle(252);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].reason, CLOSED_UNSEEN);
+
+        // A pid that was reused counts as gone.
+        sshd(&t, 814, 7_000, "deploy");
+        c.feed(&line(300, 814, ACCEPTED_CERT));
+        sshd(&t, 814, 7_777, "deploy");
+        c.settle(301);
+        assert_eq!(c.settle(302).len(), 1);
+    }
+
+    #[test]
+    fn in_a_forgeable_log_a_login_without_a_process_is_marked() {
+        let t = table(true);
+        let mut c = Correlator::default().with_witness(t.witness.clone());
+        // No such process: `logger -t sshd`, or a session already over.
+        let events = c.feed(&line(100, 812, ACCEPTED_CERT));
+        assert_eq!(events[0].kind, "accepted");
+        assert_eq!(events[0].reason, "unverified log line (pid 812 is gone)");
+        assert_eq!(c.sessions()[0].start_ticks, None);
+        // It is no evidence that certificate login works.
+        assert!(c.take_cert_logins().is_empty());
+
+        // The pid of somebody's shell, of another user's session, of the
+        // listener: all unverified.
+        crate::proc::fake::write(&t.dir, 900, 1, "bash", 1000, 1, "-bash");
+        sshd(&t, 901, 2, "intern");
+        crate::proc::fake::write(
+            &t.dir,
+            902,
+            1,
+            "sshd",
+            0,
+            3,
+            "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups",
+        );
+        for pid in [900, 901, 902] {
+            let events = c.feed(&line(
+                101,
+                pid,
+                &format!("Accepted password for deploy from 10.0.0.9 port {pid} ssh2"),
+            ));
+            assert!(
+                events[0]
+                    .reason
+                    .starts_with("no certificate: password; unverified log line ("),
+                "{}",
+                events[0].reason
+            );
+            assert_eq!(c.sessions().last().unwrap().start_ticks, None);
+        }
+
+        // The real thing is not marked and counts as evidence.
+        sshd(&t, 950, 9, "deploy");
+        let events = c.feed(&line(102, 950, ACCEPTED_CERT));
+        assert_eq!(events[0].reason, "");
+        assert_eq!(c.sessions().last().unwrap().start_ticks, Some(9));
+        assert_eq!(c.take_cert_logins().len(), 1);
+    }
+
+    #[test]
+    fn a_forged_line_cannot_replace_or_close_a_live_session() {
+        let t = table(true);
+        sshd(&t, 812, 5_000, "deploy");
+        let mut c = Correlator::default().with_witness(t.witness.clone());
+        c.feed(&line(100, 812, ACCEPTED_CERT));
+
+        // A second "login" of the same live process, naming a certificate
+        // the forger wants the session to be ended for.
+        let forged = "Accepted publickey for deploy from 172.17.0.1 port 41464 ssh2: ED25519-CERT SHA256:XKTik/e2sPlp6nW819DV4pATVPj0gXuTPxMbLcsqi8s ID mallory@acme/x/666 (serial 666) CA ED25519 SHA256:yEEv8PEONh6QWxojWI2JYH2gf6ZXXRsX176B1rks16s";
+        let events = c.feed(&line(101, 812, forged));
+        assert!(
+            events[0]
+                .reason
+                .contains("unverified log line (a second login line")
+        );
+        assert_eq!(c.sessions().len(), 1);
+        assert_eq!(c.sessions()[0].serial, Some(1001));
+
+        // Forged closes, by either line: the process is still there, so the
+        // session stays in the table and nothing is reported.
+        for message in [
+            "pam_unix(sshd:session): session closed for user deploy",
+            "Disconnected from user deploy 172.17.0.1 port 41464",
+        ] {
+            assert!(c.feed(&line(110, 812, message)).is_empty());
+            assert_eq!(c.sessions().len(), 1);
+        }
+        assert_eq!(c.sessions()[0].closing, Some(110));
+        assert!(c.settle(112).is_empty());
+        // Long after: the note is dropped, the session is as before.
+        assert!(c.settle(200).is_empty());
+        assert_eq!(c.sessions()[0].closing, None);
+
+        // A real close: the line, then the process goes — closed at the
+        // time of the line, with the key id.
+        assert!(
+            c.feed(&line(
+                300,
+                812,
+                "pam_unix(sshd:session): session closed for user deploy"
+            ))
+            .is_empty()
+        );
+        crate::proc::fake::remove(&t.dir, 812);
+        let events = c.settle(301);
+        assert_eq!(events.len(), 1);
+        assert_eq!((events[0].kind.as_str(), events[0].at), ("closed", 300));
+        assert_eq!(
+            (events[0].serial, events[0].reason.as_str()),
+            (Some(1001), "")
+        );
+        assert!(c.sessions().is_empty());
     }
 }

@@ -38,6 +38,34 @@ pub struct State {
     pub host_cert_managed: bool,
     pub poll_interval_secs: u32,
 
+    /// The Team Server asks for certificates-only logins
+    /// (`enforceCertificatesOnly`).
+    pub enforce_wanted: bool,
+    /// The certificates-only settings are in the drop-in and in effect.
+    pub enforcing: bool,
+    /// Wanted but not in effect: `pending: …` or `not in effect: …`. In
+    /// effect: the exceptions that remain. Empty when there is nothing to
+    /// say. See [`crate::enforce::describe`].
+    pub enforce_note: String,
+    /// Not before this time is a conflicting sshd configuration tried again.
+    pub enforce_retry_at: Option<i64>,
+    /// When the CA keys or principals files last changed.
+    pub trust_changed_at: Option<i64>,
+    /// `SHA256:…` of the user CA keys in effect.
+    pub user_ca_fingerprints: Vec<String>,
+
+    /// What has been done about live sessions with a revoked credential.
+    pub terminations: Vec<crate::terminate::Mark>,
+    /// Version of the revocation list the live sessions were last checked
+    /// against.
+    pub sessions_checked_krl: u64,
+
+    /// Last time the Team Server answered the bundle request (200 or 304):
+    /// the moment this server's revocation list was last known current.
+    pub last_poll_at: Option<i64>,
+    /// When the revocation list in effect was written.
+    pub krl_applied_at: Option<i64>,
+
     /// Last error applying a bundle; empty when fine.
     pub last_error: String,
     /// Last error talking to the Team Server; empty when fine.
