@@ -17,6 +17,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub mod server_ext;
+
 pub const API_VERSION: u32 = 1;
 
 /// Route paths. `{id}` segments are filled by the caller.
