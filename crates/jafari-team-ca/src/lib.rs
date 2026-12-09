@@ -28,6 +28,11 @@ pub const MIN_TTL_SECS: u64 = 15 * 60;
 pub const MAX_TTL_SECS: u64 = 12 * 3600;
 /// Clock skew allowance between Team Server and targets.
 pub const BACKDATE_SECS: u64 = 60;
+/// Shortest certificate signed when a time-limited grant is about to end:
+/// the certificate is clamped to the grant instead of outliving it.
+pub const MIN_CLAMPED_TTL_SECS: u64 = 60;
+/// Longest lifetime of an emergency (break-glass) certificate (TD-014).
+pub const MAX_EMERGENCY_TTL_SECS: u64 = 90 * 86_400;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CaError {
@@ -176,7 +181,23 @@ pub fn issue_user_certificate(
     device_key: &PublicKey,
     req: &UserCertRequest,
 ) -> CaResult<Certificate> {
-    if !(MIN_TTL_SECS..=MAX_TTL_SECS).contains(&req.ttl_secs) {
+    issue_user_certificate_with_limits(ca, device_key, req, MIN_TTL_SECS, MAX_TTL_SECS)
+}
+
+/// Same, with the caller's own bounds on the lifetime. Two callers need
+/// them: a certificate clamped to the end of a time-limited grant
+/// ([`MIN_CLAMPED_TTL_SECS`]) and an emergency certificate
+/// ([`MAX_EMERGENCY_TTL_SECS`]). Whatever is asked, nothing longer than
+/// [`MAX_EMERGENCY_TTL_SECS`] is ever signed.
+pub fn issue_user_certificate_with_limits(
+    ca: &dyn CaSigner,
+    device_key: &PublicKey,
+    req: &UserCertRequest,
+    min_ttl_secs: u64,
+    max_ttl_secs: u64,
+) -> CaResult<Certificate> {
+    let max_ttl_secs = max_ttl_secs.min(MAX_EMERGENCY_TTL_SECS);
+    if req.ttl_secs == 0 || !(min_ttl_secs..=max_ttl_secs).contains(&req.ttl_secs) {
         return Err(CaError::Ttl(req.ttl_secs));
     }
     if req.principals.is_empty() {
@@ -392,6 +413,30 @@ mod tests {
             ),
             Err(CaError::Invalid("principal"))
         ));
+    }
+
+    #[test]
+    fn custom_limits_never_exceed_the_emergency_maximum() {
+        let ca = FileSigner::generate("ca").unwrap();
+        let device = generate_ed25519("d").unwrap();
+        let key = device.public_key();
+        let mut r = req(9);
+        r.ttl_secs = MIN_CLAMPED_TTL_SECS;
+        assert!(issue_user_certificate(&ca, key, &r).is_err());
+        let cert =
+            issue_user_certificate_with_limits(&ca, key, &r, MIN_CLAMPED_TTL_SECS, MAX_TTL_SECS)
+                .unwrap();
+        assert_eq!(cert.valid_before(), r.now + MIN_CLAMPED_TTL_SECS);
+        r.ttl_secs = 30 * 86_400;
+        assert!(issue_user_certificate(&ca, key, &r).is_err());
+        assert!(
+            issue_user_certificate_with_limits(&ca, key, &r, 86_400, MAX_EMERGENCY_TTL_SECS)
+                .is_ok()
+        );
+        r.ttl_secs = MAX_EMERGENCY_TTL_SECS + 1;
+        assert!(issue_user_certificate_with_limits(&ca, key, &r, 0, u64::MAX).is_err());
+        r.ttl_secs = 0;
+        assert!(issue_user_certificate_with_limits(&ca, key, &r, 0, u64::MAX).is_err());
     }
 
     #[test]

@@ -32,6 +32,8 @@ pub struct MemState {
     pub audit: Vec<AuditRecord>,
     pub siem_cursor: i64,
     pub presence: Vec<PresenceRow>,
+    /// (kind, id, data, sort_at)
+    pub records: Vec<(String, String, String, i64)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -56,6 +58,9 @@ impl Store for MemStore {
         let guard = self.state.clone().lock_owned().await;
         let work = guard.clone();
         Ok(Box::new(MemTx { guard, work }))
+    }
+    async fn schema_version(&self) -> StoreResult<i64> {
+        Ok(0)
     }
 }
 
@@ -102,6 +107,10 @@ impl Tx for MemTx {
         Ok(self.work.cas.clone())
     }
 
+    async fn ca_update(&mut self, row: &CaRow) -> StoreResult<()> {
+        upsert(&mut self.work.cas, row, |r| r.id == row.id);
+        Ok(())
+    }
     async fn member_insert(&mut self, row: &MemberRow) -> StoreResult<()> {
         self.work.members.push(row.clone());
         Ok(())
@@ -182,6 +191,29 @@ impl Tx for MemTx {
         Ok(())
     }
 
+    async fn sessions_revoke_for_device(&mut self, device_id: &str, now: i64) -> StoreResult<()> {
+        for s in self
+            .work
+            .sessions
+            .iter_mut()
+            .filter(|s| s.device_id.as_deref() == Some(device_id))
+        {
+            s.revoked_at.get_or_insert(now);
+        }
+        Ok(())
+    }
+    async fn session_bind_device(&mut self, id: &str, device_id: &str) -> StoreResult<()> {
+        for s in self.work.sessions.iter_mut().filter(|s| s.id == id) {
+            s.device_id.get_or_insert_with(|| device_id.to_owned());
+        }
+        Ok(())
+    }
+    async fn sessions_clamp_ttl(&mut self, ttl_secs: i64) -> StoreResult<()> {
+        for s in &mut self.work.sessions {
+            s.expires_at = s.expires_at.min(s.created_at + ttl_secs);
+        }
+        Ok(())
+    }
     async fn login_insert(&mut self, row: &LoginRow) -> StoreResult<()> {
         self.work.logins.push(row.clone());
         Ok(())
@@ -202,6 +234,21 @@ impl Tx for MemTx {
         Ok(())
     }
 
+    async fn logins_pending_for_ip(&mut self, ip: &str, now: i64) -> StoreResult<Vec<LoginRow>> {
+        let mut rows: Vec<LoginRow> = self
+            .work
+            .logins
+            .iter()
+            .filter(|l| {
+                l.requester_ip == ip
+                    && l.status == jafari_team_proto::LoginStatus::Pending
+                    && l.expires_at > now
+            })
+            .cloned()
+            .collect();
+        rows.sort_by_key(|l| l.created_at);
+        Ok(rows)
+    }
     async fn oidc_state_insert(&mut self, row: &OidcStateRow) -> StoreResult<()> {
         self.work.oidc_states.push(row.clone());
         Ok(())
@@ -293,6 +340,22 @@ impl Tx for MemTx {
             .max())
     }
 
+    async fn certificates_latest_expiry_for_ca(
+        &mut self,
+        ca_id: &str,
+        with_unattributed: bool,
+    ) -> StoreResult<Option<i64>> {
+        Ok(self
+            .work
+            .certificates
+            .iter()
+            .filter(|c| match &c.ca_id {
+                Some(id) => id == ca_id,
+                None => with_unattributed,
+            })
+            .map(|c| c.valid_before)
+            .max())
+    }
     async fn group_insert(&mut self, row: &GroupRow) -> StoreResult<()> {
         self.work.groups.push(row.clone());
         Ok(())
@@ -486,6 +549,44 @@ impl Tx for MemTx {
             .collect())
     }
 
+    async fn record_put(
+        &mut self,
+        kind: &str,
+        id: &str,
+        data: &str,
+        sort_at: i64,
+    ) -> StoreResult<()> {
+        let row = (kind.to_owned(), id.to_owned(), data.to_owned(), sort_at);
+        upsert(&mut self.work.records, &row, |r| r.0 == kind && r.1 == id);
+        Ok(())
+    }
+    async fn record_get(&mut self, kind: &str, id: &str) -> StoreResult<Option<String>> {
+        Ok(self
+            .work
+            .records
+            .iter()
+            .find(|r| r.0 == kind && r.1 == id)
+            .map(|r| r.2.clone()))
+    }
+    async fn records(&mut self, kind: &str, limit: i64) -> StoreResult<Vec<String>> {
+        let mut rows: Vec<&(String, String, String, i64)> =
+            self.work.records.iter().filter(|r| r.0 == kind).collect();
+        // Stable: equal times keep insertion order, newest insertion first.
+        rows.reverse();
+        rows.sort_by_key(|r| std::cmp::Reverse(r.3));
+        Ok(rows
+            .into_iter()
+            .take(limit.max(0) as usize)
+            .map(|r| r.2.clone())
+            .collect())
+    }
+    async fn record_delete(&mut self, kind: &str, id: &str) -> StoreResult<()> {
+        self.work.records.retain(|r| !(r.0 == kind && r.1 == id));
+        Ok(())
+    }
+    async fn worker_lock(&mut self, _name: &str) -> StoreResult<bool> {
+        Ok(true)
+    }
     async fn purge_expired(&mut self, now: i64) -> StoreResult<()> {
         let w = &mut self.work;
         w.logins.retain(|l| l.expires_at + 3600 > now);

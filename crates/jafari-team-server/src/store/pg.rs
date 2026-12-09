@@ -34,6 +34,16 @@ fn en<T: DeserializeOwned>(s: &str) -> StoreResult<T> {
     enum_parse(s).ok_or_else(|| StoreError::Db(format!("stored enum value `{s}`")))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SchemaState {
+    /// Migrations of this binary are still to be applied.
+    Behind,
+    /// Exactly the schema this binary knows; the newest version applied.
+    Current(i64),
+    /// The database has a migration this binary does not know (the version).
+    Ahead(i64),
+}
+
 #[derive(Clone, Debug)]
 pub struct PgStore {
     pool: PgPool,
@@ -59,21 +69,41 @@ impl PgStore {
             .map_err(|x| StoreError::Db(format!("migration: {x}")))
     }
 
-    /// Whether every embedded migration has been applied.
-    pub async fn schema_current(&self) -> StoreResult<bool> {
+    /// How the database's schema relates to the migrations in this binary.
+    pub async fn schema_state(&self) -> StoreResult<SchemaState> {
         let exists: bool = sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL")
             .fetch_one(&self.pool)
             .await
             .map_err(e)?;
         if !exists {
-            return Ok(false);
+            return Ok(SchemaState::Behind);
         }
-        let applied: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations WHERE success")
-                .fetch_one(&self.pool)
+        let applied: Vec<i64> =
+            sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success")
+                .fetch_all(&self.pool)
                 .await
                 .map_err(e)?;
-        Ok(applied as usize >= MIGRATOR.iter().count())
+        let known: Vec<i64> = MIGRATOR.iter().map(|m| m.version).collect();
+        // A migration this binary has never heard of: a newer release has
+        // been here. Running against it could misread or damage its data.
+        if let Some(unknown) = applied.iter().find(|v| !known.contains(v)) {
+            return Ok(SchemaState::Ahead(*unknown));
+        }
+        if known.iter().all(|v| applied.contains(v)) {
+            Ok(SchemaState::Current(
+                known.iter().copied().max().unwrap_or(0),
+            ))
+        } else {
+            Ok(SchemaState::Behind)
+        }
+    }
+
+    /// Whether the schema is exactly the one this binary was built for.
+    pub async fn schema_current(&self) -> StoreResult<bool> {
+        Ok(matches!(
+            self.schema_state().await?,
+            SchemaState::Current(_)
+        ))
     }
 
     pub fn pool(&self) -> &PgPool {
@@ -88,6 +118,12 @@ impl Store for PgStore {
             tx: self.pool.begin().await.map_err(e)?,
         }))
     }
+    async fn schema_version(&self) -> StoreResult<i64> {
+        match self.schema_state().await? {
+            SchemaState::Current(v) => Ok(v),
+            other => Err(StoreError::Db(format!("schema is not current: {other:?}"))),
+        }
+    }
 }
 
 #[allow(missing_debug_implementations)]
@@ -96,7 +132,8 @@ pub struct PgTx {
 }
 
 const SPACE_COLS: &str = "id, slug, name, require_device_approval, personal_servers_allowed, \
-    session_ttl_secs, oidc, siem, next_serial, krl_version, config_version, ca_version, created_at";
+    session_ttl_secs, oidc, siem, next_serial, krl_version, config_version, ca_version, created_at, \
+    ext";
 
 fn space_from(r: &PgRow) -> StoreResult<SpaceRow> {
     let oidc: Option<String> = r.try_get("oidc").map_err(e)?;
@@ -115,6 +152,7 @@ fn space_from(r: &PgRow) -> StoreResult<SpaceRow> {
         config_version: r.try_get("config_version").map_err(e)?,
         ca_version: r.try_get("ca_version").map_err(e)?,
         created_at: r.try_get("created_at").map_err(e)?,
+        ext: jp(&r.try_get::<String, _>("ext").map_err(e)?)?,
     })
 }
 
@@ -128,12 +166,13 @@ fn ca_from(r: &PgRow) -> StoreResult<CaRow> {
         sealed_key: r.try_get("sealed_key").map_err(e)?,
         created_at: r.try_get("created_at").map_err(e)?,
         active: r.try_get("active").map_err(e)?,
+        retired_at: r.try_get("retired_at").map_err(e)?,
     })
 }
 
 const MEMBER_COLS: &str = "id, login, email, display_name, role, active, idp_groups, created_at, \
     last_seen_at, password_hash, must_change_password, totp_secret_sealed, totp_confirmed, \
-    totp_last_step, oidc_subject";
+    totp_last_step, oidc_subject, ext";
 
 fn member_from(r: &PgRow) -> StoreResult<MemberRow> {
     let role: String = r.try_get("role").map_err(e)?;
@@ -154,6 +193,7 @@ fn member_from(r: &PgRow) -> StoreResult<MemberRow> {
         totp_confirmed: r.try_get("totp_confirmed").map_err(e)?,
         totp_last_step: r.try_get("totp_last_step").map_err(e)?,
         oidc_subject: r.try_get("oidc_subject").map_err(e)?,
+        ext: jp(&r.try_get::<String, _>("ext").map_err(e)?)?,
     })
 }
 
@@ -166,6 +206,7 @@ fn session_from(r: &PgRow) -> StoreResult<SessionRow> {
         created_at: r.try_get("created_at").map_err(e)?,
         expires_at: r.try_get("expires_at").map_err(e)?,
         revoked_at: r.try_get("revoked_at").map_err(e)?,
+        device_id: r.try_get("device_id").map_err(e)?,
     })
 }
 
@@ -182,6 +223,8 @@ fn login_from(r: &PgRow) -> StoreResult<LoginRow> {
         created_at: r.try_get("created_at").map_err(e)?,
         expires_at: r.try_get("expires_at").map_err(e)?,
         consumed: r.try_get("consumed").map_err(e)?,
+        requester_ip: r.try_get("requester_ip").map_err(e)?,
+        ext: jp(&r.try_get::<String, _>("ext").map_err(e)?)?,
     })
 }
 
@@ -235,6 +278,7 @@ fn server_from(r: &PgRow) -> StoreResult<ServerRow> {
         agent_error: r.try_get("agent_error").map_err(e)?,
         sshd_ok: r.try_get("sshd_ok").map_err(e)?,
         agent_event_seq: r.try_get("agent_event_seq").map_err(e)?,
+        ext: jp(&r.try_get::<String, _>("ext").map_err(e)?)?,
     })
 }
 
@@ -312,7 +356,7 @@ impl Tx for PgTx {
         sqlx::query(
             "INSERT INTO space (id, slug, name, require_device_approval, personal_servers_allowed, \
              session_ttl_secs, oidc, siem, next_serial, krl_version, config_version, ca_version, \
-             created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+             created_at, ext) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
         )
         .bind(&s.id)
         .bind(&s.slug)
@@ -327,6 +371,7 @@ impl Tx for PgTx {
         .bind(s.config_version)
         .bind(s.ca_version)
         .bind(s.created_at)
+        .bind(js(&s.ext)?)
         .execute(&mut *self.tx)
         .await
         .map_err(e)?;
@@ -336,7 +381,7 @@ impl Tx for PgTx {
         sqlx::query(
             "UPDATE space SET name=$1, require_device_approval=$2, personal_servers_allowed=$3, \
              session_ttl_secs=$4, oidc=$5, siem=$6, next_serial=$7, krl_version=$8, \
-             config_version=$9, ca_version=$10",
+             config_version=$9, ca_version=$10, ext=$11",
         )
         .bind(&s.name)
         .bind(s.require_device_approval)
@@ -348,6 +393,7 @@ impl Tx for PgTx {
         .bind(s.krl_version)
         .bind(s.config_version)
         .bind(s.ca_version)
+        .bind(js(&s.ext)?)
         .execute(&mut *self.tx)
         .await
         .map_err(e)?;
@@ -372,6 +418,17 @@ impl Tx for PgTx {
         .map_err(e)?;
         Ok(())
     }
+    async fn ca_update(&mut self, c: &CaRow) -> StoreResult<()> {
+        sqlx::query("UPDATE cas SET active=$2, retired_at=$3, sealed_key=$4 WHERE id=$1")
+            .bind(&c.id)
+            .bind(c.active)
+            .bind(c.retired_at)
+            .bind(&c.sealed_key)
+            .execute(&mut *self.tx)
+            .await
+            .map_err(e)?;
+        Ok(())
+    }
     async fn cas(&mut self) -> StoreResult<Vec<CaRow>> {
         let rows = sqlx::query("SELECT * FROM cas ORDER BY created_at, id")
             .fetch_all(&mut *self.tx)
@@ -384,8 +441,8 @@ impl Tx for PgTx {
         sqlx::query(
             "INSERT INTO members (id, login, email, display_name, role, active, idp_groups, \
              created_at, last_seen_at, password_hash, must_change_password, totp_secret_sealed, \
-             totp_confirmed, totp_last_step, oidc_subject) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
+             totp_confirmed, totp_last_step, oidc_subject, ext) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
         )
         .bind(&m.id)
         .bind(&m.login)
@@ -402,6 +459,7 @@ impl Tx for PgTx {
         .bind(m.totp_confirmed)
         .bind(m.totp_last_step)
         .bind(&m.oidc_subject)
+        .bind(js(&m.ext)?)
         .execute(&mut *self.tx)
         .await
         .map_err(e)?;
@@ -411,8 +469,8 @@ impl Tx for PgTx {
         sqlx::query(
             "UPDATE members SET login=$2, email=$3, display_name=$4, role=$5, active=$6, \
              idp_groups=$7, password_hash=$8, must_change_password=$9, \
-             totp_secret_sealed=$10, totp_confirmed=$11, totp_last_step=$12, oidc_subject=$13 \
-             WHERE id=$1",
+             totp_secret_sealed=$10, totp_confirmed=$11, totp_last_step=$12, oidc_subject=$13, \
+             ext=$14 WHERE id=$1",
         )
         .bind(&m.id)
         .bind(&m.login)
@@ -427,6 +485,7 @@ impl Tx for PgTx {
         .bind(m.totp_confirmed)
         .bind(m.totp_last_step)
         .bind(&m.oidc_subject)
+        .bind(js(&m.ext)?)
         .execute(&mut *self.tx)
         .await
         .map_err(e)?;
@@ -470,7 +529,7 @@ impl Tx for PgTx {
     async fn session_insert(&mut self, s: &SessionRow) -> StoreResult<()> {
         sqlx::query(
             "INSERT INTO sessions (id, member_id, token_hash, client, created_at, expires_at, \
-             revoked_at) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+             revoked_at, device_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
         )
         .bind(&s.id)
         .bind(&s.member_id)
@@ -479,6 +538,7 @@ impl Tx for PgTx {
         .bind(s.created_at)
         .bind(s.expires_at)
         .bind(s.revoked_at)
+        .bind(&s.device_id)
         .execute(&mut *self.tx)
         .await
         .map_err(e)?;
@@ -512,11 +572,42 @@ impl Tx for PgTx {
         .map_err(e)?;
         Ok(())
     }
+    async fn sessions_revoke_for_device(&mut self, device_id: &str, now: i64) -> StoreResult<()> {
+        sqlx::query(
+            "UPDATE sessions SET revoked_at = $2 WHERE device_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(device_id)
+        .bind(now)
+        .execute(&mut *self.tx)
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+    async fn session_bind_device(&mut self, id: &str, device_id: &str) -> StoreResult<()> {
+        sqlx::query("UPDATE sessions SET device_id = $2 WHERE id = $1 AND device_id IS NULL")
+            .bind(id)
+            .bind(device_id)
+            .execute(&mut *self.tx)
+            .await
+            .map_err(e)?;
+        Ok(())
+    }
+    async fn sessions_clamp_ttl(&mut self, ttl_secs: i64) -> StoreResult<()> {
+        sqlx::query(
+            "UPDATE sessions SET expires_at = created_at + $1 WHERE expires_at > created_at + $1",
+        )
+        .bind(ttl_secs)
+        .execute(&mut *self.tx)
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
 
     async fn login_insert(&mut self, l: &LoginRow) -> StoreResult<()> {
         sqlx::query(
             "INSERT INTO logins (id, poll_hash, user_code, client, client_version, status, \
-             member_id, created_at, expires_at, consumed) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+             member_id, created_at, expires_at, consumed, requester_ip, ext) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
         )
         .bind(&l.id)
         .bind(&l.poll_hash)
@@ -528,6 +619,8 @@ impl Tx for PgTx {
         .bind(l.created_at)
         .bind(l.expires_at)
         .bind(l.consumed)
+        .bind(&l.requester_ip)
+        .bind(js(&l.ext)?)
         .execute(&mut *self.tx)
         .await
         .map_err(e)?;
@@ -550,15 +643,32 @@ impl Tx for PgTx {
         row.as_ref().map(login_from).transpose()
     }
     async fn login_update(&mut self, l: &LoginRow) -> StoreResult<()> {
-        sqlx::query("UPDATE logins SET status=$2, member_id=$3, consumed=$4 WHERE id=$1")
-            .bind(&l.id)
-            .bind(enum_str(&l.status))
-            .bind(&l.member_id)
-            .bind(l.consumed)
-            .execute(&mut *self.tx)
-            .await
-            .map_err(e)?;
+        sqlx::query(
+            "UPDATE logins SET status=$2, member_id=$3, consumed=$4, expires_at=$5, ext=$6 \
+             WHERE id=$1",
+        )
+        .bind(&l.id)
+        .bind(enum_str(&l.status))
+        .bind(&l.member_id)
+        .bind(l.consumed)
+        .bind(l.expires_at)
+        .bind(js(&l.ext)?)
+        .execute(&mut *self.tx)
+        .await
+        .map_err(e)?;
         Ok(())
+    }
+    async fn logins_pending_for_ip(&mut self, ip: &str, now: i64) -> StoreResult<Vec<LoginRow>> {
+        let rows = sqlx::query(
+            "SELECT * FROM logins WHERE requester_ip = $1 AND status = 'pending' \
+             AND expires_at > $2 ORDER BY created_at, id FOR UPDATE",
+        )
+        .bind(ip)
+        .bind(now)
+        .fetch_all(&mut *self.tx)
+        .await
+        .map_err(e)?;
+        rows.iter().map(login_from).collect()
     }
 
     async fn oidc_state_insert(&mut self, s: &OidcStateRow) -> StoreResult<()> {
@@ -726,7 +836,7 @@ impl Tx for PgTx {
     async fn certificate_insert(&mut self, c: &CertificateRow) -> StoreResult<()> {
         sqlx::query(
             "INSERT INTO certificates (serial, member_id, device_id, key_id, principals, \
-             valid_after, valid_before, issued_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+             valid_after, valid_before, issued_at, ca_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
         )
         .bind(c.serial)
         .bind(&c.member_id)
@@ -736,6 +846,7 @@ impl Tx for PgTx {
         .bind(c.valid_after)
         .bind(c.valid_before)
         .bind(c.issued_at)
+        .bind(&c.ca_id)
         .execute(&mut *self.tx)
         .await
         .map_err(e)?;
@@ -758,6 +869,7 @@ impl Tx for PgTx {
                 valid_after: r.try_get("valid_after").map_err(e)?,
                 valid_before: r.try_get("valid_before").map_err(e)?,
                 issued_at: r.try_get("issued_at").map_err(e)?,
+                ca_id: r.try_get("ca_id").map_err(e)?,
             })
         })
         .transpose()
@@ -813,14 +925,29 @@ impl Tx for PgTx {
             .map_err(e)?;
         rows.iter().map(group_from).collect()
     }
+    async fn certificates_latest_expiry_for_ca(
+        &mut self,
+        ca_id: &str,
+        with_unattributed: bool,
+    ) -> StoreResult<Option<i64>> {
+        sqlx::query_scalar(
+            "SELECT max(valid_before) FROM certificates \
+             WHERE ca_id = $1 OR ($2 AND ca_id IS NULL)",
+        )
+        .bind(ca_id)
+        .bind(with_unattributed)
+        .fetch_one(&mut *self.tx)
+        .await
+        .map_err(e)
+    }
 
     async fn server_insert(&mut self, s: &ServerRow) -> StoreResult<()> {
         sqlx::query(
             "INSERT INTO servers (id, name, host, port, environment, group_id, os_users, notes, \
              created_at, config_version, agent_token_hash, host_public_key, host_certificate, \
              host_cert_expires_at, agent_last_seen_at, agent_krl_version, agent_config_version, \
-             sshd_version, agent_version, agent_error, sshd_ok, agent_event_seq) VALUES \
-             ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)",
+             sshd_version, agent_version, agent_error, sshd_ok, agent_event_seq, ext) VALUES \
+             ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)",
         )
         .bind(&s.id)
         .bind(&s.name)
@@ -844,6 +971,7 @@ impl Tx for PgTx {
         .bind(&s.agent_error)
         .bind(s.sshd_ok)
         .bind(s.agent_event_seq)
+        .bind(js(&s.ext)?)
         .execute(&mut *self.tx)
         .await
         .map_err(e)?;
@@ -855,7 +983,7 @@ impl Tx for PgTx {
              os_users=$7, notes=$8, config_version=$9, agent_token_hash=$10, host_public_key=$11, \
              host_certificate=$12, host_cert_expires_at=$13, agent_last_seen_at=$14, \
              agent_krl_version=$15, agent_config_version=$16, sshd_version=$17, agent_version=$18, \
-             agent_error=$19, sshd_ok=$20, agent_event_seq=$21 WHERE id=$1",
+             agent_error=$19, sshd_ok=$20, agent_event_seq=$21, ext=$22 WHERE id=$1",
         )
         .bind(&s.id)
         .bind(&s.name)
@@ -878,6 +1006,7 @@ impl Tx for PgTx {
         .bind(&s.agent_error)
         .bind(s.sshd_ok)
         .bind(s.agent_event_seq)
+        .bind(js(&s.ext)?)
         .execute(&mut *self.tx)
         .await
         .map_err(e)?;
@@ -1220,6 +1349,60 @@ impl Tx for PgTx {
             .collect()
     }
 
+    async fn record_put(
+        &mut self,
+        kind: &str,
+        id: &str,
+        data: &str,
+        sort_at: i64,
+    ) -> StoreResult<()> {
+        sqlx::query(
+            "INSERT INTO records (kind, id, data, sort_at) VALUES ($1,$2,$3,$4) \
+             ON CONFLICT (kind, id) DO UPDATE SET data = EXCLUDED.data, sort_at = EXCLUDED.sort_at",
+        )
+        .bind(kind)
+        .bind(id)
+        .bind(data)
+        .bind(sort_at)
+        .execute(&mut *self.tx)
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+    async fn record_get(&mut self, kind: &str, id: &str) -> StoreResult<Option<String>> {
+        sqlx::query_scalar("SELECT data FROM records WHERE kind = $1 AND id = $2 FOR UPDATE")
+            .bind(kind)
+            .bind(id)
+            .fetch_optional(&mut *self.tx)
+            .await
+            .map_err(e)
+    }
+    async fn records(&mut self, kind: &str, limit: i64) -> StoreResult<Vec<String>> {
+        sqlx::query_scalar(
+            "SELECT data FROM records WHERE kind = $1 ORDER BY sort_at DESC, id DESC LIMIT $2",
+        )
+        .bind(kind)
+        .bind(limit)
+        .fetch_all(&mut *self.tx)
+        .await
+        .map_err(e)
+    }
+    async fn record_delete(&mut self, kind: &str, id: &str) -> StoreResult<()> {
+        sqlx::query("DELETE FROM records WHERE kind = $1 AND id = $2")
+            .bind(kind)
+            .bind(id)
+            .execute(&mut *self.tx)
+            .await
+            .map_err(e)?;
+        Ok(())
+    }
+    async fn worker_lock(&mut self, name: &str) -> StoreResult<bool> {
+        sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(name)
+            .fetch_one(&mut *self.tx)
+            .await
+            .map_err(e)
+    }
     async fn purge_expired(&mut self, now: i64) -> StoreResult<()> {
         // Same retention as the in-memory store (store/mem.rs).
         for sql in [

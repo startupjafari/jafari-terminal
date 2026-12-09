@@ -29,6 +29,10 @@ pub type StoreResult<T> = Result<T, StoreError>;
 #[async_trait]
 pub trait Store: Send + Sync + 'static {
     async fn begin(&self) -> StoreResult<Box<dyn Tx>>;
+    /// Newest schema migration applied, when the database answers and its
+    /// schema is exactly the one this binary was built for; an error
+    /// otherwise (readiness probe, diagnostics).
+    async fn schema_version(&self) -> StoreResult<i64>;
 }
 
 #[async_trait]
@@ -45,7 +49,10 @@ pub trait Tx: Send {
 
     // ── certificate authorities ──
     async fn ca_insert(&mut self, row: &CaRow) -> StoreResult<()>;
+    /// Oldest first.
     async fn cas(&mut self) -> StoreResult<Vec<CaRow>>;
+    /// `active`, `retired_at` and the sealed key (re-sealing) only.
+    async fn ca_update(&mut self, row: &CaRow) -> StoreResult<()>;
 
     // ── members ──
     async fn member_insert(&mut self, row: &MemberRow) -> StoreResult<()>;
@@ -67,6 +74,13 @@ pub trait Tx: Send {
     async fn session_by_token_hash(&mut self, hash: &str) -> StoreResult<Option<SessionRow>>;
     async fn session_revoke(&mut self, id: &str, now: i64) -> StoreResult<()>;
     async fn sessions_revoke_for_member(&mut self, member_id: &str, now: i64) -> StoreResult<()>;
+    /// Ends the sessions bound to a device (it was disabled or revoked).
+    async fn sessions_revoke_for_device(&mut self, device_id: &str, now: i64) -> StoreResult<()>;
+    /// Binds a session to its device, unless it is bound already.
+    async fn session_bind_device(&mut self, id: &str, device_id: &str) -> StoreResult<()>;
+    /// No session outlives `created_at + ttl_secs` (the owner lowered the
+    /// session lifetime).
+    async fn sessions_clamp_ttl(&mut self, ttl_secs: i64) -> StoreResult<()>;
 
     // ── pending logins ──
     async fn login_insert(&mut self, row: &LoginRow) -> StoreResult<()>;
@@ -74,6 +88,8 @@ pub trait Tx: Send {
     async fn login_get(&mut self, id: &str) -> StoreResult<Option<LoginRow>>;
     async fn login_by_poll_hash(&mut self, hash: &str) -> StoreResult<Option<LoginRow>>;
     async fn login_update(&mut self, row: &LoginRow) -> StoreResult<()>;
+    /// Pending, unexpired logins started from one address, oldest first.
+    async fn logins_pending_for_ip(&mut self, ip: &str, now: i64) -> StoreResult<Vec<LoginRow>>;
 
     // ── OIDC round trips ──
     async fn oidc_state_insert(&mut self, row: &OidcStateRow) -> StoreResult<()>;
@@ -102,6 +118,13 @@ pub trait Tx: Send {
     async fn certificate_get(&mut self, serial: i64) -> StoreResult<Option<CertificateRow>>;
     /// Latest `valid_before` among the certificates of a device.
     async fn certificates_latest_expiry(&mut self, device_id: &str) -> StoreResult<Option<i64>>;
+    /// Latest `valid_before` among the user certificates one CA signed;
+    /// `with_unattributed` also counts rows that name no CA (the first one's).
+    async fn certificates_latest_expiry_for_ca(
+        &mut self,
+        ca_id: &str,
+        with_unattributed: bool,
+    ) -> StoreResult<Option<i64>>;
 
     // ── catalog ──
     async fn group_insert(&mut self, row: &GroupRow) -> StoreResult<()>;
@@ -167,6 +190,25 @@ pub trait Tx: Send {
         rows: &[PresenceRow],
     ) -> StoreResult<()>;
     async fn presence_since(&mut self, heartbeat_after: i64) -> StoreResult<Vec<PresenceRow>>;
+
+    // ── phase 2 records (records.rs gives them types) ──
+    /// Inserts or replaces.
+    async fn record_put(
+        &mut self,
+        kind: &str,
+        id: &str,
+        data: &str,
+        sort_at: i64,
+    ) -> StoreResult<()>;
+    /// Locks the row: every read-modify-write of a record goes through it.
+    async fn record_get(&mut self, kind: &str, id: &str) -> StoreResult<Option<String>>;
+    /// Newest (`sort_at`) first.
+    async fn records(&mut self, kind: &str, limit: i64) -> StoreResult<Vec<String>>;
+    async fn record_delete(&mut self, kind: &str, id: &str) -> StoreResult<()>;
+
+    /// Takes a named cluster-wide lock until the transaction ends; `false`
+    /// when another node holds it (background workers take turns).
+    async fn worker_lock(&mut self, name: &str) -> StoreResult<bool>;
 
     // ── housekeeping ──
     /// Deletes what can no longer matter: expired logins, OIDC states, nonces,

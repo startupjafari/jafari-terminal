@@ -5,4 +5,9 @@ export type Me = { member: Member, sessionId: string, sessionExpiresAt: number,
 /**
  * Whether this space lets members keep personal (non-team) servers.
  */
-personalServersAllowed: boolean, };
+personalServersAllowed: boolean, 
+/**
+ * The device this session is bound to, once it has registered or used
+ * one (phase 2). A bound session is refused with any other device id.
+ */
+deviceId?: string, };

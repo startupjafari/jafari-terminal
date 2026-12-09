@@ -1,0 +1,251 @@
+//! CA rotation (threat T17, ARCHITECTURE §3.4).
+//!
+//! 1. **Start** (owner): a new CA of the kind is generated and becomes the
+//!    signing one at once. The previous CA stays *trusted*: agents list both
+//!    in `TrustedUserCAKeys`, clients trust both host CAs. For the host CA
+//!    every enrolled server gets a host certificate from the new CA right
+//!    away (agents pick it up with their next bundle).
+//! 2. **Wait**: the previous CA is needed until every certificate it signed
+//!    has expired — user certificates live hours, break-glass certificates
+//!    up to 90 days — and, for the host CA, until every enrolled server has
+//!    applied its new host certificate.
+//! 3. **Retire** (owner, explicit): refused while the previous CA is still
+//!    needed. A retired CA is no longer trusted anywhere; its key stays
+//!    sealed in the database for the audit trail and is never used again.
+//!
+//! The KRL keeps a section for every user CA, retired ones included.
+
+use jafari_team_proto::CaInfo;
+use serde_json::json;
+
+use crate::audit::{self, AuditDraft};
+use crate::domain::{self, HOST_CERT_TTL_SECS};
+use crate::error::{ApiErr, ApiResult};
+use crate::model::{CaRow, MemberRow, SpaceRow};
+use crate::notify::{self, Notice, SEVERITY_WARNING};
+use crate::records::{self, BreakGlassRow, KIND_BREAK_GLASS};
+use crate::store::{StoreResult, Tx};
+use crate::{AppState, ca};
+
+/// Why a trusted-only CA is still needed, and until when at the latest.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Need {
+    pub until: Option<i64>,
+    pub blockers: Vec<String>,
+}
+
+pub async fn need_of(tx: &mut dyn Tx, cas: &[CaRow], row: &CaRow, now: i64) -> StoreResult<Need> {
+    let mut need = Need::default();
+    let first = ca::is_first(cas, row);
+    if row.kind == ca::KIND_USER {
+        if let Some(expiry) = tx
+            .certificates_latest_expiry_for_ca(&row.id, first)
+            .await?
+            .filter(|t| *t > now)
+        {
+            need.until = Some(expiry);
+            need.blockers.push(format!(
+                "user certificates it signed are valid until {}",
+                crate::siem::rfc3339(expiry)
+            ));
+        }
+        for bg in records::list::<BreakGlassRow>(tx, KIND_BREAK_GLASS).await? {
+            if bg.ca_id == row.id && bg.public.revoked_at.is_none() && bg.public.valid_before > now
+            {
+                need.until = need.until.max(Some(bg.public.valid_before));
+                need.blockers.push(format!(
+                    "break-glass certificate `{}` it signed is valid until {} \
+                     (issue a new one and revoke it)",
+                    bg.public.label,
+                    crate::siem::rfc3339(bg.public.valid_before)
+                ));
+            }
+        }
+    } else {
+        let successor = cas
+            .iter()
+            .filter(|c| c.kind == row.kind && c.created_at > row.created_at)
+            .map(|c| c.created_at)
+            .min()
+            .unwrap_or(now);
+        // A server that never comes back must not block the retirement for
+        // ever: past this moment every host certificate of the old CA has
+        // expired by itself.
+        let latest = successor + HOST_CERT_TTL_SECS;
+        let space = tx.space().await?;
+        for s in tx.servers().await? {
+            if s.agent_token_hash.is_none() || s.host_public_key.is_none() {
+                continue;
+            }
+            let signed_here = match &s.ext.host_cert_ca_id {
+                Some(id) => id == &row.id,
+                None => first,
+            };
+            let expected = space.as_ref().map_or(s.config_version, |sp| {
+                domain::effective_config_version(sp, &s)
+            });
+            let applied = s.agent_config_version.is_some_and(|v| v >= expected);
+            if signed_here && s.host_cert_expires_at.is_some_and(|t| t > now) {
+                need.until = need.until.max(s.host_cert_expires_at);
+                need.blockers.push(format!(
+                    "server `{}` has no host certificate from the new CA yet",
+                    s.name
+                ));
+            } else if !applied && now < latest {
+                need.until = need.until.max(Some(latest));
+                need.blockers.push(format!(
+                    "server `{}` has not applied its new host certificate yet",
+                    s.name
+                ));
+            }
+        }
+    }
+    Ok(need)
+}
+
+/// `CaInfo` of every authority, with what keeps the trusted-only ones needed.
+pub async fn list(tx: &mut dyn Tx, now: i64) -> StoreResult<Vec<CaInfo>> {
+    let cas = tx.cas().await?;
+    let mut out = Vec::with_capacity(cas.len());
+    for row in &cas {
+        let mut info = ca::info(&cas, row);
+        if info.state == ca::STATE_TRUST_ONLY {
+            let need = need_of(tx, &cas, row, now).await?;
+            info.needed_until = need.until;
+            info.blockers = need.blockers;
+        }
+        out.push(info);
+    }
+    Ok(out)
+}
+
+/// Starts a rotation. `space` must be held locked; the caller saves it.
+pub async fn start(
+    state: &AppState,
+    tx: &mut dyn Tx,
+    space: &mut SpaceRow,
+    kind: &str,
+    actor: &MemberRow,
+    now: i64,
+) -> ApiResult<CaRow> {
+    if !matches!(kind, ca::KIND_USER | ca::KIND_HOST) {
+        return Err(ApiErr::invalid("the kind must be `user` or `host`"));
+    }
+    let cas = tx.cas().await?;
+    let previous = ca::signing_row(&cas, kind)
+        .cloned()
+        .ok_or_else(|| ApiErr::internal(format!("no active {kind} CA")))?;
+    if cas.iter().filter(|c| c.kind == kind && c.active).count() > 1 {
+        return Err(ApiErr::conflict(
+            "a rotation of this CA is still open: retire the previous CA first",
+        ));
+    }
+    // Strictly newer than the CA it replaces, whatever the clock says.
+    let created_at = now.max(previous.created_at + 1);
+    let fresh = ca::generate(&state.secrets, kind, &space.slug, created_at)?;
+    tx.ca_insert(&fresh).await?;
+    // Agents and clients must learn the new trust list.
+    space.ca_version = domain::next_config_version(space);
+    audit::append(
+        tx,
+        now,
+        AuditDraft::server("ca.rotate.start")
+            .details(json!({
+                "kind": kind,
+                "fingerprint": fresh.fingerprint,
+                "previousFingerprint": previous.fingerprint,
+                "signer": fresh.signer,
+            }))
+            .by(actor),
+    )
+    .await?;
+    if kind == ca::KIND_HOST {
+        for listed in tx.servers().await? {
+            let Some(mut server) = tx.server_get(&listed.id).await? else {
+                continue;
+            };
+            if server.host_public_key.is_some() {
+                domain::issue_host_cert(state, tx, space, &mut server, now).await?;
+                tx.server_update(&server).await?;
+            }
+        }
+    }
+    notify::raise(
+        tx,
+        now,
+        Notice::new(
+            "ca.rotation.started",
+            SEVERITY_WARNING,
+            format!("Rotation of the {kind} CA was started by {}", actor.login),
+        )
+        .member(&actor.id)
+        .details(json!({
+            "kind": kind,
+            "fingerprint": fresh.fingerprint,
+            "previousFingerprint": previous.fingerprint,
+        })),
+    )
+    .await?;
+    Ok(fresh)
+}
+
+/// Ends the trust in a previous CA. Refused while it is still needed.
+pub async fn retire(
+    tx: &mut dyn Tx,
+    space: &mut SpaceRow,
+    ca_id: &str,
+    actor: &MemberRow,
+    now: i64,
+) -> ApiResult<()> {
+    let cas = tx.cas().await?;
+    let mut row = cas
+        .iter()
+        .find(|c| c.id == ca_id)
+        .cloned()
+        .ok_or_else(|| ApiErr::not_found("CA"))?;
+    match ca::state_of(&cas, &row) {
+        ca::STATE_RETIRED => return Err(ApiErr::conflict("this CA is retired already")),
+        ca::STATE_SIGNING => {
+            return Err(ApiErr::conflict(
+                "this CA signs new certificates: start a rotation first",
+            ));
+        }
+        _ => {}
+    }
+    let need = need_of(tx, &cas, &row, now).await?;
+    if !need.blockers.is_empty() {
+        return Err(ApiErr::conflict(format!(
+            "this CA is still needed: {}",
+            need.blockers.join("; ")
+        )));
+    }
+    row.active = false;
+    row.retired_at = Some(now);
+    tx.ca_update(&row).await?;
+    space.ca_version = domain::next_config_version(space);
+    notify::clear_flag(tx, &format!("ca-retirable:{}", row.id)).await?;
+    audit::append(
+        tx,
+        now,
+        AuditDraft::server("ca.retire")
+            .details(json!({"kind": row.kind, "fingerprint": row.fingerprint}))
+            .by(actor),
+    )
+    .await?;
+    notify::raise(
+        tx,
+        now,
+        Notice::new(
+            "ca.retired",
+            SEVERITY_WARNING,
+            format!(
+                "The previous {} CA was retired by {}",
+                row.kind, actor.login
+            ),
+        )
+        .member(&actor.id)
+        .details(json!({"kind": row.kind, "fingerprint": row.fingerprint})),
+    )
+    .await?;
+    Ok(())
+}

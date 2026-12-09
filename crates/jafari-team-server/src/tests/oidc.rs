@@ -308,7 +308,9 @@ async fn oidc_sign_in_provisions_links_and_refuses() {
         .call(get(&format!("/login?login={login_id}")).cookie(SESSION_COOKIE, &cookie))
         .await
         .text();
-    assert!(approve_page.contains("Approve sign-in") && approve_page.contains(&started.user_code));
+    // Signing in through the provider approves nothing: the page asks for
+    // the code and does not show it.
+    assert!(approve_page.contains("Approve sign-in") && !approve_page.contains(&started.user_code));
     let csrf = approve_page
         .split("data-csrf=\"")
         .nth(1)
@@ -321,6 +323,18 @@ async fn oidc_sign_in_provisions_links_and_refuses() {
         post(
             "/api/v1/auth/login/approve",
             &json!({"login": login_id, "approve": true}),
+        )
+        .cookie(SESSION_COOKIE, &cookie)
+        .csrf(&csrf),
+    )
+    .await
+    .expect(StatusCode::BAD_REQUEST);
+    assert_eq!(poll().await.status, LoginStatus::Pending);
+    app.call(
+        post(
+            "/api/v1/auth/login/approve",
+            &json!({"login": login_id, "approve": true,
+                    "userCode": started.user_code.to_lowercase().replace('-', " ")}),
         )
         .cookie(SESSION_COOKIE, &cookie)
         .csrf(&csrf),

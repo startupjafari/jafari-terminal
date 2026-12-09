@@ -2,4 +2,12 @@
 import type { Environment } from "./Environment";
 import type { OsUser } from "./OsUser";
 
-export type TeamServerInput = { name: string, host: string, port: number, environment: Environment, groupId: string | null, osUsers: Array<OsUser>, notes: string, };
+export type TeamServerInput = { name: string, host: string, port: number, environment: Environment, groupId: string | null, osUsers: Array<OsUser>, notes: string, 
+/**
+ * See [`TeamServer::enforce_certificates_only`]. Absent = `false`.
+ */
+enforceCertificatesOnly?: boolean, 
+/**
+ * See [`TeamServer::break_glass_users`]. Absent = none.
+ */
+breakGlassUsers?: Array<string>, };

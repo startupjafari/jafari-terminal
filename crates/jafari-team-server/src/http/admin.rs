@@ -10,6 +10,9 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use jafari_team_proto::Environment;
+use jafari_team_proto::phase2::BREAK_GLASS_PRINCIPAL;
 use jafari_team_proto::server_ext::{ResetCredentialsRequest, ServerGroupInput};
 use jafari_team_proto::{
     AuditQuery, AuditRecord, AuditVerification, CaInfo, Device, DeviceStatus, EnrollmentToken,
@@ -20,6 +23,8 @@ use jafari_team_proto::{
 use serde::Deserialize;
 use serde_json::json;
 
+use super::access;
+use super::changes::{self, Action};
 use super::{Auth, Body, Qs, oidc};
 use crate::audit::{self, AuditDraft};
 use crate::domain::{
@@ -27,12 +32,16 @@ use crate::domain::{
     PRESENCE_TTL_SECS, new_id,
 };
 use crate::error::{ApiErr, ApiResult};
-use crate::model::{AuditFilter, EnrollTokenRow, MemberRow, OidcConfig, ServerRow, SiemConfig};
+use crate::model::{
+    AuditFilter, EnrollTokenRow, MemberExt, MemberRow, OidcConfig, ServerExt, ServerRow,
+    SiemConfig, SpaceRow,
+};
+use crate::notify::{self, Notice, SEVERITY_CRITICAL, SEVERITY_WARNING};
 use crate::policy::{self, Cidr};
 use crate::store::Tx;
-use crate::{AppState, ca, crypto, password};
+use crate::{AppState, crypto, password, rotation};
 
-fn clean_text(s: &str, max: usize, what: &str) -> ApiResult<String> {
+pub fn clean_text(s: &str, max: usize, what: &str) -> ApiResult<String> {
     let s = s.trim();
     if s.is_empty() || s.chars().count() > max || s.chars().any(char::is_control) {
         return Err(ApiErr::invalid(format!(
@@ -66,19 +75,31 @@ pub async fn member_get(
     Ok(Json(domain::member_out(&m)))
 }
 
-fn privileged(role: Role) -> bool {
+pub fn privileged(role: Role) -> bool {
     matches!(role, Role::Owner | Role::Admin)
 }
 
 /// Only the owner hands out, takes away or manages the roles that can change
 /// access for everyone.
-fn may_manage(auth: &Auth, target_role: Role) -> ApiResult<()> {
-    if privileged(target_role) {
-        auth.owner()
-            .map_err(|_| ApiErr::forbidden("only the owner manages owners and administrators"))
+fn may_manage(actor: &MemberRow, target_role: Role) -> ApiResult<()> {
+    if privileged(target_role) && actor.role != Role::Owner {
+        Err(ApiErr::forbidden(
+            "only the owner manages owners and administrators",
+        ))
     } else {
         Ok(())
     }
+}
+
+/// Active owners and administrators: the people who can approve a
+/// four-eyes change.
+async fn active_privileged(tx: &mut dyn Tx) -> ApiResult<usize> {
+    Ok(tx
+        .members()
+        .await?
+        .iter()
+        .filter(|m| m.active && privileged(m.role))
+        .count())
 }
 
 async fn hash_initial(initial: String) -> ApiResult<String> {
@@ -102,7 +123,7 @@ pub async fn member_create(
     Body(req): Body<MemberInput>,
 ) -> ApiResult<Json<Member>> {
     auth.admin()?;
-    may_manage(&auth, req.role)?;
+    may_manage(&auth.member, req.role)?;
     let login = req.login.trim().to_owned();
     // The login is a part of certificate key ids (`<login>@space/device/42`).
     if !policy::valid_name(&login) || login.len() > 32 || login != login.to_ascii_lowercase() {
@@ -148,6 +169,7 @@ pub async fn member_create(
         totp_confirmed: false,
         totp_last_step: 0,
         oidc_subject: None,
+        ext: MemberExt::default(),
     };
     tx.member_insert(&row).await?;
     audit::append(
@@ -176,12 +198,59 @@ async fn active_owners(tx: &mut dyn Tx) -> ApiResult<usize> {
         .count())
 }
 
+/// Changes a member's role. The caller holds the member's row lock through
+/// the transaction it passes in.
+pub async fn apply_member_role(
+    tx: &mut dyn Tx,
+    actor: &MemberRow,
+    id: &str,
+    role: Role,
+    now: i64,
+) -> ApiResult<MemberRow> {
+    let mut member = tx
+        .member_lock(id)
+        .await?
+        .ok_or_else(|| ApiErr::not_found("member"))?;
+    may_manage(actor, member.role)?;
+    may_manage(actor, role)?;
+    // Nobody edits their own role, so the space cannot lose its last owner
+    // by a slip and an admin cannot be talked into self-promotion.
+    if member.id == actor.id {
+        return Err(ApiErr::forbidden("you cannot change your own role"));
+    }
+    let before = member.role;
+    if before == role {
+        return Ok(member);
+    }
+    if before == Role::Owner && member.active && active_owners(tx).await? <= 1 {
+        return Err(ApiErr::conflict(
+            "the space must keep at least one active owner",
+        ));
+    }
+    member.role = role;
+    tx.member_update(&member).await?;
+    audit::append(
+        tx,
+        now,
+        AuditDraft::server("member.update")
+            .member(&member)
+            .details(json!({
+                "role": member.role,
+                "previousRole": before,
+                "displayName": member.display_name,
+            }))
+            .by(actor),
+    )
+    .await?;
+    Ok(member)
+}
+
 pub async fn member_patch(
     State(state): State<AppState>,
     auth: Auth,
     Path(id): Path<String>,
     Body(patch): Body<MemberPatch>,
-) -> ApiResult<Json<Member>> {
+) -> ApiResult<Response> {
     auth.admin()?;
     let now = state.now();
     let mut tx = state.store.begin().await?;
@@ -191,122 +260,265 @@ pub async fn member_patch(
         .member_lock(&id)
         .await?
         .ok_or_else(|| ApiErr::not_found("member"))?;
-    may_manage(&auth, member.role)?;
+    may_manage(&auth.member, member.role)?;
     let before = member.clone();
     let myself = member.id == auth.member.id;
 
-    if let Some(name) = &patch.display_name {
-        member.display_name = clean_text(name, 128, "the display name")?;
-    }
     if let Some(role) = patch.role.filter(|r| *r != member.role) {
-        may_manage(&auth, role)?;
-        // Nobody edits their own role, so the space cannot lose its last
-        // owner by a slip and an admin cannot be talked into self-promotion.
+        may_manage(&auth.member, role)?;
         if myself {
             return Err(ApiErr::forbidden("you cannot change your own role"));
         }
-        member.role = role;
+        // Four-eyes (T3): a new administrator can change access for everyone.
+        if space.ext.four_eyes && privileged(role) {
+            if patch.display_name.is_some() || patch.active.is_some() {
+                return Err(ApiErr::invalid(
+                    "with four-eyes on, a role change to admin or owner is sent on its own",
+                ));
+            }
+            let change = changes::propose(
+                tx.as_mut(),
+                &space,
+                &auth.member,
+                "member.role",
+                format!(
+                    "member {}: role {:?} -> {:?}",
+                    member.login, member.role, role
+                )
+                .to_lowercase(),
+                Some(member.id.clone()),
+                Action::MemberRole {
+                    id: member.id.clone(),
+                    role,
+                },
+                json!({"memberId": member.id, "login": member.login, "role": role,
+                       "previousRole": member.role}),
+                now,
+            )
+            .await?;
+            tx.commit().await?;
+            return Ok(changes::accepted(change));
+        }
+        member = apply_member_role(tx.as_mut(), &auth.member, &id, role, now).await?;
+    }
+    if let Some(name) = &patch.display_name {
+        let name = clean_text(name, 128, "the display name")?;
+        if name != member.display_name {
+            member.display_name = name;
+            tx.member_update(&member).await?;
+            audit::append(
+                tx.as_mut(),
+                now,
+                AuditDraft::server("member.update")
+                    .member(&member)
+                    .details(json!({
+                        "role": member.role,
+                        "previousRole": member.role,
+                        "displayName": member.display_name,
+                    }))
+                    .by(&auth.member),
+            )
+            .await?;
+        }
     }
     if let Some(active) = patch.active.filter(|a| *a != member.active) {
         if myself {
             return Err(ApiErr::forbidden("you cannot deactivate yourself"));
         }
-        member.active = active;
-    }
-    let loses_owner = before.role == Role::Owner
-        && before.active
-        && (member.role != Role::Owner || !member.active);
-    if loses_owner && active_owners(tx.as_mut()).await? <= 1 {
-        return Err(ApiErr::conflict(
-            "the space must keep at least one active owner",
-        ));
-    }
-    tx.member_update(&member).await?;
-
-    if member.display_name != before.display_name || member.role != before.role {
-        audit::append(
-            tx.as_mut(),
-            now,
-            AuditDraft::server("member.update")
-                .member(&member)
-                .details(json!({
-                    "role": member.role,
-                    "previousRole": before.role,
-                    "displayName": member.display_name,
-                }))
-                .by(&auth.member),
-        )
-        .await?;
-    }
-    if before.active && !member.active {
-        // Offboarding (T4): no session survives, and every device key goes
-        // into the KRL so certificates already issued stop working too.
-        tx.sessions_revoke_for_member(&member.id, now).await?;
-        audit::append(
-            tx.as_mut(),
-            now,
-            AuditDraft::server("member.deactivate")
-                .member(&member)
-                .by(&auth.member),
-        )
-        .await?;
-        domain::revoke(
-            tx.as_mut(),
-            &mut space,
-            RevocationKind::Member,
-            &member.id,
-            "member deactivated",
-            Some(&auth.member),
-            now,
-        )
-        .await?;
-    } else if !before.active && member.active {
-        audit::append(
-            tx.as_mut(),
-            now,
-            AuditDraft::server("member.activate")
-                .member(&member)
-                .by(&auth.member),
-        )
-        .await?;
+        if !active {
+            if before.role == Role::Owner && active_owners(tx.as_mut()).await? <= 1 {
+                return Err(ApiErr::conflict(
+                    "the space must keep at least one active owner",
+                ));
+            }
+            // With four-eyes on, somebody must be left to approve.
+            if space.ext.four_eyes
+                && privileged(member.role)
+                && active_privileged(tx.as_mut()).await? <= 2
+            {
+                return Err(ApiErr::conflict(
+                    "with four-eyes on, the space must keep two active administrators",
+                ));
+            }
+            // Offboarding (T4).
+            domain::offboard(
+                tx.as_mut(),
+                &mut space,
+                &mut member,
+                Some(&auth.member),
+                "admin",
+                now,
+            )
+            .await?;
+        } else {
+            member.active = true;
+            tx.member_update(&member).await?;
+            audit::append(
+                tx.as_mut(),
+                now,
+                AuditDraft::server("member.activate")
+                    .member(&member)
+                    .by(&auth.member),
+            )
+            .await?;
+        }
     }
     tx.commit().await?;
-    Ok(Json(domain::member_out(&member)))
+    Ok(Json(domain::member_out(&member)).into_response())
 }
 
-/// New initial password for a local account; clears TOTP and ends sessions.
+/// A reset that leaves the administrator holding both of the member's
+/// factors: the two were reset together, or one within a day of the other.
+const FULL_RESET_WINDOW_SECS: i64 = 86_400;
+
+/// Resets credentials of a local account. See
+/// `jafari_team_proto::server_ext::ResetCredentialsRequest` for the rules.
+pub async fn apply_credentials_reset(
+    tx: &mut dyn Tx,
+    actor: &MemberRow,
+    id: &str,
+    password_hash: Option<String>,
+    reset_totp: bool,
+    now: i64,
+) -> ApiResult<MemberRow> {
+    let mut member = tx
+        .member_lock(id)
+        .await?
+        .ok_or_else(|| ApiErr::not_found("member"))?;
+    may_manage(actor, member.role)?;
+    let full = is_full_reset(&member, password_hash.is_some(), reset_totp, now);
+    if password_hash.is_some() {
+        member.password_hash = password_hash.clone();
+        member.must_change_password = true;
+        member.ext.password_reset_at = Some(now);
+    }
+    if reset_totp {
+        // The member enrols again themselves, at their next sign-in.
+        member.totp_secret_sealed = None;
+        member.totp_confirmed = false;
+        member.totp_last_step = 0;
+        member.ext.totp_reset_at = Some(now);
+    }
+    member.ext.reset_by = Some(actor.id.clone());
+    member.ext.first_login_after_reset = true;
+    tx.member_update(&member).await?;
+    // Whatever was reset, nobody stays signed in on the old credentials.
+    tx.sessions_revoke_for_member(&member.id, now).await?;
+    let details = json!({
+        "password": password_hash.is_some(),
+        "totp": reset_totp,
+        "full": full,
+    });
+    audit::append(
+        tx,
+        now,
+        AuditDraft::server("member.credentials.reset")
+            .member(&member)
+            .details(details.clone())
+            .by(actor),
+    )
+    .await?;
+    notify::raise(
+        tx,
+        now,
+        Notice::new(
+            "member.credentials.reset",
+            if full {
+                SEVERITY_CRITICAL
+            } else {
+                SEVERITY_WARNING
+            },
+            if full {
+                format!(
+                    "{} reset BOTH the password and the second factor of {}",
+                    actor.login, member.login
+                )
+            } else {
+                format!("{} reset credentials of {}", actor.login, member.login)
+            },
+        )
+        .member(&member.id)
+        .details(json!({"by": actor.login, "byMemberId": actor.id, "reset": details})),
+    )
+    .await?;
+    Ok(member)
+}
+
+fn is_full_reset(member: &MemberRow, password: bool, totp: bool, now: i64) -> bool {
+    let recent = |t: Option<i64>| t.is_some_and(|t| now - t < FULL_RESET_WINDOW_SECS);
+    // An account without a second factor yet has only the password.
+    (password && (totp || !member.totp_confirmed || recent(member.ext.totp_reset_at)))
+        || (totp && recent(member.ext.password_reset_at))
+}
+
+/// `POST …/reset-credentials`: a new initial password and/or a cleared TOTP
+/// enrolment; always ends the member's sessions.
 pub async fn member_reset(
     State(state): State<AppState>,
     auth: Auth,
     Path(id): Path<String>,
     Body(req): Body<ResetCredentialsRequest>,
-) -> ApiResult<Json<Member>> {
+) -> ApiResult<Response> {
     auth.admin()?;
-    let hash = hash_initial(req.initial_password).await?;
+    if req.initial_password.is_empty() && !req.reset_totp {
+        return Err(ApiErr::invalid(
+            "nothing to reset: give an initial password, set resetTotp, or both",
+        ));
+    }
+    let hash = if req.initial_password.is_empty() {
+        None
+    } else {
+        Some(hash_initial(req.initial_password).await?)
+    };
     let now = state.now();
     let mut tx = state.store.begin().await?;
-    let mut member = tx
+    let space = domain::space_locked(tx.as_mut()).await?;
+    let member = tx
         .member_lock(&id)
         .await?
         .ok_or_else(|| ApiErr::not_found("member"))?;
-    may_manage(&auth, member.role)?;
-    member.password_hash = Some(hash);
-    member.must_change_password = true;
-    member.totp_secret_sealed = None;
-    member.totp_confirmed = false;
-    member.totp_last_step = 0;
-    tx.member_update(&member).await?;
-    tx.sessions_revoke_for_member(&member.id, now).await?;
-    audit::append(
-        tx.as_mut(),
-        now,
-        AuditDraft::server("member.credentials.reset")
-            .member(&member)
-            .by(&auth.member),
-    )
-    .await?;
+    may_manage(&auth.member, member.role)?;
+    if member.id == auth.member.id {
+        return Err(ApiErr::forbidden(
+            "you cannot reset your own credentials here; change your password instead",
+        ));
+    }
+    let full = is_full_reset(&member, hash.is_some(), req.reset_totp, now);
+    // Four-eyes (T3): one administrator alone must not be able to walk into
+    // another administrator's account, or fully into anybody's.
+    if space.ext.four_eyes && (privileged(member.role) || full) {
+        let change = changes::propose(
+            tx.as_mut(),
+            &space,
+            &auth.member,
+            "member.credentials.reset",
+            format!(
+                "member {}: reset {}",
+                member.login,
+                match (hash.is_some(), req.reset_totp) {
+                    (true, true) => "password and second factor",
+                    (true, false) => "password",
+                    _ => "second factor",
+                }
+            ),
+            Some(member.id.clone()),
+            Action::CredentialsReset {
+                id: member.id.clone(),
+                password_hash: hash.clone(),
+                reset_totp: req.reset_totp,
+            },
+            json!({"memberId": member.id, "login": member.login,
+                   "password": hash.is_some(), "totp": req.reset_totp, "full": full}),
+            now,
+        )
+        .await?;
+        tx.commit().await?;
+        return Ok(changes::accepted(change));
+    }
+    let member =
+        apply_credentials_reset(tx.as_mut(), &auth.member, &id, hash, req.reset_totp, now).await?;
     tx.commit().await?;
-    Ok(Json(domain::member_out(&member)))
+    Ok(Json(domain::member_out(&member)).into_response())
 }
 
 // ───────────────────────── devices ─────────────────────────
@@ -578,9 +790,15 @@ pub async fn servers(
     auth: Auth,
 ) -> ApiResult<Json<Vec<TeamServer>>> {
     auth.admin()?;
+    let now = state.now();
     let mut tx = state.store.begin().await?;
+    let space = domain::space(tx.as_mut()).await?;
     Ok(Json(
-        tx.servers().await?.iter().map(domain::server_out).collect(),
+        tx.servers()
+            .await?
+            .iter()
+            .map(|s| domain::server_out(&space, s, now))
+            .collect(),
     ))
 }
 
@@ -590,12 +808,14 @@ pub async fn server_get(
     Path(id): Path<String>,
 ) -> ApiResult<Json<TeamServer>> {
     auth.admin()?;
+    let now = state.now();
     let mut tx = state.store.begin().await?;
+    let space = domain::space(tx.as_mut()).await?;
     let s = tx
         .server_get(&id)
         .await?
         .ok_or_else(|| ApiErr::not_found("server"))?;
-    Ok(Json(domain::server_out(&s)))
+    Ok(Json(domain::server_out(&space, &s, now)))
 }
 
 /// Host names and addresses clients dial; also the host certificate principal.
@@ -613,6 +833,7 @@ struct CheckedServer {
     port: u16,
     os_users: Vec<OsUser>,
     notes: String,
+    break_glass_users: Vec<String>,
 }
 
 async fn check_server(
@@ -656,6 +877,13 @@ async fn check_server(
                     "a principal has characters that are not allowed",
                 ));
             }
+            // Emergency access is switched on per OS user in
+            // `breakGlassUsers`, where it is visible and audited as such.
+            if p == BREAK_GLASS_PRINCIPAL {
+                return Err(ApiErr::invalid(
+                    "`break-glass` is reserved: enable it with breakGlassUsers",
+                ));
+            }
             if !principals.iter().any(|x| x == p) {
                 principals.push(p.to_owned());
             }
@@ -664,6 +892,21 @@ async fn check_server(
             return Err(ApiErr::invalid("too many principals for one OS user"));
         }
         os_users.push(OsUser { user, principals });
+    }
+    let mut break_glass_users: Vec<String> = Vec::new();
+    for user in &input.break_glass_users {
+        let user = user.trim().to_owned();
+        if !policy::valid_name(&user) || user.len() > 32 {
+            return Err(ApiErr::invalid(
+                "a break-glass OS user name is not a valid Unix user name",
+            ));
+        }
+        if !break_glass_users.contains(&user) {
+            break_glass_users.push(user);
+        }
+    }
+    if break_glass_users.len() > 16 {
+        return Err(ApiErr::invalid("too many break-glass OS users"));
     }
     if let Some(group_id) = &input.group_id
         && tx.group_get(group_id).await?.is_none()
@@ -684,6 +927,7 @@ async fn check_server(
         port: input.port,
         os_users,
         notes: input.notes.clone(),
+        break_glass_users,
     })
 }
 
@@ -693,6 +937,8 @@ fn server_details(s: &ServerRow) -> serde_json::Value {
         "port": s.port,
         "groupId": s.group_id,
         "osUsers": s.os_users,
+        "enforceCertificatesOnly": s.ext.enforce_certificates_only,
+        "breakGlassUsers": s.ext.break_glass_users,
     })
 }
 
@@ -730,6 +976,11 @@ pub async fn server_create(
         agent_error: String::new(),
         agent_event_seq: None,
         sshd_ok: None,
+        ext: ServerExt {
+            enforce_certificates_only: input.enforce_certificates_only,
+            break_glass_users: checked.break_glass_users,
+            ..ServerExt::default()
+        },
     };
     tx.server_insert(&row).await?;
     tx.space_update(&space).await?;
@@ -743,26 +994,39 @@ pub async fn server_create(
     )
     .await?;
     tx.commit().await?;
-    Ok(Json(domain::server_out(&row)))
+    Ok(Json(domain::server_out(&space, &row, now)))
 }
 
-pub async fn server_update(
-    State(state): State<AppState>,
-    auth: Auth,
-    Path(id): Path<String>,
-    Body(input): Body<TeamServerInput>,
-) -> ApiResult<Json<TeamServer>> {
-    auth.admin()?;
-    let now = state.now();
-    let mut tx = state.store.begin().await?;
-    let mut space = domain::space_locked(tx.as_mut()).await?;
+/// What of a server decides who gets into production.
+fn production_relevant(row: &ServerRow) -> impl PartialEq + use<> {
+    (
+        row.environment,
+        row.os_users.clone(),
+        row.ext.break_glass_users.clone(),
+        row.ext.enforce_certificates_only,
+    )
+}
+
+/// Applies an edit of a catalog server. `space` is held locked by the caller,
+/// who saves it.
+pub async fn apply_server_update(
+    state: &AppState,
+    tx: &mut dyn Tx,
+    space: &mut SpaceRow,
+    actor: &MemberRow,
+    id: &str,
+    input: TeamServerInput,
+    now: i64,
+) -> ApiResult<ServerRow> {
     let mut row = tx
-        .server_get(&id)
+        .server_get(id)
         .await?
         .ok_or_else(|| ApiErr::not_found("server"))?;
-    let checked = check_server(tx.as_mut(), &id, &input).await?;
+    let checked = check_server(tx, id, &input).await?;
     let host_changed = row.host != checked.host;
-    let users_changed = row.os_users != checked.os_users;
+    let agent_files_changed = row.os_users != checked.os_users
+        || row.ext.break_glass_users != checked.break_glass_users
+        || row.ext.enforce_certificates_only != input.enforce_certificates_only;
     row.name = checked.name;
     row.host = checked.host;
     row.port = checked.port;
@@ -770,26 +1034,87 @@ pub async fn server_update(
     row.group_id = input.group_id;
     row.os_users = checked.os_users;
     row.notes = checked.notes;
-    if users_changed {
-        row.config_version = domain::next_config_version(&mut space);
+    row.ext.break_glass_users = checked.break_glass_users;
+    row.ext.enforce_certificates_only = input.enforce_certificates_only;
+    if agent_files_changed {
+        row.config_version = domain::next_config_version(space);
     }
     audit::append(
-        tx.as_mut(),
+        tx,
         now,
         AuditDraft::server("server.update")
             .target_server(&row)
             .details(server_details(&row))
-            .by(&auth.member),
+            .by(actor),
     )
     .await?;
     // The host certificate names the old address: sign one for the new.
     if host_changed && row.host_public_key.is_some() {
-        domain::issue_host_cert(&state, tx.as_mut(), &mut space, &mut row, now).await?;
+        domain::issue_host_cert(state, tx, space, &mut row, now).await?;
     }
     tx.server_update(&row).await?;
+    Ok(row)
+}
+
+pub async fn server_update(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<String>,
+    Body(input): Body<TeamServerInput>,
+) -> ApiResult<Response> {
+    auth.admin()?;
+    let now = state.now();
+    let mut tx = state.store.begin().await?;
+    let mut space = domain::space_locked(tx.as_mut()).await?;
+    let before = tx
+        .server_get(&id)
+        .await?
+        .ok_or_else(|| ApiErr::not_found("server"))?;
+    if space.ext.four_eyes {
+        // Four-eyes (T3): who gets into a production server is not one
+        // person's decision. Validate now, apply after the second approval.
+        let checked = check_server(tx.as_mut(), &id, &input).await?;
+        let mut after = before.clone();
+        after.environment = input.environment;
+        after.os_users = checked.os_users;
+        after.ext.break_glass_users = checked.break_glass_users;
+        after.ext.enforce_certificates_only = input.enforce_certificates_only;
+        let production = before.environment == Environment::Production
+            || after.environment == Environment::Production;
+        if production && production_relevant(&before) != production_relevant(&after) {
+            let shown = serde_json::to_value(&input).map_err(ApiErr::internal)?;
+            let change = changes::propose(
+                tx.as_mut(),
+                &space,
+                &auth.member,
+                "server.update",
+                format!("server {}: access to a production server", before.name),
+                Some(before.id.clone()),
+                Action::ServerUpdate {
+                    id: before.id.clone(),
+                    input,
+                },
+                shown,
+                now,
+            )
+            .await?;
+            tx.commit().await?;
+            return Ok(changes::accepted(change));
+        }
+    }
+    let row = apply_server_update(
+        &state,
+        tx.as_mut(),
+        &mut space,
+        &auth.member,
+        &id,
+        input,
+        now,
+    )
+    .await?;
     tx.space_update(&space).await?;
     tx.commit().await?;
-    Ok(Json(domain::server_out(&row)))
+    Ok(Json(domain::server_out(&space, &row, now)).into_response())
 }
 
 pub async fn server_delete(
@@ -928,6 +1253,23 @@ async fn policy_from_input(tx: &mut dyn Tx, id: String, input: PolicyInput) -> A
     }
     let mut environments = input.environments;
     environments.dedup();
+    let approver_member_ids = dedup(input.approver_member_ids);
+    if approver_member_ids.len() > 100 {
+        return Err(ApiErr::invalid("too many approvers in one policy"));
+    }
+    for member_id in &approver_member_ids {
+        if tx.member_get(member_id).await?.is_none() {
+            return Err(ApiErr::invalid("a listed approver does not exist"));
+        }
+    }
+    if input.max_request_secs != 0
+        && !(access::MIN_REQUEST_SECS..=access::MAX_REQUEST_SECS)
+            .contains(&i64::from(input.max_request_secs))
+    {
+        return Err(ApiErr::invalid(
+            "the longest access request must be between 5 minutes and 7 days (or 0 for the default)",
+        ));
+    }
     if tx
         .policies()
         .await?
@@ -947,6 +1289,9 @@ async fn policy_from_input(tx: &mut dyn Tx, id: String, input: PolicyInput) -> A
         permit_agent_forwarding: input.permit_agent_forwarding,
         source_addresses: dedup(sources),
         enabled: input.enabled,
+        requires_approval: input.requires_approval,
+        approver_member_ids,
+        max_request_secs: input.max_request_secs,
     })
 }
 
@@ -970,19 +1315,158 @@ async fn audit_policy(
     Ok(())
 }
 
+/// Whether a policy can let somebody into production: it grants `env-prod`,
+/// or a principal that a production server accepts.
+async fn touches_production(tx: &mut dyn Tx, policy: &Policy) -> ApiResult<bool> {
+    if !policy.enabled {
+        return Ok(false);
+    }
+    let groups = tx.groups().await?;
+    let principals = policy::policy_principals(policy, &groups);
+    if principals
+        .iter()
+        .any(|p| p == Environment::Production.principal())
+    {
+        return Ok(true);
+    }
+    Ok(tx.servers().await?.iter().any(|s| {
+        s.environment == Environment::Production
+            && s.os_users
+                .iter()
+                .any(|u| u.principals.iter().any(|p| principals.contains(p)))
+    }))
+}
+
+/// "Production access granted" (a standing grant; just-in-time grants are
+/// reported when a request is approved).
+async fn notify_production_policy(
+    tx: &mut dyn Tx,
+    now: i64,
+    policy: &Policy,
+    actor: &MemberRow,
+) -> ApiResult<()> {
+    if policy.requires_approval || !touches_production(tx, policy).await? {
+        return Ok(());
+    }
+    notify::raise(
+        tx,
+        now,
+        Notice::new(
+            "access.production_granted",
+            SEVERITY_WARNING,
+            format!(
+                "Policy `{}` grants production access (saved by {})",
+                policy.name, actor.login
+            ),
+        )
+        .member(&actor.id)
+        .details(json!({"policyId": policy.id, "policy": policy.name,
+                        "subjects": policy.subjects, "standing": true})),
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn apply_policy_create(
+    tx: &mut dyn Tx,
+    actor: &MemberRow,
+    input: PolicyInput,
+    now: i64,
+) -> ApiResult<Policy> {
+    let policy = policy_from_input(tx, new_id(), input).await?;
+    tx.policy_insert(&policy).await?;
+    audit_policy(tx, now, "policy.create", &policy, actor).await?;
+    notify_production_policy(tx, now, &policy, actor).await?;
+    Ok(policy)
+}
+
+pub async fn apply_policy_update(
+    tx: &mut dyn Tx,
+    actor: &MemberRow,
+    id: &str,
+    input: PolicyInput,
+    now: i64,
+) -> ApiResult<Policy> {
+    if tx.policy_get(id).await?.is_none() {
+        return Err(ApiErr::not_found("policy"));
+    }
+    let policy = policy_from_input(tx, id.to_owned(), input).await?;
+    tx.policy_update(&policy).await?;
+    audit_policy(tx, now, "policy.update", &policy, actor).await?;
+    notify_production_policy(tx, now, &policy, actor).await?;
+    Ok(policy)
+}
+
+/// Four-eyes (T3): creating, changing or enabling a policy that reaches
+/// production waits for a second administrator. Taking access away does not.
+async fn policy_change(
+    state: &AppState,
+    auth: &Auth,
+    id: Option<String>,
+    input: PolicyInput,
+) -> ApiResult<Response> {
+    auth.admin()?;
+    let now = state.now();
+    let mut tx = state.store.begin().await?;
+    let space = domain::space_locked(tx.as_mut()).await?;
+    if let Some(id) = &id
+        && tx.policy_get(id).await?.is_none()
+    {
+        return Err(ApiErr::not_found("policy"));
+    }
+    if space.ext.four_eyes {
+        // Validate as it will be applied, with the id it has or a throwaway.
+        let candidate = policy_from_input(
+            tx.as_mut(),
+            id.clone().unwrap_or_else(new_id),
+            input.clone(),
+        )
+        .await?;
+        if touches_production(tx.as_mut(), &candidate).await? {
+            let shown = serde_json::to_value(&input).map_err(ApiErr::internal)?;
+            let (kind, summary, action) = match id {
+                Some(id) => (
+                    "policy.update",
+                    format!("policy {}: change (grants production)", candidate.name),
+                    Action::PolicyUpdate { id, input },
+                ),
+                None => (
+                    "policy.create",
+                    format!("policy {}: create (grants production)", candidate.name),
+                    Action::PolicyCreate { input },
+                ),
+            };
+            let target = (kind == "policy.update").then(|| candidate.id.clone());
+            let change = changes::propose(
+                tx.as_mut(),
+                &space,
+                &auth.member,
+                kind,
+                summary,
+                target,
+                action,
+                shown,
+                now,
+            )
+            .await?;
+            tx.commit().await?;
+            return Ok(changes::accepted(change));
+        }
+    }
+    let policy = match &id {
+        Some(id) => apply_policy_update(tx.as_mut(), &auth.member, id, input, now).await?,
+        None => apply_policy_create(tx.as_mut(), &auth.member, input, now).await?,
+    };
+    tx.commit().await?;
+    Ok(Json(policy).into_response())
+}
+
 pub async fn policy_create(
     State(state): State<AppState>,
     auth: Auth,
     Body(input): Body<PolicyInput>,
-) -> ApiResult<Json<Policy>> {
-    auth.admin()?;
-    let now = state.now();
-    let mut tx = state.store.begin().await?;
-    let policy = policy_from_input(tx.as_mut(), new_id(), input).await?;
-    tx.policy_insert(&policy).await?;
-    audit_policy(tx.as_mut(), now, "policy.create", &policy, &auth.member).await?;
-    tx.commit().await?;
-    Ok(Json(policy))
+) -> ApiResult<Response> {
+    policy_change(&state, &auth, None, input).await
 }
 
 pub async fn policy_update(
@@ -990,18 +1474,8 @@ pub async fn policy_update(
     auth: Auth,
     Path(id): Path<String>,
     Body(input): Body<PolicyInput>,
-) -> ApiResult<Json<Policy>> {
-    auth.admin()?;
-    let now = state.now();
-    let mut tx = state.store.begin().await?;
-    if tx.policy_get(&id).await?.is_none() {
-        return Err(ApiErr::not_found("policy"));
-    }
-    let policy = policy_from_input(tx.as_mut(), id, input).await?;
-    tx.policy_update(&policy).await?;
-    audit_policy(tx.as_mut(), now, "policy.update", &policy, &auth.member).await?;
-    tx.commit().await?;
-    Ok(Json(policy))
+) -> ApiResult<Response> {
+    policy_change(&state, &auth, Some(id), input).await
 }
 
 pub async fn policy_delete(
@@ -1155,8 +1629,9 @@ pub async fn presence(
 
 pub async fn cas(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<CaInfo>>> {
     auth.admin()?;
+    let now = state.now();
     let mut tx = state.store.begin().await?;
-    Ok(Json(tx.cas().await?.iter().map(ca::info).collect()))
+    Ok(Json(rotation::list(tx.as_mut(), now).await?))
 }
 
 pub async fn settings_get(
@@ -1305,10 +1780,16 @@ pub async fn settings_put(
     space.name = name;
     space.require_device_approval = input.require_device_approval;
     space.personal_servers_allowed = input.personal_servers_allowed;
+    let ttl_lowered = ttl < space.session_ttl_secs;
     space.session_ttl_secs = ttl;
     space.oidc = oidc;
     space.siem = siem;
     tx.space_update(&space).await?;
+    // A shorter session lifetime applies to the sessions that exist, not
+    // only to new ones: none may outlive `created_at + ttl` any more.
+    if ttl_lowered {
+        tx.sessions_clamp_ttl(ttl).await?;
+    }
     audit::append(
         tx.as_mut(),
         now,

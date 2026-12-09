@@ -17,6 +17,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub mod phase2;
 pub mod server_ext;
 
 pub const API_VERSION: u32 = 1;
@@ -45,9 +46,11 @@ pub mod routes {
     /// authentication: the poll token is the secret.
     pub const LOGIN_POLL: &str = "/api/v1/auth/login/poll";
     /// `GET` → HTML. The one browser page that completes a login:
-    /// `?login=<loginId>` (this is where `verification_url` points). It shows
-    /// the user code, signs the person in and approves in one step, or
-    /// offers Approve / Deny to a browser that is already signed in.
+    /// `?login=<loginId>` (this is where `verification_url` points). It signs
+    /// the person in, then shows a separate confirmation screen that names
+    /// the requesting client and asks the person to type the user code their
+    /// Terminal shows (phase 2: the code is never printed on the page and a
+    /// sign-in alone approves nothing).
     pub const LOGIN_PAGE: &str = "/login";
     /// `POST` [`super::LocalLoginRequest`] →
     /// [`super::server_ext::LocalLoginResponse`]. No session needed.
@@ -156,7 +159,9 @@ pub mod routes {
 pub struct ApiError {
     /// Stable machine code: `unauthorized`, `forbidden`, `not_found`,
     /// `invalid`, `conflict`, `device_pending`, `device_disabled`,
-    /// `no_access`, `proof_rejected`, `rate_limited`, `internal`.
+    /// `no_access`, `proof_rejected`, `rate_limited`, `internal`; since
+    /// phase 2 also `device_mismatch` (the session is bound to another device)
+    /// and `not_ready`.
     pub code: String,
     /// Human text in English; clients show their own translation by `code`.
     pub message: String,
@@ -238,8 +243,8 @@ pub struct LoginStartResponse {
     pub poll_token: String,
     /// Open this in the system browser.
     pub verification_url: String,
-    /// Short code shown both in the client and on the browser page, so the
-    /// person can see they approve the right login.
+    /// Short code shown in the client only; the person types it on the
+    /// browser's confirmation screen to approve this very login.
     pub user_code: String,
     pub expires_in_secs: u32,
     pub poll_interval_secs: u32,
@@ -325,6 +330,11 @@ pub struct Me {
     pub session_expires_at: i64,
     /// Whether this space lets members keep personal (non-team) servers.
     pub personal_servers_allowed: bool,
+    /// The device this session is bound to, once it has registered or used
+    /// one (phase 2). A bound session is refused with any other device id.
+    #[serde(default)]
+    #[ts(optional)]
+    pub device_id: Option<String>,
 }
 
 // ───────────────────────── devices and certificates ─────────────────────────
@@ -446,6 +456,16 @@ pub struct TeamServer {
     pub agent: AgentState,
     #[ts(type = "number")]
     pub created_at: i64,
+    /// The agent turns password and `authorized_keys` logins off on this
+    /// server: only certificates of the space get in (phase 2).
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
+    pub enforce_certificates_only: bool,
+    /// OS users the emergency principal `break-glass` may log in as; empty =
+    /// break-glass is off for this server (phase 2, TD-014).
+    #[serde(default)]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub break_glass_users: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -459,6 +479,14 @@ pub struct TeamServerInput {
     pub group_id: Option<String>,
     pub os_users: Vec<OsUser>,
     pub notes: String,
+    /// See [`TeamServer::enforce_certificates_only`]. Absent = `false`.
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
+    pub enforce_certificates_only: bool,
+    /// See [`TeamServer::break_glass_users`]. Absent = none.
+    #[serde(default)]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub break_glass_users: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -473,6 +501,51 @@ pub struct AgentState {
     pub krl_version: Option<u64>,
     pub sshd_version: Option<String>,
     pub host_certificate: bool,
+    /// Last error the agent reported applying a bundle; empty when fine
+    /// (phase 2, D-26).
+    #[serde(default)]
+    #[ts(optional, as = "Option<String>")]
+    pub last_error: String,
+    /// Configuration version the agent has applied.
+    #[serde(default)]
+    #[ts(optional, type = "number | null")]
+    pub applied_config_version: Option<u64>,
+    /// Configuration version the agent should have applied by now.
+    #[serde(default)]
+    #[ts(optional, type = "number | null")]
+    pub expected_config_version: Option<u64>,
+    /// KRL version of the space right now.
+    #[serde(default)]
+    #[ts(optional, type = "number | null")]
+    pub expected_krl_version: Option<u64>,
+    /// `sshd -t` passed after the agent's last write.
+    #[serde(default)]
+    #[ts(optional)]
+    pub sshd_ok: Option<bool>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub agent_version: Option<String>,
+    /// The server has not applied the current KRL within the space's
+    /// `revocationLagSecs`, or its agent has been silent for longer than
+    /// `agentSilenceSecs` (threat T10).
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
+    pub lagging: bool,
+    /// `krl` (stale revocation list), `silent` (agent not seen) or empty.
+    #[serde(default)]
+    #[ts(optional, as = "Option<String>")]
+    pub lag_reason: String,
+    /// What the agent last said about certificates-only enforcement
+    /// (`TeamServer::enforce_certificates_only` is what is wanted): `on`,
+    /// `off`, `on, with exceptions: …`, `pending: …`, `not in effect: …`;
+    /// empty when it has never said.
+    #[serde(default)]
+    #[ts(optional, as = "Option<String>")]
+    pub enforcement: String,
+    /// When it said so.
+    #[serde(default)]
+    #[ts(optional, type = "number")]
+    pub enforcement_at: Option<i64>,
 }
 
 /// A server as a member sees it: only what they may use.
@@ -521,6 +594,22 @@ pub struct Policy {
     /// CIDRs for the `source-address` option; empty = anywhere.
     pub source_addresses: Vec<String>,
     pub enabled: bool,
+    /// Just-in-time policy (phase 2): it grants nothing by itself. A member
+    /// it matches asks for one of its environments or groups for a limited
+    /// time (`phase2::routes::ACCESS_REQUESTS`) and an approver decides.
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
+    pub requires_approval: bool,
+    /// Members who may decide requests under this policy besides admins and
+    /// the owner. Nobody ever decides their own request.
+    #[serde(default)]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub approver_member_ids: Vec<String>,
+    /// Longest grant a request under this policy may ask for; 0 = the
+    /// server's default (8 hours).
+    #[serde(default)]
+    #[ts(optional, as = "Option<u32>")]
+    pub max_request_secs: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -536,6 +625,22 @@ pub struct PolicyInput {
     pub permit_agent_forwarding: bool,
     pub source_addresses: Vec<String>,
     pub enabled: bool,
+    /// Just-in-time policy (phase 2): it grants nothing by itself. A member
+    /// it matches asks for one of its environments or groups for a limited
+    /// time (`phase2::routes::ACCESS_REQUESTS`) and an approver decides.
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
+    pub requires_approval: bool,
+    /// Members who may decide requests under this policy besides admins and
+    /// the owner. Nobody ever decides their own request.
+    #[serde(default)]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub approver_member_ids: Vec<String>,
+    /// Longest grant a request under this policy may ask for; 0 = the
+    /// server's default (8 hours).
+    #[serde(default)]
+    #[ts(optional, as = "Option<u32>")]
+    pub max_request_secs: u32,
 }
 
 /// A member matches when listed by id, by role, or by one of their IdP groups.
@@ -623,6 +728,27 @@ pub struct CaInfo {
     #[ts(type = "number")]
     pub created_at: i64,
     pub active: bool,
+    /// Phase 2 (CA rotation). Id for `phase2::routes::ADMIN_CA_RETIRE`.
+    #[serde(default)]
+    #[ts(optional, as = "Option<String>")]
+    pub id: String,
+    /// `signing` (signs new certificates), `trust-only` (still trusted, signs
+    /// nothing: the previous CA during a rotation) or `retired`.
+    #[serde(default)]
+    #[ts(optional, as = "Option<String>")]
+    pub state: String,
+    #[serde(default)]
+    #[ts(optional, type = "number | null")]
+    pub retired_at: Option<i64>,
+    /// `trust-only` only: when the last certificate it signed expires.
+    #[serde(default)]
+    #[ts(optional, type = "number | null")]
+    pub needed_until: Option<i64>,
+    /// `trust-only` only: why it cannot be retired yet, in English; empty =
+    /// it can.
+    #[serde(default)]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub blockers: Vec<String>,
 }
 
 /// One-time secret an admin gives to the agent installer on a server.
@@ -850,6 +976,10 @@ pub struct AgentBundle {
     /// Base64 of the binary KRL for `RevokedKeys`.
     pub krl: String,
     pub poll_interval_secs: u32,
+    /// The server entry says only certificates of the space may log in: the
+    /// agent disables password and `authorized_keys` logins (phase 2).
+    #[serde(default)]
+    pub enforce_certificates_only: bool,
 }
 
 /// What sshd logged, parsed by the agent. The authoritative access trail.
@@ -924,6 +1054,9 @@ mod tests {
             permit_agent_forwarding: false,
             source_addresses: vec![],
             enabled: true,
+            requires_approval: false,
+            approver_member_ids: vec![],
+            max_request_secs: 0,
         };
         let j = serde_json::to_value(&p).unwrap();
         assert_eq!(j["ttlSecs"], 3600);

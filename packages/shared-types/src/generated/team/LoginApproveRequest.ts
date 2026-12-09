@@ -8,4 +8,14 @@ login: string,
 /**
  * `false` denies it.
  */
-approve: boolean, };
+approve: boolean, 
+/**
+ * The code the person's Terminal shows, typed by them. Required to
+ * approve; case, spaces and the dash do not matter.
+ */
+userCode?: string, 
+/**
+ * From `LocalLoginResponse::approval_token`, when there is no browser
+ * session.
+ */
+approvalToken?: string, };

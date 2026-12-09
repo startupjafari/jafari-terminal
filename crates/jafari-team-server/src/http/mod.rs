@@ -2,14 +2,19 @@
 //! admin's static files, and the cross-cutting rules (authentication, CSRF,
 //! security headers, request limits, access log without secrets).
 
+pub mod access;
 pub mod admin;
 pub mod agent;
 pub mod auth;
+pub mod changes;
 pub mod member;
 pub mod oidc;
+pub mod ops;
 pub mod pages;
+pub mod scim;
 
 use std::net::SocketAddr;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use axum::extract::{
@@ -22,7 +27,7 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use jafari_team_proto::server_ext::{self, CSRF_HEADER, SESSION_COOKIE};
-use jafari_team_proto::{Role, routes};
+use jafari_team_proto::{Role, phase2, routes};
 use serde::de::DeserializeOwned;
 
 use crate::AppState;
@@ -46,9 +51,81 @@ pub const CSP_APP: &str = "default-src 'self'; script-src 'self'; \
     frame-ancestors 'none'";
 
 pub fn router(state: AppState) -> Router {
+    use phase2::routes as p;
     use routes as r;
     use server_ext::routes as x;
+
     Router::new()
+        // ── health ──
+        .route(p::HEALTHZ, get(ops::healthz))
+        .route(p::READYZ, get(ops::readyz))
+        // ── access on request ──
+        .route(p::ACCESS_REQUESTABLE, get(access::requestable))
+        .route(
+            p::ACCESS_REQUESTS,
+            get(access::my_requests).post(access::create),
+        )
+        .route(p::ACCESS_REQUEST_CANCEL, post(access::cancel))
+        .route(p::ACCESS_REQUEST_DECIDE, post(access::decide))
+        .route(p::ADMIN_ACCESS_REQUESTS, get(access::admin_list))
+        .route(p::ADMIN_ACCESS_REQUEST_REVOKE, post(access::admin_revoke))
+        // ── four-eyes ──
+        .route(p::ADMIN_PENDING_CHANGES, get(changes::list))
+        .route(p::ADMIN_PENDING_CHANGE_APPROVE, post(changes::approve))
+        .route(p::ADMIN_PENDING_CHANGE_REJECT, post(changes::reject))
+        .route(p::ADMIN_PENDING_CHANGE_CANCEL, post(changes::cancel))
+        // ── phase 2 administration ──
+        .route(
+            p::ADMIN_SECURITY_SETTINGS,
+            get(ops::security_get).put(ops::security_put),
+        )
+        .route(p::ADMIN_DIAGNOSTICS, get(ops::diagnostics))
+        .route(p::ADMIN_CA_ROTATE, post(ops::ca_rotate))
+        .route(p::ADMIN_CA_RETIRE, post(ops::ca_retire))
+        .route(p::ADMIN_NOTIFICATIONS, get(ops::notifications))
+        .route(p::ADMIN_NOTIFICATION_READ, post(ops::notification_read))
+        .route(
+            p::ADMIN_NOTIFICATIONS_READ_ALL,
+            post(ops::notifications_read_all),
+        )
+        .route(
+            p::ADMIN_BREAK_GLASS,
+            get(ops::break_glass_list).post(ops::break_glass_issue),
+        )
+        .route(p::ADMIN_BREAK_GLASS_REVOKE, post(ops::break_glass_revoke))
+        .route(p::ADMIN_SCIM, get(ops::scim_status))
+        .route(
+            p::ADMIN_SCIM_TOKEN,
+            post(ops::scim_token_create).delete(ops::scim_token_delete),
+        )
+        // ── SCIM 2.0 ──
+        .route(
+            p::SCIM_SERVICE_PROVIDER_CONFIG,
+            get(scim::service_provider_config),
+        )
+        .route(p::SCIM_SCHEMAS, get(scim::schemas))
+        .route("/scim/v2/Schemas/{id}", get(scim::schema))
+        .route(p::SCIM_RESOURCE_TYPES, get(scim::resource_types))
+        .route("/scim/v2/ResourceTypes/{id}", get(scim::resource_type))
+        .route(p::SCIM_USERS, get(scim::users_list).post(scim::user_create))
+        .route(
+            p::SCIM_USER,
+            get(scim::user_get)
+                .put(scim::user_put)
+                .patch(scim::user_patch)
+                .delete(scim::user_delete),
+        )
+        .route(
+            p::SCIM_GROUPS,
+            get(scim::groups_list).post(scim::group_create),
+        )
+        .route(
+            p::SCIM_GROUP,
+            get(scim::group_get)
+                .put(scim::group_put)
+                .patch(scim::group_patch)
+                .delete(scim::group_delete),
+        )
         .route(r::META, get(auth::meta))
         // ── login ──
         .route(r::LOGIN_START, post(auth::login_start))
@@ -166,7 +243,12 @@ async fn common_layer(State(state): State<AppState>, req: Request, next: Next) -
         .map(|m| m.as_str().to_owned());
     let mut response = next.run(req).await;
 
-    let api = path.starts_with("/api/") || path.starts_with("/auth/") || path == "/login";
+    let api = path.starts_with("/api/")
+        || path.starts_with("/auth/")
+        || path.starts_with("/scim/")
+        || path == "/login"
+        || path == phase2::routes::HEALTHZ
+        || path == phase2::routes::READYZ;
     let h = response.headers_mut();
     h.insert(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -266,6 +348,12 @@ impl FromRequestParts<AppState> for ClientIp {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiErr> {
         let hops = usize::from(state.config.trusted_proxy_hops);
+        let forwarded = parts.headers.contains_key("x-forwarded-for");
+        if hops == 0 && forwarded {
+            // Somebody in front adds the header, and the server was not told:
+            // every client then looks like that proxy's address.
+            state.diag.forwarded_ignored.store(true, Ordering::Relaxed);
+        }
         if hops > 0 {
             // Each trusted proxy appends the address it saw; the entry
             // `hops` from the right is the first one a client cannot forge.
@@ -283,6 +371,9 @@ impl FromRequestParts<AppState> for ClientIp {
             {
                 return Ok(Self((*ip).to_owned()));
             }
+            // Fewer entries than proxies configured: the count is wrong (or
+            // the request did not come through them).
+            state.diag.forwarded_short.store(true, Ordering::Relaxed);
         }
         Ok(Self(
             parts
@@ -406,6 +497,21 @@ pub async fn authenticate(state: &AppState, headers: &HeaderMap) -> ApiResult<Op
     }))
 }
 
+/// The browser attaches the cookie by itself, so a cookie alone never
+/// authorises a change: the page must also present the CSRF token.
+pub fn check_csrf(auth: &Auth, headers: &HeaderMap) -> ApiResult<()> {
+    if auth.via_cookie {
+        let presented = headers
+            .get(CSRF_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if !crypto::ct_eq(presented.as_bytes(), auth.csrf.as_bytes()) {
+            return Err(ApiErr::forbidden("missing or wrong CSRF token"));
+        }
+    }
+    Ok(())
+}
+
 impl FromRequestParts<AppState> for Auth {
     type Rejection = ApiErr;
 
@@ -413,18 +519,9 @@ impl FromRequestParts<AppState> for Auth {
         let auth = authenticate(state, &parts.headers)
             .await?
             .ok_or_else(ApiErr::unauthorized)?;
-        // The browser attaches the cookie by itself, so a cookie alone never
-        // authorises a change: the page must also present the CSRF token.
         let safe = matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS);
-        if auth.via_cookie && !safe {
-            let presented = parts
-                .headers
-                .get(CSRF_HEADER)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("");
-            if !crypto::ct_eq(presented.as_bytes(), auth.csrf.as_bytes()) {
-                return Err(ApiErr::forbidden("missing or wrong CSRF token"));
-            }
+        if !safe {
+            check_csrf(&auth, &parts.headers)?;
         }
         Ok(auth)
     }

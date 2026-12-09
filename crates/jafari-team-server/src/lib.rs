@@ -16,8 +16,11 @@ pub mod domain;
 pub mod error;
 pub mod http;
 pub mod model;
+pub mod notify;
 pub mod password;
 pub mod policy;
+pub mod records;
+pub mod rotation;
 pub mod setup;
 pub mod siem;
 pub mod store;
@@ -27,7 +30,7 @@ mod tests;
 
 use std::ops::Deref;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::config::Config;
@@ -56,6 +59,17 @@ impl Clock {
     }
 }
 
+/// What this node has noticed about its own deployment; shown to admins
+/// (`GET /api/v1/admin/diagnostics`). Per node, not shared: a hint, not state.
+#[derive(Debug, Default)]
+pub struct Diag {
+    /// A request carried `X-Forwarded-For` while `trusted_proxy_hops` is 0.
+    pub forwarded_ignored: AtomicBool,
+    /// A request carried fewer `X-Forwarded-For` entries than
+    /// `trusted_proxy_hops`.
+    pub forwarded_short: AtomicBool,
+}
+
 #[allow(missing_debug_implementations)] // holds the secret box and CA signers
 pub struct Inner {
     pub store: Arc<dyn Store>,
@@ -66,6 +80,7 @@ pub struct Inner {
     /// Outbound HTTPS: the identity provider and the SIEM webhook.
     pub http: reqwest::Client,
     pub oidc: http::oidc::ProviderCache,
+    pub diag: Diag,
 }
 
 /// Shared by every request handler and background worker of one node.
@@ -106,6 +121,7 @@ impl AppState {
             signers: ca::Signers::default(),
             http,
             oidc: Default::default(),
+            diag: Diag::default(),
         })))
     }
 

@@ -23,7 +23,7 @@ use super::{ClientIp, Qs, cookie, session_cookie};
 use crate::audit::{self, AuditDraft};
 use crate::domain::{self, new_id};
 use crate::error::{ApiErr, ApiResult};
-use crate::model::{MemberRow, OidcConfig, OidcStateRow};
+use crate::model::{MemberExt, MemberRow, OidcConfig, OidcStateRow};
 use crate::store::Tx;
 use crate::{AppState, crypto, policy};
 
@@ -517,6 +517,7 @@ async fn resolve_member(
                     totp_confirmed: false,
                     totp_last_step: 0,
                     oidc_subject: Some(subject.clone()),
+                    ext: MemberExt::default(),
                 }
             }
             None => {
@@ -533,7 +534,11 @@ async fn resolve_member(
             "Your account in this space is disabled.",
         )));
     }
-    member.idp_groups.clone_from(&who.groups);
+    // Groups of a SCIM-managed member are what the provider pushed through
+    // SCIM; the claim of one sign-in does not replace them.
+    if !member.ext.scim {
+        member.idp_groups.clone_from(&who.groups);
+    }
     if member.display_name.is_empty() {
         member.display_name = if who.name.is_empty() {
             member.login.clone()

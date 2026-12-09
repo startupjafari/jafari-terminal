@@ -10,4 +10,14 @@ export type TeamServer = { id: string, name: string,
 /**
  * What clients dial; also a principal of the host certificate.
  */
-host: string, port: number, environment: Environment, groupId: string | null, osUsers: Array<OsUser>, notes: string, agent: AgentState, createdAt: number, };
+host: string, port: number, environment: Environment, groupId: string | null, osUsers: Array<OsUser>, notes: string, agent: AgentState, createdAt: number, 
+/**
+ * The agent turns password and `authorized_keys` logins off on this
+ * server: only certificates of the space get in (phase 2).
+ */
+enforceCertificatesOnly?: boolean, 
+/**
+ * OS users the emergency principal `break-glass` may log in as; empty =
+ * break-glass is off for this server (phase 2, TD-014).
+ */
+breakGlassUsers?: Array<string>, };

@@ -5,6 +5,8 @@
   if (!app) return;
   var loginId = app.dataset.login || null;
   var csrf = app.dataset.csrf || "";
+  // After a local sign-in for a pending login: lets this page answer it once.
+  var approvalToken = null;
   var errorBox = document.getElementById("error");
 
   function show(id) {
@@ -21,7 +23,7 @@
     var p = document.getElementById("done-text");
     if (t) t.textContent = title;
     if (p) p.textContent = text;
-    ["signin", "newpassword", "approve"].forEach(function (name) {
+    ["signin-box", "signin", "newpassword", "approve"].forEach(function (name) {
       var el = document.getElementById(name);
       if (el) el.hidden = true;
     });
@@ -63,8 +65,15 @@
         busy(signin, false);
         if (!r.ok) return fail((r.data && r.data.message) || "Sign-in failed.");
         var status = r.data.status;
-        if (status === "approved") {
-          done("Signed in", "You can close this tab and return to the app.");
+        if (status === "confirm_required") {
+          // Signed in; nothing is approved yet. Show the confirmation screen.
+          approvalToken = r.data.approvalToken;
+          var box = document.getElementById("signin-box");
+          if (box) box.hidden = true;
+          var confirmBox = document.getElementById("approve");
+          if (confirmBox) confirmBox.hidden = false;
+          var codeInput = document.getElementById("approve-code");
+          if (codeInput) codeInput.focus();
         } else if (status === "ok") {
           window.location.assign("/");
         } else if (status === "totp_required") {
@@ -107,18 +116,34 @@
     });
   }
 
+  var confirmForm = document.getElementById("confirm");
   function answer(approve) {
     fail("");
-    post("/api/v1/auth/login/approve", { login: loginId, approve: approve }, { "X-CSRF-Token": csrf })
+    var code = confirmForm ? confirmForm.elements.code.value.trim() : "";
+    if (approve && !code) return fail("Type the code your app shows.");
+    var body = { login: loginId, approve: approve, userCode: approve ? code : null };
+    var headers = {};
+    if (approvalToken) body.approvalToken = approvalToken;
+    else headers["X-CSRF-Token"] = csrf;
+    if (confirmForm) busy(confirmForm, true);
+    post("/api/v1/auth/login/approve", body, headers)
       .then(function (r) {
+        if (confirmForm) busy(confirmForm, false);
         if (!r.ok) return fail((r.data && r.data.message) || "The request could not be answered.");
         if (approve) done("Approved", "You can close this tab and return to the app.");
         else done("Denied", "The sign-in request was refused. You can close this tab.");
-      }, function () { fail("The server cannot be reached."); });
+      }, function () {
+        if (confirmForm) busy(confirmForm, false);
+        fail("The server cannot be reached.");
+      });
   }
-  var approve = document.getElementById("approve-yes");
   var deny = document.getElementById("approve-no");
-  if (approve) approve.addEventListener("click", function () { answer(true); });
+  if (confirmForm) {
+    confirmForm.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      answer(true);
+    });
+  }
   if (deny) deny.addEventListener("click", function () { answer(false); });
 
   var signout = document.getElementById("signout");

@@ -107,35 +107,65 @@ pub async fn login_page(
         .filter(|a| a.via_cookie);
 
     let space_name = escape(&space.name);
-    let request_block = pending.as_ref().map(|l| {
-        format!(
-            "<p>Sign-in request from <strong>{} {}</strong>. Check that the app shows this \
-             code:</p><div class=\"code\">{}</div>",
-            escape(&l.client),
-            escape(&l.client_version),
-            escape(&l.user_code)
-        )
-    });
     let login_attr = pending
         .as_ref()
         .map(|l| format!(" data-login=\"{}\"", escape(&l.id)))
         .unwrap_or_default();
     let done = "<section id=\"done\" hidden><h1 id=\"done-title\"></h1>\
                 <p id=\"done-text\"></p></section>";
+    // The confirmation screen of a pending login. It names who asked (what
+    // the requesting program said about itself, where from, how long ago) and
+    // takes the code the person's own Terminal shows. The code is never
+    // printed here: whoever sent the link does not get it for free, and a
+    // person who started nothing has no code to type.
+    let confirm = |hidden: bool, who: &str| {
+        pending.as_ref().map(|l| {
+            let age = (now - l.created_at).max(0);
+            let ago = if age < 90 {
+                "less than a minute ago".to_owned()
+            } else {
+                format!("about {} minutes ago", (age + 30) / 60)
+            };
+            format!(
+                "<section id=\"approve\"{}><h1>Approve sign-in to {space_name}?</h1>\
+                 <dl class=\"request\"><dt>Program</dt><dd>{} {}</dd>\
+                 <dt>Requested from</dt><dd>{}</dd><dt>Started</dt><dd>{} ({})</dd></dl>\
+                 <p>{who}Approve only a sign-in <strong>you started yourself, just now</strong>. \
+                 Your app shows a code: type it here. If you did not start a sign-in, or \
+                 somebody sent you this link or a code, choose Deny.</p>\
+                 <form id=\"confirm\" autocomplete=\"off\"><label>Code from your app\
+                 <input name=\"code\" id=\"approve-code\" maxlength=\"12\" \
+                 autocapitalize=\"characters\" spellcheck=\"false\" placeholder=\"XXXX-XXXX\" \
+                 required></label>\
+                 <button id=\"approve-yes\" type=\"submit\">Approve</button>\
+                 <button id=\"approve-no\" type=\"button\" class=\"secondary\">Deny</button>\
+                 </form></section>",
+                if hidden { " hidden" } else { "" },
+                escape(&l.client),
+                escape(&l.client_version),
+                escape(if l.requester_ip.is_empty() {
+                    "an unknown address"
+                } else {
+                    &l.requester_ip
+                }),
+                escape(&ago),
+                escape(&crate::siem::rfc3339(l.created_at)),
+            )
+        })
+    };
 
-    let body = match (&auth, &request_block) {
-        (Some(a), Some(block)) => format!(
-            "<main id=\"app\"{login_attr} data-csrf=\"{}\"><section id=\"approve\">\
-             <h1>Approve sign-in to {space_name}?</h1>{block}\
-             <p class=\"muted\">You are signed in as {}. Approve only a request you started \
-             yourself.</p>\
-             <button id=\"approve-yes\" type=\"button\">Approve</button>\
-             <button id=\"approve-no\" type=\"button\" class=\"secondary\">Deny</button>\
-             </section>{done}<p id=\"error\" class=\"error\" role=\"alert\"></p></main>",
+    let body = match (&auth, pending.is_some()) {
+        (Some(a), true) => format!(
+            "<main id=\"app\"{login_attr} data-csrf=\"{}\">{}{done}\
+             <p id=\"error\" class=\"error\" role=\"alert\"></p></main>",
             escape(&a.csrf),
-            escape(&a.member.email),
+            confirm(
+                false,
+                &format!("You are signed in as {}. ", escape(&a.member.email))
+            )
+            .unwrap_or_default(),
         ),
-        (Some(a), None) => {
+        (Some(a), false) => {
             format!(
                 "<main id=\"app\" data-csrf=\"{}\"><h1>{space_name}</h1>\
                  <p>You are signed in as {}.</p>\
@@ -145,7 +175,7 @@ pub async fn login_page(
                 escape(&a.member.email),
             )
         }
-        (None, block) => {
+        (None, _) => {
             let sso = if space.oidc.is_some() {
                 let target = match &pending {
                     Some(l) => format!("{}?login={}", routes::OIDC_START, escape(&l.id)),
@@ -156,11 +186,6 @@ pub async fn login_page(
                 String::new()
             };
             let local = if state.config.local_login {
-                let action = if pending.is_some() {
-                    "Sign in and approve"
-                } else {
-                    "Sign in"
-                };
                 format!(
                     "<form id=\"signin\" autocomplete=\"on\">\
                      <label>Email<input name=\"email\" type=\"email\" autocomplete=\"username\" \
@@ -173,7 +198,7 @@ pub async fn login_page(
                      <div id=\"totp-row\" hidden><label>Authenticator code<input name=\"totp\" \
                      inputmode=\"numeric\" autocomplete=\"one-time-code\" maxlength=\"6\">\
                      </label></div>\
-                     <button type=\"submit\" class=\"{}\">{action}</button></form>\
+                     <button type=\"submit\" class=\"{}\">Sign in</button></form>\
                      <form id=\"newpassword\" hidden><p>Choose a new password (at least 12 \
                      characters) to replace the initial one.</p>\
                      <label>New password<input name=\"next\" type=\"password\" \
@@ -186,10 +211,17 @@ pub async fn login_page(
             } else {
                 String::new()
             };
+            let intro = if pending.is_some() {
+                "<p id=\"intro\">An app asks to sign in to this space. Sign in first; you will \
+                 then be asked to confirm the request with the code your app shows.</p>"
+            } else {
+                ""
+            };
             format!(
-                "<main id=\"app\"{login_attr}><h1>Sign in to {space_name}</h1>{}{sso}{local}\
-                 {done}<p id=\"error\" class=\"error\" role=\"alert\"></p></main>",
-                block.clone().unwrap_or_default(),
+                "<main id=\"app\"{login_attr}><div id=\"signin-box\"><h1>Sign in to \
+                 {space_name}</h1>{intro}{sso}{local}</div>{}{done}\
+                 <p id=\"error\" class=\"error\" role=\"alert\"></p></main>",
+                confirm(true, "").unwrap_or_default(),
             )
         }
     };
@@ -266,7 +298,11 @@ fn safe_join(root: &Path, url_path: &str) -> Option<PathBuf> {
 /// SPA's own routes, and a contract 404 under `/api/`.
 pub async fn static_or_not_found(State(state): State<AppState>, req: Request) -> Response {
     let path = req.uri().path();
-    let api = path.starts_with("/api/") || path.starts_with("/auth/");
+    let api = path.starts_with("/api/")
+        || path.starts_with("/auth/")
+        || path.starts_with("/scim/")
+        || path == "/healthz"
+        || path == "/readyz";
     let Some(root) = state.config.admin_dir.as_deref().filter(|_| !api) else {
         return ApiErr::not_found("route").into_response();
     };

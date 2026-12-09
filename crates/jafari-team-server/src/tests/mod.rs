@@ -3,9 +3,12 @@
 
 mod access;
 mod agent_siem;
+mod control;
+mod hardening;
 mod login;
 mod oidc;
 mod pg;
+mod scim;
 mod web;
 
 use std::collections::HashMap;
@@ -268,6 +271,7 @@ impl App {
             totp_confirmed: false,
             totp_last_step: 0,
             oidc_subject: None,
+            ext: crate::model::MemberExt::default(),
         };
         let mut tx = self.state.store.begin().await.unwrap();
         tx.member_insert(&row).await.unwrap();
@@ -366,6 +370,9 @@ pub fn policy_for_roles(name: &str, roles: &[Role], envs: &[Environment]) -> Pol
         permit_agent_forwarding: false,
         source_addresses: vec![],
         enabled: true,
+        requires_approval: false,
+        approver_member_ids: vec![],
+        max_request_secs: 0,
     }
 }
 
@@ -384,6 +391,8 @@ pub fn server_input(name: &str, env: Environment, users: &[(&str, &[&str])]) -> 
             })
             .collect(),
         notes: String::new(),
+        enforce_certificates_only: false,
+        break_glass_users: vec![],
     }
 }
 
