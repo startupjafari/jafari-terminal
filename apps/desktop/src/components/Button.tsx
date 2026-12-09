@@ -1,6 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
 import { Button as KitButton } from '../shared/ui/button';
+import { useScopedControlSize } from '../shared/ui/control-size-context';
 
 /**
  * Jafari Terminal API over StudentHub's Button (`shared/ui/button`): the same look,
@@ -29,7 +30,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 export function Button({
   variant = 'secondary',
-  size = 'md',
+  size,
   icon,
   busy = false,
   className,
@@ -37,11 +38,12 @@ export function Button({
   type = 'button',
   ...rest
 }: ButtonProps) {
+  const scoped = useScopedControlSize();
   return (
     <KitButton
       type={type}
       variant={KIT_VARIANT[variant]}
-      size={size}
+      size={size ?? scoped ?? 'md'}
       loading={busy}
       className={className}
       {...rest}

@@ -5,6 +5,7 @@ import { Loader2 } from 'lucide-react';
 
 import { cn } from '../lib/utils';
 import { CONTROL_SIZE, CONTROL_SQUARE, type ControlSize } from './control-size';
+import { useControlSize } from './control-size-context';
 
 // Кастомная современная кнопка (не дефолт shadcn): скругление контрола, фокус-кольцо.
 //
@@ -46,7 +47,7 @@ const buttonVariants = cva(
 function Button({
   className,
   variant = 'default',
-  size = 'lg',
+  size: sizeProp,
   icon = false,
   asChild = false,
   loading = false,
@@ -62,6 +63,7 @@ function Button({
     // Состояние обработки запроса: кнопка приглушённо-серая + Loader по центру (без текста).
     loading?: boolean;
   }) {
+  const size = useControlSize(sizeProp, 'lg');
   const Comp = asChild ? Slot.Root : 'button';
   // loading несовместим с asChild (Slot ждёт один дочерний элемент) — там игнорируем.
   const isLoading = loading && !asChild;

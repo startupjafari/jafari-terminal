@@ -35,7 +35,7 @@ export function SearchInput({
   value,
   onValueChange,
   shortcut,
-  size = 'md',
+  size,
   onEscape,
   inputRef,
   className,

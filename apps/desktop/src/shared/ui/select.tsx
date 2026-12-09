@@ -4,6 +4,7 @@ import { Check, ChevronDown } from 'lucide-react';
 
 import { cn } from '../lib/utils';
 import { FIELD_SIZE, type ControlSize } from './control-size';
+import { useControlSize } from './control-size-context';
 
 // Современный Select (radix-ui): триггер в стиле кастомного Input, мягкий фокус,
 // скруглённый поповер с анимацией и синим индикатором выбора.
@@ -14,9 +15,10 @@ const SelectValue = SelectPrimitive.Value;
 function SelectTrigger({
   className,
   children,
-  size = 'lg',
+  size: sizeProp,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Trigger> & { size?: ControlSize }) {
+  const size = useControlSize(sizeProp, 'lg');
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"

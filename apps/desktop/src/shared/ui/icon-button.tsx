@@ -4,6 +4,7 @@ import { Tooltip as TooltipPrimitive } from 'radix-ui';
 import { cn } from '../lib/utils';
 import { Button } from './button';
 import type { ControlSize } from './control-size';
+import { useScopedControlSize } from './control-size-context';
 import { TooltipContent } from './tooltip';
 
 /** App-level variants (the same names as `components/Button`). */
@@ -25,7 +26,10 @@ export interface IconButtonProps extends Omit<ComponentProps<'button'>, 'childre
   shortcut?: string;
   /** Tooltip side; `bottom` suits toolbars at the top of a pane. */
   side?: 'top' | 'right' | 'bottom' | 'left';
-  /** `sm` 24 px (toolbars, rows) by default; `md` 32 px next to fields. */
+  /**
+   * Default: the area's size (`ControlSizeProvider`), else `md` — the same
+   * `--h-control` as buttons and fields of the bar. Rows of tables/trees/tabs provide `sm`.
+   */
   size?: ControlSize;
   variant?: IconButtonVariant;
   /** Pressed state of a toggle button (aria-pressed + the selection tint). */
@@ -48,7 +52,7 @@ export function IconButton({
   icon,
   shortcut,
   side = 'bottom',
-  size = 'sm',
+  size,
   variant = 'ghost',
   pressed,
   busy,
@@ -56,6 +60,7 @@ export function IconButton({
   type = 'button',
   ...rest
 }: IconButtonProps) {
+  const scoped = useScopedControlSize();
   const ariaPressed = rest['aria-pressed'];
   const isPressed = pressed ?? (ariaPressed === true || ariaPressed === 'true');
   return (
@@ -65,7 +70,7 @@ export function IconButton({
           <Button
             type={type}
             variant={KIT_VARIANT[variant]}
-            size={size}
+            size={size ?? scoped ?? 'md'}
             icon
             loading={busy}
             aria-label={label}

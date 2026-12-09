@@ -1,3 +1,27 @@
+// ── ui4-ds ──
+import { ui4DsRu } from './ui4.ds.ru';
+// ── end ui4-ds ──
+// ── ui4-overview ──
+import { ui4OverviewRu } from './ui4.overview.ru';
+// ── end ui4-overview ──
+// ── ui4-files ──
+import { ui4FilesRu } from './ui4.files.ru';
+// ── end ui4-files ──
+// ── ui4-docker ──
+import { ui4DockerRu } from './ui4.docker.ru';
+// ── end ui4-docker ──
+// ── ui4-logs ──
+import { ui4LogsRu } from './ui4.logs.ru';
+// ── end ui4-logs ──
+// ── ui4-net ──
+import { ui4NetRu } from './ui4.net.ru';
+// ── end ui4-net ──
+// ── ui4-admin ──
+import { ui4AdminRu } from './ui4.admin.ru';
+// ── end ui4-admin ──
+// ── ui4-states ──
+import { ui4StatesRu } from './ui4.states.ru';
+// ── end ui4-states ──
 // ── ui3-ds ──
 import { ui3DsRu } from './ui3.ds.ru';
 // ── end ui3-ds ──
@@ -642,6 +666,30 @@ export const ru = {
   // ── ui3-modules ──
   ...ui3ModulesRu,
   // ── end ui3-modules ──
+  // ── ui4-ds ──
+  ...ui4DsRu,
+  // ── end ui4-ds ──
+  // ── ui4-overview ──
+  ...ui4OverviewRu,
+  // ── end ui4-overview ──
+  // ── ui4-files ──
+  ...ui4FilesRu,
+  // ── end ui4-files ──
+  // ── ui4-docker ──
+  ...ui4DockerRu,
+  // ── end ui4-docker ──
+  // ── ui4-logs ──
+  ...ui4LogsRu,
+  // ── end ui4-logs ──
+  // ── ui4-net ──
+  ...ui4NetRu,
+  // ── end ui4-net ──
+  // ── ui4-admin ──
+  ...ui4AdminRu,
+  // ── end ui4-admin ──
+  // ── ui4-states ──
+  ...ui4StatesRu,
+  // ── end ui4-states ──
   // ── ui3-ds ──
   ...ui3DsRu,
   // ── end ui3-ds ──
