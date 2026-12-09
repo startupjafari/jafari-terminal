@@ -237,7 +237,7 @@ async fn a_session_certificate_opens_one_server_as_one_user_from_the_gateway() {
     let grant = f.open().await;
     let cert = Certificate::from_openssh(&grant.certificate).unwrap();
     let principal = gw::principal(&f.server.id, "deploy");
-    assert_eq!(cert.valid_principals(), [principal.clone()]);
+    assert_eq!(cert.valid_principals(), std::slice::from_ref(&principal));
     assert_eq!(grant.principal, principal);
     assert_eq!(
         cert.critical_options()
@@ -463,7 +463,10 @@ async fn gateway_mode_rewrites_principals_and_reserves_the_prefix() {
         .expect(StatusCode::OK)
         .json();
     let gw_principal = gw::principal(&f.server.id, "deploy");
-    assert_eq!(info.principals[0].principals, [gw_principal.clone()]);
+    assert_eq!(
+        info.principals[0].principals,
+        std::slice::from_ref(&gw_principal)
+    );
     assert_eq!(info.usernames, ["deploy%web-gw"]);
 
     // What an agent writes on that server: only the gateway principal, so

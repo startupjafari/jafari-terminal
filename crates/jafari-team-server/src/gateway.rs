@@ -261,7 +261,7 @@ pub fn source_allows(cert: &Certificate, ip: &str) -> bool {
         return false;
     };
     list.split(',')
-        .filter_map(|n| Cidr::parse(n))
+        .filter_map(Cidr::parse)
         .any(|net| net.contains(&addr))
 }
 
