@@ -2,7 +2,10 @@
  * Russian catalog: the source of the key type (`MessageKey`), as in the
  * desktop app. Keys are flat; `{name}` placeholders are filled by `t`.
  */
+import { ruPhase2 } from './ru-phase2';
+
 export const ru = {
+  ...ruPhase2,
   'ui.close': 'Закрыть',
   'ui.select.empty': 'Ничего нет',
   'ui.search.placeholder': 'Поиск',
@@ -213,10 +216,10 @@ export const ru = {
   'members.form.passwordHint':
     'Не короче 8 символов. Передайте его участнику по защищённому каналу; при первом входе он обязан его сменить.',
   'members.form.passwordShort': 'Пароль короче 8 символов.',
-  'members.reset.action': 'Сбросить пароль и второй фактор участника {name}',
+  'members.reset.action': 'Сбросить вход участника {name}',
   'members.reset.title': 'Сброс входа: {name}',
   'members.reset.description':
-    'Для потерянного телефона или забытого пароля локальной учётной записи. Участник получит этот начальный пароль, при следующем входе обязан его сменить и заново подключит приложение-аутентификатор. Все его сессии завершатся; устройства и сертификаты не затрагиваются.',
+    'Для потерянного телефона или забытого пароля локальной учётной записи. Пароль и второй фактор сбрасываются отдельно: новый пароль участник обязан сменить при следующем входе, а после сброса второго фактора заново подключит приложение-аутентификатор.',
   'members.reset.submit': 'Сбросить',
   'members.reset.done': 'Вход участника {name} сброшен',
   'members.form.create': 'Создать',

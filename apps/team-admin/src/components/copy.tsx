@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, Download } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { t } from '../i18n';
@@ -46,15 +46,52 @@ export function CopyButton({ value, label }: { value: string; label?: string }) 
   );
 }
 
-/** A technical value (key, command, config lines) in a mono block with a copy button. */
+/** Saves `value` as a text file (a certificate to keep offline, for example). */
+export function DownloadButton({
+  value,
+  filename,
+  label,
+}: {
+  value: string;
+  filename: string;
+  label: string;
+}) {
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([`${value}\n`], { type: 'text/plain' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  return (
+    <Button variant="outline" onClick={download}>
+      <Download aria-hidden />
+      {label}
+    </Button>
+  );
+}
+
+/**
+ * A technical value (key, command, config lines) in a mono block with a copy
+ * button. `wrap={false}` keeps lines as they are (a multi-line shell command:
+ * a wrapped line would read as two) and scrolls sideways instead.
+ */
 export function CodeBlock({
   value,
   copyLabel,
   className,
+  wrap = true,
+  label,
 }: {
   value: string;
   copyLabel: string;
   className?: string;
+  wrap?: boolean;
+  /** Accessible name of the block (it is focusable when it scrolls). */
+  label?: string;
 }) {
   return (
     <div
@@ -63,7 +100,16 @@ export function CodeBlock({
         className,
       )}
     >
-      <pre className="min-w-0 flex-1 py-1 font-mono text-mono break-all whitespace-pre-wrap">
+      <pre
+        tabIndex={wrap ? undefined : 0}
+        aria-label={label}
+        className={cn(
+          'min-w-0 flex-1 py-1 font-mono text-mono',
+          wrap
+            ? 'break-all whitespace-pre-wrap'
+            : 'overflow-x-auto whitespace-pre outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        )}
+      >
         {value}
       </pre>
       <CopyIconButton value={value} label={copyLabel} />

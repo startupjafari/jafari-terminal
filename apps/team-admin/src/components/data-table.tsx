@@ -27,6 +27,7 @@ export function DataTable<T>({
   rowLabel,
   caption,
   className,
+  rowClassName,
 }: {
   columns: readonly Column<T>[];
   rows: readonly T[];
@@ -37,6 +38,8 @@ export function DataTable<T>({
   /** Accessible name of the table. */
   caption: string;
   className?: string;
+  /** Extra classes of one row (a row that must stand out). */
+  rowClassName?: (row: T) => string | undefined;
 }) {
   const onKey = (e: KeyboardEvent<HTMLTableRowElement>, row: T) => {
     if (e.target !== e.currentTarget) return;
@@ -79,6 +82,7 @@ export function DataTable<T>({
                 onKeyDown={onRowClick ? (e) => onKey(e, row) : undefined}
                 className={cn(
                   'border-b border-border last:border-b-0',
+                  rowClassName?.(row),
                   onRowClick &&
                     'cursor-pointer outline-none hover:bg-muted/60 focus-visible:bg-selection',
                 )}

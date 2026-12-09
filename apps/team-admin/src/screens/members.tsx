@@ -10,12 +10,14 @@ import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { Page, QueryView } from '../components/page';
+import { PendingBadge, PendingChangesNotice, usePendingChanges } from '../components/pending';
 import { t, type MessageKey } from '../i18n';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
+import { Checkbox } from '../ui/checkbox';
 import { EmptyState } from '../ui/empty-state';
 import { IconButton } from '../ui/icon-button';
 import { Input } from '../ui/input';
@@ -66,6 +68,11 @@ export function MembersScreen() {
   const me = useMe();
   const meta = useMeta();
   const query = useQuery(() => api.listMembers(), 'members');
+  const pending = usePendingChanges(['member.role', 'member.credentials.reset']);
+  const reloadAll = () => {
+    query.reload();
+    pending.reload();
+  };
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Member>();
@@ -90,8 +97,9 @@ export function MembersScreen() {
       header: t('members.col.name'),
       cell: (m) => (
         <div className="min-w-0">
-          <p className="truncate font-medium">
+          <p className="flex items-center gap-2 truncate font-medium">
             {m.displayName}
+            <PendingBadge changes={pending.data} targetId={m.id} />
             {m.id === me.member.id && (
               <span className="ml-2 text-caption font-normal text-muted-foreground">
                 {t('members.you')}
@@ -146,9 +154,14 @@ export function MembersScreen() {
           <>
             {meta.localLoginEnabled && m.active && (
               <IconButton
-                label={t('members.reset.action', { name: m.login })}
+                label={
+                  m.id === me.member.id
+                    ? t('members.reset.self')
+                    : t('members.reset.action', { name: m.login })
+                }
                 icon={<KeyRound />}
-                disabled={ownerLocked}
+                // The server: «you cannot reset your own credentials here».
+                disabled={ownerLocked || m.id === me.member.id}
                 onClick={() => setResetting(m)}
               />
             )}
@@ -177,11 +190,11 @@ export function MembersScreen() {
                 disabled={action.busy}
                 onClick={() =>
                   void action
-                    .run(
+                    .gated(
                       () => api.patchMember(m.id, { displayName: null, role: null, active: true }),
                       t('members.reactivated', { name: m.login }),
                     )
-                    .then((ok) => ok && query.reload())
+                    .then((result) => result !== 'failed' && reloadAll())
                 }
               />
             )}
@@ -205,6 +218,7 @@ export function MembersScreen() {
         </>
       }
     >
+      <PendingChangesNotice changes={pending.data} />
       <QueryView
         query={query}
         isEmpty={() => filtered.length === 0}
@@ -242,12 +256,18 @@ export function MembersScreen() {
           isSelf={editing.id === me.member.id}
           onClose={(saved) => {
             setEditing(undefined);
-            if (saved) query.reload();
+            if (saved) reloadAll();
           }}
         />
       )}
       {resetting && (
-        <ResetCredentialsDialog member={resetting} onClose={() => setResetting(undefined)} />
+        <ResetCredentialsDialog
+          member={resetting}
+          onClose={(sent) => {
+            setResetting(undefined);
+            if (sent) reloadAll();
+          }}
+        />
       )}
       <ConfirmDialog
         open={offboarding !== undefined}
@@ -260,14 +280,14 @@ export function MembersScreen() {
           const target = offboarding;
           if (!target) return;
           void action
-            .run(
+            .gated(
               () => api.patchMember(target.id, { displayName: null, role: null, active: false }),
               t('members.offboard.done', { name: target.login }),
             )
-            .then((ok) => {
-              if (ok) {
+            .then((result) => {
+              if (result !== 'failed') {
                 setOffboarding(undefined);
-                query.reload();
+                reloadAll();
               }
             });
         }}
@@ -424,56 +444,120 @@ function CreateMemberDialog({
   );
 }
 
-function ResetCredentialsDialog({ member, onClose }: { member: Member; onClose: () => void }) {
+/**
+ * Since phase 2 the two factors are reset separately: a new initial password
+ * keeps the authenticator, «reset the second factor» keeps the password the
+ * administrator does not know. Both at once (or one within a day of the
+ * other) is a full reset: loud, and with four-eyes on it waits for a second
+ * administrator, as does any reset of an admin or owner.
+ */
+function ResetCredentialsDialog({
+  member,
+  onClose,
+}: {
+  member: Member;
+  onClose: (sent: boolean) => void;
+}) {
   const api = useApi();
   const action = useAction({ inlineError: true });
+  const [newPassword, setNewPassword] = useState(true);
   const [password, setPassword] = useState('');
+  const [resetTotp, setResetTotp] = useState(false);
   const [tried, setTried] = useState(false);
   const error =
-    password.length >= INITIAL_PASSWORD_MIN ? undefined : t('members.form.passwordShort');
+    newPassword && password.length < INITIAL_PASSWORD_MIN
+      ? t('members.form.passwordShort')
+      : undefined;
+  const nothing = !newPassword && !resetTotp;
+  const full = newPassword && resetTotp;
 
   const submit = () => {
     setTried(true);
-    if (error) return;
+    if (error || nothing) return;
     void action
-      .run(
-        () => api.resetMemberCredentials(member.id, { initialPassword: password }),
+      .gated(
+        () =>
+          api.resetMemberCredentials(member.id, {
+            initialPassword: newPassword ? password : '',
+            resetTotp,
+          }),
         t('members.reset.done', { name: member.login }),
       )
-      .then((ok) => ok && onClose());
+      .then((result) => result !== 'failed' && onClose(true));
   };
 
   return (
     <FormDialog
       open
-      onOpenChange={(open) => !open && onClose()}
+      onOpenChange={(open) => !open && onClose(false)}
       title={t('members.reset.title', { name: member.displayName })}
       description={t('members.reset.description')}
       submitLabel={t('members.reset.submit')}
       submitVariant="destructive"
       busy={action.busy}
-      error={action.error}
+      error={action.error ?? (tried && nothing ? t('members.reset.nothing') : undefined)}
       onSubmit={submit}
     >
-      <Field
-        label={t('members.form.password')}
-        hint={t('members.form.passwordHint')}
-        error={tried ? error : undefined}
-      >
-        {({ id, describedBy, invalid }) => (
-          <Input
-            id={id}
-            type="password"
-            value={password}
-            autoFocus
-            autoComplete="new-password"
-            aria-describedby={describedBy}
-            aria-invalid={invalid || undefined}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        )}
-      </Field>
+      <CheckLine id="reset-password" checked={newPassword} onChange={setNewPassword}>
+        {t('members.reset.password')}
+      </CheckLine>
+      {newPassword && (
+        <Field
+          label={t('members.form.password')}
+          hint={t('members.form.passwordHint')}
+          error={tried ? error : undefined}
+        >
+          {({ id, describedBy, invalid }) => (
+            <Input
+              id={id}
+              type="password"
+              value={password}
+              autoFocus
+              autoComplete="new-password"
+              aria-describedby={describedBy}
+              aria-invalid={invalid || undefined}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          )}
+        </Field>
+      )}
+      <CheckLine id="reset-totp" checked={resetTotp} onChange={setResetTotp}>
+        {t('members.reset.totp')}
+      </CheckLine>
+      <p className="text-caption text-muted-foreground">{t('members.reset.sessions')}</p>
+      {full && (
+        <p
+          role="note"
+          className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-caption"
+        >
+          {t('members.reset.full')}
+        </p>
+      )}
+      {privileged(member.role) && (
+        <p className="text-caption text-muted-foreground">{t('members.reset.adminFourEyes')}</p>
+      )}
     </FormDialog>
+  );
+}
+
+function CheckLine({
+  id,
+  checked,
+  onChange,
+  children,
+}: {
+  id: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex min-h-(--h-xs) items-center gap-2">
+      <Checkbox id={id} checked={checked} onCheckedChange={(v) => onChange(v === true)} />
+      <label htmlFor={id} className="text-body">
+        {children}
+      </label>
+    </div>
   );
 }
 
@@ -500,17 +584,29 @@ function EditMemberDialog({
       onClose(false);
       return;
     }
-    void action
-      .run(
+    const saved = t('members.saved', { name: member.login });
+    // With four-eyes on, a role change to admin/owner must travel alone (the
+    // server answers 400 otherwise): the name goes first, then the role.
+    const splitRole = roleChanged && privileged(role) && nameChanged;
+    void (async () => {
+      if (splitRole) {
+        const ok = await action.run(() =>
+          api.patchMember(member.id, { displayName: displayName.trim(), role: null, active: null }),
+        );
+        if (!ok) return;
+      }
+      const result = await action.gated(
         () =>
           api.patchMember(member.id, {
-            displayName: nameChanged ? displayName.trim() : null,
+            displayName: nameChanged && !splitRole ? displayName.trim() : null,
             role: roleChanged ? role : null,
             active: null,
           }),
-        t('members.saved', { name: member.login }),
-      )
-      .then((ok) => ok && onClose(true));
+        saved,
+      );
+      if (result !== 'failed') onClose(true);
+      else if (splitRole) onClose(true);
+    })();
   };
 
   return (
@@ -538,6 +634,9 @@ function EditMemberDialog({
       >
         {({ id }) => <RoleSelect id={id} value={role} onChange={setRole} allowOwner={allowOwner} />}
       </Field>
+      {role !== member.role && privileged(role) && (
+        <p className="text-caption text-muted-foreground">{t('members.form.roleFourEyes')}</p>
+      )}
     </FormDialog>
   );
 }

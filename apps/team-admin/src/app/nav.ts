@@ -14,7 +14,13 @@ export type ScreenId =
   | 'audit'
   | 'authorities'
   | 'settings'
-  | 'myDevices';
+  | 'myDevices'
+  | 'notifications'
+  | 'access'
+  | 'changes'
+  | 'security'
+  | 'breakGlass'
+  | 'scim';
 
 export type NavSection = 'monitor' | 'access' | 'security' | 'space' | 'account';
 
@@ -27,13 +33,17 @@ export interface NavItem {
 }
 
 const ADMINS: readonly Role[] = ['owner', 'admin'];
+const READERS: readonly Role[] = ['owner', 'admin', 'auditor'];
 
 /**
  * Every screen and who may open it. The server enforces the same rules; this
  * table only keeps people from seeing entries that would answer `forbidden`.
- * - owner, admin: everything;
- * - auditor: audit log and presence, read-only (contract: `Role::Auditor`);
- * - member: only their own devices.
+ * - owner, admin: everything (inside a screen some actions are the owner's
+ *   only: security settings, CA rotation, break-glass, SCIM token);
+ * - auditor: audit log, presence, notifications, access requests, pending
+ *   changes and break-glass certificates, read-only (`Auth::audit_reader`);
+ * - member: their own devices, and access requests they were named to decide
+ *   (`GET /access/requests?scope=approve` answers any member).
  *
  * No path here may be `/login`, `/login/…`, `/api/…` or `/auth/…`: the Team
  * Server answers those itself and never hands them to the SPA.
@@ -48,6 +58,13 @@ export const NAV: readonly NavItem[] = [
     roles: ['auditor'],
   },
   {
+    id: 'notifications',
+    path: '/notifications',
+    label: 'nav.notifications',
+    section: 'monitor',
+    roles: READERS,
+  },
+  {
     id: 'audit',
     path: '/audit',
     label: 'nav.audit',
@@ -59,6 +76,14 @@ export const NAV: readonly NavItem[] = [
   { id: 'servers', path: '/servers', label: 'nav.servers', section: 'access', roles: ADMINS },
   { id: 'groups', path: '/groups', label: 'nav.groups', section: 'access', roles: ADMINS },
   { id: 'policies', path: '/policies', label: 'nav.policies', section: 'access', roles: ADMINS },
+  {
+    id: 'access',
+    path: '/access',
+    label: 'nav.access',
+    section: 'access',
+    roles: [...READERS, 'member'],
+  },
+  { id: 'changes', path: '/changes', label: 'nav.changes', section: 'access', roles: READERS },
   {
     id: 'revocations',
     path: '/revocations',
@@ -73,7 +98,16 @@ export const NAV: readonly NavItem[] = [
     section: 'security',
     roles: ADMINS,
   },
+  {
+    id: 'breakGlass',
+    path: '/break-glass',
+    label: 'nav.breakGlass',
+    section: 'security',
+    roles: READERS,
+  },
+  { id: 'security', path: '/security', label: 'nav.security', section: 'security', roles: ADMINS },
   { id: 'settings', path: '/settings', label: 'nav.settings', section: 'space', roles: ADMINS },
+  { id: 'scim', path: '/scim', label: 'nav.scim', section: 'space', roles: ADMINS },
   {
     id: 'myDevices',
     path: '/my/devices',
@@ -104,9 +138,14 @@ export function canManage(role: Role): boolean {
   return ADMINS.includes(role);
 }
 
+/** A member's console is first of all their devices; the others land on their first screen. */
+const HOME: Partial<Record<Role, ScreenId>> = { member: 'myDevices' };
+
 /** Where a role lands after sign-in. */
 export function homePath(role: Role): string {
-  return navFor(role)[0]?.path ?? '/';
+  const preferred = HOME[role];
+  const items = navFor(role);
+  return (items.find((item) => item.id === preferred) ?? items[0])?.path ?? '/';
 }
 
 export function screenForPath(pathname: string): NavItem | undefined {
