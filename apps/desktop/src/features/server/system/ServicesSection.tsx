@@ -13,6 +13,7 @@ import {
   ToggleRight,
   Eraser,
   FileCog,
+  FilterX,
 } from 'lucide-react';
 import type {
   ServiceAction,
@@ -21,15 +22,15 @@ import type {
   ServiceUnit,
 } from '@jafari-terminal/shared-types';
 
-import { IconButton } from '../../../components/Button';
+import { Button, IconButton } from '../../../components/Button';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import type { CtxItem } from '../../../app/contextMenu';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
-import { LoadingState } from '../../../shared/ui/loading-state';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { DetailsSkeleton } from '../../../shared/ui/skeletons';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { Toolbar, ToolbarActions, type ToolbarAction } from '../../../shared/ui/toolbar';
 import { toast } from '../../../stores/toasts';
@@ -240,7 +241,28 @@ export default function ServicesSection({ sessionId, tabId, compact }: SectionVi
       error={data ? null : error}
       onRetry={refresh}
       empty={
-        <EmptyState icon={<Cog />} title={units.length === 0 ? t('svc.none') : t('svc.noMatch')} />
+        // «No services» and «nothing by the filter» are different: the latter can be reset.
+        units.length === 0 ? (
+          <EmptyState icon={<Cog />} title={t('svc.none')} />
+        ) : (
+          <EmptyState
+            icon={<Cog />}
+            title={t('svc.noMatch')}
+            action={
+              filter !== 'all' || query ? (
+                <Button
+                  icon={<FilterX size={16} />}
+                  onClick={() => {
+                    setFilter('all');
+                    setQuery('');
+                  }}
+                >
+                  {t('ui4.logs.resetFilters')}
+                </Button>
+              ) : undefined
+            }
+          />
+        )
       }
       className="min-h-0 flex-1"
     />
@@ -306,7 +328,7 @@ export default function ServicesSection({ sessionId, tabId, compact }: SectionVi
       }
       className="flex-1"
     >
-      {error && data && <ErrorLine text={error} />}
+      {error && data && <ErrorLine text={error} onRetry={refresh} retrying={loading} />}
       {problems.length > 0 && filter !== 'problems' && (
         <button
           type="button"
@@ -645,7 +667,7 @@ function ServiceDetails({
       }
       className="flex-1"
     >
-      <div className="flex shrink-0 flex-col gap-2 px-3 pt-3">
+      <div className="flex shrink-0 flex-col gap-2 px-(--pad-x) pt-3">
         {unit.description && (
           <p className="text-caption text-muted-foreground">{unit.description}</p>
         )}
@@ -694,10 +716,20 @@ function ServiceDetails({
           ]}
         />
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
-        {error && <ErrorLine text={error} className="rounded-lg border" />}
+      {/* The details body is the one scroll area of the panel (long unit files scroll
+          sideways inside their own block, not the whole pane). */}
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-(--pad-x) py-3">
+        {error && (
+          <ErrorLine
+            text={error}
+            onRetry={() => load()}
+            retrying={loading}
+            className="rounded-lg border"
+          />
+        )}
         {!d ? (
-          !error && <LoadingState variant="rows" rows={6} />
+          // First load: the label/value rows' shape, not a spinner.
+          !error && <DetailsSkeleton rows={10} className="p-0" />
         ) : tab === 'info' ? (
           <Facts
             rows={[
@@ -757,11 +789,11 @@ function ServiceDetails({
         ) : tab === 'file' ? (
           <div className="flex flex-col gap-2">
             {d.statusOutput && (
-              <pre className="rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap">
+              <pre className="rounded-lg bg-muted p-2 font-mono text-mono break-words whitespace-pre-wrap">
                 {d.statusOutput}
               </pre>
             )}
-            <pre className="rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre">
+            <pre className="overflow-x-auto rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre">
               {d.unitFile || t('svc.noFile')}
             </pre>
             {d.unitFileTruncated && <Note>{t('svc.fileTruncated')}</Note>}
@@ -772,7 +804,7 @@ function ServiceDetails({
             {d.journal.length === 0 ? (
               <p className="text-caption text-muted-foreground">{t('svc.journalEmpty')}</p>
             ) : (
-              <pre className="rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap">
+              <pre className="rounded-lg bg-muted p-2 font-mono text-mono break-words whitespace-pre-wrap">
                 {d.journal.join('\n')}
               </pre>
             )}

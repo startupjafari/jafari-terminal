@@ -10,7 +10,7 @@ import { useProfiles } from '../../stores/profiles';
 import { VaultDialog } from '../security/VaultDialog';
 import { ErrorNote } from './controls';
 import { reportProblem } from './saveStatus';
-import { Row, Section } from './SettingsView';
+import { Row, RowsSkeleton, Section } from './SettingsView';
 
 /** The system keychain's name, as the user knows it on this OS. */
 const keychainName = () =>
@@ -35,10 +35,18 @@ export function useSecretsLoaded() {
  */
 export function PasswordStorageSection() {
   const secrets = useProfiles((s) => s.secrets);
-  if (!secrets) return null;
+  const title = 'Хранение паролей';
+  const subtitle = 'Где Jafari Terminal хранит сохранённые пароли SSH';
+  // First load: the group in place with its two rows' shape, not a blank pane.
+  if (!secrets)
+    return (
+      <Section title={title} subtitle={subtitle}>
+        <RowsSkeleton rows={2} />
+      </Section>
+    );
   const KEYCHAIN_NAME = keychainName();
   return (
-    <Section title="Хранение паролей" subtitle="Где Jafari Terminal хранит сохранённые пароли SSH">
+    <Section title={title} subtitle={subtitle}>
       <Row
         id="keychain"
         label="Системное хранилище"
@@ -84,7 +92,14 @@ export function ProtectionSection() {
   const secrets = useProfiles((s) => s.secrets);
   const [dialog, setDialog] = useState<'create' | 'unlock' | null>(null);
   const [busy, setBusy] = useState(false);
-  if (!secrets) return null;
+  const title = 'Защита приложения';
+  const subtitle = 'Зашифрованное хранилище паролей под мастер-паролем';
+  if (!secrets)
+    return (
+      <Section title={title} subtitle={subtitle}>
+        <RowsSkeleton rows={1} />
+      </Section>
+    );
   const lock = async () => {
     setBusy(true);
     try {
@@ -96,10 +111,7 @@ export function ProtectionSection() {
     }
   };
   return (
-    <Section
-      title="Защита приложения"
-      subtitle="Зашифрованное хранилище паролей под мастер-паролем"
-    >
+    <Section title={title} subtitle={subtitle}>
       <Row
         id="vault"
         label="Зашифрованное хранилище"

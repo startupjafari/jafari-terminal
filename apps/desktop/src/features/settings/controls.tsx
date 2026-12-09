@@ -8,7 +8,7 @@ import { Row } from './SettingsView';
 
 /**
  * The Settings window's controls beside `Row`: every one as high as a form
- * field (`--h-md`), so a row's control lines up with the next row's. Lists
+ * field (`--h-control`), so a row's control lines up with the next row's. Lists
  * and text fields take `CONTROL_WIDTH`, so their right edges line up too.
  */
 export const CONTROL_WIDTH = 'w-60 max-w-full';
@@ -46,9 +46,9 @@ export function NumberInput({
     if (next !== value) onCommit(next);
   };
   return (
-    // A form field's height (`--h-md`); focus is one 2 px ring around the
+    // A form field's height (`--h-control`); focus is one 2 px ring around the
     // whole stepper (its input draws none), as the desktop fields have.
-    <div className="flex h-(--h-md) shrink-0 items-center rounded-lg border border-input bg-background transition-colors focus-within:border-ring focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-ring hover:border-ring/50 dark:bg-input/30">
+    <div className="flex h-(--h-control) shrink-0 items-center rounded-lg border border-input bg-background transition-colors focus-within:border-ring focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-ring hover:border-ring/50 dark:bg-input/30">
       <button
         type="button"
         tabIndex={-1}
@@ -150,7 +150,7 @@ export function ErrorNote({
 
 /**
  * A search field of the Settings window (the sidebar's search, a pane's
- * list filter): a field's height (`--h-md`), the magnifier inside, Esc
+ * list filter): a field's height (`--h-control`), the magnifier inside, Esc
  * clears it; with `clearLabel` a × button clears it too.
  */
 export function SearchField({
@@ -177,7 +177,7 @@ export function SearchField({
   return (
     <label
       className={cn(
-        'flex h-(--h-md) items-center gap-2 rounded-lg border border-input bg-background px-2.5 transition-colors focus-within:border-ring hover:border-ring/50 dark:bg-input/30',
+        'flex h-(--h-control) items-center gap-2 rounded-lg border border-input bg-background px-2.5 transition-colors focus-within:border-ring hover:border-ring/50 dark:bg-input/30',
         className ?? CONTROL_WIDTH,
       )}
     >

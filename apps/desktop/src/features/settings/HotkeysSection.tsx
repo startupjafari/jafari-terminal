@@ -15,6 +15,7 @@ import {
 } from '../../app/shortcuts';
 import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
+import { ControlSizeProvider } from '../../shared/ui/control-size-context';
 import { takeHotkeysReveal, useShortcuts } from '../shortcuts/store';
 import { normSearch, SearchField } from './controls';
 import { GroupBlock, Section } from './SettingsView';
@@ -241,73 +242,78 @@ function HotkeyRow({
           </span>
         )}
       </span>
-      <span className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
-        {capturing ? (
-          <input
-            autoFocus
-            readOnly
-            aria-label={`Новое сочетание для «${a.label}»`}
-            placeholder="Нажмите сочетание… (Esc — отмена)"
-            // Desktop focus: the field's own 2 px ring (styles/desktop.css), no halo.
-            className="h-(--h-md) w-60 max-w-full rounded-md border border-ring bg-background px-2 text-body dark:bg-input/30"
-            onBlur={onBlur}
-            onKeyDown={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey)
-                return onCancel();
-              const c = chordOf(e);
-              if (!c) return;
-              // The action's own defaults may always come back (Ctrl+W,
-              // Ctrl+H… of ADR-0020 are refused only as new bindings of
-              // anything else).
-              const own = c === a.chord || a.also.includes(c);
-              const bad = own ? null : validateChord(c);
-              const owner = conflictFor(a.id, c, value);
-              const shown = formatChord(c);
-              if (bad) return onError(`${shown}: ${bad}`);
-              if (owner) return onError(`${shown} уже занято: «${owner.label}»`);
-              onAssign(c);
-            }}
-          />
-        ) : (
-          <span className="flex flex-wrap items-center justify-end gap-1">
-            {(chords.length ? chords.map((c) => formatChord(c)) : ['не назначено']).map((text) => (
-              <kbd
-                key={text}
-                className={cn(
-                  'rounded-sm px-2 py-1 font-sans text-caption font-medium whitespace-nowrap ring-1',
-                  conflict
-                    ? 'bg-warning/10 text-warning ring-warning/40'
-                    : custom
-                      ? 'bg-primary/10 text-primary ring-primary/30'
-                      : 'bg-muted text-muted-foreground ring-border',
-                )}
-              >
-                {text}
-              </kbd>
-            ))}
+      {/* A list row: its field and buttons are row-sized (`--h-control-row`), all alike. */}
+      <ControlSizeProvider size="sm">
+        <span className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
+          {capturing ? (
+            <input
+              autoFocus
+              readOnly
+              aria-label={`Новое сочетание для «${a.label}»`}
+              placeholder="Нажмите сочетание… (Esc — отмена)"
+              // Desktop focus: the field's own 2 px ring (styles/desktop.css), no halo.
+              className="h-(--h-control-row) w-60 max-w-full rounded-md border border-ring bg-background px-2 text-body dark:bg-input/30"
+              onBlur={onBlur}
+              onKeyDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey)
+                  return onCancel();
+                const c = chordOf(e);
+                if (!c) return;
+                // The action's own defaults may always come back (Ctrl+W,
+                // Ctrl+H… of ADR-0020 are refused only as new bindings of
+                // anything else).
+                const own = c === a.chord || a.also.includes(c);
+                const bad = own ? null : validateChord(c);
+                const owner = conflictFor(a.id, c, value);
+                const shown = formatChord(c);
+                if (bad) return onError(`${shown}: ${bad}`);
+                if (owner) return onError(`${shown} уже занято: «${owner.label}»`);
+                onAssign(c);
+              }}
+            />
+          ) : (
+            <span className="flex flex-wrap items-center justify-end gap-1">
+              {(chords.length ? chords.map((c) => formatChord(c)) : ['не назначено']).map(
+                (text) => (
+                  <kbd
+                    key={text}
+                    className={cn(
+                      'rounded-sm px-2 py-1 font-sans text-caption font-medium whitespace-nowrap ring-1',
+                      conflict
+                        ? 'bg-warning/10 text-warning ring-warning/40'
+                        : custom
+                          ? 'bg-primary/10 text-primary ring-primary/30'
+                          : 'bg-muted text-muted-foreground ring-border',
+                    )}
+                  >
+                    {text}
+                  </kbd>
+                ),
+              )}
+            </span>
+          )}
+          {/* Hierarchy (ADR-0035 §8): «Изменить» secondary with text, the rare ones as icons. */}
+          <span className="flex items-center gap-1">
+            <Button data-rebind={a.id} onClick={onCapture}>
+              Изменить
+            </Button>
+            <IconButton
+              label={t('settings.hotkeys.unbind', { action: a.label })}
+              icon={<Eraser size={16} />}
+              disabled={chords.length === 0}
+              onClick={() => onAssign(null)}
+            />
+            <IconButton
+              label={`Вернуть по умолчанию: ${a.label}`}
+              icon={<RotateCcw size={16} />}
+              disabled={!custom}
+              onClick={onReset}
+            />
           </span>
-        )}
-        {/* Hierarchy (ADR-0035 §8): «Изменить» secondary with text, the rare ones as icons. */}
-        <span className="flex items-center gap-1">
-          <Button size="sm" data-rebind={a.id} onClick={onCapture}>
-            Изменить
-          </Button>
-          <IconButton
-            label={t('settings.hotkeys.unbind', { action: a.label })}
-            icon={<Eraser size={16} />}
-            disabled={chords.length === 0}
-            onClick={() => onAssign(null)}
-          />
-          <IconButton
-            label={`Вернуть по умолчанию: ${a.label}`}
-            icon={<RotateCcw size={16} />}
-            disabled={!custom}
-            onClick={onReset}
-          />
         </span>
-      </span>
+      </ControlSizeProvider>
       {error && (
         <p role="alert" className="basis-full text-caption text-destructive">
           {error}

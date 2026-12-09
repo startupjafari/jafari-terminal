@@ -3,6 +3,7 @@ import { Stethoscope } from 'lucide-react';
 import type { ProbeReport, ProbeStage, ProfileProbe } from '@jafari-terminal/shared-types';
 
 import { Button } from '../../components/Button';
+import { t } from '../../shared/i18n';
 import { api } from '../../ipc/api';
 import { describeError } from '../../ipc/errors';
 import { useProfiles } from '../../stores/profiles';
@@ -95,7 +96,8 @@ export function ConnectionCheck() {
             value={selected}
             onChange={setProfileId}
             disabled={profiles.length === 0}
-            placeholder="Нет сохранённых серверов"
+            // Not «no servers» while the list is still on its way.
+            placeholder={loaded ? 'Нет сохранённых серверов' : t('ui.loading')}
             options={profiles.map((p) => ({
               value: p.id,
               label: `${p.name} — ${p.username}@${p.host}:${p.port}`,
