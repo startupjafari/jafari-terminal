@@ -2447,6 +2447,8 @@ dependencies = [
  "jafari-sftp",
  "jafari-ssh",
  "jafari-storage",
+ "jafari-team-ca",
+ "jafari-team-proto",
  "jafari-tunnels",
  "rustls",
  "rustls-native-certs",

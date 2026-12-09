@@ -54,6 +54,14 @@ pub enum CoreEvent {
         run: Box<crate::remote::automation::RunInfo>,
     },
     // ── end s7c ──
+    /// Team mode: sign-in, sign-out, device approval, a new certificate, the
+    /// Team Server going away or coming back (docs/teams/CLIENT_IPC.md).
+    TeamStatusChanged {
+        status: Box<crate::team::TeamStatus>,
+    },
+    /// The cached catalog of team servers (or what the space trusts)
+    /// changed: read it again with `team_servers`.
+    TeamCatalogChanged,
 }
 
 /// Broadcast bus. A slow subscriber loses old events (and is told how many)

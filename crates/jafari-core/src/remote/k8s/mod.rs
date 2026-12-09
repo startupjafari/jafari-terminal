@@ -1516,7 +1516,7 @@ impl Core {
             exit_code: None,
             duration_ms: 0,
         };
-        if let Err(e) = engine.audit().append(entry).await {
+        if let Err(e) = engine.audit().record(&target.profile_id, entry).await {
             tracing::warn!(error = %e, "audit entry not written");
         }
         result.map(|()| line)

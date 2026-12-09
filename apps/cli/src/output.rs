@@ -86,6 +86,7 @@ pub async fn list(core: &Core, what: ListWhat, as_json: bool) -> Result<(), CliE
                             AuthMethod::Password => "password",
                             AuthMethod::Key => "key",
                             AuthMethod::Agent => "agent",
+                            AuthMethod::TeamCertificate => "team",
                         }
                         .to_owned(),
                         jump_name(&p.jump_profile_id),

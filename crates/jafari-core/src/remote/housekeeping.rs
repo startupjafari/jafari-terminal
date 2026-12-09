@@ -88,6 +88,7 @@ mod tests {
                     port: 22,
                     username: "u".into(),
                     via_jump: false,
+                    team_server_id: None,
                 },
                 title: String::new(),
                 state,

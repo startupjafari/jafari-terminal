@@ -216,11 +216,20 @@ impl RemoteEngine {
         let storage = self.storage.clone();
         let pid = profile_id.clone();
         // A profile deleted while connected: no environment, not an error.
-        let environment = tokio::task::spawn_blocking(move || storage.get_profile(&pid))
+        // A server of the team catalog has no profile row: its environment
+        // comes from the catalog.
+        let environment =
+            tokio::task::spawn_blocking(
+                move || match crate::team::TeamService::profile_environment(&storage, &pid) {
+                    Some(env) => env,
+                    None => storage
+                        .get_profile(&pid)
+                        .map(|p| p.environment)
+                        .unwrap_or_default(),
+                },
+            )
             .await
-            .map_err(|e| CoreError::Internal(e.to_string()))?
-            .map(|p| p.environment)
-            .unwrap_or_default();
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
         Ok(TargetInfo {
             session_id: session_id.to_owned(),
             profile_id,
@@ -358,6 +367,10 @@ impl RemoteEngine {
         ticket.finish(&result.as_ref().map(|_| ()).map_err(clone_err));
         if def.kind == CommandKind::Action {
             let target = self.target(sessions, session_id).await.ok();
+            let profile_id = target
+                .as_ref()
+                .map(|t| t.profile_id.clone())
+                .unwrap_or_default();
             let entry = AuditEntry {
                 at: now_ms(),
                 target: target
@@ -380,7 +393,7 @@ impl RemoteEngine {
                 exit_code: result.as_ref().ok().and_then(|o| o.exit_code),
                 duration_ms: u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX),
             };
-            if let Err(e) = self.audit.append(entry).await {
+            if let Err(e) = self.audit.record(&profile_id, entry).await {
                 tracing::warn!(error = %e, "audit entry not written");
             }
         }
