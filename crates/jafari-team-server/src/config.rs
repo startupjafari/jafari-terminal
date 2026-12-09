@@ -36,6 +36,19 @@ struct FileConfig {
     agent_install_command: Option<String>,
     oidc_extra_scopes: Option<String>,
     log_format: Option<String>,
+    // ── phase 3 ──
+    ca_backend: Option<String>,
+    pkcs11_module: Option<String>,
+    pkcs11_token_label: Option<String>,
+    pkcs11_slot: Option<u64>,
+    pkcs11_pin_file: Option<String>,
+    pkcs11_key_type: Option<String>,
+    pkcs11_user_ca_label: Option<String>,
+    pkcs11_host_ca_label: Option<String>,
+    ca_issue_limit_per_minute: Option<u32>,
+    tls_cert: Option<String>,
+    tls_key: Option<String>,
+    webauthn_require_uv: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -64,6 +77,45 @@ pub struct Config {
     pub oidc_extra_scopes: String,
     /// `text` or `json`.
     pub log_format: String,
+    /// Where new CA keys are made and kept (TD-005).
+    pub ca_backend: CaBackend,
+    /// Most certificates one CA signs in a minute; 0 = no limit.
+    pub ca_issue_limit_per_minute: u32,
+    /// Built-in TLS: PEM certificate chain and private key. None = plain
+    /// HTTP behind a reverse proxy (the default).
+    pub tls: Option<TlsFiles>,
+    /// WebAuthn sign-ins and registrations must carry user verification
+    /// (PIN or biometrics on the key), not only presence.
+    pub webauthn_require_uv: bool,
+}
+
+/// Where CA private keys live.
+#[derive(Clone, Debug, Default)]
+pub enum CaBackend {
+    /// Sealed with the server secret in PostgreSQL.
+    #[default]
+    Sealed,
+    /// Inside a PKCS#11 token (HSM).
+    Pkcs11(Pkcs11Settings),
+}
+
+#[derive(Clone, Debug)]
+pub struct Pkcs11Settings {
+    /// Module path, token and PIN (the PIN is hidden from `Debug`).
+    pub token: jafari_team_ca::pkcs11::TokenConfig,
+    /// `None` = the best the token offers (Ed25519, else ECDSA P-256).
+    pub key_type: Option<jafari_team_ca::pkcs11::KeyAlg>,
+    /// Label of the user / host CA key: used if the token already holds a
+    /// key under it at `init`, otherwise generated under it. Keys made by a
+    /// rotation get this label plus a suffix.
+    pub user_ca_label: String,
+    pub host_ca_label: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TlsFiles {
+    pub cert: PathBuf,
+    pub key: PathBuf,
 }
 
 impl fmt::Debug for Config {
@@ -74,6 +126,8 @@ impl fmt::Debug for Config {
             .field("admin_dir", &self.admin_dir)
             .field("trusted_proxy_hops", &self.trusted_proxy_hops)
             .field("local_login", &self.local_login)
+            .field("ca_backend", &self.ca_backend)
+            .field("tls", &self.tls)
             .finish_non_exhaustive()
     }
 }
@@ -87,6 +141,10 @@ impl fmt::Debug for Config {
 /// so it never shows up in `ps`, `/proc/<pid>/cmdline` or process accounting.
 pub const DEFAULT_INSTALL_COMMAND: &str = "sudo jafari-team-agent enroll --server {server} --token-stdin <<'JAFARI_TEAM_ENROLL_TOKEN' \
      && sudo systemctl enable --now jafari-team-agent\n{token}\nJAFARI_TEAM_ENROLL_TOKEN";
+
+/// Certificates one CA may sign per minute unless configured: far above a
+/// morning sign-in wave of a large team, far below a runaway script.
+pub const DEFAULT_CA_ISSUE_LIMIT_PER_MINUTE: u32 = 1000;
 
 /// Environment variable (or `dangerously_allow_plain_http_public_url` in the
 /// file) without which a plain-HTTP public URL on a non-loopback address is
@@ -232,6 +290,153 @@ impl Config {
             ));
         }
 
+        let ca_backend = match var("JAFARI_TEAM_CA_BACKEND")
+            .or(file.ca_backend)
+            .as_deref()
+            .unwrap_or("sealed")
+        {
+            "sealed" | "file" => CaBackend::Sealed,
+            "pkcs11" => {
+                use jafari_team_ca::pkcs11::{KeyAlg, TokenConfig, TokenRef};
+                let module = var("JAFARI_TEAM_PKCS11_MODULE")
+                    .or(file.pkcs11_module)
+                    .ok_or(ConfigError::Missing(
+                        "PKCS#11 module",
+                        "JAFARI_TEAM_PKCS11_MODULE",
+                    ))?;
+                let slot = match var("JAFARI_TEAM_PKCS11_SLOT") {
+                    Some(v) => Some(v.parse::<u64>().map_err(|_| {
+                        ConfigError::Invalid("PKCS#11 slot", format!("`{v}` is not a number"))
+                    })?),
+                    None => file.pkcs11_slot,
+                };
+                let token = match (
+                    var("JAFARI_TEAM_PKCS11_TOKEN_LABEL").or(file.pkcs11_token_label),
+                    slot,
+                ) {
+                    (Some(label), None) => TokenRef::Label(label),
+                    (None, Some(slot)) => TokenRef::Slot(slot),
+                    _ => {
+                        return Err(ConfigError::Invalid(
+                            "PKCS#11 token",
+                            "set exactly one of JAFARI_TEAM_PKCS11_TOKEN_LABEL and \
+                             JAFARI_TEAM_PKCS11_SLOT"
+                                .into(),
+                        ));
+                    }
+                };
+                // Like the server secret: the environment or a file, never
+                // the TOML file and never a command-line argument.
+                let pin = match (
+                    var("JAFARI_TEAM_PKCS11_PIN"),
+                    var("JAFARI_TEAM_PKCS11_PIN_FILE").or(file.pkcs11_pin_file),
+                ) {
+                    (Some(p), None) => p,
+                    (None, Some(path)) => std::fs::read_to_string(&path)
+                        .map_err(|e| ConfigError::Read(path, e.to_string()))?
+                        .trim_end_matches(['\r', '\n'])
+                        .to_owned(),
+                    (Some(_), Some(_)) => {
+                        return Err(ConfigError::Invalid(
+                            "PKCS#11 PIN",
+                            "set only one of JAFARI_TEAM_PKCS11_PIN and \
+                             JAFARI_TEAM_PKCS11_PIN_FILE"
+                                .into(),
+                        ));
+                    }
+                    (None, None) => {
+                        return Err(ConfigError::Missing(
+                            "PKCS#11 PIN",
+                            "JAFARI_TEAM_PKCS11_PIN_FILE or JAFARI_TEAM_PKCS11_PIN",
+                        ));
+                    }
+                };
+                if pin.is_empty() {
+                    return Err(ConfigError::Invalid("PKCS#11 PIN", "is empty".into()));
+                }
+                let key_type = match var("JAFARI_TEAM_PKCS11_KEY_TYPE")
+                    .or(file.pkcs11_key_type)
+                    .as_deref()
+                    .unwrap_or("auto")
+                {
+                    "auto" => None,
+                    other => Some(KeyAlg::parse(other).ok_or_else(|| {
+                        ConfigError::Invalid(
+                            "PKCS#11 key type",
+                            "must be auto, ed25519, ecdsa-p256 or ecdsa-p384".into(),
+                        )
+                    })?),
+                };
+                let label = |v: Option<String>, default: &str| -> Result<String, ConfigError> {
+                    let l = v.unwrap_or_else(|| default.to_owned());
+                    if l.is_empty() || l.len() > 48 || !l.is_ascii() {
+                        return Err(ConfigError::Invalid(
+                            "PKCS#11 key label",
+                            format!("`{l}` must be 1..48 ASCII characters"),
+                        ));
+                    }
+                    Ok(l)
+                };
+                let user_ca_label = label(
+                    var("JAFARI_TEAM_PKCS11_USER_CA_LABEL").or(file.pkcs11_user_ca_label),
+                    "jafari-team-user-ca",
+                )?;
+                let host_ca_label = label(
+                    var("JAFARI_TEAM_PKCS11_HOST_CA_LABEL").or(file.pkcs11_host_ca_label),
+                    "jafari-team-host-ca",
+                )?;
+                if user_ca_label == host_ca_label {
+                    return Err(ConfigError::Invalid(
+                        "PKCS#11 key label",
+                        "the user CA and the host CA need different labels".into(),
+                    ));
+                }
+                CaBackend::Pkcs11(Pkcs11Settings {
+                    token: TokenConfig {
+                        module: PathBuf::from(module),
+                        token,
+                        pin: Zeroizing::new(pin),
+                    },
+                    key_type,
+                    user_ca_label,
+                    host_ca_label,
+                })
+            }
+            other => {
+                return Err(ConfigError::Invalid(
+                    "CA backend",
+                    format!("`{other}` is not `sealed` or `pkcs11`"),
+                ));
+            }
+        };
+
+        let tls = match (
+            var("JAFARI_TEAM_TLS_CERT").or(file.tls_cert),
+            var("JAFARI_TEAM_TLS_KEY").or(file.tls_key),
+        ) {
+            (Some(cert), Some(key)) => Some(TlsFiles {
+                cert: PathBuf::from(cert),
+                key: PathBuf::from(key),
+            }),
+            (None, None) => None,
+            _ => {
+                return Err(ConfigError::Invalid(
+                    "TLS",
+                    "set both JAFARI_TEAM_TLS_CERT and JAFARI_TEAM_TLS_KEY, or neither".into(),
+                ));
+            }
+        };
+        // The server itself speaks TLS: clients must be sent to https://.
+        if tls.is_some() && plain_http {
+            return Err(ConfigError::Invalid(
+                "public URL",
+                format!(
+                    "`{public_url}` is http:// but built-in TLS is on: use the https:// address \
+                     people and agents reach this server at"
+                ),
+            ));
+        }
+
         Ok(Self {
             listen,
             public_url,
@@ -272,6 +477,20 @@ impl Config {
                 .or(file.oidc_extra_scopes)
                 .unwrap_or_default(),
             log_format,
+            ca_backend,
+            ca_issue_limit_per_minute: number(
+                "CA issuance limit",
+                var("JAFARI_TEAM_CA_ISSUE_LIMIT_PER_MINUTE"),
+            )?
+            .or(file.ca_issue_limit_per_minute)
+            .unwrap_or(DEFAULT_CA_ISSUE_LIMIT_PER_MINUTE),
+            tls,
+            webauthn_require_uv: flag(
+                "WebAuthn user verification",
+                var("JAFARI_TEAM_WEBAUTHN_REQUIRE_UV"),
+            )?
+            .or(file.webauthn_require_uv)
+            .unwrap_or(false),
         })
     }
 
@@ -418,6 +637,136 @@ mod tests {
         assert_eq!(lines.next(), Some(token));
         assert_eq!(lines.next(), Some("JAFARI_TEAM_ENROLL_TOKEN"));
         assert_eq!(lines.next(), None);
+    }
+
+    fn base_env(extra: &[(&str, &str)]) -> HashMap<String, String> {
+        let mut pairs = vec![
+            ("JAFARI_TEAM_PUBLIC_URL", "https://team.acme.test"),
+            ("JAFARI_TEAM_DATABASE_URL", "postgres://x/y"),
+            ("JAFARI_TEAM_SECRET", SECRET),
+        ];
+        pairs.extend_from_slice(extra);
+        env(&pairs)
+    }
+
+    #[test]
+    fn ca_backend_defaults_to_sealed_and_parses_pkcs11() {
+        let c = Config::from_sources(None, &base_env(&[])).unwrap();
+        assert!(matches!(c.ca_backend, CaBackend::Sealed));
+        assert_eq!(
+            c.ca_issue_limit_per_minute,
+            DEFAULT_CA_ISSUE_LIMIT_PER_MINUTE
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let pin_file = dir.path().join("pin");
+        std::fs::write(&pin_file, "1234-hsm-pin\n").unwrap();
+        let pin_path = pin_file.to_str().unwrap();
+        let hsm = [
+            ("JAFARI_TEAM_CA_BACKEND", "pkcs11"),
+            (
+                "JAFARI_TEAM_PKCS11_MODULE",
+                "/usr/lib/softhsm/libsofthsm2.so",
+            ),
+            ("JAFARI_TEAM_PKCS11_TOKEN_LABEL", "jafari-ca"),
+            ("JAFARI_TEAM_PKCS11_PIN_FILE", pin_path),
+            ("JAFARI_TEAM_PKCS11_KEY_TYPE", "ecdsa-p256"),
+            ("JAFARI_TEAM_CA_ISSUE_LIMIT_PER_MINUTE", "50"),
+        ];
+        let c = Config::from_sources(None, &base_env(&hsm)).unwrap();
+        let CaBackend::Pkcs11(p) = &c.ca_backend else {
+            panic!("pkcs11 expected");
+        };
+        assert_eq!(p.token.pin.as_str(), "1234-hsm-pin");
+        assert_eq!(
+            p.token.token,
+            jafari_team_ca::pkcs11::TokenRef::Label("jafari-ca".into())
+        );
+        assert_eq!(p.key_type, Some(jafari_team_ca::pkcs11::KeyAlg::EcdsaP256));
+        assert_eq!(p.user_ca_label, "jafari-team-user-ca");
+        assert_eq!(p.host_ca_label, "jafari-team-host-ca");
+        assert_eq!(c.ca_issue_limit_per_minute, 50);
+        // The PIN never shows up in a log line of the configuration.
+        assert!(!format!("{c:?}").contains("1234-hsm-pin"));
+
+        let without = |drop: &str| {
+            let pairs: Vec<_> = hsm.iter().copied().filter(|(k, _)| *k != drop).collect();
+            Config::from_sources(None, &base_env(&pairs))
+        };
+        assert!(matches!(
+            without("JAFARI_TEAM_PKCS11_PIN_FILE"),
+            Err(ConfigError::Missing("PKCS#11 PIN", _))
+        ));
+        assert!(matches!(
+            without("JAFARI_TEAM_PKCS11_MODULE"),
+            Err(ConfigError::Missing("PKCS#11 module", _))
+        ));
+        assert!(matches!(
+            without("JAFARI_TEAM_PKCS11_TOKEN_LABEL"),
+            Err(ConfigError::Invalid("PKCS#11 token", _))
+        ));
+        let mut both = hsm.to_vec();
+        both.push(("JAFARI_TEAM_PKCS11_SLOT", "0"));
+        assert!(Config::from_sources(None, &base_env(&both)).is_err());
+        let mut same = hsm.to_vec();
+        same.push(("JAFARI_TEAM_PKCS11_HOST_CA_LABEL", "jafari-team-user-ca"));
+        assert!(Config::from_sources(None, &base_env(&same)).is_err());
+        let mut bad = hsm.to_vec();
+        bad.push(("JAFARI_TEAM_PKCS11_KEY_TYPE", "rsa"));
+        let bad: HashMap<_, _> = base_env(&bad);
+        assert!(Config::from_sources(None, &bad).is_err());
+        assert!(
+            Config::from_sources(None, &base_env(&[("JAFARI_TEAM_CA_BACKEND", "vault")])).is_err()
+        );
+        // The PIN itself is not a key of the TOML file.
+        assert!(Config::from_sources(Some("pkcs11_pin = \"1\""), &base_env(&[])).is_err());
+    }
+
+    #[test]
+    fn tls_needs_both_files_and_an_https_public_url() {
+        let c = Config::from_sources(
+            None,
+            &base_env(&[
+                ("JAFARI_TEAM_TLS_CERT", "/etc/jafari/tls.crt"),
+                ("JAFARI_TEAM_TLS_KEY", "/etc/jafari/tls.key"),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(
+            c.tls,
+            Some(TlsFiles {
+                cert: "/etc/jafari/tls.crt".into(),
+                key: "/etc/jafari/tls.key".into(),
+            })
+        );
+        assert!(c.is_https());
+        assert!(matches!(
+            Config::from_sources(None, &base_env(&[("JAFARI_TEAM_TLS_CERT", "/x.crt")])),
+            Err(ConfigError::Invalid("TLS", _))
+        ));
+        // A TLS listener with an http:// public URL sends clients to the
+        // wrong scheme: refused, even on loopback and with the override.
+        for url in ["http://localhost:8443", "http://team.lan"] {
+            let e = Config::from_sources(
+                None,
+                &env(&[
+                    ("JAFARI_TEAM_PUBLIC_URL", url),
+                    ("JAFARI_TEAM_DATABASE_URL", "postgres://x/y"),
+                    ("JAFARI_TEAM_SECRET", SECRET),
+                    ("JAFARI_TEAM_TLS_CERT", "/x.crt"),
+                    ("JAFARI_TEAM_TLS_KEY", "/x.key"),
+                    (PLAIN_HTTP_OVERRIDE, "true"),
+                ]),
+            )
+            .unwrap_err();
+            assert!(e.to_string().contains("built-in TLS"), "{e}");
+        }
+        let c = Config::from_sources(
+            Some("tls_cert = \"/a.crt\"\ntls_key = \"/a.key\"\nwebauthn_require_uv = true"),
+            &base_env(&[]),
+        )
+        .unwrap();
+        assert!(c.tls.is_some() && c.webauthn_require_uv);
     }
 
     #[test]

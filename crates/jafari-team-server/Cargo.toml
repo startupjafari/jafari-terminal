@@ -16,7 +16,7 @@ name = "jafari-team-server"
 path = "src/main.rs"
 
 [dependencies]
-jafari-team-ca.workspace = true
+jafari-team-ca = { workspace = true, features = ["pkcs11"] }
 jafari-team-proto.workspace = true
 
 tokio = { workspace = true, features = ["signal"] }
@@ -48,12 +48,18 @@ base64 = "0.23"
 hex = "0.4"
 url = "2.5"
 toml = "1.2"
+# Built-in TLS listener: the per-connection service (tls.rs).
+tower = { version = "0.5.3", default-features = false }
 
 [dev-dependencies]
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 tempfile.workspace = true
 # Signing keys of the in-process fake identity provider (OIDC tests).
 aws-lc-rs = "1.19"
+# Throw-away certificates for the built-in TLS tests.
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
+# Initialises a scratch SoftHSM2 token for the gated HSM tests.
+cryptoki = "0.12.1"
 
 [lints]
 workspace = true

@@ -167,6 +167,7 @@ fn ca_from(r: &PgRow) -> StoreResult<CaRow> {
         created_at: r.try_get("created_at").map_err(e)?,
         active: r.try_get("active").map_err(e)?,
         retired_at: r.try_get("retired_at").map_err(e)?,
+        signer_ref: r.try_get("signer_ref").map_err(e)?,
     })
 }
 
@@ -403,7 +404,7 @@ impl Tx for PgTx {
     async fn ca_insert(&mut self, c: &CaRow) -> StoreResult<()> {
         sqlx::query(
             "INSERT INTO cas (id, kind, public_key, fingerprint, signer, sealed_key, created_at, \
-             active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+             active, signer_ref) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
         )
         .bind(&c.id)
         .bind(&c.kind)
@@ -413,6 +414,7 @@ impl Tx for PgTx {
         .bind(&c.sealed_key)
         .bind(c.created_at)
         .bind(c.active)
+        .bind(&c.signer_ref)
         .execute(&mut *self.tx)
         .await
         .map_err(e)?;

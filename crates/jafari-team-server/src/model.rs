@@ -155,7 +155,8 @@ pub struct CaRow {
     pub kind: String,
     pub public_key: String,
     pub fingerprint: String,
-    /// `file` (sealed key in `sealed_key`) or, later, `pkcs11`.
+    /// `file` (sealed key in `sealed_key`) or `pkcs11` (key in an HSM,
+    /// `signer_ref` says which; `sealed_key` is empty).
     pub signer: String,
     pub sealed_key: String,
     pub created_at: i64,
@@ -163,6 +164,8 @@ pub struct CaRow {
     /// only trusted (the previous CA during a rotation).
     pub active: bool,
     pub retired_at: Option<i64>,
+    /// Phase 3: where an HSM-held key is (JSON of `ca::HsmKeyRef`).
+    pub signer_ref: Option<String>,
 }
 
 /// Phase 2 state of a member (column `members.ext`).
