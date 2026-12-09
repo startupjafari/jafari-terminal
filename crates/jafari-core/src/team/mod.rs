@@ -149,6 +149,14 @@ fn device_name() -> String {
     name
 }
 
+/// `name` with a random 4-character suffix, still within the 32 characters
+/// the Team Server allows for a device name.
+fn suffixed_device_name(name: &str) -> String {
+    let suffix = uuid::Uuid::new_v4().simple().to_string();
+    let stem: String = name.chars().take(27).collect();
+    format!("{}-{}", stem.trim_end_matches('-'), &suffix[..4])
+}
+
 /// What the SSH engine needs to reach a team server.
 pub(crate) struct TeamConnect {
     pub device_key: SecretString,
@@ -859,8 +867,7 @@ impl TeamService {
                     // The name is taken (a second machine with this host
                     // name): once more with a suffix.
                     Err(TeamError::Conflict(_)) => {
-                        let suffix = uuid::Uuid::new_v4().simple().to_string();
-                        request.name = format!("{name}-{}", &suffix[..4]);
+                        request.name = suffixed_device_name(&name);
                         self.seen(client.register_device(token, &request).await)
                             .await?
                     }
@@ -1528,6 +1535,16 @@ mod tests {
         assert_eq!(environment_of(&record("moon")), E::None);
         assert_eq!(wire(&proto::Environment::Testing), "testing");
         assert_eq!(wire(&proto::DeviceStatus::Active), "active");
+    }
+
+    #[test]
+    fn a_suffixed_device_name_fits_the_server_limit() {
+        let long = "a".repeat(32);
+        let name = suffixed_device_name(&long);
+        assert_eq!(name.len(), 32);
+        assert!(name.starts_with(&"a".repeat(27)) && name.as_bytes()[27] == b'-');
+        assert_eq!(suffixed_device_name("laptop").len(), "laptop-".len() + 4);
+        assert!(!suffixed_device_name("abcdefghijklmnopqrstuvwxyz-xyz").contains("--"));
     }
 
     #[test]
