@@ -411,7 +411,8 @@ export function createFakeTeam(options: FakeTeamOptions = {}) {
     comment: string,
     by = status.member ?? { id: 'm-admin', login: 'root' },
   ): AccessRequest => {
-    const at = TEAM_NOW;
+    // Grants are read against the real clock (time left, in force or ended).
+    const at = Math.floor(Date.now() / 1000);
     return {
       ...r,
       status: to,
@@ -530,7 +531,13 @@ export function createFakeTeam(options: FakeTeamOptions = {}) {
         if (r.id !== id) return r;
         if (to === 'approved' || to === 'denied') return decide(r, to, comment, by);
         if (to === 'revoked')
-          return { ...r, status: to, comment, decidedByLogin: by.login, grantExpiresAt: TEAM_NOW };
+          return {
+            ...r,
+            status: to,
+            comment,
+            decidedByLogin: by.login,
+            grantExpiresAt: Math.floor(Date.now() / 1000),
+          };
         return { ...r, status: to };
       });
       recount();

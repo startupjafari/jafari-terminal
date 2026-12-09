@@ -73,10 +73,11 @@ describe('team sign-in', () => {
   });
 
   it('the code is large, monospace and copyable', async () => {
-    const writeText = vi.fn(() => Promise.resolve());
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const { user, toCode } = await open();
     await toCode();
+    // After userEvent.setup(), which puts its own clipboard in place.
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const code = screen.getByTestId('team-user-code');
     expect(code).toHaveClass('font-mono', 'text-display');
     await user.click(screen.getByRole('button', { name: 'Скопировать код' }));

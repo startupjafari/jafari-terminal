@@ -156,6 +156,72 @@ describe('Настройки → Аккаунт', () => {
     expect(defaultOsUser(teamServer({ id: 'web', osUsers: ['deploy', 'root'] }))).toBeNull();
   });
 
+  it('a session bound to another key of this device: said as it is, sign in again', async () => {
+    await show(
+      signedInStatus({
+        state: 'needsSignIn',
+        certificate: null,
+        lastError: { code: 'team.device_mismatch', message: 'device mismatch' },
+      }),
+    );
+    const prompt = screen.getByRole('alert');
+    expect(prompt).toHaveTextContent('Сессия закончилась');
+    expect(prompt).toHaveTextContent('привязана к другому ключу этого устройства');
+    expect(screen.getByRole('button', { name: 'Войти снова' })).toBeInTheDocument();
+  });
+
+  it('signed out by a plain 401 (a disabled device included): neutral words only', async () => {
+    await show(
+      signedInStatus({
+        state: 'needsSignIn',
+        certificate: null,
+        lastError: { code: 'team.signed_out', message: 'unauthorized' },
+      }),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Устройство подтверждать заново не придётся',
+    );
+    expect(screen.queryByText(/отключено администратором/)).not.toBeInTheDocument();
+  });
+
+  it('a device known to be disabled: says so, and offers no certificate', async () => {
+    const base = signedInStatus();
+    await show({
+      ...base,
+      device: { ...base.device!, status: 'disabled' },
+      certificate: null,
+      lastError: { code: 'team.device_disabled', message: 'device disabled' },
+    });
+    expect(screen.getByTestId('team-device-disabled')).toHaveTextContent(
+      'Это устройство отключено администратором',
+    );
+    expect(
+      screen.getByText('Не выдаётся: устройство отключено администратором.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Обновить сейчас' })).not.toBeInTheDocument();
+    // Said once, not again as «Последняя ошибка».
+    expect(screen.queryByText('Последняя ошибка')).not.toBeInTheDocument();
+  });
+
+  it('«Управление командой» only for roles with the web admin', async () => {
+    const { user, called } = await show(
+      signedInStatus({
+        member: { ...signedInStatus().member!, role: 'auditor' },
+        capabilities: { openAdmin: true, approveAccess: false, requestAccess: true },
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Управление командой' }));
+    await waitFor(() => expect(called('team_open_admin')).toHaveLength(1));
+    await waitFor(() =>
+      expect(useToasts.getState().toasts.at(-1)?.text).toBe('Админка открыта в браузере'),
+    );
+  });
+
+  it('a member without the web admin sees no such button', async () => {
+    await show(signedInStatus());
+    expect(screen.queryByRole('button', { name: 'Управление командой' })).not.toBeInTheDocument();
+  });
+
   it('team mode unavailable here: the row says so', async () => {
     await show(personalStatus({ available: false, unavailableReason: 'no keychain' }));
     expect(screen.getByText('Командный режим недоступен на этом компьютере')).toBeInTheDocument();
