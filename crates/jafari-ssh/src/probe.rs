@@ -209,7 +209,17 @@ pub async fn probe(
         seen: Mutex::new(None),
     });
     let t = Instant::now();
-    let handshake = crate::handshake(stream, host, port, false, opts, recorder.clone(), None).await;
+    let handshake = crate::handshake(
+        stream,
+        host,
+        port,
+        false,
+        opts,
+        recorder.clone(),
+        None,
+        &crate::Auth::Agent,
+    )
+    .await;
     if let Some((key, v)) = recorder
         .seen
         .lock()

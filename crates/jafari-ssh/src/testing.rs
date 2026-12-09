@@ -2,6 +2,11 @@
 //! CI runners). It is a toy: password auth, a PTY "shell" that echoes input
 //! line by line and understands `size` and `exit <n>`. Compiled only with the
 //! `test-server` feature.
+//!
+//! [`TestServer::start_team`] makes it a server of a team space: it presents
+//! a host certificate and accepts user certificates of one CA, checking
+//! principals per OS user like sshd's `AuthorizedPrincipalsFile`.
+//! [`TeamPki`] issues the certificates.
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
@@ -19,9 +24,29 @@ use crate::ServerKey;
 pub const HOST_KEY_1: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACDQPDS/DvKbKWoC4Nb//NkLnNeaySfjwvTSOOQIFxJw4gAAAJgb8myrG/Js\nqwAAAAtzc2gtZWQyNTUxOQAAACDQPDS/DvKbKWoC4Nb//NkLnNeaySfjwvTSOOQIFxJw4g\nAAAEALwXwxFVICtsbITEA+iWFJtVlRCMj1O4ASnew1o9IU5tA8NL8O8pspagLg1v/82Quc\n15rJJ+PC9NI45AgXEnDiAAAAEW5leHVzLXRlc3QtaG9zdC0xAQIDBA==\n-----END OPENSSH PRIVATE KEY-----";
 pub const HOST_KEY_2: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACDhB9lx7Kr4cpVWhsAnYcRGGYassn6v8Muvt00NfdZL1wAAAJgU8zcaFPM3\nGgAAAAtzc2gtZWQyNTUxOQAAACDhB9lx7Kr4cpVWhsAnYcRGGYassn6v8Muvt00NfdZL1w\nAAAEDmbcXiM5ugsToJ1Y2z9/iuAuDQyJML5i1/4Hv90/obSuEH2XHsqvhylVaGwCdhxEYZ\nhqyyfq/wy6+3TQ191kvXAAAAEW5leHVzLXRlc3QtaG9zdC0yAQIDBA==\n-----END OPENSSH PRIVATE KEY-----";
 
+/// How a test server behaves as a server of a team space.
+#[derive(Clone, Debug, Default)]
+pub struct TeamSetup {
+    /// OpenSSH host certificate line presented next to the host key.
+    pub host_certificate: Option<String>,
+    /// OpenSSH public key line of the user CA whose certificates are accepted.
+    pub user_ca: Option<String>,
+    /// `AuthorizedPrincipalsFile`: OS user → principals that may log in as it.
+    pub principals: Vec<(String, Vec<String>)>,
+}
+
+/// Parsed [`TeamSetup`], shared by the connections of one server.
+struct TeamAuth {
+    user_ca: Option<russh::keys::PublicKey>,
+    principals: Vec<(String, Vec<String>)>,
+    /// Key ids of the certificates that logged in.
+    logins: Mutex<Vec<String>>,
+}
+
 pub struct TestServer {
     pub addr: SocketAddr,
     pub key: ServerKey,
+    team: Arc<TeamAuth>,
     accept: JoinHandle<()>,
     /// Per-connection TCP proxies: aborting one cuts that connection.
     conns: Arc<Mutex<Vec<JoinHandle<()>>>>,
@@ -48,6 +73,7 @@ struct Handler {
     forwards: Forwards,
     /// Channels running the toy shell; forwarded channels are not echoed.
     shells: std::collections::HashSet<ChannelId>,
+    team: Arc<TeamAuth>,
 }
 
 impl TestServer {
@@ -58,13 +84,57 @@ impl TestServer {
 
     /// Starts on a given address (to "restart" a server on the same port).
     pub async fn start_on(addr: SocketAddr, host_key_pem: &str, password: &str) -> Self {
+        Self::start_inner(addr, host_key_pem, password, TeamSetup::default()).await
+    }
+
+    /// Starts a server of a team space on a free localhost port.
+    pub async fn start_team(host_key_pem: &str, password: &str, team: TeamSetup) -> Self {
+        Self::start_inner(
+            "127.0.0.1:0".parse().expect("addr"),
+            host_key_pem,
+            password,
+            team,
+        )
+        .await
+    }
+
+    /// Key ids of the user certificates that logged in, in order.
+    pub fn certificate_logins(&self) -> Vec<String> {
+        self.team.logins.lock().unwrap().clone()
+    }
+
+    async fn start_inner(
+        addr: SocketAddr,
+        host_key_pem: &str,
+        password: &str,
+        team: TeamSetup,
+    ) -> Self {
         let key: PrivateKey = russh::keys::decode_secret_key(host_key_pem, None).expect("host key");
         let server_key = ServerKey::from_public_key(key.public_key());
+        let certificates = team
+            .host_certificate
+            .iter()
+            .map(|c| russh::keys::Certificate::from_openssh(c).expect("host certificate"))
+            .collect();
+        let methods: &[russh::MethodKind] = if team.user_ca.is_some() {
+            &[russh::MethodKind::Password, russh::MethodKind::PublicKey]
+        } else {
+            &[russh::MethodKind::Password]
+        };
+        let team = Arc::new(TeamAuth {
+            user_ca: team
+                .user_ca
+                .as_deref()
+                .map(|k| russh::keys::PublicKey::from_openssh(k).expect("user CA")),
+            principals: team.principals,
+            logins: Mutex::default(),
+        });
         let config = Arc::new(russh::server::Config {
             keys: vec![key],
+            certificates,
             auth_rejection_time: Duration::from_millis(10),
             auth_rejection_time_initial: Some(Duration::ZERO),
-            methods: russh::MethodSet::from(&[russh::MethodKind::Password][..]),
+            methods: russh::MethodSet::from(methods),
             ..Default::default()
         });
         let listener = TcpListener::bind(addr).await.expect("bind");
@@ -74,6 +144,7 @@ impl TestServer {
         let password = password.to_owned();
         let accept = tokio::spawn({
             let conns = conns.clone();
+            let team = team.clone();
             async move {
                 while let Ok((mut socket, _)) = listener.accept().await {
                     let handler = Handler {
@@ -82,6 +153,7 @@ impl TestServer {
                         line: Vec::new(),
                         forwards: Arc::default(),
                         shells: Default::default(),
+                        team: team.clone(),
                     };
                     let config = config.clone();
                     // russh runs the session on its own task; a proxy in front
@@ -110,6 +182,7 @@ impl TestServer {
         Self {
             addr,
             key: server_key,
+            team,
             accept,
             conns,
             frozen,
@@ -144,6 +217,45 @@ impl russh::server::Handler for Handler {
         } else {
             Auth::reject()
         })
+    }
+
+    /// What sshd does with `TrustedUserCAKeys` + `AuthorizedPrincipalsFile`:
+    /// a user certificate of the team's CA, in date, carrying a principal
+    /// allowed for this OS user. (russh has already verified that the client
+    /// holds the certified key.)
+    async fn auth_openssh_certificate(
+        &mut self,
+        user: &str,
+        certificate: &russh::keys::Certificate,
+    ) -> Result<Auth, Self::Error> {
+        use russh::keys::ssh_key::certificate::CertType;
+        let Some(ca) = &self.team.user_ca else {
+            return Ok(Auth::reject());
+        };
+        let fp = ca.fingerprint(russh::keys::HashAlg::Sha256);
+        let allowed = self
+            .team
+            .principals
+            .iter()
+            .find(|(u, _)| u == user)
+            .map(|(_, p)| p.as_slice())
+            .unwrap_or_default();
+        let ok = certificate.cert_type() == CertType::User
+            && certificate.validate([&fp]).is_ok()
+            && certificate
+                .valid_principals()
+                .iter()
+                .any(|p| allowed.contains(p));
+        if ok {
+            self.team
+                .logins
+                .lock()
+                .unwrap()
+                .push(certificate.key_id().to_owned());
+            Ok(Auth::Accept)
+        } else {
+            Ok(Auth::reject())
+        }
     }
 
     async fn channel_open_session(
@@ -314,4 +426,130 @@ impl russh::server::Handler for Handler {
         }
         Ok(())
     }
+}
+
+/// A team space's two authorities (TD-004) for tests: issues the host and
+/// user certificates a Team Server would.
+pub struct TeamPki {
+    pub user_ca: jafari_team_ca::FileSigner,
+    pub host_ca: jafari_team_ca::FileSigner,
+}
+
+impl std::fmt::Debug for TeamPki {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TeamPki")
+    }
+}
+
+impl Default for TeamPki {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+impl TeamPki {
+    pub fn new() -> Self {
+        Self {
+            user_ca: jafari_team_ca::FileSigner::generate("test user CA").expect("user CA"),
+            host_ca: jafari_team_ca::FileSigner::generate("test host CA").expect("host CA"),
+        }
+    }
+
+    /// OpenSSH public key line of the host CA (what `Trust::host_cas` holds).
+    pub fn host_ca_line(&self) -> String {
+        use jafari_team_ca::CaSigner;
+        self.host_ca.public_key().to_openssh().expect("host CA key")
+    }
+
+    pub fn user_ca_line(&self) -> String {
+        use jafari_team_ca::CaSigner;
+        self.user_ca.public_key().to_openssh().expect("user CA key")
+    }
+
+    /// Host certificate for `host_key_pem`, valid from `now` for `ttl_secs`.
+    pub fn host_certificate_at(
+        &self,
+        host_key_pem: &str,
+        hostnames: &[&str],
+        now: u64,
+        ttl_secs: u64,
+    ) -> String {
+        let key: PrivateKey = russh::keys::decode_secret_key(host_key_pem, None).expect("host key");
+        let names: Vec<String> = hostnames.iter().map(|h| (*h).to_owned()).collect();
+        jafari_team_ca::issue_host_certificate(
+            &self.host_ca,
+            key.public_key(),
+            1,
+            &names,
+            now,
+            ttl_secs,
+        )
+        .expect("host certificate")
+        .to_openssh()
+        .expect("host certificate text")
+    }
+
+    /// Host certificate valid now, for a day.
+    pub fn host_certificate(&self, host_key_pem: &str, hostnames: &[&str]) -> String {
+        self.host_certificate_at(host_key_pem, hostnames, unix_now(), 86_400)
+    }
+
+    /// User certificate for a device public key (OpenSSH line), issued at
+    /// `now` for `ttl_secs` (15 min ..= 12 h, as the CA enforces).
+    pub fn user_certificate_at(
+        &self,
+        device_public_key: &str,
+        serial: u64,
+        principals: &[&str],
+        now: u64,
+        ttl_secs: u64,
+    ) -> String {
+        let key = russh::keys::PublicKey::from_openssh(device_public_key).expect("device key");
+        jafari_team_ca::issue_user_certificate(
+            &self.user_ca,
+            &key,
+            &jafari_team_ca::UserCertRequest {
+                serial,
+                key_id: jafari_team_ca::key_id("alice", "acme", "laptop-1", serial),
+                principals: principals.iter().map(|p| (*p).to_owned()).collect(),
+                now,
+                ttl_secs,
+                permit_pty: true,
+                permit_port_forwarding: true,
+                permit_agent_forwarding: false,
+                source_addresses: vec![],
+            },
+        )
+        .expect("user certificate")
+        .to_openssh()
+        .expect("user certificate text")
+    }
+
+    /// User certificate valid now, for an hour.
+    pub fn user_certificate(
+        &self,
+        device_public_key: &str,
+        serial: u64,
+        principals: &[&str],
+    ) -> String {
+        self.user_certificate_at(device_public_key, serial, principals, unix_now(), 3600)
+    }
+}
+
+/// A fresh device key: (OpenSSH private key, OpenSSH public key line).
+pub fn device_key() -> (String, String) {
+    let key = jafari_team_ca::generate_ed25519("test device").expect("device key");
+    (
+        key.to_openssh(russh::keys::ssh_key::LineEnding::LF)
+            .expect("device key text")
+            .to_string(),
+        key.public_key().to_openssh().expect("device public key"),
+    )
 }

@@ -3,7 +3,12 @@
 //! * Host keys are **always** verified by a [`HostKeyVerifier`] supplied by
 //!   the core (ADR-0003); there is no "accept anything" mode.
 //! * Authentication: password (with keyboard-interactive fallback), private
-//!   key file (passphrase on demand), ssh-agent.
+//!   key file (passphrase on demand), ssh-agent, and — for servers of a team
+//!   space — a short-lived OpenSSH certificate on the device key
+//!   ([`Auth::TeamCertificate`]).
+//! * A team target is trusted by host certificate only (signed by a host CA
+//!   of the space, docs/teams/ARCHITECTURE.md §3.2): a plain host key or a
+//!   certificate from anyone else is refused, with no "trust it?" question.
 //! * One interactive PTY shell per connection; optional single jump host,
 //!   whose key is verified independently.
 //! * Every failure maps to a stable code ([`SshError::code`]).
@@ -131,9 +136,54 @@ pub enum SshError {
     Disconnected,
     #[error("SSH protocol error: {0}")]
     Protocol(String),
+    /// A server of a team space did not prove itself with a host certificate
+    /// of the space (threat T9). Never answered with a trust prompt.
+    #[error("{host}:{port} is not trusted as a team server: {reason}")]
+    TeamHost {
+        host: String,
+        port: u16,
+        reason: TeamHostReason,
+    },
+    /// The device key or the user certificate handed to the engine is unusable.
+    #[error("team credentials are unusable: {0}")]
+    TeamCredential(String),
     /// The failure happened on the jump host, not the target.
     #[error("jump host: {0}")]
     Jump(Box<SshError>),
+}
+
+/// Why a team server's host identity was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TeamHostReason {
+    /// The server presented a plain host key, not a certificate.
+    NoCertificate,
+    /// The certificate is not of type "host".
+    NotHostCertificate,
+    /// Signed by an authority that is not a host CA of the space.
+    UnknownAuthority,
+    /// Not valid yet or already expired.
+    Expired,
+    /// Issued for other host names than the one dialled.
+    WrongHost,
+    /// The signature does not verify.
+    BadSignature,
+}
+
+impl std::fmt::Display for TeamHostReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NoCertificate => "it presented a plain host key instead of a host certificate",
+            Self::NotHostCertificate => "its certificate is not a host certificate",
+            Self::UnknownAuthority => {
+                "its host certificate is not signed by a host authority of the team"
+            }
+            Self::Expired => "its host certificate is expired or not valid yet",
+            Self::WrongHost => "its host certificate was issued for another host name",
+            Self::BadSignature => "the signature of its host certificate does not verify",
+        })
+    }
 }
 
 impl SshError {
@@ -156,6 +206,8 @@ impl SshError {
             Self::Channel(_) => "ssh.channel_failed",
             Self::Disconnected => "ssh.disconnected",
             Self::Protocol(_) => "ssh.protocol",
+            Self::TeamHost { .. } => "ssh.team_host_untrusted",
+            Self::TeamCredential(_) => "ssh.team_credential_invalid",
             Self::Jump(inner) => inner.code(),
         }
     }
@@ -209,6 +261,35 @@ pub enum Auth {
         passphrase: Option<SecretString>,
     },
     Agent,
+    /// A server of a team space: the device key with the user certificate
+    /// the Team Server issued for it. The host is verified against
+    /// `host_cas` by certificate — the known-hosts store is not consulted.
+    TeamCertificate {
+        /// OpenSSH private key of the device (from the OS keychain).
+        device_key: SecretString,
+        /// OpenSSH certificate line (`ssh-ed25519-cert-v01@openssh.com …`).
+        certificate: String,
+        /// OpenSSH public key lines of the space's host CAs.
+        host_cas: Vec<String>,
+    },
+}
+
+impl Auth {
+    /// Host CAs of a team target; `None` for a personal target.
+    fn team_host_cas(&self) -> Option<SshResult<Vec<PublicKey>>> {
+        let Self::TeamCertificate { host_cas, .. } = self else {
+            return None;
+        };
+        Some(
+            host_cas
+                .iter()
+                .map(|line| {
+                    PublicKey::from_openssh(line.trim())
+                        .map_err(|e| SshError::TeamCredential(format!("host authority key: {e}")))
+                })
+                .collect(),
+        )
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -247,8 +328,15 @@ pub struct PtyRequest {
 /// Host-key algorithms we accept: russh defaults without `ssh-rsa`
 /// (SHA-1 signatures), per ADR-0002. Compression is never negotiated
 /// (threat model T15): russh's default list would accept zlib.
-fn preferred() -> russh::Preferred {
+fn preferred(team: bool) -> russh::Preferred {
     russh::Preferred {
+        // Host certificates are asked for only from servers of a team space;
+        // a personal target never negotiates one (ADR-0003).
+        host_key_certificates: if team {
+            Cow::Borrowed(&[Algorithm::Ed25519])
+        } else {
+            Cow::Borrowed(&[])
+        },
         key: Cow::Borrowed(&[
             Algorithm::Ed25519,
             Algorithm::Ecdsa {
@@ -272,11 +360,11 @@ fn preferred() -> russh::Preferred {
     }
 }
 
-fn config(opts: &Options) -> Arc<client::Config> {
+fn config(opts: &Options, team: bool) -> Arc<client::Config> {
     Arc::new(client::Config {
         keepalive_interval: opts.keepalive_interval,
         keepalive_max: opts.keepalive_max,
-        preferred: preferred(),
+        preferred: preferred(team),
         // Bounded per-channel queue: when the UI stops acknowledging output,
         // the session task stops reading the socket → TCP backpressure.
         channel_buffer_size: 64,
@@ -311,8 +399,51 @@ struct Client {
     via_jump: bool,
     verifier: Arc<dyn HostKeyVerifier>,
     rejected: Arc<Mutex<Option<HostKeyProblem>>>,
+    /// Host CAs of the team space when this is a team target.
+    team_cas: Option<Vec<PublicKey>>,
+    team_rejected: Arc<Mutex<Option<TeamHostReason>>>,
     /// Only set when the caller asked for remote forwarding.
     forwarded: Option<ForwardedTx>,
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Decides about the host identity of a team server. The verdict is
+/// [`jafari_team_ca::host_certificate_trusted`]; the rest only names the
+/// reason for the error message.
+fn team_host_verdict(
+    key: &russh::keys::PublicKeyOrCertificate,
+    cas: &[PublicKey],
+    host: &str,
+    now: u64,
+) -> Result<(), TeamHostReason> {
+    use russh::keys::ssh_key::certificate::CertType;
+    let russh::keys::PublicKeyOrCertificate::Certificate(cert) = key else {
+        return Err(TeamHostReason::NoCertificate);
+    };
+    if jafari_team_ca::host_certificate_trusted(cert, cas, host, now) {
+        return Ok(());
+    }
+    if cert.cert_type() != CertType::Host {
+        return Err(TeamHostReason::NotHostCertificate);
+    }
+    let fps: Vec<_> = cas.iter().map(|k| k.fingerprint(HashAlg::Sha256)).collect();
+    let signer = cert.signature_key().fingerprint(HashAlg::Sha256);
+    if !fps.contains(&signer) {
+        return Err(TeamHostReason::UnknownAuthority);
+    }
+    if now < cert.valid_after() || now >= cert.valid_before() {
+        return Err(TeamHostReason::Expired);
+    }
+    if cert.validate_at(now, fps.iter()).is_err() {
+        return Err(TeamHostReason::BadSignature);
+    }
+    Err(TeamHostReason::WrongHost)
 }
 
 impl client::Handler for Client {
@@ -322,7 +453,20 @@ impl client::Handler for Client {
         &mut self,
         key: &russh::keys::PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
-        // Host certificates are out of scope for v1 (ADR-0003): never trusted.
+        // A team target: the host certificate decides, nothing else. No
+        // known-hosts lookup, nothing parked for a trust dialog (T9).
+        if let Some(cas) = &self.team_cas {
+            return Ok(match team_host_verdict(key, cas, &self.host, unix_now()) {
+                Ok(()) => true,
+                Err(reason) => {
+                    tracing::warn!(host = %self.host, port = self.port, ?reason, "team host refused");
+                    *self.team_rejected.lock().unwrap_or_else(|p| p.into_inner()) = Some(reason);
+                    false
+                }
+            });
+        }
+        // Personal targets never trust a host certificate (ADR-0003); they
+        // do not ask for one either (`preferred`).
         let russh::keys::PublicKeyOrCertificate::PublicKey { key, .. } = key else {
             return Ok(false);
         };
@@ -453,6 +597,7 @@ fn jump_hop_error(host: &str, port: u16, e: russh::Error) -> SshError {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handshake<S>(
     stream: S,
     host: &str,
@@ -461,31 +606,51 @@ async fn handshake<S>(
     opts: &Options,
     verifier: Arc<dyn HostKeyVerifier>,
     forwarded: Option<ForwardedTx>,
+    auth: &Auth,
 ) -> SshResult<Handle<Client>>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
+    let team_cas = auth.team_host_cas().transpose()?;
+    if team_cas.as_ref().is_some_and(Vec::is_empty) {
+        return Err(SshError::TeamCredential(
+            "the team space has no host authority".into(),
+        ));
+    }
+    let team = team_cas.is_some();
     let rejected = Arc::new(Mutex::new(None));
+    let team_rejected = Arc::new(Mutex::new(None));
     let handler = Client {
         host: host.into(),
         port,
         via_jump,
         verifier,
         rejected: rejected.clone(),
+        team_cas,
+        team_rejected: team_rejected.clone(),
         forwarded,
     };
     let result = tokio::time::timeout(
         opts.connect_timeout,
-        client::connect_stream(config(opts), stream, handler),
+        client::connect_stream(config(opts, team), stream, handler),
     )
     .await;
     let rejected = rejected.lock().unwrap_or_else(|p| p.into_inner()).take();
+    let team_rejected = team_rejected
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .take();
     match result {
         Err(_) => Err(SshError::Timeout(opts.connect_timeout)),
         Ok(Ok(h)) => Ok(h),
-        Ok(Err(e)) => match rejected {
-            Some(problem) => Err(SshError::HostKey(Box::new(problem))),
-            None => Err(map_russh(e)),
+        Ok(Err(e)) => match (rejected, team_rejected) {
+            (Some(problem), _) => Err(SshError::HostKey(Box::new(problem))),
+            (None, Some(reason)) => Err(SshError::TeamHost {
+                host: host.into(),
+                port,
+                reason,
+            }),
+            (None, None) => Err(map_russh(e)),
         },
     }
 }
@@ -611,6 +776,31 @@ async fn authenticate(handle: &mut Handle<Client>, target: &Target) -> SshResult
             }
             Err(failed(&remaining))
         }
+        Auth::TeamCertificate {
+            device_key,
+            certificate,
+            ..
+        } => {
+            let key = russh::keys::PrivateKey::from_openssh(device_key.expose())
+                .map_err(|e| SshError::TeamCredential(format!("device key: {e}")))?;
+            let cert = russh::keys::Certificate::from_openssh(certificate.trim())
+                .map_err(|e| SshError::TeamCredential(format!("certificate: {e}")))?;
+            if cert.public_key() != key.public_key().key_data() {
+                return Err(SshError::TeamCredential(
+                    "the certificate was issued for another device key".into(),
+                ));
+            }
+            let r = handle
+                .authenticate_openssh_cert(&user, Arc::new(key), cert)
+                .await
+                .map_err(map_russh)?;
+            match r {
+                russh::client::AuthResult::Success => Ok(()),
+                russh::client::AuthResult::Failure {
+                    remaining_methods, ..
+                } => Err(failed(&remaining_methods)),
+            }
+        }
     }
 }
 
@@ -724,6 +914,7 @@ impl Connection {
                     opts,
                     verifier,
                     forwarded,
+                    &target.auth,
                 )
                 .await?;
                 tokio::time::timeout(opts.connect_timeout, authenticate(&mut handle, target))
@@ -735,9 +926,18 @@ impl Connection {
                 let stream = tcp(&j.host, j.port, opts.connect_timeout)
                     .await
                     .map_err(SshError::jump)?;
-                let mut jh = handshake(stream, &j.host, j.port, true, opts, verifier.clone(), None)
-                    .await
-                    .map_err(SshError::jump)?;
+                let mut jh = handshake(
+                    stream,
+                    &j.host,
+                    j.port,
+                    true,
+                    opts,
+                    verifier.clone(),
+                    None,
+                    &j.auth,
+                )
+                .await
+                .map_err(SshError::jump)?;
                 tokio::time::timeout(opts.connect_timeout, authenticate(&mut jh, j))
                     .await
                     .map_err(|_| SshError::Timeout(opts.connect_timeout))
@@ -762,6 +962,7 @@ impl Connection {
                     opts,
                     verifier,
                     forwarded,
+                    &target.auth,
                 )
                 .await?;
                 tokio::time::timeout(opts.connect_timeout, authenticate(&mut handle, target))
@@ -1195,7 +1396,15 @@ mod tests {
 mod preferred_tests {
     #[test]
     fn compression_is_never_offered() {
-        let p = super::preferred();
+        let p = super::preferred(false);
+        assert!(
+            p.host_key_certificates.is_empty(),
+            "a personal target never asks for a host certificate"
+        );
+        assert_eq!(
+            &*super::preferred(true).host_key_certificates,
+            &[russh::keys::Algorithm::Ed25519]
+        );
         assert_eq!(&*p.compression, &[russh::compression::NONE]);
         assert!(
             !p.key

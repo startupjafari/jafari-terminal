@@ -2490,6 +2490,7 @@ dependencies = [
  "base64 0.23.1",
  "chacha20poly1305",
  "getrandom 0.4.3",
+ "jafari-team-ca",
  "keyring-core",
  "serde",
  "serde_json",
@@ -2524,6 +2525,7 @@ version = "1.0.0"
 dependencies = [
  "jafari-security",
  "jafari-ssh",
+ "jafari-team-ca",
  "russh",
  "serde",
  "serde_json",
