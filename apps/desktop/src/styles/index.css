@@ -629,64 +629,6 @@ input[type='search']::-webkit-search-decoration {
   display: none;
 }
 
-/* ── Свечение окружения сервера (ADR-0039) ─────────────────────────────────────
-   Мягкий рассеянный свет по периметру рабочей области подключённого сервера:
-   приглушённая линия 1 px, внутрь цвет затухает на ~18 px, наружу — на ~4 px.
-   Слой сдвинут внутрь на --env-glow-out: внешний ореол всегда целиком в своей
-   области (не режется соседями и не ложится на боковую панель), а линия не
-   накрывает рамки соседних блоков. Только box-shadow — гауссово размытие без
-   ступеней и с ровными углами; статично, без анимаций. Свой композитный слой
-   (will-change): перерисовка терминала под ним не перерисовывает свечение.
-   Цвета — токены темы, как у значка окружения: прод — красный, стейдж — янтарный,
-   разработка — синий (info, не акцент: акцент настраивается), тест — нейтральный. */
-:root {
-  --env-glow-in: 20px;
-  --env-glow-out: 4px;
-  /* Доли цвета: линия (к фону), ореол наружу, ближний и дальний слой внутрь. У inset-тени
-     у самой кромки — половина доли, к --env-glow-in она гаснет до нуля. */
-  --env-glow-line: 42%;
-  --env-glow-outer: 30%;
-  --env-glow-near: 20%;
-  --env-glow-far: 18%;
-}
-.dark {
-  --env-glow-line: 48%;
-  --env-glow-outer: 40%;
-  --env-glow-near: 26%;
-  --env-glow-far: 24%;
-}
-/* В слое компонентов: утилиты Tailwind (z-[…], inset-…) на месте использования сильнее. */
-@layer components {
-  .env-glow {
-    --env-glow-c: var(--muted-foreground);
-    position: absolute;
-    inset: var(--env-glow-out);
-    z-index: 40;
-    pointer-events: none;
-    border: 1px solid color-mix(in oklab, var(--env-glow-c) var(--env-glow-line), var(--background));
-    box-shadow:
-      0 0 var(--env-glow-out) 0
-        color-mix(in oklab, var(--env-glow-c) var(--env-glow-outer), transparent),
-      inset 0 0 calc(var(--env-glow-in) * 0.35) 0
-        color-mix(in oklab, var(--env-glow-c) var(--env-glow-near), transparent),
-      inset 0 0 var(--env-glow-in) 0
-        color-mix(in oklab, var(--env-glow-c) var(--env-glow-far), transparent);
-    will-change: transform;
-  }
-  .env-glow[data-env='production'] {
-    --env-glow-c: var(--destructive);
-  }
-  .env-glow[data-env='staging'] {
-    --env-glow-c: var(--warning);
-  }
-  .env-glow[data-env='development'] {
-    --env-glow-c: var(--info);
-  }
-  .env-glow[data-env='test'] {
-    --env-glow-c: var(--muted-foreground);
-  }
-}
-
 /* Плашка в плашке (раздел в боковой колонке гибридного режима, ADR-0035 §8): внешняя
    плашка уже даёт рамку и поля — внутренняя раскладка без полей, внутренние плашки
    плоские, их разделяют только линии. */
