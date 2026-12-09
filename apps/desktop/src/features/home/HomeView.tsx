@@ -4,7 +4,10 @@ import { Cable, FileInput, Plug, Plus, Server, SquareTerminal } from 'lucide-rea
 import { Button } from '../../shared/ui/button';
 import { Card } from '../../shared/ui/card';
 import { EmptyState } from '../../shared/ui/empty-state';
-import { PanelLayout } from '../../shared/ui/panel';
+import { Panel, PanelLayout } from '../../shared/ui/panel';
+import { PanelGrid } from '../../shared/ui/panel-grid';
+import { Skeleton } from '../../shared/ui/skeleton';
+import { ListSkeleton, MetricGridSkeleton } from '../../shared/ui/skeletons';
 import { useGroups } from '../../stores/groups';
 import { useProfiles } from '../../stores/profiles';
 import { editProfile } from '../connections/editors';
@@ -15,13 +18,14 @@ import { QuickConnect } from './QuickConnect';
 import { RecentServers } from './RecentServers';
 
 /**
- * The pinned Домой tab: the start page. Up to 1200 px wide, centred, on a
- * 12-column grid — quick connect, the fleet in four numbers, the recent
- * servers and what needs attention; with no servers yet, how to add them.
- * Card spans follow the page's own width (container queries), not the window's.
- * A working page, not a dashboard (ТЗ §3, §6): small cards, left-aligned
- * numbers in the title size; every block is a card with the panel inset
- * around and the panel gap between (ADR-0035 §8), as on the server pages.
+ * The pinned Домой tab: the start page, the whole work area wide (унификация v4).
+ * Quick connect and the fleet in four numbers on top, then two equal panels that
+ * share the rest of the height — the recent servers and what needs attention —
+ * each scrolling inside itself. Grids follow the page's own width (container
+ * queries), not the window's, and stay symmetric: 4×1 or 2×2 numbers, 2×1 or 1×2
+ * panels. A working page, not a dashboard (ТЗ §3, §6); every block is a card with
+ * the panel inset around and the panel gap between (ADR-0035 §8). Until the server
+ * list is read, the same blocks stand as skeletons.
  */
 export function HomeView() {
   const profiles = useProfiles((s) => s.profiles);
@@ -29,27 +33,61 @@ export function HomeView() {
   const now = useNow();
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div className="@container/home flex min-h-0 flex-1 flex-col">
       <h1 className="sr-only">Домой</h1>
-      {!loaded ? null : profiles.length === 0 ? (
-        <PanelLayout className="mx-auto w-full max-w-(--page-max)">
-          <NoServers />
+      {!loaded ? (
+        <HomeSkeleton />
+      ) : profiles.length === 0 ? (
+        <PanelLayout>
+          <Panel aria-label="Серверы" className="flex-1">
+            <NoServers />
+          </Panel>
         </PanelLayout>
       ) : (
-        <PanelLayout className="@container mx-auto grid w-full max-w-(--page-max) flex-none grid-cols-12 content-start">
+        <PanelLayout>
           <QuickConnect />
           <Kpis />
-          <RecentServers servers={recentServers(profiles)} now={now} />
-          <Attention servers={profiles} now={now} />
+          <PanelGrid cols={2}>
+            <RecentServers servers={recentServers(profiles)} now={now} />
+            <Attention servers={profiles} now={now} />
+          </PanelGrid>
         </PanelLayout>
       )}
     </div>
   );
 }
 
+/** The KPI row: 4×1 on a wide page, 2×2 below 720 px (never 3 + 1). */
+const KPI_ROW = 'grid shrink-0 grid-cols-2 gap-(--panel-gap) @min-[720px]/home:grid-cols-4';
+
+/** The page before the server list is read: the same blocks, as skeletons. */
+function HomeSkeleton() {
+  return (
+    <PanelLayout aria-busy="true">
+      <Panel padded className="shrink-0">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1">
+          <Skeleton className="h-(--h-control)" />
+          <Skeleton className="h-(--h-control) w-64" />
+          <Skeleton className="col-span-2 h-4 w-1/3 opacity-60" />
+        </div>
+      </Panel>
+      <MetricGridSkeleton count={4} cols={4} className="hidden shrink-0 @min-[720px]/home:flex" />
+      <MetricGridSkeleton count={4} cols={2} className="shrink-0 @min-[720px]/home:hidden" />
+      <PanelGrid cols={2}>
+        <Panel title="Недавние">
+          <ListSkeleton rows={6} />
+        </Panel>
+        <Panel title="Требуют внимания">
+          <ListSkeleton rows={6} />
+        </Panel>
+      </PanelGrid>
+    </PanelLayout>
+  );
+}
+
 /**
- * Four equal compact cards; 2×2 when the page is narrower than 720 px. The
- * numbers are `useFleetSummary` (the status bar counts tunnels from it too).
+ * Four equal compact cards (KPI_ROW). The numbers are `useFleetSummary` (the
+ * status bar counts tunnels from it too).
  */
 function Kpis() {
   const { servers, online, sessions, ssh, local, tunnels, tunnelsTotal } = useFleetSummary();
@@ -61,7 +99,7 @@ function Kpis() {
     profiles.flatMap((p) => (p.groupId && used.has(p.groupId) ? [p.groupId] : [])),
   ).size;
   return (
-    <>
+    <div role="group" aria-label="Парк серверов" className={KPI_ROW}>
       <Kpi
         icon={<Server size={16} />}
         label="Серверы"
@@ -90,7 +128,7 @@ function Kpis() {
         value={tunnelsTotal > 0 ? `${tunnels} / ${tunnelsTotal}` : 0}
         caption={tunnelsTotal > 0 ? 'запущено / всего' : 'не настроены'}
       />
-    </>
+    </div>
   );
 }
 
@@ -106,12 +144,7 @@ function Kpi({
   caption: string;
 }) {
   return (
-    <Card
-      role="group"
-      aria-label={label}
-      size="sm"
-      className="col-span-6 gap-1 px-3 @min-[720px]:col-span-3"
-    >
+    <Card role="group" aria-label={label} size="sm" className="min-w-0 gap-1 px-3">
       <span className="flex h-4 min-w-0 items-center gap-2 text-caption text-muted-foreground">
         <span aria-hidden className="grid size-(--icon) shrink-0 place-items-center">
           {icon}
@@ -136,12 +169,11 @@ function NoServers() {
       description="Добавьте сервер вручную или импортируйте хосты из ~/.ssh/config."
       action={
         <div className="flex flex-wrap justify-center gap-2">
-          <Button size="md" className="gap-2" onClick={() => editProfile('new')}>
+          <Button className="gap-2" onClick={() => editProfile('new')}>
             <Plus size={16} aria-hidden />
             Добавить первый сервер
           </Button>
           <Button
-            size="md"
             variant="outline"
             className="gap-2"
             loading={importing}

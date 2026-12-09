@@ -83,12 +83,14 @@ export function Inspector({
 function Many({ list }: { list: readonly SshProfile[] }) {
   return (
     <div className="flex flex-col gap-4">
-      <h2 className="flex h-(--h-md) items-center text-heading">Выбрано серверов: {list.length}</h2>
+      <h2 className="flex h-(--h-control) items-center text-heading">
+        Выбрано серверов: {list.length}
+      </h2>
       <div className="flex flex-wrap gap-2">
         <Button
           variant="primary"
-          size="sm"
           icon={<Play className="size-(--icon)" />}
+          className="grow"
           onClick={() => {
             void (async () => {
               for (const p of list) await connectServer(p.id);
@@ -125,7 +127,6 @@ function MoreButton({ menu }: { menu: () => CtxItem[] }) {
     <KitButton
       type="button"
       variant="outline"
-      size="sm"
       icon
       aria-label="Другие действия"
       aria-haspopup="menu"
@@ -195,7 +196,7 @@ function Properties({ p }: { p: SshProfile }) {
       <div className="flex items-center gap-2">
         <span
           aria-hidden
-          className="flex size-(--h-md) shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+          className="flex size-(--h-control) shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
         >
           <Server className="size-(--icon)" />
         </span>
@@ -208,25 +209,27 @@ function Properties({ p }: { p: SshProfile }) {
           </p>
         </div>
       </div>
+      {/* The bar's controls are one height (--h-control); a narrow pane wraps them
+          into rows that each fill the width (grow), never a ragged edge. */}
       <div className="flex flex-wrap gap-2">
         <Button
           variant="primary"
-          size="sm"
           icon={<Play className="size-(--icon)" />}
+          className="grow"
           onClick={() => void connectServer(p.id)}
         >
           Подключить
         </Button>
         <Button
-          size="sm"
           icon={<FolderTree className="size-(--icon)" />}
+          className="grow"
           onClick={() => void openServerSftp(p.id)}
         >
           Открыть SFTP
         </Button>
         <Button
-          size="sm"
           icon={<Pencil className="size-(--icon)" />}
+          className="grow"
           onClick={() => editProfile(p)}
         >
           Изменить…

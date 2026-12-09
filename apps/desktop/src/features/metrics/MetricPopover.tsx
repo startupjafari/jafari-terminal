@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { cn } from '../../shared/lib/utils';
+import { Skeleton } from '../../shared/ui/skeleton';
 import { CHIP_NAMES, chartSpec, chipView, type ChipId } from './chips';
 import { ago, DASH, duration, freshness } from './format';
 import type { HostInfo, Sample } from './parse';
@@ -136,7 +137,10 @@ function TopProcesses({
           {TOP_COMMAND}
         </code>
       </div>
-      <table className="w-full table-fixed tabular-nums">
+      <table
+        className="w-full table-fixed tabular-nums"
+        aria-busy={(pending && !rows) || undefined}
+      >
         <colgroup>
           <col className="w-14" />
           <col className="w-20" />
@@ -178,10 +182,21 @@ function TopProcesses({
                 </td>
               </tr>
             ))
+          ) : pending && !rows ? (
+            // The first read: five rows of the same cells as skeletons (nothing jumps).
+            Array.from({ length: 5 }, (_, i) => (
+              <tr key={i} aria-hidden>
+                {Array.from({ length: 5 }, (_, j) => (
+                  <td key={j} className={cell}>
+                    <Skeleton className={cn('h-3', j === 4 ? 'w-3/4' : 'w-full')} />
+                  </td>
+                ))}
+              </tr>
+            ))
           ) : (
             <tr>
               <td colSpan={5} className={cn(cell, 'text-center text-muted-foreground')}>
-                {pending && !rows ? 'Загрузка…' : DASH}
+                {DASH}
               </td>
             </tr>
           )}

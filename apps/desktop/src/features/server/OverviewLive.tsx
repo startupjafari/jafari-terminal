@@ -7,9 +7,12 @@ import { getLocale, t, type MessageKey } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { ChartCard } from '../../shared/ui/chart-card';
 import { EmptyState } from '../../shared/ui/empty-state';
-import { LoadingState } from '../../shared/ui/loading-state';
+import { ErrorState } from '../../shared/ui/error-state';
 import { MetricCard, type MetricTone } from '../../shared/ui/metric-card';
+import { Panel } from '../../shared/ui/panel';
+import { PanelGrid } from '../../shared/ui/panel-grid';
 import { SegmentedTabs } from '../../shared/ui/segmented-tabs';
+import { ChartSkeleton, DetailsSkeleton, MetricGridSkeleton } from '../../shared/ui/skeletons';
 import { StatusIndicator } from '../../shared/ui/status-indicator';
 import { UsageBar } from '../../shared/ui/usage-bar';
 import type { AxisScale } from '../metrics/chart';
@@ -160,12 +163,18 @@ const TONE: Record<Level, MetricTone> = {
   crit: 'danger',
 };
 
-/** Grid of equal cards that reflows with the width (ТЗ §11, §36). */
-/** Every gap on the page is the panel gap (ADR-0035 §8). */
-const CARD_GRID =
-  'grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-(--panel-gap)';
-const CHART_GRID =
-  'grid grid-cols-[repeat(auto-fill,minmax(min(100%,24rem),1fr))] gap-(--panel-gap)';
+/**
+ * The Overview's page is one scroll area (`@container/overview`, OverviewSection) in
+ * bands: the first band — the KPI row and the charts — is exactly the visible height
+ * (the charts share what the KPI row leaves), the bands below follow it. Every grid is
+ * symmetric at every width: 8 KPI cards are 8×1, 4×2 or 2×4; 6 chart cards 3×2 or
+ * 2×3 (PanelGrid), never 5 + 1.
+ */
+export const OVERVIEW_BAND = 'flex min-h-full shrink-0 flex-col gap-(--panel-gap)';
+export const KPI_GRID =
+  'grid shrink-0 grid-cols-2 gap-(--panel-gap) @2xl/overview:grid-cols-4 @5xl/overview:grid-cols-8';
+/** The chart grid grows with its content (never squeezes the charts) and fills the band. */
+const CHART_GRID = 'min-h-auto overflow-visible';
 
 // ── s7d ──
 /** The Overview's interval choices, ms: the configured one among them. */
@@ -196,11 +205,14 @@ export function OverviewLive({
   sessionId,
   caps,
   tabId,
+  children,
 }: {
   sessionId: string;
   caps: ServerCapabilities;
   /** The server tab: links to other sections (ADR-0030). */
   tabId?: string;
+  /** More cards for the last band (the server's facts), after the inventory. */
+  children?: ReactNode;
 }) {
   // ── s7d: the interval is a setting (Settings → Мониторинг) ──
   const interval = useMonitorInterval('overview');
@@ -243,58 +255,105 @@ export function OverviewLive({
   };
 
   return (
-    <section aria-label={t('ui3.monitoring.title')} className="flex flex-col gap-(--panel-gap)">
-      <div className="flex min-h-(--h-md) flex-wrap items-center gap-x-3 gap-y-1">
-        <h3 className="text-heading">{t('ui3.monitoring.title')}</h3>
-        <Updated at={m.last?.at ?? null} />
-        {m.error && (
-          <span role="status" className="flex min-w-0 items-center gap-1 text-caption text-warning">
-            <AlertTriangle className="size-(--icon) shrink-0" aria-hidden />
-            <span className="truncate" title={m.error}>
-              {t('ui3.monitoring.failed', { error: m.error })}
-            </span>
-          </span>
-        )}
-        <span className="ml-auto flex items-center gap-2">
-          <span className="text-caption text-muted-foreground">{t('live.interval')}</span>
-          <SegmentedTabs
-            compact
-            aria-label={t('live.interval')}
-            items={overviewChoices(interval).map((ms) => ({
-              value: String(ms),
-              label: t('ui3.monitoring.secs', { n: ms / 1000 }),
-            }))}
-            value={String(interval)}
-            onChange={(v) => void setMonitorInterval('overview', Number(v) / 1000)}
-          />
-        </span>
-      </div>
-
-      <Kpis m={m} now={now} cpus={cpus} onShow={show} />
-
-      <div role="group" aria-label={t('ui3.monitoring.charts')} className={CHART_GRID}>
-        {CHARTS.map((c) => (
-          <LiveChart
-            key={c.id}
-            anchor={anchors[c.id]}
-            title={t(c.title)}
-            unit={t(c.unit)}
-            spec={specs[c.id]}
-            scale={c.scale}
-            times={times}
-            windowMs={windowMs}
-            focused={focus === c.id}
-          >
-            {c.id === 'cpu' && now && now.cores.length > 0 && <Cores cores={now.cores} />}
-          </LiveChart>
-        ))}
-        <MountsCard sessionId={sessionId} tabId={tabId} />
-      </div>
-
-      <div className="grid grid-cols-1 gap-(--panel-gap) xl:grid-cols-3">
-        <ProcessesCard sessionId={sessionId} tabId={tabId} />
+    <>
+      <section aria-label={t('ui3.monitoring.title')} className={OVERVIEW_BAND}>
+        <Kpis m={m} now={now} cpus={cpus} onShow={show} />
+        <PanelGrid
+          cols={3}
+          role="group"
+          aria-label={t('ui3.monitoring.charts')}
+          className={CHART_GRID}
+        >
+          {CHARTS.map((c) => (
+            <LiveChart
+              key={c.id}
+              anchor={anchors[c.id]}
+              title={t(c.title)}
+              unit={t(c.unit)}
+              spec={specs[c.id]}
+              scale={c.scale}
+              times={times}
+              windowMs={windowMs}
+              focused={focus === c.id}
+            >
+              {c.id === 'cpu' && now && now.cores.length > 0 && <Cores cores={now.cores} />}
+            </LiveChart>
+          ))}
+          <MountsCard sessionId={sessionId} tabId={tabId} />
+        </PanelGrid>
+      </section>
+      <ProcessesCard sessionId={sessionId} tabId={tabId} />
+      <PanelGrid cols={3} rows="auto">
         <InventoryCard sessionId={sessionId} tabId={tabId} />
-      </div>
+        {children}
+      </PanelGrid>
+    </>
+  );
+}
+
+/**
+ * The live state for the section's toolbar: how fresh the numbers are, a failed poll,
+ * and the poll interval (a setting: Settings → Мониторинг).
+ */
+export function LiveStatus({ sessionId }: { sessionId: string }) {
+  const interval = useMonitorInterval('overview');
+  const at = useMonitor((s) => monitorOf(s, sessionId).last?.at ?? null);
+  const error = useMonitor((s) => monitorOf(s, sessionId).error);
+  return (
+    <>
+      <Updated at={at} />
+      {error && (
+        <span role="status" className="flex min-w-0 items-center gap-1 text-caption text-warning">
+          <AlertTriangle className="size-(--icon) shrink-0" aria-hidden />
+          <span className="truncate" title={error}>
+            {t('ui3.monitoring.failed', { error })}
+          </span>
+        </span>
+      )}
+      <span className="ml-auto flex shrink-0 items-center gap-2">
+        <span className="hidden text-caption text-muted-foreground @2xl/ovbar:inline">
+          {t('live.interval')}
+        </span>
+        <SegmentedTabs
+          compact
+          aria-label={t('live.interval')}
+          items={overviewChoices(interval).map((ms) => ({
+            value: String(ms),
+            label: t('ui3.monitoring.secs', { n: ms / 1000 }),
+          }))}
+          value={String(interval)}
+          onChange={(v) => void setMonitorInterval('overview', Number(v) / 1000)}
+        />
+      </span>
+    </>
+  );
+}
+
+/**
+ * The first band while the server is still being probed: the same KPI grid and chart
+ * grid, as skeletons (nothing moves when the data comes).
+ */
+export function OverviewSkeleton() {
+  return (
+    <section aria-label={t('ui3.monitoring.title')} className={OVERVIEW_BAND}>
+      {/* The KPI grid's three shapes (8×1, 4×2, 2×4) follow the same container widths. */}
+      <MetricGridSkeleton count={8} cols={8} className="hidden shrink-0 @5xl/overview:flex" />
+      <MetricGridSkeleton
+        count={8}
+        cols={4}
+        className="hidden shrink-0 @2xl/overview:flex @5xl/overview:hidden"
+      />
+      <MetricGridSkeleton count={8} cols={2} className="shrink-0 @2xl/overview:hidden" />
+      <PanelGrid cols={3} className={CHART_GRID}>
+        {CHARTS.map((c) => (
+          <div key={c.id} className="flex min-w-0 flex-col rounded-xl border border-border bg-card">
+            <ChartSkeleton />
+          </div>
+        ))}
+        <div className="flex min-w-0 flex-col rounded-xl border border-border bg-card">
+          <ChartSkeleton />
+        </div>
+      </PanelGrid>
     </section>
   );
 }
@@ -341,7 +400,7 @@ function Kpis({
         )
       : null;
   return (
-    <div role="group" aria-label={t('ui3.monitoring.kpis')} className={CARD_GRID}>
+    <div role="group" aria-label={t('ui3.monitoring.kpis')} className={KPI_GRID}>
       <MetricCard
         label={t('ui3.monitoring.card.cpu')}
         value={round(now?.cpu)}
@@ -484,9 +543,10 @@ const LiveChart = memo(function LiveChart({
         title={title}
         unit={unit}
         className={cn('flex-1', focused && 'border-primary')}
-        bodyClassName="flex min-h-0 flex-col gap-2"
+        bodyClassName="flex flex-col gap-2"
       >
-        <div className="relative min-h-48 flex-1">
+        {/* The plot takes what its grid cell gives (≥ the card body's least height). */}
+        <div className="relative min-h-30 flex-1">
           <TimeChart
             fill
             spec={spec}
@@ -541,18 +601,17 @@ function MountsCard({ sessionId, tabId }: { sessionId: string; tabId?: string })
     <ChartCard
       title={t('ui3.monitoring.ch.fs')}
       unit={t('ui3.monitoring.unit.pct')}
-      bodyClassName="min-h-0 max-h-72 overflow-auto"
+      // The cell's height: the list scrolls inside the card, never stretches the row.
+      bodyClassName="flex min-h-0 flex-col overflow-y-auto"
     >
       {!inv ? (
         err ? (
-          <p role="status" className="text-body text-warning">
-            {t('ui3.monitoring.fs.failed', { error: err })}
-          </p>
+          <ErrorState message={t('ui3.monitoring.fs.failed', { error: err })} />
         ) : (
-          <LoadingState />
+          <DetailsSkeleton rows={4} className="p-0" />
         )
       ) : inv.mounts.length === 0 ? (
-        <p className="text-body text-muted-foreground">{t('live.noMounts')}</p>
+        <EmptyState title={t('live.noMounts')} />
       ) : (
         <ul className="flex flex-col gap-2">
           {inv.mounts.map((mnt) => (
@@ -694,10 +753,10 @@ function ProcessesCard({ sessionId, tabId }: { sessionId: string; tabId?: string
     [sessionId, tabId, withCpu],
   );
   return (
-    <ChartCard
+    <Panel
+      aria-label={t('live.topProcesses')}
       title={t('live.topProcesses')}
-      className="xl:col-span-2"
-      bodyClassName="min-h-0"
+      className="shrink-0"
       actions={
         // ── s7a: links ── the process causing the load (ТЗ §32)
         tabId && (
@@ -719,10 +778,11 @@ function ProcessesCard({ sessionId, tabId }: { sessionId: string; tabId?: string
         // ── end s7a ──
       }
     >
+      {/* A fixed number of rows (the engine sends up to 15; the rest scroll in the table). */}
       <div
         className="flex min-h-0 flex-col"
         style={{
-          height: `calc(var(--h-table-header) + ${PROC_ROWS} * var(--table-row-height) + var(--s-1))`,
+          height: `calc(var(--h-table-header) + ${PROC_ROWS} * var(--table-row-height))`,
         }}
       >
         <DataTable
@@ -732,11 +792,11 @@ function ProcessesCard({ sessionId, tabId }: { sessionId: string; tabId?: string
           columns={columns}
           getRowId={(p) => String(p.pid)}
           loading={!top}
-          empty={<EmptyState fill={false} title={t('ui3.monitoring.procs.empty')} />}
-          className="min-h-0 flex-1 [--dt-bg:var(--card)]"
+          empty={<EmptyState title={t('ui3.monitoring.procs.empty')} />}
+          className="min-h-0 flex-1"
         />
       </div>
-    </ChartCard>
+    </Panel>
   );
 }
 
@@ -744,14 +804,18 @@ function InventoryCard({ sessionId, tabId }: { sessionId: string; tabId?: string
   const inv = useMonitor((s) => monitorOf(s, sessionId).inventory);
   const err = useMonitor((s) => monitorOf(s, sessionId).inventoryError);
   return (
-    <ChartCard title={t('live.inventory')} bodyClassName="min-h-0">
+    <Panel
+      aria-label={t('live.inventory')}
+      title={t('live.inventory')}
+      padded
+      scroll
+      className="min-h-(--panel-min-h)"
+    >
       {!inv ? (
         err ? (
-          <p role="status" className="text-body text-warning">
-            {err}
-          </p>
+          <ErrorState variant="inline" message={err} />
         ) : (
-          <LoadingState />
+          <DetailsSkeleton rows={3} className="p-0" />
         )
       ) : (
         <dl className="flex flex-col gap-3 text-body">
@@ -848,6 +912,6 @@ function InventoryCard({ sessionId, tabId }: { sessionId: string; tabId?: string
           </div>
         </dl>
       )}
-    </ChartCard>
+    </Panel>
   );
 }

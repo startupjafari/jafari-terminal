@@ -27,9 +27,12 @@ import { MenuButton, type MenuEntry } from '../../../components/Menu';
 import type { CtxItem } from '../../../app/contextMenu';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
+import { buttonVariants } from '../../../shared/ui/button';
+import { ControlSizeProvider } from '../../../shared/ui/control-size-context';
 import { EmptyState } from '../../../shared/ui/empty-state';
-import { LoadingState } from '../../../shared/ui/loading-state';
+import { ErrorState } from '../../../shared/ui/error-state';
 import { SearchInput } from '../../../shared/ui/search-input';
+import { DetailsSkeleton, TableSkeleton } from '../../../shared/ui/skeletons';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import {
@@ -297,7 +300,28 @@ export default function ProcessesSection({ sessionId, tabId, compact }: SectionV
       error={data ? null : error}
       onRetry={refresh}
       empty={
-        <EmptyState icon={<Cpu />} title={all.length === 0 ? t('proc.none') : t('proc.noMatch')} />
+        all.length === 0 ? (
+          <EmptyState icon={<Cpu />} title={t('proc.none')} />
+        ) : (
+          // Nothing by the filters (not «no processes»): one way back.
+          <EmptyState
+            icon={<Cpu />}
+            title={t('proc.noMatch')}
+            action={
+              (query || user || state) && (
+                <Button
+                  onClick={() => {
+                    setQuery('');
+                    setUser('');
+                    setState('');
+                  }}
+                >
+                  {t('ui4.overview.resetFilters')}
+                </Button>
+              )
+            }
+          />
+        )
       }
       className="min-h-0 flex-1"
     />
@@ -324,7 +348,6 @@ export default function ProcessesSection({ sessionId, tabId, compact }: SectionV
         className="w-56 min-w-32 shrink"
       />
       <Choice
-        size="md"
         label={t('proc.user')}
         value={user || '*'}
         onChange={(v) => setUser(v === '*' ? '' : v)}
@@ -335,7 +358,6 @@ export default function ProcessesSection({ sessionId, tabId, compact }: SectionV
         className="w-36 shrink-0"
       />
       <Choice
-        size="md"
         label={t('ui3.system.proc.state')}
         value={state || '*'}
         onChange={(v) => setState(v === '*' ? '' : v)}
@@ -365,30 +387,25 @@ export default function ProcessesSection({ sessionId, tabId, compact }: SectionV
   const actionBar = (
     <Toolbar label={t('ui3.system.proc.actions')} bordered={false}>
       <ToolbarGroup className="shrink-0">
-        <Button
-          size="sm"
-          icon={<Gauge size={16} />}
-          disabled={!one}
-          onClick={() => one && setRenice(one)}
-        >
+        <Button icon={<Gauge size={16} />} disabled={!one} onClick={() => one && setRenice(one)}>
           {t('proc.renice')}
         </Button>
         <MenuButton
           label={t('proc.sendSignal')}
           items={signalMenu}
+          // The look of a secondary Button of the bar (same height, padding, radius).
           className={cn(
-            'inline-flex h-(--control-sm) items-center gap-1 rounded-lg border border-border px-2 text-caption hover:bg-accent',
+            buttonVariants({ variant: 'outline', size: 'md' }),
             none && 'pointer-events-none opacity-50',
           )}
         >
-          <Send className="size-(--icon-sm)" aria-hidden />
+          <Send aria-hidden />
           {t('proc.sendSignal')}
         </MenuButton>
       </ToolbarGroup>
       <ToolbarSeparator />
       <ToolbarGroup className="shrink-0">
         <Button
-          size="sm"
           variant="danger"
           icon={<CircleX size={16} />}
           disabled={none}
@@ -398,7 +415,6 @@ export default function ProcessesSection({ sessionId, tabId, compact }: SectionV
           {t('proc.term')}
         </Button>
         <Button
-          size="sm"
           variant="danger"
           icon={<OctagonX size={16} />}
           disabled={none}
@@ -415,7 +431,6 @@ export default function ProcessesSection({ sessionId, tabId, compact }: SectionV
       )}
       <ToolbarSpacer />
       <Choice
-        size="sm"
         label={t('proc.interval')}
         value={interval}
         onChange={setIntervalMs}
@@ -721,6 +736,27 @@ function ProcessDetails({
   const [tab, setTab] = useState<'info' | 'files' | 'net'>('info');
 
   const d = detail;
+  // The notes above the tab's body: a failed refresh, no access, the process is gone.
+  const hasNotes = (!!error && !!d) || !!d?.denied || !!d?.gone;
+  const notes = hasNotes && (
+    <div className="flex shrink-0 flex-col gap-2 px-(--panel-pad) pt-(--panel-pad)">
+      {error && d && <ErrorLine text={error} className="rounded-lg border" />}
+      {d?.denied && (
+        <Note tone="warn">
+          <span className="flex flex-wrap items-center gap-2">
+            {t('proc.denied')}
+            {/* A control inside a line of text: the row size. */}
+            <ControlSizeProvider size="sm">
+              <Button icon={<ShieldCheck size={16} />} onClick={() => load(true)}>
+                {t('proc.withSudo')}
+              </Button>
+            </ControlSizeProvider>
+          </span>
+        </Note>
+      )}
+      {d?.gone && <Note>{t('proc.gone')}</Note>}
+    </div>
+  );
   return (
     <Panel
       aria-label={t('proc.details')}
@@ -741,38 +777,35 @@ function ProcessDetails({
           onClick={() => load()}
         />
       }
+      toolbar={
+        <Toolbar label={t('proc.details')} bordered={false}>
+          <SegmentedTabs
+            compact
+            aria-label={t('proc.details')}
+            value={tab}
+            onChange={setTab}
+            items={[
+              { value: 'info', label: t('proc.tab.info') },
+              { value: 'files', label: t('proc.tab.files'), count: d?.fdCount ?? undefined },
+              { value: 'net', label: t('proc.tab.net'), count: d?.connections.length },
+            ]}
+          />
+        </Toolbar>
+      }
       className="flex-1"
     >
-      <div className="flex shrink-0 px-3 pt-3">
-        <SegmentedTabs
-          compact
-          aria-label={t('proc.details')}
-          value={tab}
-          onChange={setTab}
-          items={[
-            { value: 'info', label: t('proc.tab.info') },
-            { value: 'files', label: t('proc.tab.files'), count: d?.fdCount ?? undefined },
-            { value: 'net', label: t('proc.tab.net'), count: d?.connections.length },
-          ]}
-        />
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
-        {error && <ErrorLine text={error} className="rounded-lg border" />}
-        {d?.denied && (
-          <Note tone="warn">
-            <span className="flex flex-wrap items-center gap-2">
-              {t('proc.denied')}
-              <Button size="sm" icon={<ShieldCheck size={16} />} onClick={() => load(true)}>
-                {t('proc.withSudo')}
-              </Button>
-            </span>
-          </Note>
-        )}
-        {d?.gone && <Note>{t('proc.gone')}</Note>}
-        {!d ? (
-          !error && <LoadingState variant="rows" rows={6} />
+      {!d ? (
+        error ? (
+          <ErrorState message={error} onRetry={() => load()} retrying={loading} />
         ) : tab === 'info' ? (
-          <>
+          <DetailsSkeleton rows={12} />
+        ) : (
+          <TableSkeleton columns={tab === 'files' ? FD_SKELETON : CONN_SKELETON} rows={12} />
+        )
+      ) : tab === 'info' ? (
+        <>
+          {notes}
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-(--panel-pad)">
             {d.unit && <Note>{t('proc.ofUnit', { unit: d.unit })}</Note>}
             {/* ── s7a: links ── */}
             <ProcessLinks tabId={tabId} sessionId={sessionId} detail={d} />
@@ -785,7 +818,7 @@ function ProcessDetails({
                   t('proc.col.state'),
                   STATE_KEYS[d.state || row.state]
                     ? `${d.state || row.state} — ${t(STATE_KEYS[d.state || row.state]!)}`
-                    : row.state,
+                    : row.state || DASH,
                 ],
                 ['CPU', cpu == null ? DASH : `${cpu.toFixed(1)}%`],
                 ['RSS', d.rssKb == null ? bytes(row.rssBytes) : bytes(d.rssKb * 1024)],
@@ -807,50 +840,60 @@ function ProcessDetails({
                 ],
               ]}
             />
-          </>
-        ) : tab === 'files' ? (
-          d.files.length === 0 ? (
-            <p className="text-caption text-muted-foreground">
-              {d.denied ? t('proc.noAccess') : t('proc.noFiles')}
-            </p>
+          </div>
+        </>
+      ) : tab === 'files' ? (
+        <>
+          {notes}
+          {d.files.length === 0 ? (
+            <EmptyState title={d.denied ? t('proc.noAccess') : t('proc.noFiles')} />
           ) : (
             <>
               {d.fdCount != null && d.fdCount > d.files.length && (
-                <Note>{t('proc.filesCut', { shown: d.files.length, total: d.fdCount })}</Note>
+                <div className="shrink-0 px-(--panel-pad) py-2">
+                  <Note>{t('proc.filesCut', { shown: d.files.length, total: d.fdCount })}</Note>
+                </div>
               )}
               {/* ── s7d: virtualized (up to 5000 descriptors) ── */}
               <FdTable files={d.files} />
             </>
-          )
-        ) : d.connections.length === 0 ? (
-          <p className="text-caption text-muted-foreground">
-            {d.denied ? t('proc.noAccess') : t('proc.noConnections')}
-          </p>
-        ) : (
-          // ── s7d: virtualized ── (── s7a: a listening socket → its port in «Сеть»)
-          <ConnTable
-            connections={d.connections}
-            renderLocal={(c) =>
-              c.state === 'LISTEN' && portOf(c.local) !== null ? (
-                <LinkButton
-                  look="text"
-                  tabId={tabId}
-                  sessionId={sessionId}
-                  label={t('links.openPort', { port: portOf(c.local)! })}
-                  intent={{ section: 'network', tab: 'ports', port: portOf(c.local)! }}
-                >
-                  {c.local}
-                </LinkButton>
-              ) : (
-                c.local
-              )
-            }
-          />
-        )}
-      </div>
+          )}
+        </>
+      ) : (
+        <>
+          {notes}
+          {d.connections.length === 0 ? (
+            <EmptyState title={d.denied ? t('proc.noAccess') : t('proc.noConnections')} />
+          ) : (
+            // ── s7d: virtualized ── (── s7a: a listening socket → its port in «Сеть»)
+            <ConnTable
+              connections={d.connections}
+              renderLocal={(c) =>
+                c.state === 'LISTEN' && portOf(c.local) !== null ? (
+                  <LinkButton
+                    look="text"
+                    tabId={tabId}
+                    sessionId={sessionId}
+                    label={t('links.openPort', { port: portOf(c.local)! })}
+                    intent={{ section: 'network', tab: 'ports', port: portOf(c.local)! }}
+                  >
+                    {c.local}
+                  </LinkButton>
+                ) : (
+                  c.local
+                )
+              }
+            />
+          )}
+        </>
+      )}
     </Panel>
   );
 }
+
+/** Skeleton columns of the descriptor and connection tables (procTables). */
+const FD_SKELETON = [{ width: 72 }, { width: 96 }, { grow: 1 }];
+const CONN_SKELETON = [{ width: 72 }, { grow: 1 }, { width: 200 }, { width: 112 }];
 
 function ReniceDialog({
   row,
