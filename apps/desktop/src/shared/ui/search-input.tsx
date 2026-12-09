@@ -96,7 +96,8 @@ export function SearchInput({
             onValueChange('');
             own.current?.focus();
           }}
-          className="absolute right-1 flex size-(--h-xs) items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+          // 4 px inside the field at any height (a 24 px row field too, not past its edges).
+          className="absolute inset-y-1 right-1 flex aspect-square items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
         >
           <X aria-hidden className="size-(--icon)" />
         </button>
