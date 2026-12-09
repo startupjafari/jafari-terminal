@@ -10,10 +10,10 @@ import tailwindcss from '@tailwindcss/vite';
  * emitted at all.
  *
  * `pnpm dev` (no mock) proxies the API to a local Team Server
- * (TEAM_SERVER_URL, default http://127.0.0.1:8443).
+ * (TEAM_SERVER_URL, default http://127.0.0.1:8080, the server's default listen address).
  */
 export default defineConfig(({ mode }) => {
-  const target = process.env.TEAM_SERVER_URL ?? 'http://127.0.0.1:8443';
+  const target = process.env.TEAM_SERVER_URL ?? 'http://127.0.0.1:8080';
   return {
     plugins: [react(), tailwindcss()],
     clearScreen: false,
@@ -32,6 +32,8 @@ export default defineConfig(({ mode }) => {
               // SPA route /authorities.
               '^/api/': { target, changeOrigin: false, secure: false },
               '^/auth/': { target, changeOrigin: false, secure: false },
+              // The server-rendered sign-in/approval page and its assets.
+              '^/login(/|\\?|$)': { target, changeOrigin: false, secure: false },
             },
     },
     build: {

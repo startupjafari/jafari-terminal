@@ -17,8 +17,8 @@ export const ENVIRONMENTS: readonly Environment[] = [
 
 /** What OpenSSH accepts as a principal in AuthorizedPrincipalsFile, kept strict. */
 const PRINCIPAL_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-/** POSIX-style login name. */
-const OS_USER_RE = /^[a-z_][a-z0-9_-]{0,31}\$?$/;
+/** POSIX-style login name, within what the server accepts (`policy::valid_name`, ≤ 32). */
+const OS_USER_RE = /^[a-z_][a-z0-9_-]{0,31}$/;
 
 export function isValidPrincipal(value: string): boolean {
   return PRINCIPAL_RE.test(value);
@@ -34,7 +34,9 @@ export function groupPrincipal(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return slug ? `grp-${slug}` : '';
+  // The server's `policy::slug` keeps at most 32 characters.
+  const cut = slug.slice(0, 32).replace(/-+$/, '');
+  return cut ? `grp-${cut}` : '';
 }
 
 /** Principals an admin can pick from: every environment and every group. */

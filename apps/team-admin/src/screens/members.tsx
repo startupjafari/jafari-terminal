@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pencil, UserMinus, UserPlus, UserRoundCheck } from 'lucide-react';
+import { KeyRound, Pencil, UserMinus, UserPlus, UserRoundCheck } from 'lucide-react';
 import type { Member, Role } from '@jafari-terminal/shared-types/team';
 
 import { useApi } from '../app/api-context';
@@ -25,6 +25,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 const ROLES: readonly Role[] = ['owner', 'admin', 'member', 'auditor'];
 const LOGIN_RE = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** `MIN_INITIAL_PASSWORD_LEN` of the server: the member replaces it at first sign-in. */
+const INITIAL_PASSWORD_MIN = 8;
+
+/** Only the owner hands out or manages the roles that can change access for everyone. */
+function privileged(role: Role): boolean {
+  return role === 'owner' || role === 'admin';
+}
 
 function RoleSelect({
   id,
@@ -35,6 +42,7 @@ function RoleSelect({
   id: string;
   value: Role;
   onChange: (role: Role) => void;
+  /** The signed-in member is the owner: may give the owner and admin roles. */
   allowOwner: boolean;
 }) {
   return (
@@ -43,7 +51,7 @@ function RoleSelect({
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        {ROLES.filter((r) => allowOwner || r !== 'owner' || value === 'owner').map((r) => (
+        {ROLES.filter((r) => allowOwner || !privileged(r) || value === r).map((r) => (
           <SelectItem key={r} value={r}>
             {t(`role.${r}` as MessageKey)}
           </SelectItem>
@@ -56,11 +64,13 @@ function RoleSelect({
 export function MembersScreen() {
   const api = useApi();
   const me = useMe();
+  const meta = useMeta();
   const query = useQuery(() => api.listMembers(), 'members');
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Member>();
   const [offboarding, setOffboarding] = useState<Member>();
+  const [resetting, setResetting] = useState<Member>();
   const action = useAction();
   const now = nowUnix();
   const isOwner = me.member.role === 'owner';
@@ -130,9 +140,18 @@ export function MembersScreen() {
       header: <span className="sr-only">{t('common.actions')}</span>,
       actions: true,
       cell: (m) => {
-        const ownerLocked = m.role === 'owner' && !isOwner;
+        // The server answers 403 to an admin who touches an owner or another admin.
+        const ownerLocked = privileged(m.role) && !isOwner;
         return (
           <>
+            {meta.localLoginEnabled && m.active && (
+              <IconButton
+                label={t('members.reset.action', { name: m.login })}
+                icon={<KeyRound />}
+                disabled={ownerLocked}
+                onClick={() => setResetting(m)}
+              />
+            )}
             <IconButton
               label={t('members.edit', { name: m.login })}
               icon={<Pencil />}
@@ -227,6 +246,9 @@ export function MembersScreen() {
           }}
         />
       )}
+      {resetting && (
+        <ResetCredentialsDialog member={resetting} onClose={() => setResetting(undefined)} />
+      )}
       <ConfirmDialog
         open={offboarding !== undefined}
         onOpenChange={(open) => !open && setOffboarding(undefined)}
@@ -285,7 +307,10 @@ function CreateMemberDialog({
   const errors = {
     login: LOGIN_RE.test(login) ? undefined : t('members.form.loginInvalid'),
     email: EMAIL_RE.test(email.trim()) ? undefined : t('members.form.emailInvalid'),
-    password: !local || password.length >= 12 ? undefined : t('members.form.passwordShort'),
+    password:
+      !local || password.length >= INITIAL_PASSWORD_MIN
+        ? undefined
+        : t('members.form.passwordShort'),
   };
   const valid = !errors.login && !errors.email && !errors.password;
 
@@ -395,6 +420,59 @@ function CreateMemberDialog({
           )}
         </Field>
       )}
+    </FormDialog>
+  );
+}
+
+function ResetCredentialsDialog({ member, onClose }: { member: Member; onClose: () => void }) {
+  const api = useApi();
+  const action = useAction({ inlineError: true });
+  const [password, setPassword] = useState('');
+  const [tried, setTried] = useState(false);
+  const error =
+    password.length >= INITIAL_PASSWORD_MIN ? undefined : t('members.form.passwordShort');
+
+  const submit = () => {
+    setTried(true);
+    if (error) return;
+    void action
+      .run(
+        () => api.resetMemberCredentials(member.id, { initialPassword: password }),
+        t('members.reset.done', { name: member.login }),
+      )
+      .then((ok) => ok && onClose());
+  };
+
+  return (
+    <FormDialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={t('members.reset.title', { name: member.displayName })}
+      description={t('members.reset.description')}
+      submitLabel={t('members.reset.submit')}
+      submitVariant="destructive"
+      busy={action.busy}
+      error={action.error}
+      onSubmit={submit}
+    >
+      <Field
+        label={t('members.form.password')}
+        hint={t('members.form.passwordHint')}
+        error={tried ? error : undefined}
+      >
+        {({ id, describedBy, invalid }) => (
+          <Input
+            id={id}
+            type="password"
+            value={password}
+            autoFocus
+            autoComplete="new-password"
+            aria-describedby={describedBy}
+            aria-invalid={invalid || undefined}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        )}
+      </Field>
     </FormDialog>
   );
 }

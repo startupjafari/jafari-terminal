@@ -21,8 +21,8 @@ import type {
 export interface MockData {
   krlVersion: number;
   members: Member[];
-  /** Password and TOTP requirement per member id (mock only). */
-  credentials: Record<string, { password: string; totp?: string }>;
+  /** Local-account state per member id (mock only). */
+  credentials: Record<string, MockCredential>;
   devices: Device[];
   groups: ServerGroup[];
   servers: TeamServer[];
@@ -36,8 +36,26 @@ export interface MockData {
   nextSerial: number;
 }
 
+/**
+ * A local account as the real server keeps it: a password that may be an
+ * initial one (must be changed at first sign-in) and a TOTP enrolment that is
+ * pending until the first right code. The mock does not compute TOTP: every
+ * enrolled or enrolling account accepts `MOCK_TOTP`.
+ */
+export interface MockCredential {
+  password: string;
+  mustChangePassword: boolean;
+  totpConfirmed: boolean;
+  /** Wrong attempts in a row; from the fifth the account answers `rate_limited`. */
+  failures: number;
+}
+
 export const MOCK_PASSWORD = 'demo';
 export const MOCK_TOTP = '123456';
+/** Base32 secret shown by the mock's TOTP enrolment step. */
+export const MOCK_TOTP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+/** Initial password of the seeded member who has never signed in (`erlan`). */
+export const MOCK_INITIAL_PASSWORD = 'welcome-erlan';
 
 /** Not a real hash: a deterministic 64-hex string so the chain looks and links like one. */
 export function fakeHash(input: string): string {
@@ -141,8 +159,21 @@ export function createSeed(now: number): MockData {
   ];
 
   const credentials: MockData['credentials'] = {};
-  for (const m of members) credentials[m.id] = { password: MOCK_PASSWORD };
-  credentials['m-timur'] = { password: MOCK_PASSWORD, totp: MOCK_TOTP };
+  for (const m of members) {
+    credentials[m.id] = {
+      password: MOCK_PASSWORD,
+      mustChangePassword: false,
+      totpConfirmed: true,
+      failures: 0,
+    };
+  }
+  // Invited two days ago, never signed in: initial password, no second factor yet.
+  credentials['m-erlan'] = {
+    password: MOCK_INITIAL_PASSWORD,
+    mustChangePassword: true,
+    totpConfirmed: false,
+    failures: 0,
+  };
 
   const device = (
     id: string,
@@ -630,10 +661,24 @@ export function createSeed(now: number): MockData {
     },
     {
       ...base,
+      at: now - 80 * min,
+      source: 'agent',
+      kind: 'sshd.accepted.bypass',
+      ...on('s-billing-1'),
+      details: {
+        osUser: 'root',
+        keyId: '',
+        serial: null,
+        sourceIp: '10.8.0.77',
+        reason: 'no certificate: publickey',
+      },
+    },
+    {
+      ...base,
       at: now - 70 * min,
       source: 'server',
       kind: 'member.login.failed',
-      details: { email: 'ivan@acme.example', reason: 'member inactive', ip: '203.0.113.54' },
+      details: { method: 'local', reason: 'credentials', ip: '203.0.113.54', email: null },
     },
     {
       ...base,

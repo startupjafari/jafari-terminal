@@ -103,44 +103,42 @@ export const en: Record<MessageKey, string> = {
   'login.password': 'Password',
   'login.totp': 'Authenticator code',
   'login.totpHint': '6 digits from your authenticator app (TOTP).',
-  'login.haveTotp': 'I use a second factor',
-  'login.totpRequired': 'This account requires a code from the authenticator app.',
-  'login.totpInvalid': 'The code did not match. Enter the current code from the app.',
+  'login.totpRequired': 'Enter the current code from your authenticator app.',
+  'login.totpInvalid':
+    'The code did not match. Wait for the next code in the app and enter it; a code works once.',
+  'login.totpFormat': 'The code is 6 digits.',
   'login.badCredentials': 'Wrong email or password.',
+  'login.locked': 'Too many failed attempts. The account is locked for a while; try again later.',
   'login.fillBoth': 'Enter your email and password.',
   'login.submit': 'Sign in',
-  'login.continue': 'Continue',
+  'login.startOver': 'Start over',
   'login.or': 'or',
   'login.sso': 'Sign in with SSO',
   'login.ssoMock': 'There is no SSO in the demo: sign in with one of the local accounts below.',
   'login.noMethods': 'No sign-in method is enabled on this Team Server. Contact the administrator.',
-  'login.approve.title': 'Approve a Jafari Terminal sign-in',
-  'login.approve.lead':
-    'A Jafari Terminal app or CLI is asking to sign in to the space as you. Approve only if you started this sign-in yourself.',
-  'login.approve.codeLabel': 'Request code',
-  'login.approve.codeHint':
-    'Compare it with the code shown in Terminal. If they differ, deny the request.',
-  'login.approve.noCode':
-    'This page did not receive the request code and cannot show it. Check that Terminal opened this very address, and continue only if you started the sign-in yourself.',
-  'login.approve.sso': 'Approve with SSO',
-  'login.approve.ssoHint':
-    'Signing in with SSO approves the request at once: continue only if the code matches.',
-  'login.approve.question': 'Allow the sign-in as {email}?',
-  'login.approve.effect':
-    'The app showing this code will get a session in your name and can obtain certificates for team servers under your policies. Nothing is sent to the server until you press Approve.',
-  'login.approve.confirm': 'Approve',
-  'login.approve.deny': 'Deny',
-  'login.approve.done': 'Sign-in approved',
-  'login.approve.doneHint':
-    'Return to Jafari Terminal: it continues by itself. You can close this tab.',
-  'login.approve.openConsole': 'Open the console',
-  'login.approve.denied': 'Request denied',
-  'login.approve.deniedHint':
-    'Nothing was sent to the server: the request stays unapproved and expires by itself. If you did not start this sign-in, tell your administrator.',
-  'login.approve.back': 'Back to the request',
+  'login.newPassword.lead':
+    'This is an initial password from your administrator. Choose your own before you continue.',
+  'login.newPassword.next': 'New password',
+  'login.newPassword.hint': 'At least 12 characters.',
+  'login.newPassword.repeat': 'Repeat the new password',
+  'login.newPassword.short': 'The new password is shorter than 12 characters.',
+  'login.newPassword.mismatch': 'The passwords do not match.',
+  'login.newPassword.same': 'The new password must differ from the initial one.',
+  'login.newPassword.submit': 'Change password',
+  'login.newPassword.done': 'The password was changed.',
+  'login.enroll.lead':
+    'Local accounts need a second factor. Add this key to an authenticator app (TOTP), then enter the 6-digit code it shows.',
+  'login.enroll.secret': 'Key for manual entry',
+  'login.enroll.url': 'Or the setup link (otpauth)',
+  'login.enroll.copySecret': 'Copy the key',
+  'login.enroll.copyUrl': 'Copy the setup link',
+  'login.enroll.hint':
+    'Keep the key secret: whoever has it can produce your codes. It is shown until the first correct code.',
+  'login.enroll.submit': 'Confirm and sign in',
   'login.mock.title': "Demo mode: the data is fictional and lives in this tab's memory",
   'login.mock.accounts': 'Accounts:',
-  'login.mock.password': 'Password for all: demo',
+  'login.mock.password': 'Password for the others: demo. Authenticator code for all: 123456',
+  'login.mock.firstSignIn': 'first sign-in, initial password welcome-erlan',
   'overview.subtitle': 'Who is connected, revocation lag and security events',
   'overview.kpi.connected': 'Connected now',
   'overview.kpi.sessions': 'Sessions: {n}',
@@ -209,8 +207,14 @@ export const en: Record<MessageKey, string> = {
     'For installations without an IdP. At first sign-in the member changes the password and enrols a second factor.',
   'members.form.password': 'Initial password',
   'members.form.passwordHint':
-    'At least 12 characters. Hand it to the member over a secure channel.',
-  'members.form.passwordShort': 'The password is shorter than 12 characters.',
+    'At least 8 characters. Hand it to the member over a secure channel; they must replace it at first sign-in.',
+  'members.form.passwordShort': 'The password is shorter than 8 characters.',
+  'members.reset.action': 'Reset password and second factor of {name}',
+  'members.reset.title': 'Reset the sign-in of {name}',
+  'members.reset.description':
+    'For a lost phone or a forgotten password of a local account. The member gets this initial password, must replace it at the next sign-in and enrols the authenticator again. All their sessions end; devices and certificates are not touched.',
+  'members.reset.submit': 'Reset',
+  'members.reset.done': 'Sign-in of {name} was reset',
   'members.form.create': 'Create',
   'members.form.invite': 'Invite',
   'members.form.roleSelfWarning':
@@ -365,6 +369,7 @@ export const en: Record<MessageKey, string> = {
   'groups.form.principalFixed':
     "The principal cannot be changed: it is already written in servers' principal lists.",
   'groups.form.principalTaken': 'This principal is already taken.',
+  'groups.form.principalPrefix': 'A group principal starts with grp-, for example grp-billing.',
   'groups.form.create': 'Create',
   'policies.subtitle': 'Who gets which principals, and for how long',
   'policies.add': 'Add policy',
@@ -504,6 +509,10 @@ export const en: Record<MessageKey, string> = {
   'audit.source.agent.hint':
     'Logged by sshd on a target server and reported by the agent. The authoritative access trail.',
   'audit.source.client.hint': 'Reported by a Terminal app about itself. Cannot be verified.',
+  'audit.kind.bypass': 'Login bypassing team certificates',
+  'audit.kind.bypass.hint':
+    'sshd accepted this login without a team certificate (a plain key or a password on the server). It did not pass the team policies; find and remove that access.',
+  'audit.filter.bypass': 'Bypass logins only',
   'audit.col.at': 'Time',
   'audit.col.source': 'Source',
   'audit.col.kind': 'Event',
@@ -574,6 +583,8 @@ export const en: Record<MessageKey, string> = {
   'settings.personalServers': 'Allow personal servers',
   'settings.personalServers.hint':
     "Members may keep their own servers in Terminal next to the team's. Personal servers never appear in the space's audit log.",
+  'settings.ownerOnly':
+    'Only the owner of the space changes these settings. You can read them; ask the owner to make a change.',
   'settings.sessionTtl': 'Session lifetime, hours',
   'settings.sessionTtl.hint':
     'After this time a member signs in again. Certificates follow their own lifetimes from policies.',

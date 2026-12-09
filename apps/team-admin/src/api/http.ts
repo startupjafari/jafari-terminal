@@ -1,22 +1,18 @@
-import type { Page } from '@jafari-terminal/shared-types/team';
+import type { CsrfToken, LocalLoginResponse } from '@jafari-terminal/shared-types/team';
 
 import { auditQueryString } from './audit-query';
 import { errorFromResponse, TeamApiError } from './errors';
-import { routes, withId } from './routes';
+import { CSRF_HEADER, routes, withId } from './routes';
 import type { TeamApi } from './types';
 
 /**
- * CSRF convention (an assumption of this client: the contract only says «the same session in an HttpOnly cookie»):
- * the session is an HttpOnly `SameSite=Strict` cookie, and every request that
- * changes state carries this custom header. A cross-site form cannot set it,
- * and a cross-site fetch with it needs a CORS preflight the server never grants.
+ * CSRF (crates/jafari-team-server/src/http/mod.rs): the session is an HttpOnly
+ * `SameSite=Strict` cookie, and every non-GET request authenticated by it must
+ * also carry the session's CSRF token in `x-csrf-token`. The token comes with
+ * a successful local sign-in (`LocalLoginResponse.csrfToken`) or, for a
+ * session that already exists (page reload, sign-in through SSO), from
+ * `GET /api/v1/auth/csrf`. It is kept in memory only.
  */
-export const CSRF_HEADER = 'X-Requested-With';
-export const CSRF_VALUE = 'jafari-team-admin';
-
-/** Safety cap when following `next` cursors of a list endpoint. */
-const MAX_LIST_PAGES = 200;
-
 export interface HttpOptions {
   /** Prefix for every route; empty = same origin (how the Team Server serves the admin). */
   baseUrl?: string;
@@ -29,19 +25,22 @@ interface RequestOptions {
   body?: unknown;
   /** Do not report a 401 as «session ended» (wrong password on the sign-in form). */
   quiet401?: boolean;
+  /** Sent before a session exists (sign-in steps): no CSRF token is needed or fetched. */
+  noSession?: boolean;
 }
 
-function isPage<T>(body: unknown): body is Page<T> {
-  return typeof body === 'object' && body !== null && Array.isArray((body as Page<T>).items);
+function isCsrfRejection(e: TeamApiError): boolean {
+  return e.status === 403 && e.code === 'forbidden' && /csrf/i.test(e.message);
 }
 
 export function createHttpApi(options: HttpOptions = {}): TeamApi {
   const baseUrl = options.baseUrl ?? '';
   const doFetch: typeof fetch = options.fetch ?? ((input, init) => fetch(input, init));
+  let csrfToken: string | null = null;
 
-  async function request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+  async function send<T>(method: string, path: string, opts: RequestOptions): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (method !== 'GET') headers[CSRF_HEADER] = CSRF_VALUE;
+    if (method !== 'GET' && csrfToken) headers[CSRF_HEADER] = csrfToken;
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
 
     let response: Response;
@@ -49,7 +48,9 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
       response = await doFetch(baseUrl + path, {
         method,
         headers,
-        credentials: 'include',
+        // Same origin is how the Team Server serves the console; a separate
+        // `baseUrl` (development) needs the cookie sent across origins.
+        credentials: baseUrl ? 'include' : 'same-origin',
         cache: 'no-store',
         redirect: 'error',
         body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
@@ -61,7 +62,10 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
     const text = await response.text();
     if (!response.ok) {
       const error = errorFromResponse(response.status, text);
-      if (response.status === 401 && !opts.quiet401) options.onUnauthorized?.();
+      if (response.status === 401) {
+        csrfToken = null;
+        if (!opts.quiet401) options.onUnauthorized?.();
+      }
       throw error;
     }
     if (!text) return undefined as T;
@@ -72,38 +76,60 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
     }
   }
 
+  async function loadCsrf(): Promise<void> {
+    csrfToken = (await send<CsrfToken>('GET', routes.CSRF, {})).csrfToken;
+  }
+
+  async function request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+    const needsCsrf = method !== 'GET' && !opts.noSession;
+    if (needsCsrf && !csrfToken) await loadCsrf();
+    try {
+      return await send<T>(method, path, opts);
+    } catch (e) {
+      // The token is bound to the session: after a sign-in in another tab the
+      // one in memory is stale. Fetch the current one and repeat once.
+      if (needsCsrf && e instanceof TeamApiError && isCsrfRejection(e)) {
+        await loadCsrf();
+        return send<T>(method, path, opts);
+      }
+      throw e;
+    }
+  }
+
   const get = <T>(path: string) => request<T>('GET', path);
 
-  /**
-   * Reads a whole list. The contract does not say whether list endpoints
-   * answer a bare array or a `Page<T>`, so both are accepted; pages are
-   * followed through `?cursor=`.
-   */
-  async function list<T>(path: string): Promise<T[]> {
-    const items: T[] = [];
-    let cursor: string | null = null;
-    for (let i = 0; i < MAX_LIST_PAGES; i += 1) {
-      const url: string = cursor ? `${path}?cursor=${encodeURIComponent(cursor)}` : path;
-      const body: T[] | Page<T> = await get<T[] | Page<T>>(url);
-      if (!isPage<T>(body)) return Array.isArray(body) ? body : items;
-      items.push(...body.items);
-      if (!body.next) break;
-      cursor = body.next;
-    }
-    return items;
-  }
+  /** List endpoints answer a bare JSON array (only the audit log is a `Page`). */
+  const list = <T>(path: string) => get<T[]>(path);
 
   return {
     meta: () => get(routes.META),
     me: () => get(routes.ME),
-    loginLocal: (req) => request('POST', routes.LOGIN_LOCAL, { body: req, quiet401: true }),
-    logout: () => request('POST', routes.LOGOUT),
+    loginLocal: async (req) => {
+      const answer = await request<LocalLoginResponse>('POST', routes.LOGIN_LOCAL, {
+        body: req,
+        quiet401: true,
+        noSession: true,
+      });
+      if (answer.status === 'ok') csrfToken = answer.csrfToken;
+      return answer;
+    },
+    changeLocalPassword: (req) =>
+      request('POST', routes.LOCAL_PASSWORD, { body: req, quiet401: true, noSession: true }),
+    logout: async () => {
+      try {
+        await request<void>('POST', routes.LOGOUT);
+      } finally {
+        csrfToken = null;
+      }
+    },
     trust: () => get(routes.TRUST),
     myDevices: () => list(routes.DEVICES),
 
     listMembers: () => list(routes.ADMIN_MEMBERS),
     createMember: (input) => request('POST', routes.ADMIN_MEMBERS, { body: input }),
     patchMember: (id, patch) => request('PATCH', withId(routes.ADMIN_MEMBER, id), { body: patch }),
+    resetMemberCredentials: (id, req) =>
+      request('POST', withId(routes.ADMIN_MEMBER_RESET, id), { body: req }),
 
     listDevices: () => list(routes.ADMIN_DEVICES),
     approveDevice: (id) => request('POST', withId(routes.ADMIN_DEVICE_APPROVE, id)),
