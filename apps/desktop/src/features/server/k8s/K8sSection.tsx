@@ -8,8 +8,8 @@ import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { Input } from '../../../shared/ui/input';
-import { LoadingState } from '../../../shared/ui/loading-state';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
+import { ListSkeleton, TableSkeleton } from '../../../shared/ui/skeletons';
 import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
 import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
 import type { SectionViewProps } from '../sections';
@@ -118,11 +118,16 @@ export default function K8sSection({ sessionId, tabId, compact }: SectionViewPro
       </PanelLayout>
     );
   } else if (!data) {
+    // The browser's own shape: the kind list on the left, the resource table beside it.
     body = (
-      <PanelLayout>
-        <Panel aria-busy="true" aria-label={t('k8s.loading')}>
-          <LoadingState label={t('k8s.loading')} className="px-3 pt-3" />
-          <LoadingState variant="rows" rows={5} label={t('k8s.loading')} />
+      <PanelLayout direction={compact ? 'column' : 'row'} aria-label={t('k8s.loading')}>
+        {!compact && (
+          <Panel className="w-48 shrink-0">
+            <ListSkeleton rows={10} />
+          </Panel>
+        )}
+        <Panel className="flex-1">
+          <TableSkeleton columns={[{ grow: 2 }, { width: 120 }, { width: 96 }, { width: 120 }]} />
         </Panel>
       </PanelLayout>
     );
@@ -154,7 +159,7 @@ export default function K8sSection({ sessionId, tabId, compact }: SectionViewPro
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       {header}
       <div className="flex min-h-0 flex-1 flex-col">{body}</div>
       <ScaleDialogHost />
@@ -186,7 +191,6 @@ function Header({
       <Boxes className="size-(--icon) shrink-0 text-muted-foreground" aria-hidden />
       {contexts.length > 1 ? (
         <Choice
-          size="sm"
           label={t('k8s.context')}
           className="w-48 min-w-24 shrink"
           value={context}
@@ -261,7 +265,7 @@ function NamespacePicker({
           aria-label={t('k8s.namespace')}
           title={t('k8s.namespaceTyped')}
           placeholder={t('k8s.namespace')}
-          className="h-(--control-sm) w-40"
+          className="w-40"
           value={text}
           onChange={(e) => setText(e.target.value)}
           onBlur={() => {
@@ -279,7 +283,6 @@ function NamespacePicker({
   if (value && !namespaces.includes(value)) options.push({ value, label: value });
   return (
     <Choice
-      size="sm"
       label={t('k8s.namespace')}
       className="w-44 min-w-24 shrink"
       value={value ?? ALL}
@@ -354,9 +357,8 @@ function Browser({
   const kinds = availableKinds(overview.helm);
   const current = kinds.some((k) => k.kind === kind) ? kind : 'pods';
   const nav = compact ? (
-    <div className="flex h-(--h-toolbar) shrink-0 items-center border-b border-border px-2">
+    <div className="flex h-(--h-toolbar) shrink-0 items-center border-b border-border px-(--pad-x)">
       <Choice
-        size="sm"
         label={t('k8s.kinds')}
         value={current}
         options={kinds.map((k) => ({ value: k.kind, label: t(k.label) }))}
@@ -368,15 +370,15 @@ function Browser({
       role="navigation"
       aria-label={t('k8s.kinds')}
       className="w-48 shrink-0"
-      bodyClassName="gap-3 p-2"
+      bodyClassName="gap-3 py-2"
       scroll
     >
       {GROUPS.map((g) => {
         const items = kinds.filter((k) => k.group === g.id);
         if (items.length === 0) return null;
         return (
-          <div key={g.id} className="flex flex-col gap-0.5">
-            <span className="px-2 pb-1 text-caption font-medium text-muted-foreground">
+          <div key={g.id} className="flex flex-col">
+            <span className="px-(--pad-x) pb-1 text-caption font-medium text-muted-foreground">
               {t(g.label)}
             </span>
             {items.map((k) => (
@@ -384,8 +386,9 @@ function Browser({
                 key={k.kind}
                 type="button"
                 aria-current={k.kind === current ? 'page' : undefined}
+                // The ListRow look: row height, full-width selection, no gaps.
                 className={cn(
-                  'flex h-(--h-sm) shrink-0 items-center rounded-lg px-2 text-left text-body',
+                  'flex h-(--table-row-height) shrink-0 items-center truncate px-(--pad-x) text-left text-body outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
                   k.kind === current
                     ? 'bg-selection font-medium text-foreground'
                     : 'text-foreground hover:bg-accent',
