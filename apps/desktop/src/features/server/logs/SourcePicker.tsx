@@ -5,9 +5,11 @@ import {
   ChevronRight,
   Container,
   FileText,
+  FilterX,
   Lock,
   RefreshCw,
   ScrollText,
+  SearchX,
   SquareChartGantt,
 } from 'lucide-react';
 import type {
@@ -22,6 +24,7 @@ import { Choice } from '../../../components/Choice';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { ControlSizeProvider } from '../../../shared/ui/control-size-context';
+import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { Input } from '../../../shared/ui/input';
 import { ListRow } from '../../../shared/ui/list-row';
@@ -327,11 +330,15 @@ export function SourcePicker({
                 }
               />
             ))}
-            {!files.length && sources.data && (
-              <li className="flex h-(--table-row-height) items-center px-(--pad-x) text-caption text-muted-foreground">
-                {q ? t('ui3.system.logs.noMatch') : t('logs.noFiles')}
-              </li>
-            )}
+            {!files.length &&
+              sources.data &&
+              (q ? (
+                <NoMatch onReset={() => setQuery('')} />
+              ) : (
+                <li className="flex h-(--table-row-height) items-center px-(--pad-x) text-caption text-muted-foreground">
+                  {t('logs.noFiles')}
+                </li>
+              ))}
           </ul>
         )}
         {sources.data?.filesTruncated && (
@@ -394,9 +401,7 @@ export function SourcePicker({
                 </li>
               )}
               {!!containers.data?.length && shownContainers.length === 0 && (
-                <li className="flex h-(--table-row-height) items-center px-(--pad-x) text-caption text-muted-foreground">
-                  {t('ui3.system.logs.noMatch')}
-                </li>
+                <NoMatch onReset={() => setQuery('')} />
               )}
             </ul>
           )}
@@ -448,6 +453,24 @@ function Group({
       </h3>
       {children}
     </section>
+  );
+}
+
+/** «Nothing found by the search» in a source list (not «no sources»): the search can be reset. */
+function NoMatch({ onReset }: { onReset: () => void }) {
+  return (
+    <li>
+      <EmptyState
+        icon={<SearchX />}
+        title={t('ui3.system.logs.noMatch')}
+        fill={false}
+        action={
+          <Button icon={<FilterX size={16} />} onClick={onReset}>
+            {t('ui4.logs.resetFilters')}
+          </Button>
+        }
+      />
+    </li>
   );
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Eraser, RotateCcw, TriangleAlert } from 'lucide-react';
+import { Eraser, FilterX, RotateCcw, SearchX, TriangleAlert } from 'lucide-react';
 
 import { Button, IconButton } from '../../components/Button';
 import { Choice } from '../../components/Choice';
@@ -16,6 +16,7 @@ import {
 import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { ControlSizeProvider } from '../../shared/ui/control-size-context';
+import { EmptyState } from '../../shared/ui/empty-state';
 import { takeHotkeysReveal, useShortcuts } from '../shortcuts/store';
 import { normSearch, SearchField } from './controls';
 import { GroupBlock, Section } from './SettingsView';
@@ -148,7 +149,23 @@ export function HotkeysSection({
           <span>Сочетание{rebound > 0 && ` · изменено: ${rebound}`}</span>
         </div>
         {shown.length === 0 ? (
-          <p className="px-4 py-6 text-center text-body text-muted-foreground">Ничего не найдено</p>
+          // Nothing by the search/category (the list itself is never empty): reset both.
+          <EmptyState
+            icon={<SearchX />}
+            title="Ничего не найдено"
+            fill={false}
+            action={
+              <Button
+                icon={<FilterX size={16} />}
+                onClick={() => {
+                  setQuery('');
+                  setGroup(ALL);
+                }}
+              >
+                {t('ui4.logs.resetFilters')}
+              </Button>
+            }
+          />
         ) : (
           shownGroups.map((g) => (
             <div key={g} className="flex flex-col">
