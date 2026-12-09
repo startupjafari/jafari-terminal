@@ -1,0 +1,104 @@
+import { act, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+
+import { TeamApiError } from '../api/errors';
+import { renderWithApp, testApi } from '../test/render';
+import { App } from './App';
+import { navigate } from './router';
+import { notifyUnauthorized } from './session';
+
+async function navLabels() {
+  const nav = await screen.findByRole('navigation', { name: 'Sections' });
+  return within(nav)
+    .getAllByRole('link')
+    .map((a) => a.textContent);
+}
+
+describe('App', () => {
+  it('shows the sign-in page to an anonymous browser', async () => {
+    renderWithApp(<App />);
+    expect(
+      await screen.findByRole('heading', { name: 'Sign in to the admin console' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  });
+
+  it('gives an owner the whole console', async () => {
+    renderWithApp(<App />, testApi({ signedInAs: 'm-olga' }));
+    expect(await navLabels()).toEqual([
+      'Overview',
+      'Audit',
+      'Members',
+      'Devices',
+      'Servers',
+      'Server groups',
+      'Policies',
+      'Revocations',
+      'Authorities',
+      'Settings',
+      'My devices',
+    ]);
+    expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('gives an auditor only Presence and Audit and lands on Presence', async () => {
+    renderWithApp(<App />, testApi({ signedInAs: 'm-aigerim' }));
+    expect(await navLabels()).toEqual(['Presence', 'Audit']);
+    expect(window.location.pathname).toBe('/presence');
+    expect(await screen.findByRole('table', { name: 'Connected now' })).toBeInTheDocument();
+  });
+
+  it('gives a member only their own devices', async () => {
+    renderWithApp(<App />, testApi({ signedInAs: 'm-alice' }));
+    expect(await navLabels()).toEqual(['My devices']);
+    expect(window.location.pathname).toBe('/my/devices');
+    const table = await screen.findByRole('table', { name: 'My devices' });
+    expect(within(table).getByText('laptop-1')).toBeInTheDocument();
+    expect(within(table).getByText('home-pc')).toBeInTheDocument();
+    expect(within(table).queryByText('olga-mbp')).not.toBeInTheDocument();
+  });
+
+  it('refuses an admin screen opened by address', async () => {
+    window.history.replaceState(null, '', '/members');
+    renderWithApp(<App />, testApi({ signedInAs: 'm-alice' }));
+    expect(
+      await screen.findByText('This section is not available for your role'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('returns to sign-in when the server answers 401', async () => {
+    renderWithApp(<App />, testApi({ signedInAs: 'm-olga' }));
+    await screen.findByRole('navigation', { name: 'Sections' });
+    act(() => notifyUnauthorized());
+    expect(
+      await screen.findByRole('heading', { name: 'Sign in to the admin console' }),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps the approval page for a browser that is already signed in', async () => {
+    window.history.replaceState(null, '', '/login?login=abc&code=ABCD-9999');
+    renderWithApp(<App />, testApi({ signedInAs: 'm-olga' }));
+    expect(await screen.findByTestId('user-code')).toHaveTextContent('ABCD-9999');
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  });
+
+  it('shows a retry when the Team Server is unreachable', async () => {
+    const api = testApi();
+    api.meta = () => Promise.reject(new TeamApiError(0, 'network', 'Failed to fetch'));
+    renderWithApp(<App />, api);
+    expect(await screen.findByText('Team Server is unreachable')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('navigates between screens without a reload', async () => {
+    renderWithApp(<App />, testApi({ signedInAs: 'm-olga' }));
+    await screen.findByRole('navigation', { name: 'Sections' });
+    act(() => navigate('/authorities'));
+    expect(await screen.findByText('/etc/ssh/sshd_config')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Authorities' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+});
