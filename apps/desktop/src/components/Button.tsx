@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { Loader2 } from 'lucide-react';
 
 import { Button as KitButton } from '../shared/ui/button';
 import { useScopedControlSize } from '../shared/ui/control-size-context';
@@ -63,10 +64,6 @@ export function Button({
 export { IconButton, type IconButtonProps } from '../shared/ui/icon-button';
 
 export function Spinner() {
-  return (
-    <span
-      aria-hidden
-      className="inline-block size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
-    />
-  );
+  // The same spinner as the kit button's loading state.
+  return <Loader2 aria-hidden className="size-4 shrink-0 animate-spin" />;
 }

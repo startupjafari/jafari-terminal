@@ -20,7 +20,8 @@ import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { Checkbox } from '../../shared/ui/checkbox';
 import { EmptyState } from '../../shared/ui/empty-state';
-import { Skeleton } from '../../shared/ui/skeleton';
+import { Panel, PanelLayout } from '../../shared/ui/panel';
+import { TableSkeleton } from '../../shared/ui/skeletons';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../shared/ui/tooltip';
 import { useLayout } from '../../stores/layout';
 import { useProfiles } from '../../stores/profiles';
@@ -177,7 +178,17 @@ function SectionHost({
   const View = def.View!;
   return (
     <SectionBoundary name={t(def.label)}>
-      <Suspense fallback={<Skeleton fill className="m-4" />}>
+      <Suspense
+        fallback={
+          // The section's code is loading: the shape of a section (a panel with a table at
+          // the usual 12 px inset), not a blank or a page-wide block.
+          <PanelLayout>
+            <Panel className="flex-1">
+              <TableSkeleton />
+            </Panel>
+          </PanelLayout>
+        }
+      >
         <View sessionId={server.id} tabId={tabId} compact={compact} />
       </Suspense>
     </SectionBoundary>

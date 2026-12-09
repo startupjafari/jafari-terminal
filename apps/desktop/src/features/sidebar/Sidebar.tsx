@@ -14,11 +14,13 @@ import { runAction } from '../../app/actions';
 import type { CtxItem } from '../../app/contextMenu';
 import { ariaChord, formatChord, isMac } from '../../app/platform';
 import { actionById, chordFor, useBindings } from '../../app/shortcuts';
+import { Button } from '../../components/Button';
 import { MainMenu } from '../../components/MainMenu';
 import { describeError } from '../../ipc/errors';
 import { dragRegion } from '../../layouts/windowChrome';
 import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
+import { EmptyState } from '../../shared/ui/empty-state';
 import { Input } from '../../shared/ui/input';
 import { useGroups } from '../../stores/groups';
 import { useProfiles } from '../../stores/profiles';
@@ -525,9 +527,28 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
           onMoveGroup={moveGroup}
           addFor={addFor}
           empty={
-            <p className="px-(--pad-x) py-4 text-center text-sm text-muted-foreground">
-              Ничего не найдено
-            </p>
+            // «Nothing matches the filter», not «no data»: the way back is resetting it.
+            <EmptyState
+              fill={false}
+              title={t('ui4.ds.filtered.title')}
+              description={filter ? t('ui4.ds.filtered.hint', { query: filter }) : undefined}
+              action={
+                filter ? (
+                  <Button
+                    variant="ghost"
+                    // Its own keys: the tree around it does not take Enter/Space.
+                    onKeyDown={(e) => e.stopPropagation()}
+                    onClick={() => {
+                      setFilter('');
+                      filterField.current?.focus();
+                    }}
+                  >
+                    {t('ui4.ds.filtered.reset')}
+                  </Button>
+                ) : undefined
+              }
+              className="px-(--pad-x) py-4"
+            />
           }
         />
       </div>

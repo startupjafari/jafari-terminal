@@ -1,7 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 
+import { Button } from '../../components/Button';
+import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
+import { EmptyState } from '../../shared/ui/empty-state';
 import { SearchInput } from '../../shared/ui/search-input';
 
 import { fuzzyFilter } from './fuzzy';
@@ -132,7 +135,31 @@ export function QuickPick({
             className="min-h-0 flex-1 overflow-auto p-1"
           >
             {shown.length === 0 && (
-              <li className="px-3 py-6 text-center text-body text-muted-foreground">{empty}</li>
+              <li role="presentation" className="px-3 py-4">
+                {/* Typed text that matches nothing ≠ an empty list: the first offers to
+                    clear the search, the second says why the list is empty. */}
+                {query && items.length > 0 ? (
+                  <EmptyState
+                    fill={false}
+                    title={t('ui4.ds.filtered.title')}
+                    description={t('ui4.ds.filtered.hint', { query })}
+                    action={
+                      <Button
+                        variant="ghost"
+                        onClick={() => {
+                          setQuery('');
+                          setActive(0);
+                          input.current?.focus();
+                        }}
+                      >
+                        {t('ui4.ds.filtered.resetSearch')}
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <EmptyState fill={false} title={empty} />
+                )}
+              </li>
             )}
             {shown.map((item, i) => {
               const header = item.group && item.group !== shown[i - 1]?.group;

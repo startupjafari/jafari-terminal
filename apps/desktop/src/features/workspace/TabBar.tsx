@@ -14,6 +14,7 @@ import {
   FolderOpen,
   Globe,
   House,
+  Loader2,
   MoreHorizontal,
   Pin,
   Plus,
@@ -705,8 +706,10 @@ function TabStrip({ inTitleBar }: { inTitleBar: boolean }) {
                     role="status"
                     aria-label={`${t('ops.tabBusy')}: ${busy}`}
                     title={`${t('ops.tabBusy')}: ${busy}`}
-                    className="size-3 shrink-0 animate-spin rounded-full border-2 border-primary border-t-transparent"
-                  />
+                    className="flex shrink-0 text-primary"
+                  >
+                    <Loader2 aria-hidden className="size-(--icon-sm) animate-spin" />
+                  </span>
                 )}
                 {logging && (
                   <span
