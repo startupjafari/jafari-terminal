@@ -28,7 +28,7 @@ import { t } from '../shared/i18n';
 import { cn, titleIfTruncated } from '../shared/lib/utils';
 import { EmptyState } from '../shared/ui/empty-state';
 import { ErrorState } from '../shared/ui/error-state';
-import { LoadingState } from '../shared/ui/loading-state';
+import { TableSkeleton, type SkeletonColumn } from '../shared/ui/skeletons';
 import { fitWidth } from './dataTable/measure';
 import {
   defaultGrowMax,
@@ -176,11 +176,17 @@ export interface DataTableProps<T> {
   /** Text matched by type-to-find (the row's name). */
   typeahead?: (row: T) => string;
   rowProps?: (row: T) => DataTableRowProps;
-  /** Shown under the header when there are no rows (default: a compact «Нет данных»). */
-  empty?: ReactNode;
   /**
-   * Loading: with no rows — skeleton rows under the header; with rows (a refresh) — the
-   * rows stay (no flicker) and a thin bar runs under the header.
+   * Shown under the header when there are no rows (default: a compact «Нет данных»).
+   * When `filterText` hides every row, a «Ничего не найдено» state is shown instead.
+   */
+  empty?: ReactNode;
+  /** «Сбросить фильтр» in the «nothing found» state (clear the consumer's `filterText`). */
+  onClearFilter?: () => void;
+  /**
+   * Loading: with no rows — a `TableSkeleton` of the table's own visible columns and
+   * widths under the real header, filling the body (nothing jumps when the rows come);
+   * with rows (a refresh) — the rows stay (no flicker) and a thin bar runs under the header.
    */
   loading?: boolean;
   /**
@@ -270,6 +276,7 @@ export function DataTable<T>({
   typeahead,
   rowProps,
   empty,
+  onClearFilter,
   loading = false,
   error,
   errorDetails,
@@ -883,7 +890,22 @@ export function DataTable<T>({
               {error ? (
                 <ErrorState message={error} details={errorDetails} onRetry={onRetry} />
               ) : loading ? (
-                <LoadingState variant="rows" rows={8} />
+                <TableSkeleton
+                  header={false}
+                  columns={shown.map((c, ci): SkeletonColumn => ({
+                    // The body cell's own box: flex basis/grow/cap and paddings.
+                    style: cellStyle(c),
+                    className: cn('px-2', edge(ci, shown.length)),
+                    align: c.align,
+                  }))}
+                  // As many rows as the body holds: no scrollbar while loading.
+                  rows={viewport > 0 ? Math.max(1, Math.floor((viewport - headerHeight) / rh)) : 8}
+                  rowHeight={rh}
+                  className="flex-none"
+                  style={{ minWidth: total }}
+                />
+              ) : rows.length > 0 && filterText?.trim() ? (
+                <EmptyState kind="filtered" onResetFilter={onClearFilter} />
               ) : (
                 (empty ?? <EmptyState title={t('ui.table.empty')} />)
               )}

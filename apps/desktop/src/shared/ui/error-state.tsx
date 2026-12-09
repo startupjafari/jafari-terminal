@@ -30,7 +30,10 @@ export interface ErrorStateProps {
 /**
  * A failed load: an icon, a short message, optional technical details (native
  * <details>: keyboard and screen readers for free) and «Повторить». `role="alert"`.
- * Never shown as an empty list or zeros.
+ * Never shown as an empty list or zeros. `block` centres in the panel body exactly as
+ * `EmptyState` does (same paddings, icon size, heading role), so a panel swapping one
+ * for the other does not jump. The Retry button takes the area's control height
+ * (`ControlSizeProvider`; `--h-control` by default). Rules: docs/design/STATES.md.
  */
 export function ErrorState({
   title = t('ui.error.title'),
@@ -51,22 +54,25 @@ export function ErrorState({
       className={cn(
         'flex gap-2',
         block
-          ? 'min-h-0 flex-1 flex-col items-center justify-center px-4 py-6 text-center'
-          : 'items-start rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2',
+          ? 'min-h-0 min-w-0 flex-1 flex-col items-center justify-center px-4 py-6 text-center'
+          : 'min-w-0 items-start rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2',
         className,
       )}
     >
-      <AlertTriangle
-        aria-hidden
-        className={cn(
-          'shrink-0 text-destructive',
-          block ? 'size-(--icon-lg)' : 'mt-0.5 size-(--icon)',
-        )}
-      />
+      {block ? (
+        <div
+          aria-hidden
+          className="flex size-(--h-md) shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive"
+        >
+          <AlertTriangle className="size-(--icon-lg)" />
+        </div>
+      ) : (
+        <AlertTriangle aria-hidden className="mt-0.5 size-(--icon) shrink-0 text-destructive" />
+      )}
       <div
         className={cn('flex min-w-0 flex-col gap-0.5', block ? 'max-w-lg items-center' : 'flex-1')}
       >
-        <p className="text-heading">{title}</p>
+        <p className="text-heading break-words">{title}</p>
         {message && <p className="text-body break-words text-muted-foreground">{message}</p>}
         {details && (
           <details className="mt-1 w-full text-left">
@@ -85,7 +91,7 @@ export function ErrorState({
       {(onRetry || actions) && (
         <div className={cn('flex shrink-0 flex-wrap gap-2', block && 'mt-1 justify-center')}>
           {onRetry && (
-            <Button size="sm" variant="outline" loading={retrying} onClick={onRetry}>
+            <Button variant="outline" loading={retrying} onClick={onRetry}>
               <RotateCw aria-hidden />
               {retryLabel}
             </Button>
