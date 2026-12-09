@@ -99,8 +99,9 @@ jobs:
   # The Rust side of Teams (jafari-team-ca, -proto, -server, -agent) needs no
   # job of its own: workspace members are covered by fmt, clippy, tests and
   # cargo-deny in `core` and `supply-chain`.
-  # TODO(reconcile): if jafari-team-server's tests need PostgreSQL, `core` needs
-  # a database service on Linux (docs/teams/OPEN_DETAILS.md D-17).
+  # jafari-team-server's tests run on its in-memory store; the PostgreSQL ones
+  # are skipped unless JAFARI_TEAM_TEST_DATABASE_URL is set, which no job does
+  # yet (docs/teams/OPEN_DETAILS.md D-17).
   team-admin:
     name: Team admin
     runs-on: ubuntu-24.04
@@ -125,7 +126,6 @@ jobs:
       - name: Install (the admin and the workspace packages it uses)
         if: steps.present.outputs.found == 'true'
         run: pnpm install --frozen-lockfile --filter "./apps/team-admin..."
-      # TODO(reconcile): script names follow apps/desktop (docs/teams/OPEN_DETAILS.md D-12).
       - name: Typecheck
         if: steps.present.outputs.found == 'true'
         run: pnpm --dir apps/team-admin typecheck

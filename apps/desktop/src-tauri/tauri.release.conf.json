@@ -13,7 +13,7 @@
     },
     "category": "DeveloperTool",
     "shortDescription": "Terminals, SSH, SFTP and tunnels on one local core",
-    "longDescription": "Jafari Terminal — local-first infrastructure management: terminals, SSH with mandatory host key verification, SFTP, SSH tunnels, workspaces and the `jafari` CLI on one Rust core. No accounts, no cloud, no AI.",
+    "longDescription": "Jafari Terminal — local-first infrastructure management: terminals, SSH with mandatory host key verification, SFTP, SSH tunnels, workspaces and the `jafari` CLI on one Rust core. Personal mode needs no account and no cloud; the optional team mode signs in to your organisation's self-hosted Team Server. No AI.",
     "linux": {
       "deb": {
         "section": "net"

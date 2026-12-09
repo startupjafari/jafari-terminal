@@ -1,8 +1,8 @@
 # Values of the jafari-team-server chart. Guide: docs/teams/ADMIN_GUIDE.md §3.2.
 #
-# TODO(reconcile): the JAFARI_TEAM_* environment names, the subcommand flags and
-# the container port are placeholders written before the server's configuration
-# landed. They are listed in docs/teams/OPEN_DETAILS.md (D-01…D-08).
+# Environment names and subcommands are the server's real ones
+# (`jafari-team-server --help`). The chart itself has not been run through
+# `helm lint` / `helm template` yet (docs/teams/OPEN_DETAILS.md D-23).
 
 # -- Number of Team Server pods. Nodes are stateless (TD-011): two or more give
 # high availability. All state is in PostgreSQL.
@@ -26,11 +26,18 @@ fullnameOverride: ""
 server:
   # -- The address employees and agents use, exactly as they type it
   # (login links and the OIDC redirect URI are built from it). Required.
-  publicUrl: ""          # e.g. https://team.example.com   TODO(reconcile) D-02
-  # -- Port the server listens on inside the pod.           TODO(reconcile) D-03
+  publicUrl: ""          # e.g. https://team.example.com → JAFARI_TEAM_PUBLIC_URL
+  # -- Port the server listens on inside the pod (JAFARI_TEAM_LISTEN=0.0.0.0:<port>).
   port: 8080
-  # -- Log level: error, warn, info, debug.                 TODO(reconcile) D-05
-  logLevel: info
+  # -- Log filter (JAFARI_TEAM_LOG, a `tracing` filter): error, warn, info, debug,
+  # or per target, e.g. "info,sqlx=warn".
+  logLevel: "info,sqlx=warn"
+  # -- Log format (JAFARI_TEAM_LOG_FORMAT): text or json.
+  logFormat: json
+  # -- Reverse proxies in front that append to X-Forwarded-For
+  # (JAFARI_TEAM_TRUSTED_PROXY_HOPS). 1 for a single ingress controller; 0 makes
+  # the server use the socket address (then every client looks like the ingress).
+  trustedProxyHops: 1
   # -- Extra non-secret environment variables (name → value) added to the ConfigMap.
   extraEnv: {}
 
@@ -42,27 +49,24 @@ secrets:
   existingSecret: ""
   keys:
     # -- Key with the PostgreSQL URL (postgres://user:password@host:5432/db?sslmode=verify-full).
-    databaseUrl: database-url        # → JAFARI_TEAM_DATABASE_URL   TODO(reconcile) D-01
-    # -- Key with the master key that encrypts CA keys and other secrets at rest
-    # when no HSM is used (threat T1).
-    masterKey: master-key            # → JAFARI_TEAM_MASTER_KEY     TODO(reconcile) D-04
+    databaseUrl: database-url        # → JAFARI_TEAM_DATABASE_URL
+    # -- Key with the server secret (at least 32 random characters). It seals
+    # the CA private keys and other secrets stored in PostgreSQL (threat T1);
+    # every pod must get the same value.
+    serverSecret: server-secret      # → JAFARI_TEAM_SECRET
   create:
     # -- Database URL; used only when `existingSecret` is empty.
     databaseUrl: ""
-    # -- Master key (`openssl rand -base64 32`); used only when `existingSecret` is empty.
-    masterKey: ""
+    # -- Server secret (`openssl rand -base64 48`); used only when `existingSecret` is empty.
+    serverSecret: ""
 
-# CA private keys as files. Leave disabled when the server keeps the encrypted
-# CA keys in PostgreSQL or uses an HSM.                       TODO(reconcile) D-06
-caKeys:
-  # -- Mount an existing Secret with CA key files read-only at `mountPath`.
-  existingSecret: ""
-  mountPath: /etc/jafari-team-server/ca
+# There are no CA key files: both CA private keys live in PostgreSQL, sealed
+# with the server secret, so pods need no shared volume.
 
 # Database migrations run as a Helm hook Job before install and before upgrade.
 migrations:
   enabled: true
-  # -- Arguments of the migration command.                    TODO(reconcile) D-08
+  # -- Arguments of the migration command (`jafari-team-server migrate`).
   args: ["migrate"]
   backoffLimit: 1
   activeDeadlineSeconds: 600
@@ -93,8 +97,10 @@ serviceAccount:
   # -- The server does not call the Kubernetes API.
   automountServiceAccountToken: false
 
-# Probes use GET /api/v1/meta — the contract's unauthenticated route.
-#                                                             TODO(reconcile) D-07
+# Probes use GET /api/v1/meta — the only unauthenticated route; it reads the
+# space row, so it fails while the database is unreachable. There are no
+# separate liveness/readiness routes. Before `init` has run the server exits
+# ("no space yet"), so pods restart until the space exists.
 probes:
   path: /api/v1/meta
   startup:
@@ -146,6 +152,6 @@ affinity: {}
 # -- Spread across zones, e.g. topology.kubernetes.io/zone.
 topologySpreadConstraints: []
 terminationGracePeriodSeconds: 30
-# -- Extra volumes / mounts (for example a PKCS#11 module, when HSM support lands).
+# -- Extra volumes / mounts (for example a private CA bundle for the IdP or the SIEM).
 extraVolumes: []
 extraVolumeMounts: []

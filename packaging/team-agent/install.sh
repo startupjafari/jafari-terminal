@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs and enrols jafari-team-agent on a target Linux server.
 #
-# This is what the Team Server's enrolment `install_command` runs, as root.
+# Run as root. Optional: the default `install_command` calls `enroll` directly.
 # It is idempotent: running it again upgrades the binary, keeps an existing
 # enrolment (unless --force) and leaves the service running.
 #

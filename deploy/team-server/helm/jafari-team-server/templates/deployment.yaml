@@ -80,28 +80,12 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
-            - name: state
-              mountPath: /var/lib/jafari-team-server
-            {{- if .Values.caKeys.existingSecret }}
-            - name: ca-keys
-              mountPath: {{ .Values.caKeys.mountPath }}
-              readOnly: true
-            {{- end }}
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
-        # Scratch only: nodes keep no state (TD-011).
-        - name: state
-          emptyDir: {}
-        {{- if .Values.caKeys.existingSecret }}
-        - name: ca-keys
-          secret:
-            secretName: {{ .Values.caKeys.existingSecret }}
-            defaultMode: 0400
-        {{- end }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

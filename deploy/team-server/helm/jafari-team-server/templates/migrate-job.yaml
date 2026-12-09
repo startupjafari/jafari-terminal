@@ -35,6 +35,10 @@ spec:
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           env:
+            # The server validates its whole configuration for every command;
+            # the ConfigMap is not a hook, so it does not exist yet on install.
+            - name: JAFARI_TEAM_PUBLIC_URL
+              value: {{ required "server.publicUrl is required (for example https://team.example.com)" .Values.server.publicUrl | quote }}
             {{- include "jafari-team-server.secretEnv" . | nindent 12 }}
           volumeMounts:
             - name: tmp

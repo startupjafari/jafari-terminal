@@ -5,11 +5,17 @@
 // tauri.release.conf.json bundles. Run by scripts/build-release.sh; generated,
 // not committed (it follows Cargo.lock and pnpm-lock.yaml by itself).
 //
-//   node scripts/third-party-notices.mjs [--out <dir>]
+//   node scripts/third-party-notices.mjs [--target desktop|team] [--out <dir>]
 //
-// What ships: Rust crates the desktop app and the `jafari` CLI link (normal
-// dependencies, all targets; build scripts and proc-macros run only at build
-// time), and the production npm packages of the desktop front end.
+// What ships, by target:
+//   desktop (default)  Rust crates the desktop app and the `jafari` CLI link, and
+//                      the production npm packages of the desktop front end;
+//   team               Rust crates `jafari-team-server` and `jafari-team-agent`
+//                      link, and the production npm packages of the web admin
+//                      (apps/team-admin) the Team Server image serves. Default
+//                      output: deploy/team-server/licenses/ (generated, not committed).
+// Rust: normal dependencies, all targets; build scripts and proc-macros run only
+// at build time.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
@@ -24,13 +30,33 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const TARGETS = {
+  desktop: {
+    product: "Jafari Terminal",
+    crates: ["jafari-terminal-desktop", "jafari-terminal-cli"],
+    npm: "@jafari-terminal/desktop",
+    out: "apps/desktop/src-tauri/licenses",
+  },
+  team: {
+    product: "Jafari Team Server and agent",
+    crates: ["jafari-team-server", "jafari-team-agent"],
+    npm: "@jafari-terminal/team-admin",
+    out: "deploy/team-server/licenses",
+  },
+};
+const targetArg = process.argv.indexOf("--target");
+const TARGET_NAME = targetArg > 0 ? process.argv[targetArg + 1] : "desktop";
+const TARGET = TARGETS[TARGET_NAME];
+if (!TARGET) {
+  throw new Error(
+    `unknown --target ${TARGET_NAME}; expected ${Object.keys(TARGETS).join(" or ")}`,
+  );
+}
 const outArg = process.argv.indexOf("--out");
 const OUT =
-  outArg > 0
-    ? resolve(process.argv[outArg + 1])
-    : join(ROOT, "apps/desktop/src-tauri/licenses");
+  outArg > 0 ? resolve(process.argv[outArg + 1]) : join(ROOT, TARGET.out);
 /** Workspace packages that ship as binaries. */
-const SHIPPED_CRATES = ["jafari-terminal-desktop", "jafari-terminal-cli"];
+const SHIPPED_CRATES = TARGET.crates;
 const LICENSE_FILE =
   /^(licen[cs]e|copying|notice|copyright|unlicense)([-._].*)?$/i;
 /**
@@ -116,7 +142,7 @@ function rustPackages() {
 function jsPackages() {
   const raw = run("pnpm", [
     "--filter",
-    "@jafari-terminal/desktop",
+    TARGET.npm,
     "licenses",
     "list",
     "--prod",
@@ -169,9 +195,9 @@ for (const p of pkgs) {
 
 const missing = pkgs.filter((p) => p.texts.length === 0);
 const lines = [
-  "# Third-party notices — Jafari Terminal",
+  `# Third-party notices — ${TARGET.product}`,
   "",
-  "Jafari Terminal is licensed under the Apache License, Version 2.0 (see LICENSE and",
+  `${TARGET.product} is licensed under the Apache License, Version 2.0 (see LICENSE and`,
   "NOTICE). It includes the third-party software listed below, each under its own",
   "license. The license texts follow the list; a package's entry names the texts that",
   "apply to it.",

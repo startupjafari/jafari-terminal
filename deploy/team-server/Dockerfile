@@ -21,19 +21,28 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .nvmrc ./
 COPY packages packages
 COPY apps/team-admin apps/team-admin
+# pnpm needs the manifest of every workspace member named in
+# pnpm-workspace.yaml to resolve the frozen lockfile; the desktop app itself
+# is not installed (see the filter below).
+COPY apps/desktop/package.json apps/desktop/package.json
+# The admin has no tokens of its own: src/styles/index.css imports the desktop
+# stylesheet (`../../../desktop/src/styles/index.css`), which pulls in
+# tokens.css, shadcn-tailwind.css and desktop.css from the same folder. Their
+# bare imports (tailwindcss, tw-animate-css, @fontsource-variable/inter) must
+# resolve from apps/desktop, hence the symlink after the install.
+COPY apps/desktop/src/styles apps/desktop/src/styles
 # Path filter: the admin and the workspace packages it depends on, nothing else.
-RUN pnpm install --frozen-lockfile --filter "./apps/team-admin..."
-# TODO(reconcile): the script name `build` and the output folder `dist` follow
-# apps/desktop; confirm once apps/team-admin lands (docs/teams/OPEN_DETAILS.md D-12).
+RUN pnpm install --frozen-lockfile --filter "./apps/team-admin..." \
+ && ln -s ../team-admin/node_modules apps/desktop/node_modules
+# `build` = `tsc -b && vite build`, output in apps/team-admin/dist.
 RUN pnpm --dir apps/team-admin build
 
 # ── 2. server binary ─────────────────────────────────────────────────────────
 FROM rust:${RUST_VERSION}-${DEBIAN_RELEASE} AS build
 WORKDIR /src
 COPY . .
-# Present before `cargo build` in case the server embeds the admin at compile
-# time; the runtime stage also ships it as files (OPEN_DETAILS.md D-06).
-COPY --from=admin /src/apps/team-admin/dist apps/team-admin/dist
+# The admin is not embedded in the binary: the server reads it from
+# JAFARI_TEAM_ADMIN_DIR at run time (only its own login page is compiled in).
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked -p jafari-team-server --bin jafari-team-server \
@@ -47,32 +56,35 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 jafari-team \
  && useradd --system --uid 10001 --gid 10001 --no-create-home \
-      --home-dir /nonexistent --shell /usr/sbin/nologin jafari-team \
- && install -d -o 10001 -g 10001 -m 0700 /var/lib/jafari-team-server
+      --home-dir /nonexistent --shell /usr/sbin/nologin jafari-team
 
 COPY --from=build /usr/local/bin/jafari-team-server /usr/local/bin/jafari-team-server
 COPY --from=admin /src/apps/team-admin/dist /usr/share/jafari-team-server/admin
-# TODO(reconcile): third-party licence notices for the server and the admin are
-# not generated yet (ADR-0040; docs/teams/OPEN_DETAILS.md D-18).
+# Third-party licence notices (ADR-0040) are generated before the build with
+#   node scripts/third-party-notices.mjs --target team --out deploy/team-server/licenses
+# and are not yet copied into the image (docs/teams/OPEN_DETAILS.md D-18).
 COPY LICENSE NOTICE /usr/share/doc/jafari-team-server/
 
-# TODO(reconcile): every JAFARI_TEAM_* name below is a placeholder until the
-# server's configuration lands (docs/teams/OPEN_DETAILS.md D-01…D-06).
-ENV JAFARI_TEAM_LISTEN_ADDR=0.0.0.0:8080 \
-    JAFARI_TEAM_ADMIN_DIR=/usr/share/jafari-team-server/admin \
-    JAFARI_TEAM_DATA_DIR=/var/lib/jafari-team-server
+# The server keeps no files: all state, the sealed CA keys included, is in
+# PostgreSQL. Required at run time: JAFARI_TEAM_PUBLIC_URL,
+# JAFARI_TEAM_DATABASE_URL and JAFARI_TEAM_SECRET (or JAFARI_TEAM_SECRET_FILE).
+# The default listen address is 127.0.0.1:8080; a container must listen on all
+# interfaces.
+ENV JAFARI_TEAM_LISTEN=0.0.0.0:8080 \
+    JAFARI_TEAM_ADMIN_DIR=/usr/share/jafari-team-server/admin
 
 USER 10001:10001
-WORKDIR /var/lib/jafari-team-server
+WORKDIR /
 EXPOSE 8080
-VOLUME ["/var/lib/jafari-team-server"]
 
 # GET /api/v1/meta is the contract's unauthenticated route
-# (jafari-team-proto `routes::META`). Plain bash: no curl in the image.
-# TODO(reconcile): port and plain HTTP assume TLS ends at a reverse proxy (D-07).
+# (jafari-team-proto `routes::META`); it reads the space row, so it also proves
+# the database answers. Plain bash: no curl in the image. The server speaks
+# plain HTTP only: TLS ends at a reverse proxy in front of it.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD ["/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /api/v1/meta HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200'"]
 
 ENTRYPOINT ["/usr/local/bin/jafari-team-server"]
-# TODO(reconcile): subcommands `init`, `migrate`, `serve` are agreed; their flags are not (D-08).
+# Commands: `serve [--migrate]`, `migrate`, `init --space <slug> --owner-email
+# <email> [--name …] [--owner-login …] [--owner-name …]`, `version`.
 CMD ["serve"]
