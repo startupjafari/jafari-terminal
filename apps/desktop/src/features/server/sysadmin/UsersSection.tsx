@@ -169,9 +169,7 @@ export default function UsersSection({ sessionId, tabId }: SectionViewProps) {
                 initialUser={seed.user}
               />
             )}
-            {tab === 'groups' && (
-              <GroupsTab ov={view} loading={!ov} act={act} canAdmin={asRoot} />
-            )}
+            {tab === 'groups' && <GroupsTab ov={view} loading={!ov} act={act} canAdmin={asRoot} />}
             {tab === 'sessions' && <SessionsTab ov={view} loading={!ov} />}
           </>
         )}
@@ -400,7 +398,11 @@ function UsersTab({
                 label: t('ui3.security.users.kind.systemMany'),
                 count: loading ? undefined : counts.system,
               },
-              { value: 'all', label: t('ui3.security.users.kind.all'), count: loading ? undefined : counts.all },
+              {
+                value: 'all',
+                label: t('ui3.security.users.kind.all'),
+                count: loading ? undefined : counts.all,
+              },
             ]}
           />
           <ToolbarSpacer />
@@ -947,41 +949,41 @@ function KeysPanel({ sessionId, user }: { sessionId: string; user: UserAccount }
             </p>
           )}
           <ControlSizeProvider size="sm">
-          <ul className="flex flex-col gap-2">
-            {keys.data.keys.map((k) => (
-              <li
-                key={k.line}
-                className="flex items-start gap-2 rounded-lg border border-border p-2 text-caption"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1">
-                    <Badge variant="secondary">{k.keyType}</Badge>
-                    <span className="truncate">{k.comment || '—'}</span>
-                  </div>
-                  <div
-                    className="truncate font-mono text-mono text-muted-foreground select-text"
-                    title={k.fingerprint ?? ''}
-                  >
-                    {k.fingerprint ?? t('users.badKey')}
-                  </div>
-                  {k.options && (
-                    <div
-                      className="truncate font-mono text-mono text-muted-foreground"
-                      title={k.options}
-                    >
-                      {k.options}
+            <ul className="flex flex-col gap-2">
+              {keys.data.keys.map((k) => (
+                <li
+                  key={k.line}
+                  className="flex items-start gap-2 rounded-lg border border-border p-2 text-caption"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1">
+                      <Badge variant="secondary">{k.keyType}</Badge>
+                      <span className="truncate">{k.comment || '—'}</span>
                     </div>
-                  )}
-                </div>
-                <IconButton
-                  label={t('users.removeKey')}
-                  icon={<Trash2 size={16} />}
-                  variant="danger"
-                  onClick={() => void change(null, k.line, t('users.keyRemoved'))}
-                />
-              </li>
-            ))}
-          </ul>
+                    <div
+                      className="truncate font-mono text-mono text-muted-foreground select-text"
+                      title={k.fingerprint ?? ''}
+                    >
+                      {k.fingerprint ?? t('users.badKey')}
+                    </div>
+                    {k.options && (
+                      <div
+                        className="truncate font-mono text-mono text-muted-foreground"
+                        title={k.options}
+                      >
+                        {k.options}
+                      </div>
+                    )}
+                  </div>
+                  <IconButton
+                    label={t('users.removeKey')}
+                    icon={<Trash2 size={16} />}
+                    variant="danger"
+                    onClick={() => void change(null, k.line, t('users.keyRemoved'))}
+                  />
+                </li>
+              ))}
+            </ul>
           </ControlSizeProvider>
           {keys.data.invalid.length > 0 && (
             <Notice tone="warn">{t('users.invalidLines', { n: keys.data.invalid.length })}</Notice>
@@ -1129,7 +1131,11 @@ function GroupsTab({
                 label: t('ui3.security.groups.kind.system'),
                 count: loading ? undefined : counts.system,
               },
-              { value: 'all', label: t('ui3.security.users.kind.all'), count: loading ? undefined : counts.all },
+              {
+                value: 'all',
+                label: t('ui3.security.users.kind.all'),
+                count: loading ? undefined : counts.all,
+              },
             ]}
           />
           <ToolbarSpacer />
@@ -1202,28 +1208,31 @@ function GroupsTab({
               )}
               <PanelSection title={`${t('users.col.members')} (${group.members.length})`}>
                 <ControlSizeProvider size="sm">
-                <ul className="flex flex-col">
-                  {group.members.map((m) => (
-                    <li key={m} className="flex h-(--table-row-height) items-center gap-2 text-body">
-                      <span className="min-w-0 flex-1 truncate">{m}</span>
-                      <IconButton
-                        label={t('users.removeMember', { user: m })}
-                        icon={<X />}
-                        variant="danger"
-                        disabled={!canAdmin}
-                        onClick={() =>
-                          void act(
-                            { op: 'groupMember', user: m, group: group.name, add: false },
-                            t('users.memberRemoved'),
-                          )
-                        }
-                      />
-                    </li>
-                  ))}
-                  {group.members.length === 0 && (
-                    <li className="text-body text-subtle-foreground">—</li>
-                  )}
-                </ul>
+                  <ul className="flex flex-col">
+                    {group.members.map((m) => (
+                      <li
+                        key={m}
+                        className="flex h-(--table-row-height) items-center gap-2 text-body"
+                      >
+                        <span className="min-w-0 flex-1 truncate">{m}</span>
+                        <IconButton
+                          label={t('users.removeMember', { user: m })}
+                          icon={<X />}
+                          variant="danger"
+                          disabled={!canAdmin}
+                          onClick={() =>
+                            void act(
+                              { op: 'groupMember', user: m, group: group.name, add: false },
+                              t('users.memberRemoved'),
+                            )
+                          }
+                        />
+                      </li>
+                    ))}
+                    {group.members.length === 0 && (
+                      <li className="text-body text-subtle-foreground">—</li>
+                    )}
+                  </ul>
                 </ControlSizeProvider>
               </PanelSection>
               <div className="flex items-end gap-2">
@@ -1252,7 +1261,7 @@ function GroupsTab({
               </div>
               <div>
                 <Button
-                      variant="danger"
+                  variant="danger"
                   icon={<Trash2 size={16} />}
                   disabled={!canAdmin}
                   title={denied}

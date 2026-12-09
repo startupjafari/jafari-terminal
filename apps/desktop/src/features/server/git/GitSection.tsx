@@ -1284,12 +1284,7 @@ function StashTab({
                 <Checkbox checked={untracked} onCheckedChange={(v) => setUntracked(v === true)} />
                 {t('git.stashUntracked')}
               </label>
-              <Button
-                variant="primary"
-                type="submit"
-                disabled={busy}
-                className="shrink-0"
-              >
+              <Button variant="primary" type="submit" disabled={busy} className="shrink-0">
                 {t('git.stashPush')}
               </Button>
             </Toolbar>

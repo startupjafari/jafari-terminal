@@ -308,35 +308,35 @@ function StepEditor({
       className="flex flex-col gap-2 rounded-md border border-border bg-card p-3"
     >
       <ControlSizeProvider size="sm">
-      <div className="flex items-center gap-2">
-        <span className="w-6 text-caption text-muted-foreground">{index + 1}</span>
-        <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-        {command && command.danger !== 'safe' && (
-          <Badge variant={command.danger === 'destructive' ? 'destructive' : 'warning'}>
-            {dangerLabel(command.danger)}
-          </Badge>
-        )}
-        {command?.kind === 'read' && !command.local && (
-          <Badge variant="secondary">{t('auto.read')}</Badge>
-        )}
-        <IconButton
-          label={t('auto.moveUp')}
-          icon={<ArrowUp className="size-(--icon)" />}
-          disabled={index === 0}
-          onClick={() => onMove(-1)}
-        />
-        <IconButton
-          label={t('auto.moveDown')}
-          icon={<ArrowDown className="size-(--icon)" />}
-          disabled={last}
-          onClick={() => onMove(1)}
-        />
-        <IconButton
-          label={t('auto.remove')}
-          icon={<Trash2 className="size-(--icon)" />}
-          onClick={onRemove}
-        />
-      </div>
+        <div className="flex items-center gap-2">
+          <span className="w-6 text-caption text-muted-foreground">{index + 1}</span>
+          <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+          {command && command.danger !== 'safe' && (
+            <Badge variant={command.danger === 'destructive' ? 'destructive' : 'warning'}>
+              {dangerLabel(command.danger)}
+            </Badge>
+          )}
+          {command?.kind === 'read' && !command.local && (
+            <Badge variant="secondary">{t('auto.read')}</Badge>
+          )}
+          <IconButton
+            label={t('auto.moveUp')}
+            icon={<ArrowUp className="size-(--icon)" />}
+            disabled={index === 0}
+            onClick={() => onMove(-1)}
+          />
+          <IconButton
+            label={t('auto.moveDown')}
+            icon={<ArrowDown className="size-(--icon)" />}
+            disabled={last}
+            onClick={() => onMove(1)}
+          />
+          <IconButton
+            label={t('auto.remove')}
+            icon={<Trash2 className="size-(--icon)" />}
+            onClick={onRemove}
+          />
+        </div>
       </ControlSizeProvider>
       {!command && <p className="text-caption text-destructive">{t('auto.unknownStep')}</p>}
       {command?.fields.map((f) => {

@@ -511,32 +511,34 @@ function HistoryTab({ sessionId, target, kind, row, actions, onChanged }: Detail
       ) : (
         // Rows of the list: the table row's height and row-sized controls.
         <ControlSizeProvider size="sm">
-        <ul className="min-h-0 flex-1 overflow-auto" aria-label={t('k8s.tab.history')}>
-          {revisions.map((r) => (
-            <li
-              key={r.revision}
-              className="flex h-(--table-row-height) items-center gap-3 border-b border-border px-(--pad-x) text-body hover:bg-accent"
-            >
-              <span className="w-12 shrink-0 text-right font-mono tabular-nums">{r.revision}</span>
-              <span className="min-w-0 flex-1 truncate" title={r.changeCause ?? undefined}>
-                {r.changeCause ?? <span className="text-muted-foreground">—</span>}
-              </span>
-              {r.revision === current ? (
-                <span className="flex items-center gap-1 text-caption text-muted-foreground">
-                  <Check className="size-(--icon)" aria-hidden />
-                  {t('k8s.history.current')}
+          <ul className="min-h-0 flex-1 overflow-auto" aria-label={t('k8s.tab.history')}>
+            {revisions.map((r) => (
+              <li
+                key={r.revision}
+                className="flex h-(--table-row-height) items-center gap-3 border-b border-border px-(--pad-x) text-body hover:bg-accent"
+              >
+                <span className="w-12 shrink-0 text-right font-mono tabular-nums">
+                  {r.revision}
                 </span>
-              ) : (
-                <Button
-                  icon={<Undo2 className="size-(--icon)" />}
-                  onClick={() => void rollback(r.revision)}
-                >
-                  {t('k8s.history.rollback')}
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+                <span className="min-w-0 flex-1 truncate" title={r.changeCause ?? undefined}>
+                  {r.changeCause ?? <span className="text-muted-foreground">—</span>}
+                </span>
+                {r.revision === current ? (
+                  <span className="flex items-center gap-1 text-caption text-muted-foreground">
+                    <Check className="size-(--icon)" aria-hidden />
+                    {t('k8s.history.current')}
+                  </span>
+                ) : (
+                  <Button
+                    icon={<Undo2 className="size-(--icon)" />}
+                    onClick={() => void rollback(r.revision)}
+                  >
+                    {t('k8s.history.rollback')}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
         </ControlSizeProvider>
       )}
     </>
@@ -578,55 +580,55 @@ function KeysTab({ sessionId, target, row }: DetailsProps) {
         <EmptyState title={t('k8s.keys.empty')} />
       ) : (
         <ControlSizeProvider size="sm">
-        <ul className="min-h-0 flex-1 overflow-auto" aria-label={t('k8s.tab.keys')}>
-          {keys.map((k) => {
-            const v = shown[k.name];
-            return (
-              <li key={k.name} className="flex flex-col border-b border-border px-(--pad-x)">
-                <div className="flex h-(--table-row-height) items-center gap-3 text-body">
-                  <span className="min-w-0 flex-1 truncate font-mono">{k.name}</span>
-                  <span className="text-caption text-muted-foreground tabular-nums">
-                    {bytes(k.size)}
-                  </span>
-                  {v ? (
-                    <>
-                      {v.text !== null && (
-                        <IconButton
-                          label={t('k8s.keys.copy')}
-                          icon={<Copy className="size-(--icon)" />}
-                          onClick={() =>
-                            void navigator.clipboard
-                              .writeText(v.text ?? '')
-                              .then(() => toast.success(t('k8s.keys.copied')))
-                          }
-                        />
-                      )}
+          <ul className="min-h-0 flex-1 overflow-auto" aria-label={t('k8s.tab.keys')}>
+            {keys.map((k) => {
+              const v = shown[k.name];
+              return (
+                <li key={k.name} className="flex flex-col border-b border-border px-(--pad-x)">
+                  <div className="flex h-(--table-row-height) items-center gap-3 text-body">
+                    <span className="min-w-0 flex-1 truncate font-mono">{k.name}</span>
+                    <span className="text-caption text-muted-foreground tabular-nums">
+                      {bytes(k.size)}
+                    </span>
+                    {v ? (
+                      <>
+                        {v.text !== null && (
+                          <IconButton
+                            label={t('k8s.keys.copy')}
+                            icon={<Copy className="size-(--icon)" />}
+                            onClick={() =>
+                              void navigator.clipboard
+                                .writeText(v.text ?? '')
+                                .then(() => toast.success(t('k8s.keys.copied')))
+                            }
+                          />
+                        )}
+                        <Button
+                          icon={<EyeOff className="size-(--icon)" />}
+                          onClick={() => hide(k.name)}
+                        >
+                          {t('k8s.keys.hide')}
+                        </Button>
+                      </>
+                    ) : (
                       <Button
-                        icon={<EyeOff className="size-(--icon)" />}
-                        onClick={() => hide(k.name)}
+                        icon={<Eye className="size-(--icon)" />}
+                        busy={busy === k.name}
+                        onClick={() => void reveal(k.name)}
                       >
-                        {t('k8s.keys.hide')}
+                        {t('k8s.keys.reveal')}
                       </Button>
-                    </>
-                  ) : (
-                    <Button
-                      icon={<Eye className="size-(--icon)" />}
-                      busy={busy === k.name}
-                      onClick={() => void reveal(k.name)}
-                    >
-                      {t('k8s.keys.reveal')}
-                    </Button>
+                    )}
+                  </div>
+                  {v && (
+                    <pre className="mb-2 rounded-md bg-muted p-2 font-mono text-mono break-all whitespace-pre-wrap select-text">
+                      {v.text ?? t('k8s.keys.binary', { size: bytes(v.size) })}
+                    </pre>
                   )}
-                </div>
-                {v && (
-                  <pre className="mb-2 rounded-md bg-muted p-2 font-mono text-mono break-all whitespace-pre-wrap select-text">
-                    {v.text ?? t('k8s.keys.binary', { size: bytes(v.size) })}
-                  </pre>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                </li>
+              );
+            })}
+          </ul>
         </ControlSizeProvider>
       )}
     </>

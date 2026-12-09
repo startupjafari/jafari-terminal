@@ -754,11 +754,7 @@ function JobDetails({
           </Button>
         )}
         {editable && (
-          <Button
-            variant="danger"
-            icon={<Trash2 size={16} />}
-            onClick={() => onDelete(row)}
-          >
+          <Button variant="danger" icon={<Trash2 size={16} />} onClick={() => onDelete(row)}>
             {t('sched.delete')}
           </Button>
         )}

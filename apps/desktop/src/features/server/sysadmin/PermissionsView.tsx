@@ -323,102 +323,102 @@ function AclEditor({
     <PanelSection title={t('perms.acl')}>
       {/* Controls inside the table rows are row-sized. */}
       <ControlSizeProvider size="sm">
-      <div
-        role="table"
-        aria-label={t('perms.acl')}
-        className="grid w-fit grid-cols-[repeat(3,auto)_repeat(3,minmax(5rem,auto))_auto_auto] rounded-lg border border-border text-body"
-      >
-        <GridRow header>
-          <span role="columnheader" className={cell}>
-            {t('perms.aclDefault')}
-          </span>
-          <span role="columnheader" className={cell}>
-            {t('perms.aclTag')}
-          </span>
-          <span role="columnheader" className={cell}>
-            {t('perms.aclWho')}
-          </span>
-          {BITS.map((b) => (
-            <span key={b} role="columnheader" className={cn(cell, 'justify-center')}>
-              {t(`perms.${b}`)}
+        <div
+          role="table"
+          aria-label={t('perms.acl')}
+          className="grid w-fit grid-cols-[repeat(3,auto)_repeat(3,minmax(5rem,auto))_auto_auto] rounded-lg border border-border text-body"
+        >
+          <GridRow header>
+            <span role="columnheader" className={cell}>
+              {t('perms.aclDefault')}
             </span>
-          ))}
-          <span role="columnheader" className={cell}>
-            {t('perms.aclEffective')}
-          </span>
-          <span role="columnheader" className={cell}>
-            <span className="sr-only">{t('perms.aclRemove')}</span>
-          </span>
-        </GridRow>
-        {rows.map((e, i) => {
-          const c = cn(cell, 'border-t border-border');
-          return (
-            <GridRow key={i}>
-              <span role="cell" className={c}>
-                <Checkbox
-                  aria-label={t('perms.aclDefault')}
-                  checked={e.default}
-                  disabled={base(e)}
-                  onCheckedChange={(v) => set(i, { default: v === true })}
-                />
+            <span role="columnheader" className={cell}>
+              {t('perms.aclTag')}
+            </span>
+            <span role="columnheader" className={cell}>
+              {t('perms.aclWho')}
+            </span>
+            {BITS.map((b) => (
+              <span key={b} role="columnheader" className={cn(cell, 'justify-center')}>
+                {t(`perms.${b}`)}
               </span>
-              <span role="cell" className={c}>
-                {base(e) ? (
-                  t(`perms.tag.${e.tag}`)
-                ) : (
-                  <Choice
-                    size="sm"
-                    label={t('perms.aclTag')}
-                    value={e.tag}
-                    onChange={(v) =>
-                      set(i, {
-                        tag: v,
-                        qualifier: v === 'mask' || v === 'other' ? null : (e.qualifier ?? ''),
-                      })
-                    }
-                    options={TAGS.map((tag) => ({ value: tag, label: t(`perms.tag.${tag}`) }))}
-                  />
-                )}
-              </span>
-              <span role="cell" className={c}>
-                {e.tag === 'user' || e.tag === 'group' ? (
-                  <Input
-                    className="w-32"
-                    aria-label={t('perms.aclWho')}
-                    placeholder={e.tag === 'user' ? p.owner : p.group}
-                    disabled={base(e)}
-                    value={e.qualifier ?? ''}
-                    onChange={(ev) => set(i, { qualifier: ev.target.value })}
-                  />
-                ) : (
-                  <span className="text-subtle-foreground">—</span>
-                )}
-              </span>
-              {BITS.map((b) => (
-                <span key={b} role="cell" className={cn(c, 'justify-center')}>
+            ))}
+            <span role="columnheader" className={cell}>
+              {t('perms.aclEffective')}
+            </span>
+            <span role="columnheader" className={cell}>
+              <span className="sr-only">{t('perms.aclRemove')}</span>
+            </span>
+          </GridRow>
+          {rows.map((e, i) => {
+            const c = cn(cell, 'border-t border-border');
+            return (
+              <GridRow key={i}>
+                <span role="cell" className={c}>
                   <Checkbox
-                    aria-label={t(`perms.${b}`)}
-                    checked={e[b]}
-                    onCheckedChange={(v) => set(i, { [b]: v === true })}
+                    aria-label={t('perms.aclDefault')}
+                    checked={e.default}
+                    disabled={base(e)}
+                    onCheckedChange={(v) => set(i, { default: v === true })}
                   />
                 </span>
-              ))}
-              <span role="cell" className={cn(c, 'font-mono text-mono text-muted-foreground')}>
-                {e.effective ?? '—'}
-              </span>
-              <span role="cell" className={c}>
-                {!base(e) && (
-                  <IconButton
-                    label={t('perms.aclRemove')}
-                    icon={<Trash2 />}
-                    onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
-                  />
-                )}
-              </span>
-            </GridRow>
-          );
-        })}
-      </div>
+                <span role="cell" className={c}>
+                  {base(e) ? (
+                    t(`perms.tag.${e.tag}`)
+                  ) : (
+                    <Choice
+                      size="sm"
+                      label={t('perms.aclTag')}
+                      value={e.tag}
+                      onChange={(v) =>
+                        set(i, {
+                          tag: v,
+                          qualifier: v === 'mask' || v === 'other' ? null : (e.qualifier ?? ''),
+                        })
+                      }
+                      options={TAGS.map((tag) => ({ value: tag, label: t(`perms.tag.${tag}`) }))}
+                    />
+                  )}
+                </span>
+                <span role="cell" className={c}>
+                  {e.tag === 'user' || e.tag === 'group' ? (
+                    <Input
+                      className="w-32"
+                      aria-label={t('perms.aclWho')}
+                      placeholder={e.tag === 'user' ? p.owner : p.group}
+                      disabled={base(e)}
+                      value={e.qualifier ?? ''}
+                      onChange={(ev) => set(i, { qualifier: ev.target.value })}
+                    />
+                  ) : (
+                    <span className="text-subtle-foreground">—</span>
+                  )}
+                </span>
+                {BITS.map((b) => (
+                  <span key={b} role="cell" className={cn(c, 'justify-center')}>
+                    <Checkbox
+                      aria-label={t(`perms.${b}`)}
+                      checked={e[b]}
+                      onCheckedChange={(v) => set(i, { [b]: v === true })}
+                    />
+                  </span>
+                ))}
+                <span role="cell" className={cn(c, 'font-mono text-mono text-muted-foreground')}>
+                  {e.effective ?? '—'}
+                </span>
+                <span role="cell" className={c}>
+                  {!base(e) && (
+                    <IconButton
+                      label={t('perms.aclRemove')}
+                      icon={<Trash2 />}
+                      onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
+                    />
+                  )}
+                </span>
+              </GridRow>
+            );
+          })}
+        </div>
       </ControlSizeProvider>
       <div className="flex gap-2">
         <Button
