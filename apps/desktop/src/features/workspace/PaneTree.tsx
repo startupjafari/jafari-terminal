@@ -26,11 +26,6 @@ import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { LoadingState } from '../../shared/ui/loading-state';
-import {
-  EnvironmentGlow,
-  useEnvironmentGlowFramed,
-  useSessionEnvironment,
-} from '../server/environment';
 import { tabMode } from '../server/mode';
 import { useLayout } from '../../stores/layout';
 import { useSessions } from '../../stores/sessions';
@@ -292,9 +287,6 @@ function PaneView({ tab, paneId, multi }: { tab: TerminalTab; paneId: string; mu
   const session = useSessions((s) => (pane?.sessionId ? s.sessions[pane.sessionId] : undefined));
   const broadcast = useBroadcast((s) => !!pane?.sessionId && s.ids.includes(pane.sessionId));
   const searching = useUi((s) => !!pane?.sessionId && s.search === pane.sessionId);
-  const env = useSessionEnvironment(pane?.sessionId);
-  // Under a server's section bar the whole area glows already (ServerWorkspace).
-  const framed = useEnvironmentGlowFramed();
   if (!pane) return null;
   const focused = isActiveTab && tab.activePane === paneId;
   const border = broadcast
@@ -327,17 +319,11 @@ function PaneView({ tab, paneId, multi }: { tab: TerminalTab; paneId: string; mu
       {session ? (
         <>
           <SessionBanner session={session} />
-          {/* A server's terminal glows in its environment's colour (ADR-0039, was a
-              red frame for Production in ADR-0020). The glow is an overlay; the
-              transparent 1 px border stays, so panes keep the geometry they always
-              had and the fit addon inside sees no difference. */}
-          <div
-            className="relative isolate min-h-0 flex-1 border border-transparent bg-terminal"
-            data-env={env === 'none' ? undefined : env}
-          >
+          {/* No environment frame around the terminal (ADR-0039: the owner asked for no
+              highlight in the workspace; PROD/STAGE badges mark the environment). The
+              transparent 1 px border stays: panes keep the geometry they always had. */}
+          <div className="relative min-h-0 flex-1 border border-transparent bg-terminal">
             <TerminalPane key={session.id} sessionId={session.id} focused={focused && !searching} />
-            {/* Over the terminal's canvas, under its scrollbar and the pane's own controls. */}
-            {!framed && <EnvironmentGlow env={env} className="z-[4]" />}
             {searching ? (
               <SearchBar sessionId={session.id} />
             ) : (
