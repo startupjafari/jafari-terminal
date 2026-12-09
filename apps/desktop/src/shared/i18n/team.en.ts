@@ -288,7 +288,7 @@ export const teamEn: Record<keyof typeof teamRu, string> = {
   'team.access.submit': 'Send request',
   'team.access.sent': 'Request sent — waiting for a decision',
   'team.access.honest':
-    'Once approved there is nothing to do: the certificate renews itself within about 30 seconds and the servers appear in the list. An approver may end the access early — it then ends at once.',
+    'Once approved there is nothing to do: the certificate renews itself within about 30 seconds and the servers appear in the list. An approver may end the access early — certificates with it are then no longer issued, and within about 30 seconds the app swaps its own for one without it.',
   'team.access.error.target': 'Pick an environment or a group.',
   'team.access.error.durationMin': 'At least 5 minutes.',
   'team.access.error.durationMax': 'At most {max}.',
@@ -351,7 +351,7 @@ export const teamEn: Record<keyof typeof teamRu, string> = {
   'team.inbox.dialog.who': 'Who',
   'team.inbox.dialog.policy': 'Policy',
   'team.inbox.dialog.approveNote':
-    'Access starts at once and ends in {duration}. It can be ended earlier in the web admin.',
+    'Access starts at once and ends in {duration}. It can be ended early in the web admin («Manage team»).',
   'team.inbox.comment': 'Comment',
   'team.inbox.commentHint.approve': 'Optional. The requester will see it.',
   'team.inbox.commentHint.deny': 'Tell the requester why — they will see the comment.',

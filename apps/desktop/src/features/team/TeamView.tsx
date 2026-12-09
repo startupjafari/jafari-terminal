@@ -96,7 +96,8 @@ function teamTabs(status: TeamStatus | null): SegmentedTabItem<TeamTab>[] {
 
 /** Access grants in force and when the first one ends; nothing without one. */
 export function GrantsBadge({ status }: { status: TeamStatus }) {
-  const { activeGrants, nextGrantEnd } = status.access;
+  // A core older than phase 2 sends no counts.
+  const { activeGrants = 0, nextGrantEnd = null } = status.access ?? {};
   if (activeGrants <= 0 || nextGrantEnd === null) return null;
   const time = formatTeamTime(nextGrantEnd);
   return (

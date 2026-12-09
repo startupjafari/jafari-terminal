@@ -23,8 +23,8 @@ export function TeamIndicator() {
   const word = t(`team.health.${health}` as MessageKey);
   const signedIn = status.state === 'signedIn';
   const awaiting =
-    signedIn && status.capabilities?.approveAccess ? status.access.awaitingMyDecision : 0;
-  const grants = signedIn ? status.access.activeGrants : 0;
+    signedIn && status.capabilities?.approveAccess ? (status.access?.awaitingMyDecision ?? 0) : 0;
+  const grants = signedIn ? (status.access?.activeGrants ?? 0) : 0;
   const nextEnd = status.access?.nextGrantEnd ?? null;
   const label = [
     t('team.indicator.label', { space, status: word }),
