@@ -920,3 +920,207 @@ TypeScript — `packages/shared-types/src/generated/team/`). Клиент Ф1 п
 | Публичный адрес | Сервер отказывается стартовать с `http://` в `JAFARI_TEAM_PUBLIC_URL`, если это не обратная петля. Обход — только `JAFARI_TEAM_DANGEROUSLY_ALLOW_PLAIN_HTTP_PUBLIC_URL=true` (закрытые стенды); он виден в `ServerDiagnostics.insecureHttpOverride` и в журнале запуска |
 | Ошибки | Новые коды `device_mismatch`, `not_ready` (§1.3) |
 | Журнал | Новые виды: `member.login.verified` (личность подтверждена для ожидающего входа), `member.login.denied` (отказ или неверный код), `member.login.lockout`, `member.login.after_reset`, `settings.security.update`, `access.request.*`, `change.*`, `ca.rotate.start`, `ca.retire`, `breakglass.*`, `scim.*`, `sshd.terminated`, `sshd.revoked_active`, `agent.enforcement`, `agent.sequence_jump`, `agent.sequence_reset`, `secret.rotate` (команда `rotate-secret`) |
+
+## 7. Ф3: шлюз и запись сессий
+
+Всё в этом разделе — дополнение контракта v1: `crates/jafari-team-proto/src/gateway.rs`, типы
+TypeScript — `packages/shared-types/src/generated/team/` (экспорт через
+`packages/shared-types/src/team.ts`), таблицы — миграция `0005_gateway.sql`. Сервер без
+настроек шлюза ведёт себя как раньше: `access = direct`. Клиенты Ф1/Ф2 и агент без изменений
+продолжают работать.
+
+Обозначения ролей — как в §6. Г — запрос шлюза: `Authorization: Bearer <токен шлюза>`
+(`jtg_…`, выдаётся при подключении шлюза, на сервере хранится только хеш).
+
+### 7.1. Как устроена сессия через шлюз
+
+```text
+Terminal / ssh ──SSH, сертификат участника──▶ jafari-team-gateway ──SSH, сертификат сессии──▶ сервер
+       имя пользователя «<пользователь ОС>%<сервер>» (или «<пользователь ОС>@<сервер>»)
+```
+
+1. Шлюз принимает **только** сертификаты пользователей CA пространства (тип, подпись CA,
+   срок). Ключи без сертификата и пароли не принимаются.
+2. На каждое подключение шлюз вызывает `POST /api/v1/gateway/sessions`. Сервер заново
+   проверяет: сертификат выдан этим сервером (серийный номер и `key id` совпадают с выданным),
+   участник активен, устройство его и активно, ключ совпадает, сертификат и устройство не
+   отозваны, `source-address` сертификата пускает адрес клиента, сервер найден (по id, затем по
+   имени) и доступен через шлюз, пользователь ОС доступен **и по меткам сертификата, и по
+   действующей сейчас политике** (с учётом одобренных запросов доступа), адреса источника
+   политики пускают клиента.
+3. В ответ — **сертификат сессии** на ключ, который шлюз создал для этой одной сессии:
+   - одна метка `gw-<16 hex SHA-256(id сервера)>-<пользователь ОС>` — её принимает только этот
+     пользователь на этом сервере;
+   - критическая опция `source-address` = адреса выхода шлюза (`egressAddresses`);
+   - `key id` = `gw:<id сессии>:<логин>:<устройство>`;
+   - срок — 5 минут (только чтобы войти); PTY — как в сертификате участника; без
+     перенаправлений портов и агента.
+4. Шлюз подключается к серверу с этим сертификатом и проверяет **сертификат хоста** CA хостов
+   пространства на адрес из каталога (как Terminal, без доверия при первом подключении).
+5. Длительность самой сессии ограничивает шлюз: `deadline` = наименьшее из конца сертификата
+   участника, конца разрешения по запросу и `maxSessionSecs`. Меньше 60 секунд — отказ
+   (`expiring`).
+
+Метки `gw-…` выдаёт только этот путь: обычная выдача сертификатов (§4) их никогда не включает,
+а в каталоге их задать нельзя (`400`). Поэтому на сервере с `access = gateway`, где в
+`AuthorizedPrincipalsFile` только метки `gw-…`, сертификат участника не открывает вход в
+обход шлюза.
+
+### 7.2. Маршруты
+
+| Метод | Путь | Кто | Тело → ответ |
+|---|---|---|---|
+| GET | `/api/v1/admin/gateways` | Ау | → `Gateway[]` |
+| POST | `/api/v1/admin/gateways` | А | `GatewayInput` → `Gateway` (`gateway.create`) |
+| GET | `/api/v1/admin/gateways/{id}` | Ау | → `Gateway` |
+| PUT | `/api/v1/admin/gateways/{id}` | А | `GatewayInput` → `Gateway` (`gateway.update`; при смене адреса сертификат хоста шлюза перевыпускается) |
+| DELETE | `/api/v1/admin/gateways/{id}` | А | → `204` (`gateway.delete`); токен шлюза перестаёт действовать, шлюз завершает свои сессии |
+| POST | `/api/v1/admin/gateways/{id}/enroll` | А | → `EnrollmentToken` (§5.5): одноразовый токен подключения на 1 час, показывается один раз; `installCommand` подаёт его через стандартный ввод |
+| GET | `/api/v1/admin/gateway-settings` | Ау | → `GatewaySettings` |
+| PUT | `/api/v1/admin/gateway-settings` | **В** | `GatewaySettings` → `GatewaySettings` (`gateway.settings.update`) |
+| GET | `/api/v1/admin/servers/{id}/gateway` | Ау | → `ServerGatewayInfo` |
+| PUT | `/api/v1/admin/servers/{id}/gateway` | А | `ServerGatewaySettings` → `ServerGatewayInfo` (`server.gateway.update`); смена `access` увеличивает версию настроек — агент перепишет файлы меток |
+| POST | `/api/v1/admin/servers/{id}/host-certificate` | А | `HostCertificateRequest` → `HostCertificateIssued` (`server.host_certificate.sign`): сертификат хоста на 30 дней для сервера **без агента**; с подключённым агентом — `409` (агент делает это сам) |
+| GET | `/api/v1/admin/gateway-sessions` | Ау | `GatewaySessionQuery` в строке запроса → `Page<GatewaySession>` |
+| GET | `/api/v1/admin/gateway-sessions/{id}` | Ау | → `GatewaySession` |
+| POST | `/api/v1/admin/gateway-sessions/{id}/terminate` | А | `TerminateRequest` → `GatewaySession` (`gateway.session.terminate_requested`); шлюз завершает сессию на следующем опросе (≤ 5 с) |
+| GET | `/api/v1/admin/recordings` | Ау | то же, только записанные сессии → `Page<GatewaySession>` |
+| GET | `/api/v1/admin/recordings/{id}` | Ау | → `GatewaySession` |
+| GET | `/api/v1/admin/recordings/{id}/cast` | Ау | → поток `application/x-asciicast` (asciicast v2) с `Content-Disposition: attachment`. **Сначала** записывается `recording.download`, потом отдаются данные; цепочка проверяется на ходу, при несовпадении поток обрывается. Удалённая по сроку хранения запись — `404` |
+| GET | `/api/v1/gateway/routes` | У | → `GatewayRoute[]`: серверы, куда участнику можно через шлюз, и имена пользователя для `ssh` |
+| POST | `/api/v1/gateway/enroll` | токен подключения | `GatewayEnrollRequest` → `GatewayEnrollResponse` (`gateway.enroll` / `gateway.enroll.failed`). Токен одноразовый, сгорает при любом исходе; сервер подписывает сертификат хоста шлюза на адрес шлюза |
+| GET | `/api/v1/gateway/config` | Г | → `GatewayConfig`; сертификат хоста шлюза продлевается, когда до конца меньше 10 дней |
+| POST | `/api/v1/gateway/sessions` | Г | `GatewaySessionRequest` → `GatewaySessionGrant` (`gateway.session.started`) или `403 no_access` (`gateway.session.refused` с причиной) |
+| PUT | `/api/v1/gateway/sessions/{id}/chunks/{seq}` | Г | тело — байты куска (1 байт … 512 КиБ), заголовок `x-jafari-recording-chain` → `RecordingChunkAck` |
+| POST | `/api/v1/gateway/sessions/{id}/events` | Г | `GatewaySessionEvent` → `204` (`gateway.session.denied_request`, первые 50 на сессию; дальше только счётчик) |
+| POST | `/api/v1/gateway/sessions/{id}/end` | Г | `GatewaySessionEnd` → `GatewaySession` (`gateway.session.ended` или `.terminated`); повтор безвреден |
+| POST | `/api/v1/gateway/heartbeat` | Г | `GatewayHeartbeat` → `GatewayHeartbeatReply` |
+
+Шлюз видит только свои сессии: чужой `id` — `404`.
+
+Причины отказа в `gateway.session.refused` (`details.reason`): `not an OpenSSH certificate`,
+`not a user certificate`, `not signed by a user CA of this space, or not valid now`,
+`unsupported critical option`, `unknown_certificate`, `member_disabled`, `unknown_device`,
+`key_mismatch`, `device_disabled`, `revoked`, `source_address`, `unknown_server`,
+`direct_only`, `no_policy`, `no_access`, `expiring`.
+
+### 7.3. Запись
+
+Формат — [asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/): первая строка —
+заголовок (`version`, `width`, `height`, `timestamp`, `title`, `env.TERM`), дальше события
+`[секунды, код, данные]`:
+
+| Код | Что |
+|---|---|
+| `o` | всё, что сервер отправил (stdout и stderr всех каналов сессии) |
+| `i` | нажатия клавиш — **только** при `recordInput = true` |
+| `r` | новый размер терминала, `"<cols>x<rows>"` |
+| `m` | отметка: `exec: <команда>`, `sftp started`, `sftp ended: <N> bytes from the target` |
+
+Содержимое SFTP не записывается, только отметки и объём. Байты, не являющиеся UTF-8,
+заменяются на U+FFFD (многобайтный символ, разрезанный между пакетами, собирается).
+
+Цепочка кусков:
+
+```text
+chain(0) = hex(SHA-256("jafari-recording-v1\n" ‖ id сессии))
+chain(n) = hex(SHA-256(chain(n-1) ‖ "\n" ‖ байты куска n))
+```
+
+Шлюз шлёт ожидаемое `chain(n)` в заголовке, сервер сверяет (`409` при расхождении), хранит
+кусок с этим значением. Повтор того же куска с теми же байтами — `200`; другие байты под тем
+же номером, пропуск номера или кусок после конца — `409`; сверх `maxRecordingBytes` — `413`
+(шлюз завершает сессию с причиной `recording_limit`). При завершении сервер сам пересчитывает
+цепочку и SHA-256 всей записи и пишет в запись журнала `gateway.session.ended` / `.terminated`:
+`recordingChunks`, `recordingBytes`, `recordingChain`, `recordingSha256`, `gatewayAgrees`
+(совпал ли счёт шлюза) или `recordingBroken` (номер первого не совпавшего куска). Скачанный
+файл проверяется командой `sha256sum` по журналу.
+
+Хранение: куски — `bytea` в PostgreSQL (`gateway_recording_chunks`). Записи старше
+`retentionDays` (считая от конца сессии) удаляет фоновая задача раз в 10 минут; метаданные
+сессии остаются (`recordingPurged = true`), в журнале — `recording.purged`.
+
+### 7.4. Отзыв и живые сессии
+
+Шлюз раз в `pollIntervalSecs` (5 с) отправляет `GatewayHeartbeat` со списком своих живых
+сессий. В ответе `terminate` — сессии, которые надо завершить, с причиной:
+
+| Причина | Когда |
+|---|---|
+| `admin` | администратор вызвал `…/terminate` |
+| `deadline` | прошёл `deadline` |
+| `member_disabled` | участник отключён |
+| `device_disabled` | устройство отключено |
+| `revoked` | сертификат участника или ключ устройства в списке отзыва |
+| `access_removed` | политика или разрешение больше не дают этого пользователя на этом сервере, либо сервер переведён в `direct` или удалён |
+| `unknown_session` | сервер не знает такой сессии этого шлюза |
+
+Живая по базе сессия, которую шлюз не называет дольше 60 секунд, закрывается сервером с
+причиной `lost`.
+
+Причины в `GatewaySessionEnd.reason`, которые ставит шлюз: `closed` (клиент вышел),
+`target_closed`, `deadline`, `idle`, `stalled` (клиент или сервер не принимают данные минуту),
+`recording_unavailable` (Team Server недоступен дольше `unreachableGraceSecs`),
+`recording_limit`, `recording_rejected`, `server_unreachable`, `gateway_removed`, `shutdown`,
+`target_unavailable`, `bad_session_certificate`, а также причины из таблицы выше.
+
+### 7.5. Типы
+
+**`ServerAccess`** — `direct` (по умолчанию), `gateway`, `both`.
+**`ServerGatewaySettings`** — `access`, `recordSessions` (`false`), `allowSftp` (`false`); все
+поля необязательны.
+**`ServerGatewayInfo`** — `serverId`, `settings`, `principals` (`OsUser[]`: что будет в файлах
+меток сервера), `usernames` (что набирать в `ssh`, например `deploy%web-01`), `agent`
+(подключён ли агент).
+**`HostCertificateRequest`** — `hostPublicKey` (строка OpenSSH ed25519).
+**`HostCertificateIssued`** — `certificate`, `serial`, `validBefore`.
+**`GatewaySettings`** — `recordInput` (`false`), `retentionDays` (90; 1–3650),
+`maxRecordingBytes` (256 МиБ; 1 МиБ – 4 ГиБ), `maxSessionSecs` (12 ч; 300–86 400),
+`idleTimeoutSecs` (3600; 0 = без ограничения или 60–86 400), `unreachableGraceSecs` (60;
+10–600).
+**`Gateway`** — `id`, `name`, `address` (`host[:port]`, порт по умолчанию 22), `egressAddresses`,
+`enrolled`, `hostCertificate`, `createdAt`, `lastSeenAt`, `version`, `liveSessions`.
+**`GatewayInput`** — `name` (1–64), `address`, `egressAddresses` (1–32 адреса или CIDR).
+**`GatewayEnrollRequest`** — `token`, `hostname`, `hostPublicKey`, `version`.
+**`GatewayEnrollResponse`** — `gatewayId`, `gatewayToken`.
+**`GatewayConfig`** — `gatewayId`, `name`, `address`, `hostCertificate`, `userCas`, `hostCas`,
+`settings`, `pollIntervalSecs`, `maxChunkBytes`.
+**`GatewaySessionRequest`** — `certificate` (сертификат участника, как предъявлен), `osUser`,
+`target` (имя или id сервера), `clientAddress`, `sessionPublicKey`.
+**`GatewayTarget`** — `serverId`, `name`, `host`, `port`, `environment`.
+**`GatewaySessionGrant`** — `sessionId`, `certificate`, `serial`, `principal`, `target`,
+`deadline`, `record`, `recordInput`, `allowSftp`, `permitPty`, `idleTimeoutSecs`,
+`memberLogin`, `deviceName`.
+**`RecordingChunkAck`** — `seq`, `chain`, `bytes` (всего сохранено).
+**`GatewaySessionEvent`** — `kind` (`direct-tcpip`, `direct-streamlocal`, `forwarded-tcpip`,
+`tcpip-forward`, `streamlocal-forward`, `x11`, `agent`, `subsystem`, `env`, `pty`,
+`channel-limit`), `detail` (до 200 символов).
+**`GatewaySessionEnd`** — `reason`, `terminated`, `chunks`, `bytes`, `chain`, `sha256`.
+**`GatewayHeartbeat`** — `sessions`, `version`. **`GatewayHeartbeatReply`** — `terminate`
+(`GatewayTermination[]`: `sessionId`, `reason`), `pollIntervalSecs`.
+**`GatewaySessionStatus`** — `live`, `ended`, `terminated`.
+**`GatewaySession`** — `id`, `gatewayId`, `gatewayName`, `memberId`, `memberLogin`, `deviceId`,
+`deviceName`, `serverId`, `serverName`, `environment`, `osUser`, `clientAddress`,
+`userCertSerial`, `sessionCertSerial`, `startedAt`, `deadline`, `endedAt`, `status`,
+`endReason`, `recorded`, `recordInput`, `recordingBytes`, `recordingChunks`,
+`recordingSha256`, `recordingPurged`, `terminateRequested`.
+**`GatewaySessionQuery`** — `memberId`, `serverId`, `gatewayId`, `status`, `recorded`, `from`,
+`to` (секунды Unix, по `startedAt`), `cursor` (из `nextCursor`), `limit` (50; до 200). Порядок —
+сначала новые.
+**`TerminateRequest`** — `reason` (до 500 символов).
+**`GatewayRoute`** — `serverId`, `serverName`, `environment`, `access`, `recorded`, `osUsers`,
+`usernames`, `gateways` (`GatewayEndpoint[]`: `name`, `address`; только подключённые шлюзы).
+
+### 7.6. Журнал Ф3
+
+`gateway.create`, `gateway.update`, `gateway.delete`, `gateway.enroll`,
+`gateway.enroll.failed`, `gateway.host_certificate.issue`, `gateway.settings.update`,
+`server.gateway.update`, `server.host_certificate.sign`, `gateway.session.started`,
+`gateway.session.refused`, `gateway.session.denied_request`,
+`gateway.session.terminate_requested`, `gateway.session.ended`,
+`gateway.session.terminated`, `recording.download`, `recording.purged`. Записи о сессиях
+несут участника, устройство, сервер и окружение в своих полях, а в `details` — `sessionId`,
+`gatewayId`, `osUser` и подробности.
+
+Выдача сертификата сессии пишет и строку в таблицу сертификатов (как обычная выдача), поэтому
+серийный номер сертификата сессии можно отозвать обычным образом (§2.3).
