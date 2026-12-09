@@ -157,7 +157,7 @@ pub mod routes {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "team/")]
 pub struct Health {
-    /// `ready` or `unavailable`. Nothing else is told to an anonymous caller.
+    /// `ok` or `unavailable`. Nothing else is told to an anonymous caller.
     pub status: String,
 }
 

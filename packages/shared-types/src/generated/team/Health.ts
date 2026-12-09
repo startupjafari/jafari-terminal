@@ -2,6 +2,6 @@
 
 export type Health = { 
 /**
- * `ready` or `unavailable`. Nothing else is told to an anonymous caller.
+ * `ok` or `unavailable`. Nothing else is told to an anonymous caller.
  */
 status: string, };

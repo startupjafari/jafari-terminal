@@ -722,7 +722,8 @@ async fn pg_phase2_through_the_api() {
         assert!(one.worker_lock("monitor").await.unwrap());
         assert!(!two.worker_lock("monitor").await.unwrap());
         assert!(two.worker_lock("notify").await.unwrap());
-        drop(one);
+        // The lock lives exactly as long as its transaction.
+        one.commit().await.unwrap();
         assert!(two.worker_lock("monitor").await.unwrap());
     }
 
@@ -737,7 +738,11 @@ async fn pg_phase2_through_the_api() {
             .await
             .expect(StatusCode::OK)
             .json();
-        first.get_or_insert(started);
+        if first.is_none() {
+            first = Some(started);
+            // Requests of one second are evicted in no particular order.
+            app.state.clock.advance(1);
+        }
     }
     let polled = app
         .call(post(
