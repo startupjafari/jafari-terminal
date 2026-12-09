@@ -28,6 +28,7 @@ mod migrations;
 pub mod profiles;
 pub mod settings;
 pub mod snippets;
+pub mod team;
 pub mod tunnels;
 mod util;
 pub mod workspaces;
@@ -45,6 +46,7 @@ pub use settings::{MONITOR_INTERVAL_SECS, MetricThreshold, MonitoringSettings};
 pub use settings::SmartVizSettings;
 // ── end s7b ──
 pub use snippets::{Snippet, SnippetInput};
+pub use team::{TeamOutboxItem, TeamServerRecord, TeamSpace, TeamTrust};
 pub use tunnels::{TunnelInput, TunnelProfile, TunnelType};
 pub use workspaces::{
     LayoutNode, PaneSpec, ServerView, SplitDirection, TabKind, TabLayout, Workspace,

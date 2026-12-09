@@ -144,6 +144,65 @@ const SCHEMA: &[&str] = &[
     ALTER TABLE ssh_profiles ADD COLUMN environment TEXT NOT NULL DEFAULT 'none'
         CHECK (environment IN ('none', 'production', 'staging', 'development', 'test'));
     "#,
+    // v7 — Teams Ф1 (docs/teams/ARCHITECTURE.md §0): the team space this
+    // installation is signed in to, what it trusts, the cached catalog of
+    // team servers and the outbox of events not yet delivered. New tables
+    // only: personal data is not touched, and signing out empties exactly
+    // these four (threat T18). No secrets: the device key, the session token
+    // and the certificate live in the OS keychain.
+    r#"
+    CREATE TABLE team_space (
+        id                       INTEGER PRIMARY KEY CHECK (id = 1),
+        server_url               TEXT NOT NULL,
+        space_id                 TEXT NOT NULL,
+        space                    TEXT NOT NULL,
+        space_name               TEXT NOT NULL,
+        signed_in                INTEGER NOT NULL DEFAULT 1,
+        member_id                TEXT NOT NULL DEFAULT '',
+        member_login             TEXT NOT NULL DEFAULT '',
+        member_email             TEXT NOT NULL DEFAULT '',
+        member_name              TEXT NOT NULL DEFAULT '',
+        member_role              TEXT NOT NULL DEFAULT 'member',
+        session_id               TEXT NOT NULL DEFAULT '',
+        session_expires_at       INTEGER NOT NULL DEFAULT 0,
+        device_id                TEXT NOT NULL DEFAULT '',
+        device_name              TEXT NOT NULL DEFAULT '',
+        device_status            TEXT NOT NULL DEFAULT '',
+        device_fingerprint       TEXT NOT NULL DEFAULT '',
+        personal_servers_allowed INTEGER NOT NULL DEFAULT 1,
+        certificate              TEXT,
+        last_sync_at             INTEGER,
+        last_error               TEXT,
+        updated_at               INTEGER NOT NULL
+    ) STRICT;
+
+    CREATE TABLE team_trust (
+        id          INTEGER PRIMARY KEY CHECK (id = 1),
+        host_cas    TEXT NOT NULL,
+        user_cas    TEXT NOT NULL,
+        krl_version INTEGER NOT NULL,
+        updated_at  INTEGER NOT NULL
+    ) STRICT;
+
+    CREATE TABLE team_servers (
+        id          TEXT PRIMARY KEY NOT NULL,
+        position    INTEGER NOT NULL,
+        name        TEXT NOT NULL,
+        host        TEXT NOT NULL,
+        port        INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
+        environment TEXT NOT NULL,
+        group_name  TEXT,
+        os_users    TEXT NOT NULL DEFAULT '[]',
+        notes       TEXT NOT NULL DEFAULT ''
+    ) STRICT;
+
+    CREATE TABLE team_outbox (
+        seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+        payload    TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        attempts   INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    "#,
 ];
 
 fn migrations() -> Migrations<'static> {
