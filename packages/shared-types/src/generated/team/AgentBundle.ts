@@ -21,4 +21,4 @@ hostCertificate: string | null, krlVersion: number,
 /**
  * Base64 of the binary KRL for `RevokedKeys`.
  */
-krl: string, pollIntervalSecs: number, };
+krl: string, pollIntervalSecs: number, enforceCertificatesOnly: boolean, };
