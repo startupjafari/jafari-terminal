@@ -133,5 +133,7 @@ source ~/.nvm/nvm.sh && nvm use 24 && npx @tauri-apps/cli@2.13.0 info
 
 ## 8. Лицензии
 
-Политика — ADR-0011. Разрешены только permissive-лицензии; copyleft запрещён до решения
-о лицензии продукта. Конфигурация cargo-deny — `deny.toml` в корне (исключения MPL-2.0 — ADR-0013).
+Продукт — Apache-2.0 (ADR-0040). Политика зависимостей — ADR-0011: только permissive-лицензии,
+copyleft запрещён. Конфигурация cargo-deny — `deny.toml` в корне (исключения MPL-2.0 — ADR-0013).
+Тексты лицензий сторонних компонентов для установщиков: `node scripts/third-party-notices.mjs`
+(вызывается из `scripts/build-release.sh`; результат в `apps/desktop/src-tauri/licenses/`, не в git).
