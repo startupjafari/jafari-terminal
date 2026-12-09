@@ -995,7 +995,7 @@ impl TeamService {
             let _ = tokio::task::spawn_blocking(move || secrets.clear_certificate()).await;
         }
         if had {
-            tracing::info!("team device disabled: the certificate in hand is dropped");
+            tracing::info!("the team certificate in hand is dropped");
         }
     }
 
@@ -1120,6 +1120,13 @@ impl TeamService {
                     format!("no team certificate yet, and one cannot be issued: {e}"),
                 )),
             },
+            Err(e @ (TeamError::NoAccess(_) | TeamError::DeviceDisabled)) => {
+                // The Team Server refused this member or device a
+                // certificate: the one in hand is not offered any more either
+                // (a grant revoked early, a policy taken away).
+                self.drop_certificate().await;
+                Err(e.into())
+            }
             Err(e) => Err(e.into()),
         }
     }

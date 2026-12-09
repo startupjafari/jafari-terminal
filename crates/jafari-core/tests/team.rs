@@ -968,6 +968,9 @@ async fn a_device_waits_for_approval_and_can_be_disabled() {
     fake.st().principals.clear();
     let e = core.team().renew_certificate().await.unwrap_err();
     assert_eq!(code(&e), "team.no_access");
+    // …and the certificate in hand is not offered any more.
+    let status = core.team().status().await.unwrap();
+    assert!(status.certificate.is_none());
 }
 
 #[tokio::test]
@@ -1713,6 +1716,52 @@ async fn a_grant_that_runs_out_is_noticed_without_the_server() {
     let cert = status.certificate.unwrap();
     assert!(!cert.principals.contains(&"env-staging".to_owned()));
     assert_eq!(cert.state, TeamCertificateState::Valid);
+}
+
+#[tokio::test]
+async fn a_grant_revoked_early_takes_the_certificate_with_it() {
+    let fake = Fake::start().await;
+    let (_dir, core) = core();
+    core.team()
+        .set_access_poll_interval(Duration::from_millis(100));
+    {
+        let mut st = fake.st();
+        // Nothing but the grant gives this member access.
+        st.principals.clear();
+        st.requests = vec![p2::AccessRequest {
+            id: "req-1".into(),
+            member_id: "m-alice".into(),
+            member_login: "alice".into(),
+            policy_id: "pol-jit".into(),
+            policy_name: "Staging on request".into(),
+            environment: Some(proto::Environment::Staging),
+            group_id: None,
+            principal: "env-staging".into(),
+            duration_secs: 3600,
+            reason: "incident".into(),
+            status: p2::AccessRequestStatus::Approved,
+            created_at: now(),
+            expires_at: now() + 600,
+            decided_by_member_id: Some("m-bob".into()),
+            decided_by_login: Some("bob".into()),
+            decided_at: Some(now()),
+            comment: String::new(),
+            grant_expires_at: Some(now() + 3600),
+        }];
+    }
+    let status = sign_in(&core, &fake).await;
+    assert_eq!(status.access.active_grants, 1);
+    assert_eq!(status.certificate.unwrap().principals, ["env-staging"]);
+
+    // An administrator ends the grant early: the next look at the requests
+    // notices, the renewal is refused, and the certificate is gone.
+    fake.st().requests[0].status = p2::AccessRequestStatus::Revoked;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    core.team().tick().await;
+    let status = core.team().status().await.unwrap();
+    assert_eq!(status.access.active_grants, 0);
+    assert!(status.certificate.is_none(), "{:?}", status.certificate);
+    assert_eq!(status.last_error.unwrap().code, "team.no_access");
 }
 
 #[tokio::test]
