@@ -1,0 +1,25 @@
+/*
+ * Jafari Terminal Teams — web admin.
+ *
+ * The admin is the same product as the desktop app, so it does not carry its
+ * own tokens: the desktop stylesheet (Tailwind v4 theme, light/dark palette,
+ * 4 px grid, control heights, typography roles, focus ring, motion) is
+ * imported as is. Tailwind scans this app's sources (the Vite root), not the
+ * desktop app's. Below are only the differences a browser page needs.
+ */
+@import '../../../desktop/src/styles/index.css';
+
+/* A web page: text can be selected and copied (fingerprints, keys, commands). */
+body {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Controls keep the desktop rule (no text selection on buttons and tabs). */
+button,
+[role='tab'],
+[role='switch'],
+nav a {
+  user-select: none;
+  -webkit-user-select: none;
+}

@@ -9,6 +9,8 @@
   "scripts": {
     "dev": "pnpm --filter @jafari-terminal/desktop tauri dev",
     "build": "pnpm --filter @jafari-terminal/desktop tauri build",
+    "team-admin:mocked": "pnpm --filter @jafari-terminal/team-admin dev:mocked",
+    "team-admin:build": "pnpm --filter @jafari-terminal/team-admin build",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
