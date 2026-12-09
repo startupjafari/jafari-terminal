@@ -143,11 +143,10 @@ export function SafeChange({
               })}`}
           </p>
         </div>
-        <Button size="sm" onClick={() => void probe()} disabled={reach === 'probing'}>
+        <Button onClick={() => void probe()} disabled={reach === 'probing'}>
           {t('fw.pending.probe')}
         </Button>
         <Button
-          size="sm"
           icon={<RotateCcw size={16} />}
           disabled={busy !== null || left === 0}
           busy={busy === 'rollback'}
@@ -156,7 +155,6 @@ export function SafeChange({
           {t('fw.pending.rollback')}
         </Button>
         <Button
-          size="sm"
           variant="primary"
           icon={<Check size={16} />}
           disabled={busy !== null || left === 0}
