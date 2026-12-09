@@ -6,15 +6,18 @@ import type {
   PolicyInput,
   Revocation,
   LocalLoginResponse,
+  Role,
   ServerGroup,
   ServerGroupInput,
   TeamServer,
+  TeamServerInput,
 } from '@jafari-terminal/shared-types/team';
 
-import { TeamApiError } from '../api/errors';
-import type { TeamApi } from '../api/types';
+import type { Outcome, TeamApi } from '../api/types';
 import { groupPrincipal, isValidPrincipal } from '../lib/principals';
+import { createPhase2, privileged, touchesProduction, type Appliers } from './phase2';
 import { appendAudit, createSeed, MOCK_TOTP, MOCK_TOTP_SECRET, type MockData } from './seed';
+import { clone, fail } from './util';
 
 /** Limits of the real server (crates/jafari-team-server). */
 const MIN_PASSWORD_LEN = 12;
@@ -25,6 +28,10 @@ const AUDIT_PAGE_DEFAULT = 100;
 const AUDIT_PAGE_MAX = 500;
 const ACCOUNT_FREE_FAILURES = 5;
 const ENROLL_TOKEN_TTL_SECS = 3600;
+/** `admin::FULL_RESET_WINDOW_SECS`: password and TOTP reset within a day = a full reset. */
+const FULL_RESET_WINDOW_SECS = 86_400;
+const MIN_REQUEST_SECS = 5 * 60;
+const MAX_REQUEST_SECS = 7 * 86_400;
 const LOGIN_RE = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 
 const SESSION_KEY = 'jafari-team-admin.mock.session';
@@ -41,19 +48,13 @@ export interface FakeOptions {
   persistSession?: boolean;
   /** Demo shortcut `?mockAs=<login>`: start signed in as this member. */
   asLogin?: string | null;
+  /** Four-eyes at start (`SecuritySettings.fourEyes`); the demo seed has it on. */
+  fourEyes?: boolean;
 }
 
 export interface FakeTeamApi extends TeamApi {
   /** The in-memory state, for tests and for the mock-mode hint on the sign-in page. */
   readonly data: MockData;
-}
-
-function clone<T>(value: T): T {
-  return structuredClone(value);
-}
-
-function fail(status: number, code: string, message: string): never {
-  throw new TeamApiError(status, code, message);
 }
 
 /**
@@ -72,7 +73,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
   const delayMs = options.delayMs ?? 180;
   const persist = options.persistSession ?? options.signedInAs === undefined;
-  const data = createSeed(now());
+  const data = createSeed(now(), { fourEyes: options.fourEyes });
 
   let sessionMemberId: string | null = null;
   if (options.signedInAs !== undefined) sessionMemberId = options.signedInAs;
@@ -208,6 +209,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       at: now(),
       krlVersion: data.krlVersion,
     };
+    data.phase2.krlChangedAt = now();
     data.revocations.push(revocation);
     // The server's kinds: `certificate.revoke`, `device.revoke`, `member.revoke`.
     log(by, `${kind}.revoke`, { target, reason, krlVersion: data.krlVersion });
@@ -238,10 +240,255 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
     if (input.groupIds.some((g) => !data.groups.some((x) => x.id === g))) {
       fail(400, 'invalid', 'a listed server group does not exist');
     }
+    if ((input.approverMemberIds ?? []).some((m) => !data.members.some((x) => x.id === m))) {
+      fail(400, 'invalid', 'a listed approver does not exist');
+    }
+    const max = input.maxRequestSecs ?? 0;
+    if (max !== 0 && (max < MIN_REQUEST_SECS || max > MAX_REQUEST_SECS)) {
+      fail(
+        400,
+        'invalid',
+        'the longest access request must be between 5 minutes and 7 days (or 0 for the default)',
+      );
+    }
     if (data.policies.some((p) => p.id !== policyId && p.name === input.name.trim())) {
       fail(409, 'conflict', 'a policy with this name exists');
     }
   }
+
+  function normalizedPolicy(policyId: string, input: PolicyInput): Policy {
+    return {
+      id: policyId,
+      ...input,
+      name: input.name.trim(),
+      requiresApproval: input.requiresApproval ?? false,
+      approverMemberIds: [...new Set(input.approverMemberIds ?? [])],
+      maxRequestSecs: input.maxRequestSecs ?? 0,
+    };
+  }
+
+  function checkServer(serverId: string, input: TeamServerInput) {
+    requireText(input.name, 'name');
+    requireText(input.host, 'host');
+    if (data.servers.some((s) => s.id !== serverId && s.name === input.name)) {
+      fail(409, 'conflict', 'a server with this name exists');
+    }
+    if (input.groupId && !data.groups.some((g) => g.id === input.groupId)) {
+      fail(400, 'invalid', 'the group does not exist');
+    }
+    if (input.osUsers.some((u) => u.principals.includes('break-glass'))) {
+      fail(400, 'invalid', '`break-glass` is reserved: enable it with breakGlassUsers');
+    }
+    const users = [...new Set((input.breakGlassUsers ?? []).map((u) => u.trim()))];
+    if (users.some((u) => !LOGIN_RE.test(u))) {
+      fail(400, 'invalid', 'a break-glass OS user name is not a valid Unix user name');
+    }
+    if (users.length > 16) fail(400, 'invalid', 'too many break-glass OS users');
+    return users;
+  }
+
+  /** What a production server's access depends on (`admin::production_relevant`). */
+  const productionRelevant = (s: {
+    environment: string;
+    osUsers: unknown;
+    breakGlassUsers?: string[];
+    enforceCertificatesOnly?: boolean;
+  }) =>
+    JSON.stringify([
+      s.environment,
+      s.osUsers,
+      s.breakGlassUsers ?? [],
+      s.enforceCertificatesOnly ?? false,
+    ]);
+
+  // ── what the gated calls do once in effect (also run by an approved pending change) ──
+
+  const apply: Appliers = {
+    policyCreate(author, input) {
+      checkPolicy('', input);
+      const policy = normalizedPolicy(id('p'), input);
+      data.policies.push(policy);
+      log(author, 'policy.create', { policy: policy.name });
+      notifyProductionPolicy(author, policy);
+      return policy;
+    },
+    policyUpdate(author, policyId, input) {
+      const policy = find(data.policies, policyId, 'Policy');
+      checkPolicy(policyId, input);
+      Object.assign(policy, normalizedPolicy(policyId, input));
+      log(author, 'policy.update', { policy: policy.name, enabled: policy.enabled });
+      notifyProductionPolicy(author, policy);
+      return policy;
+    },
+    serverUpdate(author, serverId, input) {
+      const server = find(data.servers, serverId, 'Server');
+      const breakGlassUsers = checkServer(serverId, input);
+      const enforcementChanged =
+        (server.enforceCertificatesOnly ?? false) !== (input.enforceCertificatesOnly ?? false);
+      Object.assign(server, {
+        ...input,
+        enforceCertificatesOnly: input.enforceCertificatesOnly ?? false,
+        breakGlassUsers,
+      });
+      // An agent in touch answers at its next poll; in the mock, at once. It
+      // never locks the other logins out before it saw a certificate login.
+      if (enforcementChanged && server.agent.enrolled && server.agent.lastSeenAt !== null) {
+        server.agent.enforcement = server.enforceCertificatesOnly
+          ? 'pending: no accepted login with a team certificate seen since the last change of the CA keys or principals files'
+          : 'off';
+        server.agent.enforcementAt = now();
+      }
+      log(
+        author,
+        'server.update',
+        {
+          host: server.host,
+          enforceCertificatesOnly: server.enforceCertificatesOnly,
+          breakGlassUsers: server.breakGlassUsers,
+        },
+        { serverId, serverName: server.name, environment: server.environment },
+      );
+      return server;
+    },
+    memberRole(author, memberId, role) {
+      const member = find(data.members, memberId, 'member');
+      mayManage(author, member.role);
+      mayManage(author, role);
+      const previousRole = member.role;
+      member.role = role;
+      log(author, 'member.update', {
+        role,
+        previousRole,
+        displayName: member.displayName,
+        target: member.login,
+      });
+      return member;
+    },
+    credentialsReset(author, memberId, password, resetTotp) {
+      const member = find(data.members, memberId, 'member');
+      mayManage(author, member.role);
+      const full = isFullReset(member, password !== null, resetTotp);
+      const cred = (data.credentials[member.id] ??= {
+        password: '',
+        mustChangePassword: true,
+        totpConfirmed: false,
+        failures: 0,
+      });
+      const marks = (data.phase2.resets[member.id] ??= { passwordAt: null, totpAt: null });
+      if (password !== null) {
+        cred.password = password;
+        cred.mustChangePassword = true;
+        marks.passwordAt = now();
+      }
+      if (resetTotp) {
+        cred.totpConfirmed = false;
+        marks.totpAt = now();
+      }
+      cred.failures = 0;
+      // Whatever was reset, nobody stays signed in on the old credentials.
+      if (sessionMemberId === member.id) setSession(null);
+      const details = { password: password !== null, totp: resetTotp, full };
+      log(author, 'member.credentials.reset', { target: member.login, ...details });
+      phase2.raise(
+        'member.credentials.reset',
+        full ? 'critical' : 'warning',
+        full
+          ? `${author.login} reset BOTH the password and the second factor of ${member.login}`
+          : `${author.login} reset credentials of ${member.login}`,
+        {
+          memberId: member.id,
+          details: { by: author.login, byMemberId: author.id, reset: details },
+        },
+      );
+      return member;
+    },
+  };
+
+  /** `admin::is_full_reset`: both factors now, or the other one within a day. */
+  function isFullReset(member: Member, password: boolean, totp: boolean): boolean {
+    const marks = data.phase2.resets[member.id];
+    const recent = (t: number | null | undefined) =>
+      t !== null && t !== undefined && now() - t < FULL_RESET_WINDOW_SECS;
+    const totpConfirmed = data.credentials[member.id]?.totpConfirmed ?? false;
+    return (
+      (password && (totp || !totpConfirmed || recent(marks?.totpAt))) ||
+      (totp && recent(marks?.passwordAt))
+    );
+  }
+
+  /** «Production access granted» for a standing policy (just-in-time ones when approved). */
+  function notifyProductionPolicy(author: Member, policy: Policy) {
+    if (policy.requiresApproval || !touchesProduction(data, policy)) return;
+    phase2.raise(
+      'access.production_granted',
+      'warning',
+      `Policy \`${policy.name}\` grants production access (saved by ${author.login})`,
+      {
+        memberId: author.id,
+        details: {
+          policyId: policy.id,
+          policy: policy.name,
+          subjects: policy.subjects,
+          standing: true,
+        },
+      },
+    );
+  }
+
+  const fourEyes = () => data.phase2.security.fourEyes;
+  const applied = <T,>(value: T): Outcome<T> => ({ status: 'applied', value });
+
+  /** Four-eyes for policies: creating or changing one that reaches production waits. */
+  function policyChange(by: Member, policyId: string | null, input: PolicyInput) {
+    if (policyId) find(data.policies, policyId, 'Policy');
+    if (fourEyes()) {
+      checkPolicy(policyId ?? '', input);
+      const candidate = normalizedPolicy(policyId ?? 'candidate', input);
+      if (touchesProduction(data, candidate)) {
+        const name = candidate.name;
+        return policyId
+          ? phase2.propose(
+              by,
+              'policy.update',
+              `policy ${name}: change (grants production)`,
+              policyId,
+              { kind: 'policy.update', id: policyId, input },
+              { ...input },
+            )
+          : phase2.propose(
+              by,
+              'policy.create',
+              `policy ${name}: create (grants production)`,
+              null,
+              { kind: 'policy.create', input },
+              { ...input },
+            );
+      }
+    }
+    return applied(policyId ? apply.policyUpdate(by, policyId, input) : apply.policyCreate(by, input));
+  }
+
+  const phase2 = createPhase2({
+    data,
+    now,
+    id: (prefix) => id(prefix),
+    current: () => current(),
+    admin: () => admin(),
+    reader: () => reader(),
+    owner: () => owner(),
+    log: (m, kind, details, extra) => log(m, kind, details, extra),
+    addRevocation: (by, kind, target, reason) => addRevocation(by, kind, target, reason),
+    apply,
+  });
+  const phase2Api = Object.fromEntries(
+    Object.entries(phase2.api).map(([name, fn]) => [
+      name,
+      async (...args: unknown[]) => {
+        await wait();
+        return clone(await (fn as (...a: unknown[]) => Promise<unknown>)(...args));
+      },
+    ]),
+  ) as typeof phase2.api;
 
   /** `ServerGroupInput` → name and principal, as the server validates them. */
   function checkedGroup(groupId: string, input: ServerGroupInput) {
@@ -361,9 +608,11 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
     trust: () =>
       call(() => {
         current();
+        // A retired CA is trusted nowhere.
+        const trusted = data.cas.filter((c) => c.state !== 'retired');
         return {
-          hostCas: data.cas.filter((c) => c.kind === 'host').map((c) => c.publicKey),
-          userCas: data.cas.filter((c) => c.kind === 'user').map((c) => c.publicKey),
+          hostCas: trusted.filter((c) => c.kind === 'host').map((c) => c.publicKey),
+          userCas: trusted.filter((c) => c.kind === 'user').map((c) => c.publicKey),
           krlVersion: data.krlVersion,
         };
       }),
@@ -435,6 +684,24 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
         if (role) {
           mayManage(by, role);
           if (myself) fail(403, 'forbidden', 'you cannot change your own role');
+          // Four-eyes (T3): a new administrator can change access for everyone.
+          if (fourEyes() && privileged(role)) {
+            if (patch.displayName != null || patch.active != null) {
+              fail(
+                400,
+                'invalid',
+                'with four-eyes on, a role change to admin or owner is sent on its own',
+              );
+            }
+            return phase2.propose(
+              by,
+              'member.role',
+              `member ${member.login}: role ${member.role} -> ${role}`,
+              member.id,
+              { kind: 'member.role', id: member.id, role },
+              { memberId: member.id, login: member.login, role, previousRole: member.role },
+            );
+          }
         }
         if (active !== null && myself) fail(403, 'forbidden', 'you cannot deactivate yourself');
         const owners = data.members.filter((m) => m.role === 'owner' && m.active);
@@ -445,9 +712,17 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
         if (losesOwner && owners.length <= 1) {
           fail(409, 'conflict', 'the space must keep at least one active owner');
         }
+        if (
+          active === false &&
+          fourEyes() &&
+          privileged(member.role) &&
+          data.members.filter((m) => m.active && privileged(m.role)).length <= 2
+        ) {
+          fail(409, 'conflict', 'with four-eyes on, the space must keep two active administrators');
+        }
         const renamed = patch.displayName != null && patch.displayName !== member.displayName;
         if (patch.displayName != null) member.displayName = patch.displayName;
-        if (role) member.role = role;
+        if (role) member.role = role as Role;
         if (renamed || role) {
           log(by, 'member.update', {
             role: member.role,
@@ -466,24 +741,43 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
           member.active = true;
           log(by, 'member.activate', { target: member.login });
         }
-        return member;
+        return applied(member);
       }),
 
     resetMemberCredentials: (memberId, req) =>
       call(() => {
         const by = admin();
-        checkInitialPassword(req.initialPassword);
+        const resetTotp = req.resetTotp ?? false;
+        if (!req.initialPassword && !resetTotp) {
+          fail(400, 'invalid', 'nothing to reset: give an initial password, set resetTotp, or both');
+        }
+        if (req.initialPassword) checkInitialPassword(req.initialPassword);
         const member = find(data.members, memberId, 'member');
         mayManage(by, member.role);
-        data.credentials[member.id] = {
-          password: req.initialPassword,
-          mustChangePassword: true,
-          totpConfirmed: false,
-          failures: 0,
-        };
-        if (sessionMemberId === member.id) setSession(null);
-        log(by, 'member.credentials.reset', { target: member.login });
-        return member;
+        if (member.id === by.id) {
+          fail(
+            403,
+            'forbidden',
+            'you cannot reset your own credentials here; change your password instead',
+          );
+        }
+        const password = req.initialPassword ? req.initialPassword : null;
+        const full = isFullReset(member, password !== null, resetTotp);
+        // Four-eyes (T3): one administrator alone must not walk into another
+        // administrator's account, or fully into anybody's.
+        if (fourEyes() && (privileged(member.role) || full)) {
+          const what =
+            password && resetTotp ? 'password and second factor' : password ? 'password' : 'second factor';
+          return phase2.propose(
+            by,
+            'member.credentials.reset',
+            `member ${member.login}: reset ${what}`,
+            member.id,
+            { kind: 'member.credentials.reset', id: member.id, password, resetTotp },
+            { memberId: member.id, login: member.login, password: password !== null, totp: resetTotp, full },
+          );
+        }
+        return applied(apply.credentialsReset(by, member.id, password, resetTotp));
       }),
 
     listDevices: () => call(() => (admin(), data.devices)),
@@ -562,28 +856,29 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
         log(by, 'group.delete', { name: group.name });
       }),
 
-    listServers: () => call(() => (admin(), data.servers)),
+    listServers: () => call(() => (admin(), data.servers.map(phase2.agentView))),
 
     createServer: (input) =>
       call(() => {
         const by = admin();
-        requireText(input.name, 'name');
-        requireText(input.host, 'host');
-        if (data.servers.some((s) => s.name === input.name)) {
-          fail(409, 'conflict', 'a server with this name exists');
-        }
-        if (input.groupId && !data.groups.some((g) => g.id === input.groupId)) {
-          fail(400, 'invalid', 'the group does not exist');
-        }
+        const breakGlassUsers = checkServer('', input);
         const server: TeamServer = {
           id: id('s'),
           ...input,
+          enforceCertificatesOnly: input.enforceCertificatesOnly ?? false,
+          breakGlassUsers,
           agent: {
             enrolled: false,
             lastSeenAt: null,
             krlVersion: null,
             sshdVersion: null,
             hostCertificate: false,
+            lastError: '',
+            appliedConfigVersion: null,
+            expectedConfigVersion: null,
+            sshdOk: true,
+            agentVersion: '',
+            enforcement: '',
           },
           createdAt: now(),
         };
@@ -594,26 +889,31 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
           { host: server.host },
           { serverId: server.id, serverName: server.name, environment: server.environment },
         );
-        return server;
+        return phase2.agentView(server);
       }),
 
     updateServer: (serverId, input) =>
       call(() => {
         const by = admin();
-        const server = find(data.servers, serverId, 'Server');
-        requireText(input.name, 'name');
-        requireText(input.host, 'host');
-        if (data.servers.some((s) => s.id !== serverId && s.name === input.name)) {
-          fail(409, 'conflict', 'a server with this name exists');
+        const before = find(data.servers, serverId, 'Server');
+        if (fourEyes()) {
+          // Four-eyes (T3): who gets into a production server is not one person's decision.
+          const breakGlassUsers = checkServer(serverId, input);
+          const after = { ...input, breakGlassUsers };
+          const production =
+            before.environment === 'production' || input.environment === 'production';
+          if (production && productionRelevant(before) !== productionRelevant(after)) {
+            return phase2.propose(
+              by,
+              'server.update',
+              `server ${before.name}: access to a production server`,
+              before.id,
+              { kind: 'server.update', id: before.id, input },
+              { ...input },
+            );
+          }
         }
-        Object.assign(server, input);
-        log(
-          by,
-          'server.update',
-          { host: server.host },
-          { serverId, serverName: server.name, environment: server.environment },
-        );
-        return server;
+        return applied(phase2.agentView(apply.serverUpdate(by, serverId, input)));
       }),
 
     deleteServer: (serverId) =>
@@ -644,32 +944,22 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
         return {
           token,
           expiresAt: now() + ENROLL_TOKEN_TTL_SECS,
-          // The server's default template (`agent_install_command` in its configuration).
-          installCommand: `sudo jafari-team-agent enroll --server https://team.acme.example --token ${token} && sudo systemctl enable --now jafari-team-agent`,
+          // The server's default template since phase 2: the token goes to the
+          // agent on standard input, never on a command line (`ps`, shell history).
+          installCommand: [
+            `sudo jafari-team-agent enroll --server https://team.acme.example --token-stdin <<'JAFARI_TEAM_TOKEN'`,
+            token,
+            'JAFARI_TEAM_TOKEN',
+            'sudo systemctl enable --now jafari-team-agent',
+          ].join('\n'),
         };
       }),
 
     listPolicies: () => call(() => (admin(), data.policies)),
 
-    createPolicy: (input) =>
-      call(() => {
-        const by = admin();
-        checkPolicy('', input);
-        const policy: Policy = { id: id('p'), ...input };
-        data.policies.push(policy);
-        log(by, 'policy.create', { policy: policy.name });
-        return policy;
-      }),
+    createPolicy: (input) => call(() => policyChange(admin(), null, input)),
 
-    updatePolicy: (policyId, input) =>
-      call(() => {
-        const by = admin();
-        const policy = find(data.policies, policyId, 'Policy');
-        checkPolicy(policyId, input);
-        Object.assign(policy, input);
-        log(by, 'policy.update', { policy: policy.name, enabled: policy.enabled });
-        return policy;
-      }),
+    updatePolicy: (policyId, input) => call(() => policyChange(admin(), policyId, input)),
 
     deletePolicy: (policyId) =>
       call(() => {
@@ -740,7 +1030,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
 
     presence: () => call(() => (reader(), data.presence)),
 
-    cas: () => call(() => (admin(), data.cas)),
+    cas: () => call(() => (admin(), phase2.caList())),
 
     getSettings: () => call(() => (admin(), data.settings)),
 
@@ -766,5 +1056,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
         log(by, 'settings.update', { oidc: settings.oidc !== null, siem: settings.siem !== null });
         return data.settings;
       }),
+
+    ...phase2Api,
   };
 }

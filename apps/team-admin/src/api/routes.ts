@@ -1,6 +1,6 @@
 /**
- * Route paths of API v1. Mirrors `routes` in crates/jafari-team-proto/src/lib.rs
- * and `server_ext::routes` (ts-rs exports the types but not the constants);
+ * Route paths of API v1. Mirrors `routes` in crates/jafari-team-proto/src/lib.rs,
+ * `server_ext::routes` and `phase2::routes` (ts-rs exports the types but not the constants);
  * keep them in step.
  *
  * Paths the Team Server answers itself and the SPA must never use as its own
@@ -37,6 +37,27 @@ export const routes = {
   ADMIN_PRESENCE: '/api/v1/admin/presence',
   ADMIN_CAS: '/api/v1/admin/cas',
   ADMIN_SETTINGS: '/api/v1/admin/settings',
+
+  // Phase 2 (`phase2::routes`).
+  ACCESS_REQUESTS: '/api/v1/access/requests',
+  ACCESS_REQUEST_DECIDE: '/api/v1/access/requests/{id}/decide',
+  ADMIN_ACCESS_REQUESTS: '/api/v1/admin/access-requests',
+  ADMIN_ACCESS_REQUEST_REVOKE: '/api/v1/admin/access-requests/{id}/revoke',
+  ADMIN_PENDING_CHANGES: '/api/v1/admin/pending-changes',
+  ADMIN_PENDING_CHANGE_APPROVE: '/api/v1/admin/pending-changes/{id}/approve',
+  ADMIN_PENDING_CHANGE_REJECT: '/api/v1/admin/pending-changes/{id}/reject',
+  ADMIN_PENDING_CHANGE_CANCEL: '/api/v1/admin/pending-changes/{id}/cancel',
+  ADMIN_SECURITY_SETTINGS: '/api/v1/admin/settings/security',
+  ADMIN_DIAGNOSTICS: '/api/v1/admin/diagnostics',
+  ADMIN_CA_ROTATE: '/api/v1/admin/cas/rotate',
+  ADMIN_CA_RETIRE: '/api/v1/admin/cas/{id}/retire',
+  ADMIN_NOTIFICATIONS: '/api/v1/admin/notifications',
+  ADMIN_NOTIFICATION_READ: '/api/v1/admin/notifications/{id}/read',
+  ADMIN_NOTIFICATIONS_READ_ALL: '/api/v1/admin/notifications/read-all',
+  ADMIN_BREAK_GLASS: '/api/v1/admin/break-glass',
+  ADMIN_BREAK_GLASS_REVOKE: '/api/v1/admin/break-glass/{id}/revoke',
+  ADMIN_SCIM: '/api/v1/admin/scim',
+  ADMIN_SCIM_TOKEN: '/api/v1/admin/scim/token',
 } as const;
 
 /** Fills the `{id}` segment of a route. */

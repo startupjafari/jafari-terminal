@@ -12,6 +12,8 @@ import type {
   TeamServer,
 } from '@jafari-terminal/shared-types/team';
 
+import { createPhase2Seed, phase2AuditSeed, type MockPhase2 } from './seed-phase2';
+
 /**
  * Seed data of mock mode: a small fictional company («Acme») with every state
  * the screens have to show: pending and disabled devices, a deactivated
@@ -34,6 +36,8 @@ export interface MockData {
   settings: SpaceSettings;
   nextId: number;
   nextSerial: number;
+  /** Phase 2: access requests, four-eyes, notifications, break-glass, SCIM. */
+  phase2: MockPhase2;
 }
 
 /**
@@ -97,7 +101,7 @@ function fp(tag: string): string {
     .slice(0, 43)}`;
 }
 
-export function createSeed(now: number): MockData {
+export function createSeed(now: number, options: { fourEyes?: boolean } = {}): MockData {
   const min = 60;
   const hour = 3600;
   const day = 86400;
@@ -235,14 +239,23 @@ export function createSeed(now: number): MockData {
     notes,
     agent,
     createdAt: now - 70 * day,
+    enforceCertificatesOnly: false,
+    breakGlassUsers: [],
   });
 
-  const healthy = {
+  const healthy: TeamServer['agent'] = {
     enrolled: true,
     lastSeenAt: now - 18,
     krlVersion,
     sshdVersion: 'OpenSSH_9.6p1',
     hostCertificate: true,
+    lastError: '',
+    appliedConfigVersion: 41,
+    expectedConfigVersion: 41,
+    sshdOk: true,
+    agentVersion: '1.0.0',
+    enforcement: 'off',
+    enforcementAt: now - 20 * day,
   };
 
   const servers: TeamServer[] = [
@@ -327,6 +340,60 @@ export function createSeed(now: number): MockData {
       'Agent not installed yet',
     ),
   ];
+
+  // Phase 2 states: certificates-only in every reported state, break-glass
+  // users, an agent error, an older agent.
+  const tune = (id: string, server: Partial<TeamServer>, agent: Partial<TeamServer['agent']>) => {
+    const s = servers.find((x) => x.id === id);
+    if (s) Object.assign(s, server, { agent: { ...s.agent, ...agent } });
+  };
+  tune(
+    's-billing-1',
+    { enforceCertificatesOnly: true, breakGlassUsers: ['root'] },
+    { enforcement: 'on', enforcementAt: now - 3 * day },
+  );
+  tune(
+    's-billing-2',
+    { enforceCertificatesOnly: true, breakGlassUsers: ['root'] },
+    {
+      enforcement:
+        'pending: no accepted login with a team certificate seen since the last change of the CA keys or principals files',
+      enforcementAt: now - 3 * day,
+      appliedConfigVersion: 39,
+    },
+  );
+  tune(
+    's-web-1',
+    { enforceCertificatesOnly: true },
+    {
+      enforcement:
+        'on, with exceptions: /etc/ssh/sshd_config line 131 sets passwordauthentication yes inside a Match block',
+      enforcementAt: now - 6 * day,
+      agentVersion: '0.9.4',
+    },
+  );
+  tune(
+    's-web-stage',
+    { enforceCertificatesOnly: true },
+    {
+      enforcement:
+        'not in effect: sshd uses passwordauthentication yes … /etc/ssh/sshd_config.d/50-cloud-init.conf line 1 sets it',
+      enforcementAt: now - 2 * hour,
+      lastError:
+        'certificates only: not in effect: sshd uses passwordauthentication yes … /etc/ssh/sshd_config.d/50-cloud-init.conf line 1 sets it',
+    },
+  );
+  tune(
+    's-dev-1',
+    {},
+    {
+      lastError:
+        'sshd -t: /etc/ssh/sshd_config line 88: Bad configuration option: PubkeyAcceptedAlgoritms',
+      sshdOk: false,
+      appliedConfigVersion: 40,
+    },
+  );
+  tune('s-qa-1', {}, { lastError: '', appliedConfigVersion: null, expectedConfigVersion: null, agentVersion: '', enforcement: '' });
 
   const policies: Policy[] = [
     {
@@ -456,32 +523,9 @@ export function createSeed(now: number): MockData {
     },
   ];
 
-  const cas: CaInfo[] = [
-    {
-      kind: 'user',
-      publicKey: pub('ca-user-2', 'jafari-team user CA acme 2026'),
-      fingerprint: fp('ca-user-2'),
-      signer: 'pkcs11',
-      createdAt: now - 100 * day,
-      active: true,
-    },
-    {
-      kind: 'user',
-      publicKey: pub('ca-user-1', 'jafari-team user CA acme 2025'),
-      fingerprint: fp('ca-user-1'),
-      signer: 'file',
-      createdAt: now - 400 * day,
-      active: false,
-    },
-    {
-      kind: 'host',
-      publicKey: pub('ca-host-1', 'jafari-team host CA acme 2026'),
-      fingerprint: fp('ca-host-1'),
-      signer: 'pkcs11',
-      createdAt: now - 100 * day,
-      active: true,
-    },
-  ];
+  const p2 = createPhase2Seed(now, options.fourEyes ?? true);
+  const cas: CaInfo[] = p2.cas;
+  policies.push(p2.prodJitPolicy);
 
   const settings: SpaceSettings = {
     spaceName: 'Acme Engineering',
@@ -513,6 +557,7 @@ export function createSeed(now: number): MockData {
     settings,
     nextId: 100,
     nextSerial: 1100,
+    phase2: p2.phase2,
   };
 
   // Audit trail, oldest first (the chain is built in order).
@@ -827,6 +872,7 @@ export function createSeed(now: number): MockData {
       },
     },
   ];
-  for (const e of events) appendAudit(data, e);
+  const all = [...events, ...phase2AuditSeed(now, who, on)].sort((x, y) => x.at - y.at);
+  for (const e of all) appendAudit(data, e);
   return data;
 }

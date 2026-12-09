@@ -1,30 +1,34 @@
 import type { TeamServer } from '@jafari-terminal/shared-types/team';
 
 /**
- * An agent polls every 30 s by default (ARCHITECTURE §3.4). Ten missed polls
- * is «not seen recently»: its server may be running on a stale KRL (threat T10).
+ * State of a server's agent as the Team Server judges it (phase 2): the server
+ * compares the agent's KRL version and last poll with the space's thresholds
+ * (`SecuritySettings.revocationLagSecs`, `agentSilenceSecs`) and answers
+ * `lagging` + `lagReason`. The console no longer guesses with its own timer.
+ *
+ * `error`: the agent is in touch and up to date but reported a problem
+ * applying its configuration (`lastError`).
  */
-export const AGENT_STALE_SECS = 300;
+export type AgentHealth = 'notEnrolled' | 'ok' | 'krlBehind' | 'stale' | 'neverSeen' | 'error';
 
-export type AgentHealth = 'notEnrolled' | 'ok' | 'krlBehind' | 'stale' | 'neverSeen';
-
-/** State of a server's agent against the space's current KRL version. */
-export function agentHealth(
-  server: TeamServer,
-  spaceKrlVersion: number | undefined,
-  now: number,
-): AgentHealth {
+export function agentHealth(server: TeamServer): AgentHealth {
   const a = server.agent;
   if (!a.enrolled) return 'notEnrolled';
-  if (a.lastSeenAt === null) return 'neverSeen';
-  if (now - a.lastSeenAt > AGENT_STALE_SECS) return 'stale';
-  if (spaceKrlVersion !== undefined && (a.krlVersion ?? -1) < spaceKrlVersion) {
-    return 'krlBehind';
+  if (a.lagging) {
+    if (a.lagReason === 'krl') return 'krlBehind';
+    return a.lastSeenAt === null ? 'neverSeen' : 'stale';
   }
+  if (a.lastError || a.sshdOk === false) return 'error';
   return 'ok';
 }
 
-/** Servers where a revocation may not have landed yet. */
-export function isRevocationLagging(health: AgentHealth): boolean {
-  return health === 'krlBehind' || health === 'stale' || health === 'neverSeen';
+/** Servers where a revocation may not have landed yet (threat T10). */
+export function isRevocationLagging(server: TeamServer): boolean {
+  return server.agent.enrolled && server.agent.lagging === true;
+}
+
+/** The agent has applied an older configuration than the server expects. */
+export function isConfigBehind(server: TeamServer): boolean {
+  const { appliedConfigVersion: applied, expectedConfigVersion: expected } = server.agent;
+  return expected != null && (applied ?? -1) < expected;
 }

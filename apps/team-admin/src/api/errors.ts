@@ -17,6 +17,8 @@ export type ApiErrorCode =
   | 'no_access'
   | 'proof_rejected'
   | 'rate_limited'
+  | 'device_mismatch'
+  | 'not_ready'
   | 'internal'
   | 'network'
   | 'unknown'
@@ -84,6 +86,17 @@ export function errorMessage(e: unknown): string {
   }
   if (e instanceof Error) return t('error.other', { message: e.message });
   return t('error.unknown');
+}
+
+/**
+ * The server's own English sentence of a refusal, for the few places where it
+ * is the content (why a CA cannot be retired yet, why four-eyes cannot be
+ * switched on); undefined for anything that is not such an answer.
+ */
+export function serverReason(e: unknown): string | undefined {
+  return e instanceof TeamApiError && e.status >= 400 && e.status < 500 && e.code !== 'unknown'
+    ? e.message
+    : undefined;
 }
 
 /** Technical line for the «details» disclosure of an error state. */

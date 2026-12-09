@@ -1,9 +1,13 @@
-import type { CsrfToken, LocalLoginResponse } from '@jafari-terminal/shared-types/team';
+import type {
+  CsrfToken,
+  LocalLoginResponse,
+  PendingChange,
+} from '@jafari-terminal/shared-types/team';
 
 import { auditQueryString } from './audit-query';
 import { errorFromResponse, TeamApiError } from './errors';
 import { CSRF_HEADER, routes, withId } from './routes';
-import type { TeamApi } from './types';
+import type { Outcome, TeamApi } from './types';
 
 /**
  * CSRF (crates/jafari-team-server/src/http/mod.rs): the session is an HttpOnly
@@ -38,7 +42,13 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
   const doFetch: typeof fetch = options.fetch ?? ((input, init) => fetch(input, init));
   let csrfToken: string | null = null;
 
-  async function send<T>(method: string, path: string, opts: RequestOptions): Promise<T> {
+  /** The parsed body and the HTTP status (a gated call tells `200` from `202` by it). */
+  interface Answer<T> {
+    status: number;
+    body: T;
+  }
+
+  async function send<T>(method: string, path: string, opts: RequestOptions): Promise<Answer<T>> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (method !== 'GET' && csrfToken) headers[CSRF_HEADER] = csrfToken;
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -68,19 +78,23 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
       }
       throw error;
     }
-    if (!text) return undefined as T;
+    if (!text) return { status: response.status, body: undefined as T };
     try {
-      return JSON.parse(text) as T;
+      return { status: response.status, body: JSON.parse(text) as T };
     } catch {
       throw new TeamApiError(response.status, 'unknown', 'The server answered with invalid JSON');
     }
   }
 
   async function loadCsrf(): Promise<void> {
-    csrfToken = (await send<CsrfToken>('GET', routes.CSRF, {})).csrfToken;
+    csrfToken = (await send<CsrfToken>('GET', routes.CSRF, {})).body.csrfToken;
   }
 
-  async function request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+  async function answer<T>(
+    method: string,
+    path: string,
+    opts: RequestOptions = {},
+  ): Promise<Answer<T>> {
     const needsCsrf = method !== 'GET' && !opts.noSession;
     if (needsCsrf && !csrfToken) await loadCsrf();
     try {
@@ -96,7 +110,32 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
     }
   }
 
+  const request = async <T>(method: string, path: string, opts: RequestOptions = {}) =>
+    (await answer<T>(method, path, opts)).body;
+
+  /**
+   * A call the four-eyes rule may hold back: `202 Accepted` carries a
+   * `PendingChange` instead of the usual body (phase2.rs, «Changes of phase 1
+   * routes»). Any other 2xx is the change applied.
+   */
+  async function gated<T>(method: string, path: string, body: unknown): Promise<Outcome<T>> {
+    const res = await answer<T | PendingChange>(method, path, { body });
+    return res.status === 202
+      ? { status: 'pending', change: res.body as PendingChange }
+      : { status: 'applied', value: res.body as T };
+  }
+
   const get = <T>(path: string) => request<T>('GET', path);
+
+  /** `a=1&b=x`, leaving out empty values. */
+  const withQuery = (path: string, query: Record<string, unknown> = {}) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== null && value !== undefined && value !== '') params.set(key, String(value));
+    }
+    const qs = params.toString();
+    return qs ? `${path}?${qs}` : path;
+  };
 
   /** List endpoints answer a bare JSON array (only the audit log is a `Page`). */
   const list = <T>(path: string) => get<T[]>(path);
@@ -127,9 +166,8 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
 
     listMembers: () => list(routes.ADMIN_MEMBERS),
     createMember: (input) => request('POST', routes.ADMIN_MEMBERS, { body: input }),
-    patchMember: (id, patch) => request('PATCH', withId(routes.ADMIN_MEMBER, id), { body: patch }),
-    resetMemberCredentials: (id, req) =>
-      request('POST', withId(routes.ADMIN_MEMBER_RESET, id), { body: req }),
+    patchMember: (id, patch) => gated('PATCH', withId(routes.ADMIN_MEMBER, id), patch),
+    resetMemberCredentials: (id, req) => gated('POST', withId(routes.ADMIN_MEMBER_RESET, id), req),
 
     listDevices: () => list(routes.ADMIN_DEVICES),
     approveDevice: (id) => request('POST', withId(routes.ADMIN_DEVICE_APPROVE, id)),
@@ -142,13 +180,13 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
 
     listServers: () => list(routes.ADMIN_SERVERS),
     createServer: (input) => request('POST', routes.ADMIN_SERVERS, { body: input }),
-    updateServer: (id, input) => request('PUT', withId(routes.ADMIN_SERVER, id), { body: input }),
+    updateServer: (id, input) => gated('PUT', withId(routes.ADMIN_SERVER, id), input),
     deleteServer: (id) => request('DELETE', withId(routes.ADMIN_SERVER, id)),
     enrollServer: (id) => request('POST', withId(routes.ADMIN_SERVER_ENROLL, id)),
 
     listPolicies: () => list(routes.ADMIN_POLICIES),
-    createPolicy: (input) => request('POST', routes.ADMIN_POLICIES, { body: input }),
-    updatePolicy: (id, input) => request('PUT', withId(routes.ADMIN_POLICY, id), { body: input }),
+    createPolicy: (input) => gated('POST', routes.ADMIN_POLICIES, input),
+    updatePolicy: (id, input) => gated('PUT', withId(routes.ADMIN_POLICY, id), input),
     deletePolicy: (id) => request('DELETE', withId(routes.ADMIN_POLICY, id)),
 
     listRevocations: () => list(routes.ADMIN_REVOCATIONS),
@@ -164,5 +202,39 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
 
     getSettings: () => get(routes.ADMIN_SETTINGS),
     saveSettings: (settings) => request('PUT', routes.ADMIN_SETTINGS, { body: settings }),
+
+    accessRequestsToDecide: () => list(withQuery(routes.ACCESS_REQUESTS, { scope: 'approve' })),
+    listAccessRequests: (query) => list(withQuery(routes.ADMIN_ACCESS_REQUESTS, query)),
+    decideAccessRequest: (id, decision) =>
+      request('POST', withId(routes.ACCESS_REQUEST_DECIDE, id), { body: decision }),
+    revokeAccessGrant: (id, comment) =>
+      request('POST', withId(routes.ADMIN_ACCESS_REQUEST_REVOKE, id), { body: { comment } }),
+
+    listPendingChanges: (status) => list(withQuery(routes.ADMIN_PENDING_CHANGES, { status })),
+    approvePendingChange: (id, comment) =>
+      request('POST', withId(routes.ADMIN_PENDING_CHANGE_APPROVE, id), { body: { comment } }),
+    rejectPendingChange: (id, comment) =>
+      request('POST', withId(routes.ADMIN_PENDING_CHANGE_REJECT, id), { body: { comment } }),
+    cancelPendingChange: (id) => request('POST', withId(routes.ADMIN_PENDING_CHANGE_CANCEL, id)),
+
+    getSecuritySettings: () => get(routes.ADMIN_SECURITY_SETTINGS),
+    saveSecuritySettings: (settings) => gated('PUT', routes.ADMIN_SECURITY_SETTINGS, settings),
+    diagnostics: () => get(routes.ADMIN_DIAGNOSTICS),
+
+    rotateCa: (kind) => request('POST', routes.ADMIN_CA_ROTATE, { body: { kind } }),
+    retireCa: (id) => request('POST', withId(routes.ADMIN_CA_RETIRE, id)),
+
+    listNotifications: (query) => list(withQuery(routes.ADMIN_NOTIFICATIONS, query)),
+    readNotification: (id) => request('POST', withId(routes.ADMIN_NOTIFICATION_READ, id)),
+    readAllNotifications: () => request('POST', routes.ADMIN_NOTIFICATIONS_READ_ALL),
+
+    listBreakGlass: () => list(routes.ADMIN_BREAK_GLASS),
+    issueBreakGlass: (input) => request('POST', routes.ADMIN_BREAK_GLASS, { body: input }),
+    revokeBreakGlass: (id, comment) =>
+      request('POST', withId(routes.ADMIN_BREAK_GLASS_REVOKE, id), { body: { comment } }),
+
+    scimStatus: () => get(routes.ADMIN_SCIM),
+    createScimToken: () => request('POST', routes.ADMIN_SCIM_TOKEN),
+    deleteScimToken: () => request('DELETE', routes.ADMIN_SCIM_TOKEN),
   };
 }

@@ -21,5 +21,5 @@ export async function createApi(options: HttpOptions): Promise<TeamApi> {
   return createHttpApi(options);
 }
 
-export type { TeamApi, ServerGroupInput } from './types';
-export { TeamApiError, errorMessage, errorDetails, isApiError } from './errors';
+export type { Outcome, TeamApi, ServerGroupInput } from './types';
+export { TeamApiError, errorMessage, errorDetails, isApiError, serverReason } from './errors';
