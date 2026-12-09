@@ -26,6 +26,11 @@ import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { LoadingState } from '../../shared/ui/loading-state';
+import {
+  EnvironmentGlow,
+  useEnvironmentGlowFramed,
+  useSessionEnvironment,
+} from '../server/environment';
 import { tabMode } from '../server/mode';
 import { useLayout } from '../../stores/layout';
 import { useSessions } from '../../stores/sessions';
@@ -36,7 +41,6 @@ import { getTerm } from '../terminal/registry';
 import { useBroadcast } from '../../stores/broadcast';
 import { useUi } from '../../stores/ui';
 import { findTab, leaves, type Node, type TerminalTab } from './layout';
-import { isProductionGroup, useSessionGroup } from './serverGroup';
 import { specLabel } from './titles';
 
 /**
@@ -288,7 +292,9 @@ function PaneView({ tab, paneId, multi }: { tab: TerminalTab; paneId: string; mu
   const session = useSessions((s) => (pane?.sessionId ? s.sessions[pane.sessionId] : undefined));
   const broadcast = useBroadcast((s) => !!pane?.sessionId && s.ids.includes(pane.sessionId));
   const searching = useUi((s) => !!pane?.sessionId && s.search === pane.sessionId);
-  const production = isProductionGroup(useSessionGroup(pane?.sessionId));
+  const env = useSessionEnvironment(pane?.sessionId);
+  // Under a server's section bar the whole area glows already (ServerWorkspace).
+  const framed = useEnvironmentGlowFramed();
   if (!pane) return null;
   const focused = isActiveTab && tab.activePane === paneId;
   const border = broadcast
@@ -321,17 +327,17 @@ function PaneView({ tab, paneId, multi }: { tab: TerminalTab; paneId: string; mu
       {session ? (
         <>
           <SessionBanner session={session} />
-          {/* A Production server's terminal is framed in red (ADR-0020). The 1 px
-              border is always there (transparent otherwise): panes keep the same
-              geometry, and the fit addon inside sees no difference. */}
+          {/* A server's terminal glows in its environment's colour (ADR-0039, was a
+              red frame for Production in ADR-0020). The glow is an overlay; the
+              transparent 1 px border stays, so panes keep the geometry they always
+              had and the fit addon inside sees no difference. */}
           <div
-            className={cn(
-              'relative min-h-0 flex-1 border bg-terminal',
-              production ? 'border-destructive' : 'border-transparent',
-            )}
-            data-production={production || undefined}
+            className="relative isolate min-h-0 flex-1 border border-transparent bg-terminal"
+            data-env={env === 'none' ? undefined : env}
           >
             <TerminalPane key={session.id} sessionId={session.id} focused={focused && !searching} />
+            {/* Over the terminal's canvas, under its scrollbar and the pane's own controls. */}
+            {!framed && <EnvironmentGlow env={env} className="z-[4]" />}
             {searching ? (
               <SearchBar sessionId={session.id} />
             ) : (

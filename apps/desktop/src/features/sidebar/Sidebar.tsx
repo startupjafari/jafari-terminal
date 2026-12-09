@@ -7,7 +7,6 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { Search } from 'lucide-react';
 import type { TunnelState } from '@jafari-terminal/shared-types';
 
 import { runAction } from '../../app/actions';
@@ -19,9 +18,8 @@ import { MainMenu } from '../../components/MainMenu';
 import { describeError } from '../../ipc/errors';
 import { dragRegion } from '../../layouts/windowChrome';
 import { t } from '../../shared/i18n';
-import { cn } from '../../shared/lib/utils';
 import { EmptyState } from '../../shared/ui/empty-state';
-import { Input } from '../../shared/ui/input';
+import { SearchInput } from '../../shared/ui/search-input';
 import { useGroups } from '../../stores/groups';
 import { useProfiles } from '../../stores/profiles';
 import { useSessions } from '../../stores/sessions';
@@ -482,34 +480,18 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
         </div>
       </div>
       <div className="shrink-0 px-(--pad-x) py-2">
-        <div className="relative">
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-y-0 left-0 grid aspect-square place-items-center text-muted-foreground"
-          >
-            <Search className="size-4" />
-          </span>
-          <Input
-            ref={filterField}
-            type="search"
-            aria-label={t('ui3.layout.sidebar.searchLabel')}
-            aria-keyshortcuts={filterChord ? ariaChord(filterChord) : undefined}
-            placeholder={t('ui3.layout.sidebar.search')}
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            onKeyDown={onFilterKey}
-            className={cn('rounded-md pl-(--h-control)', filterChord && !filter ? 'pr-16' : 'pr-2')}
-          />
-          {/* The hint gives way to the field's own clear button once there is text. */}
-          {filterChord && !filter && (
-            <kbd
-              aria-hidden
-              className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 font-sans text-xs text-muted-foreground"
-            >
-              {formatChord(filterChord)}
-            </kbd>
-          )}
-        </div>
+        {/* The kit's search field: its own × (the native WebKit one is off) and the
+            shortcut hint that gives way to it once there is text. */}
+        <SearchInput
+          inputRef={filterField}
+          aria-label={t('ui3.layout.sidebar.searchLabel')}
+          aria-keyshortcuts={filterChord ? ariaChord(filterChord) : undefined}
+          placeholder={t('ui3.layout.sidebar.search')}
+          shortcut={filterChord ? formatChord(filterChord) : undefined}
+          value={filter}
+          onValueChange={setFilter}
+          onKeyDown={onFilterKey}
+        />
       </div>
       <div ref={treeBox} className="min-h-0 flex-1 overflow-y-auto">
         <SidebarTree
@@ -528,8 +510,8 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
           addFor={addFor}
           empty={
             // «Nothing matches the filter», not «no data»: the way back is resetting it.
+            // Fills the tree's height: the block sits in the middle of the free space.
             <EmptyState
-              fill={false}
               title={t('ui4.ds.filtered.title')}
               description={filter ? t('ui4.ds.filtered.hint', { query: filter }) : undefined}
               action={

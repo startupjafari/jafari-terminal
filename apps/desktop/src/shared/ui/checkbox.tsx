@@ -14,6 +14,9 @@ import { cn } from '../lib/utils';
 // и раскладка форм не меняется. Увеличивать сам квадрат нельзя — это другой визуальный вес
 // контрола во всех формах сразу (DESIGN_SYSTEM §13: область нажатия растят отступами).
 // Фокус рисуется кольцом 2 px вокруг квадрата (styles/desktop.css), а не ореолом.
+// Рамка — свой токен --control-border, а не --input полей: пустой квадрат без подписи
+// внутри должен быть виден на любой поверхности (≥ 4:1 в обеих темах, styles/index.css),
+// и толщина 1,5 px: при 1 px пустой квадрат в тёмной теме терялся даже с контрастной рамкой.
 function Checkbox({ className, ...props }: React.ComponentProps<typeof CheckboxPrimitive.Root>) {
   return (
     <CheckboxPrimitive.Root
@@ -26,7 +29,7 @@ function Checkbox({ className, ...props }: React.ComponentProps<typeof CheckboxP
     >
       <span
         data-slot="checkbox-box"
-        className="flex size-5 items-center justify-center rounded-sm border border-input bg-background text-primary-foreground transition-[color,box-shadow,border-color] group-hover:border-ring/50 group-focus-visible:border-ring group-focus-visible:ring-4 group-focus-visible:ring-ring/15 group-data-[state=checked]:border-primary group-data-[state=checked]:bg-primary group-aria-invalid:border-destructive group-aria-invalid:ring-4 group-aria-invalid:ring-destructive/15 dark:bg-input/30"
+        className="flex size-5 items-center justify-center rounded-sm border-[1.5px] border-control-border bg-background text-primary-foreground transition-[color,box-shadow,border-color] group-hover:border-ring group-focus-visible:border-ring group-focus-visible:ring-4 group-focus-visible:ring-ring/15 group-data-[state=checked]:border-primary group-data-[state=checked]:bg-primary group-aria-invalid:border-destructive group-aria-invalid:ring-4 group-aria-invalid:ring-destructive/15 dark:bg-input/30"
       >
         <CheckboxPrimitive.Indicator
           data-slot="checkbox-indicator"
