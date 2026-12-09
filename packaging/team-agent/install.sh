@@ -5,9 +5,21 @@
 # It is idempotent: running it again upgrades the binary, keeps an existing
 # enrolment (unless --force) and leaves the service running.
 #
-#   install.sh --server https://team.example --token <one-time token> \
+#   install.sh --server https://team.example --token-stdin \
 #              [--binary ./jafari-team-agent | --download-url URL --sha256 HEX] \
 #              [--ca-file team-ca.pem] [--add-include] [--force] [--no-start]
+#
+# The one-time enrolment token is a secret for the hour it is valid. Give it
+# in a way that leaves it neither in the process list nor in the shell
+# history:
+#   --token-stdin        read it from standard input: typed (not echoed)
+#                        when run from a terminal, or piped in
+#   --token-file FILE    read it from a file only root can read
+#   JAFARI_TEAM_ENROLL_TOKEN in the environment
+# `--token VALUE` still works and prints a warning: the value is visible in
+# `ps` while the installer runs and stays in the shell history.
+# However it arrives, the installer hands it to the agent on standard input,
+# never as an argument.
 #
 #   --binary PATH        agent binary to install (default: one already at
 #                        /usr/bin/jafari-team-agent, e.g. from the deb/rpm)
@@ -22,8 +34,6 @@
 #   --force              enrol again even if this server is already enrolled
 #   --no-start           install and enrol, do not start the service
 #
-# The enrolment token may also come from the JAFARI_TEAM_ENROLL_TOKEN
-# environment variable or --token-file, which keeps it out of `ps`.
 set -eu
 
 BIN=/usr/bin/jafari-team-agent
@@ -32,7 +42,7 @@ PACKAGED_UNIT=/usr/lib/systemd/system/jafari-team-agent.service
 SSHD_CONFIG=/etc/ssh/sshd_config
 INCLUDE_LINE='Include /etc/ssh/sshd_config.d/*.conf'
 
-SERVER="" TOKEN="${JAFARI_TEAM_ENROLL_TOKEN:-}" TOKEN_FILE="" BINARY="" URL="" SHA256=""
+SERVER="" TOKEN="${JAFARI_TEAM_ENROLL_TOKEN:-}" TOKEN_FILE="" TOKEN_STDIN=0 BINARY="" URL="" SHA256=""
 CA_FILE="" ADD_INCLUDE=0 FORCE=0 START=1
 
 say() { printf '%s\n' "jafari-team-agent install: $*"; }
@@ -42,7 +52,16 @@ need_value() { [ $# -ge 2 ] || die "$1 needs a value"; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --server) need_value "$@"; SERVER=$2; shift 2 ;;
-        --token) need_value "$@"; TOKEN=$2; shift 2 ;;
+        --token)
+            need_value "$@"
+            if [ "$2" = - ]; then
+                TOKEN_STDIN=1
+            else
+                TOKEN=$2
+                printf '%s\n' "jafari-team-agent install: WARNING: --token puts the token in the process list and the shell history; use --token-stdin or --token-file" >&2
+            fi
+            shift 2 ;;
+        --token-stdin) TOKEN_STDIN=1; shift ;;
         --token-file) need_value "$@"; TOKEN_FILE=$2; shift 2 ;;
         --binary) need_value "$@"; BINARY=$2; shift 2 ;;
         --download-url) need_value "$@"; URL=$2; shift 2 ;;
@@ -51,7 +70,7 @@ while [ $# -gt 0 ]; do
         --add-include) ADD_INCLUDE=1; shift ;;
         --force) FORCE=1; shift ;;
         --no-start) START=0; shift ;;
-        -h | --help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h | --help) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown option $1" ;;
     esac
 done
@@ -146,12 +165,23 @@ if [ ! -f "$PACKAGED_UNIT" ]; then
     cat >"$TMP" <<'UNIT_EOF'
 # Jafari Terminal Teams agent (docs/teams/ARCHITECTURE.md §2, TD-012).
 #
-# Runs as root: it writes sshd's team files under /etc/ssh, checks them with
-# `sshd -t` (which reads the host keys), reloads sshd and reads sshd's log.
-# Everything else is closed off below. It listens on nothing and only makes
-# outgoing HTTPS requests to the Team Server.
+# Runs as root. What it does on the server, and therefore what the sandbox
+# below must leave open:
+#   - writes sshd's team files under /etc/ssh and checks them with `sshd -t`
+#     and `sshd -T` (which read the host keys);
+#   - reloads sshd (`systemctl reload`, else SIGHUP to the pid in sshd's pid
+#     file);
+#   - reads sshd's log (journalctl, or /var/log/auth.log | secure);
+#   - reads /proc/<pid>/{stat,status,cmdline} of sshd's processes, to tie a
+#     login to its process;
+#   - ends the sshd process of a session whose certificate was revoked
+#     (SIGTERM, then SIGKILL — the latter also to the session's unprivileged
+#     sshd process, which runs as the logged-in user).
+# It listens on nothing and only makes outgoing HTTPS requests to the Team
+# Server. This unit has not been run on a real systemd by its authors:
+# see docs/teams/OPEN_DETAILS.md.
 [Unit]
-Description=Jafari Terminal Teams agent (sshd trust, revocation list, login events)
+Description=Jafari Terminal Teams agent (sshd trust, revocation, login events)
 Wants=network-online.target
 After=network-online.target ssh.service sshd.service
 # Not enrolled, nothing to do: `jafari-team-agent enroll` creates this file.
@@ -163,18 +193,27 @@ ExecStart=/usr/bin/jafari-team-agent run
 # The agent exits 0 after `unenroll`; anything else is restarted.
 Restart=on-failure
 RestartSec=10
+# The agent, its log reader thread, one journalctl and one short-lived
+# helper (sshd -t, systemctl, kill) at a time.
 TasksMax=64
+# Stopping the agent stops its own children (journalctl) only: sshd's
+# sessions are not in this unit's control group.
+KillMode=control-group
 
-# State: enrolment, agent token (0600), event queue.
+# State: enrolment, agent token (0600), event queue with the table of live
+# sessions.
 StateDirectory=jafari-team-agent
 StateDirectoryMode=0700
 
-# File system: read-only except sshd's configuration directory and the state.
+# File system: read-only except sshd's configuration directory and the
+# state. /run stays read-only, which does not prevent connecting to the
+# sockets of systemd and journald there.
 ProtectSystem=strict
 ReadWritePaths=/etc/ssh
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
+# Read-only /proc/sys and /sys: the agent only reads /proc.
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
@@ -182,9 +221,35 @@ ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
 
-# Privileges. NoNewPrivileges is compatible with reloading sshd: the agent
-# is already root and asks systemd (`systemctl reload`) or signals sshd.
+# Process table. The agent must see sshd's processes, including the
+# unprivileged one of each session (owned by the logged-in user), and
+# /proc/stat (boot time). So /proc stays as it is: do NOT set
+# ProtectProc=invisible|noaccess or ProcSubset=pid here. (If the host mounts
+# /proc with hidepid, add CAP_SYS_PTRACE to CapabilityBoundingSet in a
+# drop-in: without it a root process with a reduced capability set sees no
+# process but its own, and the agent will report revoked sessions as
+# "not ended" instead of ending them.)
+ProtectProc=default
+ProcSubset=all
+# The agent must be the host's root, in the host's pid namespace: do NOT
+# set PrivateUsers=yes (uid 0 would map to nobody: no write to /etc/ssh, no
+# signal to sshd) or PrivatePIDs=yes.
+PrivateUsers=no
+
+# Privileges. NoNewPrivileges is compatible with everything above: the
+# agent is already root and asks systemd (`systemctl reload`) or signals
+# sshd itself.
 NoNewPrivileges=yes
+#   CAP_KILL             SIGKILL to a session's unprivileged sshd process
+#                        (another uid). Signals to root's sshd processes —
+#                        SIGHUP to the listener, SIGTERM to a session — need
+#                        no capability, but stay possible only with root.
+#   CAP_DAC_OVERRIDE,    write and read sshd's files whatever their mode;
+#   CAP_DAC_READ_SEARCH  read the journal and /var/log/auth.log.
+#   CAP_CHOWN, CAP_FOWNER  give the files it writes to root:root with the
+#                        modes sshd insists on.
+# Not present on purpose: CAP_SYS_PTRACE (see hidepid above), CAP_SYS_ADMIN,
+# CAP_NET_*, CAP_SETUID/SETGID.
 CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_CHOWN CAP_FOWNER CAP_KILL
 AmbientCapabilities=
 RestrictSUIDSGID=yes
@@ -193,6 +258,8 @@ RestrictRealtime=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
+# @system-service contains @process and @signal: fork/exec of the helpers
+# and kill(2) are allowed. The filter is inherited by the helpers.
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 
@@ -215,14 +282,32 @@ set +e
 STATUS=$?
 set -e
 if [ "$STATUS" -eq 1 ] || [ "$FORCE" -eq 1 ]; then
-    [ -n "$TOKEN" ] || [ -n "$TOKEN_FILE" ] || die "--token (or --token-file, or JAFARI_TEAM_ENROLL_TOKEN) is required to enrol"
+    if [ "$TOKEN_STDIN" -eq 1 ]; then
+        if [ -t 0 ]; then
+            printf '%s' "Enrolment token (not shown): " >&2
+            stty -echo 2>/dev/null || true
+            IFS= read -r TOKEN || true
+            stty echo 2>/dev/null || true
+            printf '\n' >&2
+        else
+            IFS= read -r TOKEN || true
+        fi
+    fi
+    [ -n "$TOKEN" ] || [ -n "$TOKEN_FILE" ] ||
+        die "an enrolment token is required: --token-stdin, --token-file or JAFARI_TEAM_ENROLL_TOKEN"
     systemctl stop jafari-team-agent.service >/dev/null 2>&1 || true
     set -- enroll --server "$SERVER"
-    [ -z "$TOKEN_FILE" ] || set -- "$@" --token-file "$TOKEN_FILE"
     [ -z "$CA_FILE" ] || set -- "$@" --ca-file "$CA_FILE"
     [ "$FORCE" -eq 0 ] || set -- "$@" --force
-    # The token travels in the environment, not in the agent's arguments.
-    JAFARI_TEAM_ENROLL_TOKEN="$TOKEN" "$BIN" "$@" || die "enrolment failed"
+    # The token never becomes an argument of any process: `printf` is a
+    # shell builtin and the agent reads its standard input.
+    unset JAFARI_TEAM_ENROLL_TOKEN
+    if [ -n "$TOKEN" ]; then
+        printf '%s\n' "$TOKEN" | "$BIN" "$@" --token-stdin || die "enrolment failed"
+    else
+        "$BIN" "$@" --token-file "$TOKEN_FILE" || die "enrolment failed"
+    fi
+    TOKEN=""
 else
     say "already enrolled; keeping the enrolment (use --force to enrol again)"
 fi

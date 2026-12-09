@@ -40,6 +40,29 @@ fn unit_and_scripts_use_the_paths_and_commands_the_agent_has() {
     ] {
         assert!(unit.contains(hardening), "{hardening}");
     }
+    // What ending a revoked session needs from the sandbox: the capability
+    // to signal another uid's process, the host's /proc and pid namespace,
+    // and kill(2) inside the system call filter.
+    let setting = |key: &str| {
+        unit.lines()
+            .find_map(|l| l.strip_prefix(&format!("{key}=")))
+            .unwrap_or_else(|| panic!("{key} is not set"))
+    };
+    assert!(
+        setting("CapabilityBoundingSet")
+            .split(' ')
+            .any(|c| c == "CAP_KILL")
+    );
+    assert_eq!(setting("ProtectProc"), "default");
+    assert_eq!(setting("ProcSubset"), "all");
+    assert_eq!(setting("PrivateUsers"), "no");
+    assert_eq!(setting("SystemCallFilter"), "@system-service");
+    for forbidden in ["PrivatePIDs=yes", "ProtectProc=invisible", "ProcSubset=pid"] {
+        assert!(
+            !unit.lines().any(|l| l.trim() == forbidden),
+            "{forbidden} would blind the agent"
+        );
+    }
     let preremove = read("scripts/preremove.sh");
     assert!(preremove.contains(&paths.dropin().display().to_string()));
     assert!(preremove.contains("jafari-team-agent unenroll"));
@@ -47,6 +70,7 @@ fn unit_and_scripts_use_the_paths_and_commands_the_agent_has() {
     let installer = read("install.sh");
     for word in [
         "enroll --server",
+        "--token-stdin",
         "--token-file",
         "--ca-file",
         "--force",
@@ -61,6 +85,20 @@ fn unit_and_scripts_use_the_paths_and_commands_the_agent_has() {
         .collect();
     assert!(jafari_team_agent::cli::parse(&args).is_ok());
     assert!(installer.contains(jafari_team_agent::cli::ENROLL_TOKEN_ENV));
+    let args: Vec<String> = "enroll --server https://t --ca-file /c --force --token-stdin"
+        .split(' ')
+        .map(str::to_owned)
+        .collect();
+    assert!(jafari_team_agent::cli::parse(&args).is_ok());
+    // The token never becomes an argument of the agent, and the usage text
+    // does not teach putting it on a command line.
+    for line in installer.lines().filter(|l| l.contains("\"$BIN\"")) {
+        assert!(!line.contains("--token \"$TOKEN\""), "{line}");
+    }
+    assert!(
+        !installer.contains("--token <"),
+        "an example with the token in argv"
+    );
 }
 
 #[test]
