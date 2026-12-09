@@ -11,7 +11,7 @@ import { fakeCapabilities } from '../../test/fakeCore';
 import { CATALOG, plan, profile, run, runbook, sshSession } from './fixtures';
 import { RunDialog } from './RunDialog';
 import { RunProgress } from './RunProgress';
-import { RunsList } from './RunsList';
+import { RunsList, fittingColumns } from './RunsList';
 import { useAutomationRuns } from './runs';
 import { useAutomation } from './store';
 
@@ -176,6 +176,74 @@ describe('runs list', () => {
     const mark = screen.getByRole('img', { name: '1 предупреждение' });
     expect(mark.closest('[role="row"]')).toHaveTextContent('успешно');
     expect(screen.getAllByText('с ошибками').length).toBeGreaterThan(0);
+  });
+
+  it('shows a failed load with «Повторить», never «no runs»', () => {
+    const onRetry = vi.fn();
+    render(
+      <RunsList
+        runs={[]}
+        selected={null}
+        onSelect={vi.fn()}
+        error="io: broken pipe"
+        onRetry={onRetry}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Не удалось загрузить историю запусков');
+    expect(screen.queryByText('Запусков пока нет')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(onRetry).toHaveBeenCalled();
+  });
+
+  it('tells «nothing found» from «no runs», with a reset', () => {
+    const onClearFilter = vi.fn();
+    render(
+      <RunsList
+        runs={[journalRun()]}
+        selected={null}
+        onSelect={vi.fn()}
+        filterText="zzz"
+        onClearFilter={onClearFilter}
+      />,
+    );
+    expect(screen.getByText('Ничего не найдено')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Сбросить фильтр' }));
+    expect(onClearFilter).toHaveBeenCalled();
+  });
+
+  it('lets optional columns step aside instead of a sideways scroll', () => {
+    const cols = [
+      { id: 'runbook', width: 140 },
+      { id: 'status', width: 148 },
+      { id: 'servers', width: 112 },
+      { id: 'started', width: 116 },
+      { id: 'duration', width: 120 },
+      { id: 'result', width: 84 },
+    ];
+    const ids = (w: number) => fittingColumns(cols, w).map((c) => c.id);
+    expect(ids(0)).toHaveLength(6); // not measured yet
+    expect(ids(900)).toHaveLength(6);
+    expect(ids(700)).toEqual(['runbook', 'status', 'started', 'duration', 'result']);
+    expect(ids(600)).toEqual(['runbook', 'status', 'started', 'duration']);
+    expect(ids(480)).toEqual(['runbook', 'status', 'started']);
+    expect(ids(360)).toEqual(['runbook', 'status']);
+  });
+});
+
+describe('run progress: close', () => {
+  it('offers ✕ in its fixed header only when the host can clear the selection', () => {
+    const onClose = vi.fn();
+    const { rerender } = render(<RunProgress run={journalRun()} />);
+    expect(screen.queryByRole('button', { name: 'Закрыть результаты запуска' })).toBeNull();
+    rerender(<RunProgress run={journalRun()} onClose={onClose} />);
+    fireEvent.click(
+      within(screen.getByRole('banner')).getByRole('button', {
+        name: 'Закрыть результаты запуска',
+      }),
+    );
+    expect(onClose).toHaveBeenCalled();
+    // The host's Panel names the region; RunProgress adds none of its own.
+    expect(screen.queryByRole('region', { name: /Запуск «/ })).toBeNull();
   });
 });
 

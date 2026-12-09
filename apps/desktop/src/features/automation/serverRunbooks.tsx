@@ -7,10 +7,8 @@ import { t } from '../../shared/i18n';
 import { titleIfTruncated } from '../../shared/lib/utils';
 import { ListRow } from '../../shared/ui/list-row';
 import { Skeleton } from '../../shared/ui/skeleton';
-import { StatusIndicator } from '../../shared/ui/status-indicator';
 import { runStatusLabel } from './labels';
-import { formatTime } from './runParts';
-import { RUN_STATUS } from './RunsList';
+import { RunStatus, formatTime, warningsLabel, warningsOf } from './runParts';
 
 // The server section's runbook list (automation layout v5): one dense row per runbook —
 // name, steps, this server's last run, «Запустить». Columns line up across rows by
@@ -19,8 +17,11 @@ import { RUN_STATUS } from './RunsList';
 
 /** Steps column: shown from 28rem of list width. */
 const STEPS_COL = 'hidden w-20 shrink-0 @md/rb:block';
-/** Last-run column: status only, plus its time from 42rem. */
-const LAST_COL = 'w-32 shrink-0 @2xl/rb:w-72';
+/**
+ * Last-run column: the state (and the warnings found) only, plus its time from 42rem. As
+ * wide as the history's state column from 28rem: «с ошибками ◆ 2» fits.
+ */
+const LAST_COL = 'w-32 shrink-0 @md/rb:w-36 @2xl/rb:w-72';
 
 /**
  * Runbooks with «Запустить» on this server. `runs` are this server's runs, newest
@@ -30,12 +31,15 @@ export function ServerRunbookList({
   runbooks,
   runs,
   profileId,
+  runsLoading = false,
   onRun,
   onOpenRun,
 }: {
   runbooks: readonly AutoRunbook[];
   runs: readonly AutoRun[];
   profileId: string | null;
+  /** The history is still loading: the last-run cells hold its place. */
+  runsLoading?: boolean;
   onRun: (rb: AutoRunbook) => void;
   onOpenRun: (runId: string) => void;
 }) {
@@ -73,6 +77,7 @@ export function ServerRunbookList({
             rb={rb}
             run={lastRun.get(rb.id) ?? null}
             profileId={profileId}
+            loading={runsLoading}
             onOpen={onOpenRun}
           />
         </ListRow>
@@ -85,13 +90,23 @@ function LastRunCell({
   rb,
   run,
   profileId,
+  loading,
   onOpen,
 }: {
   rb: AutoRunbook;
   run: AutoRun | null;
   profileId: string | null;
+  loading: boolean;
   onOpen: (runId: string) => void;
 }) {
+  if (!run && loading) {
+    // The same bar as the list's skeleton: the answer comes with the history.
+    return (
+      <span aria-hidden className={`${LAST_COL} flex px-2`}>
+        <Skeleton className="h-3 w-2/3" />
+      </span>
+    );
+  }
   if (!run) {
     // The ghost button's own padding, so «never run» starts where a status would.
     return (
@@ -102,7 +117,11 @@ function LastRunCell({
   }
   // This server's part of the run, not the run across all its servers.
   const status = run.targets.find((x) => x.target.profileId === profileId)?.status ?? run.status;
-  const label = runStatusLabel(status);
+  const warnings = warningsOf(run, profileId);
+  const label =
+    warnings > 0
+      ? `${runStatusLabel(status)} · ${warningsLabel(warnings)}`
+      : runStatusLabel(status);
   const time = formatTime(run.startedAt);
   return (
     <Button
@@ -112,7 +131,7 @@ function LastRunCell({
       title={`${t('auto.lastRun')}: ${label}, ${time}`}
       onClick={() => onOpen(run.id)}
     >
-      <StatusIndicator status={RUN_STATUS[status]} label={label} />
+      <RunStatus status={status} warnings={warnings} compact />
       <span className="hidden min-w-0 truncate text-muted-foreground tabular-nums @2xl/rb:inline">
         {time}
       </span>

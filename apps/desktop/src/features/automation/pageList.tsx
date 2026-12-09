@@ -6,21 +6,27 @@ import { Button } from '../../components/Button';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import { t } from '../../shared/i18n';
 import { EmptyState } from '../../shared/ui/empty-state';
-import { StatusIndicator } from '../../shared/ui/status-indicator';
+import { Skeleton } from '../../shared/ui/skeleton';
 import { runStatusLabel } from './labels';
-import { formatTime } from './runParts';
-import { RUN_STATUS } from './RunsList';
+import { RunStatus, formatTime, warningsLabel, warningsOf } from './runParts';
 
 const runbookId = (rb: AutoRunbook) => rb.id;
 const BY_NAME = { column: 'name', direction: 'asc' } as const;
 
 /**
  * The least width of the list beside the details (px): the compact columns' bases
- * (120 + 56 + 132 = 308) plus the 12 px vertical scrollbar — no sideways scroll.
+ * (120 + 56 + 144 = 320) plus the 12 px vertical scrollbar — no sideways scroll. The last
+ * run is 144 like the state of the history: «с ошибками ◆ 2» fits.
  */
-export const LIST_MIN = 320;
+export const LIST_MIN = 332;
 
 type LastRuns = ReadonlyMap<string, AutoRun>;
+
+/** «успешно» or «успешно · 1 предупреждение»: the words of the last-run cell. */
+const runStateText = (r: AutoRun) => {
+  const w = warningsOf(r);
+  return w > 0 ? `${runStatusLabel(r.status)} · ${warningsLabel(w)}` : runStatusLabel(r.status);
+};
 
 /** The name: the one growing column, pinned, its description as the tooltip. */
 const nameColumn = (width: number, maxWidth: number): DataTableColumn<AutoRunbook> => ({
@@ -51,29 +57,39 @@ const stepsColumn = (): DataTableColumn<AutoRunbook> => ({
   cell: (rb) => rb.steps.length,
 });
 
-const lastColumn = (last: LastRuns, withTime: boolean): DataTableColumn<AutoRunbook> => ({
+/** While the history loads, a run-less cell holds the answer's place (not «—»). */
+const pendingCell = (loading: boolean) =>
+  loading ? (
+    <Skeleton aria-hidden className="h-3 w-2/3" />
+  ) : (
+    <span className="text-subtle-foreground">—</span>
+  );
+
+const lastColumn = (
+  last: LastRuns,
+  withTime: boolean,
+  loading: boolean,
+): DataTableColumn<AutoRunbook> => ({
   id: 'last',
   header: t('auto.lastRun'),
-  width: 132,
+  width: 144,
   optional: true,
   descFirst: true,
   sortValue: (rb) => last.get(rb.id)?.startedAt ?? null,
   filterValue: (rb) => {
     const r = last.get(rb.id);
-    return r ? runStatusLabel(r.status) : null;
+    return r ? runStateText(r) : null;
   },
   cellTitle: (rb) => {
     const r = last.get(rb.id);
     if (!r) return t('ui3.modules.auto.neverRun');
     // The time has its own column when the list is wide.
-    return withTime
-      ? runStatusLabel(r.status)
-      : `${runStatusLabel(r.status)} · ${formatTime(r.startedAt)}`;
+    return withTime ? runStateText(r) : `${runStateText(r)} · ${formatTime(r.startedAt)}`;
   },
   cell: (rb) => {
     const r = last.get(rb.id);
-    if (!r) return <span className="text-subtle-foreground">—</span>;
-    return <StatusIndicator status={RUN_STATUS[r.status]} label={runStatusLabel(r.status)} />;
+    if (!r) return pendingCell(loading);
+    return <RunStatus status={r.status} warnings={warningsOf(r)} compact />;
   },
 });
 
@@ -81,16 +97,16 @@ const lastColumn = (last: LastRuns, withTime: boolean): DataTableColumn<AutoRunb
  * Beside the details (or the editor): name, steps, last run — bases that fit `LIST_MIN`,
  * the name takes the rest of a wider list.
  */
-function compactColumns(last: LastRuns): DataTableColumn<AutoRunbook>[] {
-  return [nameColumn(120, 640), stepsColumn(), lastColumn(last, false)];
+function compactColumns(last: LastRuns, loading: boolean): DataTableColumn<AutoRunbook>[] {
+  return [nameColumn(120, 640), stepsColumn(), lastColumn(last, false, loading)];
 }
 
 /**
  * Alone (nothing selected) the list has the whole page: the description and the time of
- * the last run fill the width instead of an empty band at the right. Bases 576 px — no
+ * the last run fill the width instead of an empty band at the right. Bases 588 px — no
  * sideways scroll down to the narrowest window (900 px less the sidebar).
  */
-function wideColumns(last: LastRuns): DataTableColumn<AutoRunbook>[] {
+function wideColumns(last: LastRuns, loading: boolean): DataTableColumn<AutoRunbook>[] {
   return [
     nameColumn(140, 400),
     {
@@ -109,7 +125,7 @@ function wideColumns(last: LastRuns): DataTableColumn<AutoRunbook>[] {
         ),
     },
     stepsColumn(),
-    lastColumn(last, true),
+    lastColumn(last, true, loading),
     {
       id: 'lastAt',
       header: t('auto5.page.col.lastAt'),
@@ -121,7 +137,7 @@ function wideColumns(last: LastRuns): DataTableColumn<AutoRunbook>[] {
       filterValue: () => null,
       cell: (rb) => {
         const r = last.get(rb.id);
-        return r ? formatTime(r.startedAt) : <span className="text-subtle-foreground">—</span>;
+        return r ? formatTime(r.startedAt) : pendingCell(loading);
       },
     },
   ];
@@ -137,6 +153,7 @@ export function RunbooksTable({
   runbooks,
   runs,
   loading,
+  runsLoading = false,
   compact,
   selected,
   filterText,
@@ -150,6 +167,8 @@ export function RunbooksTable({
   runs: readonly AutoRun[];
   /** The first load: skeleton rows under the real header. */
   loading: boolean;
+  /** The history is still loading: the last-run cells hold their place. */
+  runsLoading?: boolean;
   compact: boolean;
   selected: string | null;
   filterText: string;
@@ -166,8 +185,8 @@ export function RunbooksTable({
     return m;
   }, [runs]);
   const columns = useMemo(
-    () => (compact ? compactColumns(lastRun) : wideColumns(lastRun)),
-    [compact, lastRun],
+    () => (compact ? compactColumns(lastRun, runsLoading) : wideColumns(lastRun, runsLoading)),
+    [compact, lastRun, runsLoading],
   );
   const ids = useMemo(() => (selected ? [selected] : []), [selected]);
   return (

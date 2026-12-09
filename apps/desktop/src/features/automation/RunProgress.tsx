@@ -1,13 +1,5 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-  type Ref,
-} from 'react';
-import { ChevronRight, RotateCw, Square } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { RotateCw, Square, X } from 'lucide-react';
 import type {
   AutoCommand,
   AutoRun,
@@ -15,22 +7,23 @@ import type {
   AutoTargetRun,
 } from '@jafari-terminal/shared-types';
 
-import { Button } from '../../components/Button';
+import { Button, IconButton } from '../../components/Button';
 import { describeError } from '../../ipc/errors';
 import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
-import { Badge } from '../../shared/ui/badge';
 import { ListRow } from '../../shared/ui/list-row';
 import { toast } from '../../stores/toasts';
-import { EnvironmentBadge } from '../server/environment';
 import { automationApi } from './api';
 import { commandLabel, reasonLabel, stepStatusLabel } from './labels';
 import { formatValue, runCounts, runDuration } from './model';
 import {
+  DisclosureChevron,
   FactChips,
   FindingBadge,
   RunStatus,
+  ServerGroup,
   StepStatusIcon,
+  disclosureProps,
   formatMs,
   formatStepMs,
   formatTime,
@@ -42,15 +35,6 @@ import { useAutomation } from './store';
 const finished = (s: AutoStepRun) => s.status !== 'pending' && s.status !== 'running';
 const targetKey = (x: AutoTargetRun) => x.target.sessionId + x.target.profileId;
 
-/** Enter/Space on a row that acts as a disclosure button. */
-function onActivateKey(e: KeyboardEvent, act: () => void) {
-  if (e.target !== e.currentTarget) return;
-  if (e.key === 'Enter' || e.key === ' ') {
-    e.preventDefault();
-    act();
-  }
-}
-
 /**
  * One run (ТЗ §29: progress, cancel): a fixed header — name, state with the warnings
  * found, start, duration, server counts, parameters, Stop / Run again — over a body that
@@ -59,16 +43,21 @@ function onActivateKey(e: KeyboardEvent, act: () => void) {
  * [›]; it opens to the output, facts and technical details. Failed steps and steps that
  * found problems open by themselves. Live while the run goes, the stored record after.
  *
- * A fill component (contract C1): the host puts it in a `Panel` without `padded`/`scroll`.
+ * A fill component (contract C1): the host puts it in a `Panel aria-label={t('auto.runOf')}`
+ * without `padded`/`scroll`/`title` — the Panel is the region and names it; this root is
+ * a plain column (one accessible name per region).
  */
 export function RunProgress({
   run,
   onRerun,
+  onClose,
   profileId,
 }: {
   run: AutoRun;
   /** «Run again» (finished runs only). */
   onRerun?: (run: AutoRun) => void;
+  /** ✕ in the header: clear the selection (the details go away). */
+  onClose?: () => void;
   /** Show only this server (the server section). */
   profileId?: string;
 }) {
@@ -128,10 +117,7 @@ export function RunProgress({
   };
 
   return (
-    <section
-      aria-label={t('auto.runOf', { name: run.runbookName })}
-      className="flex min-h-0 min-w-0 flex-1 flex-col"
-    >
+    <div data-slot="run-progress" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex shrink-0 flex-col gap-0.5 border-b border-border px-(--pad-x) py-1.5">
         <div className="flex min-h-(--h-control) min-w-0 items-center gap-3">
           <h3 className="min-w-0 truncate text-heading" title={run.runbookName}>
@@ -157,6 +143,13 @@ export function RunProgress({
               >
                 {t('auto.rerun')}
               </Button>
+            )}
+            {onClose && (
+              <IconButton
+                label={t('auto5.common.closeRun')}
+                icon={<X className="size-(--icon)" />}
+                onClick={onClose}
+              />
             )}
           </span>
         </div>
@@ -220,7 +213,7 @@ export function RunProgress({
           );
         })}
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -247,7 +240,7 @@ function stepOpenByDefault(s: AutoStepRun, findings: readonly StepFinding[]): bo
   return s.status === 'failed' || findings.some((f) => f.severity === 'warning');
 }
 
-/** A server of the run: compact header (folds when there are several) over its steps. */
+/** A server of the run: the common group header (folds when there are several) over its steps. */
 function ServerBlock({
   target: x,
   collapsible,
@@ -265,57 +258,23 @@ function ServerBlock({
 }) {
   const done = x.steps.filter(finished).length;
   const total = x.steps.reduce((ms, s) => ms + s.durationMs, 0);
-  const warnings = targetWarnings(x, expected);
-  const name = x.target.profileName || x.target.sessionId;
-  const disclosure = collapsible
-    ? {
-        role: 'button',
-        tabIndex: 0,
-        'aria-expanded': open,
-        onClick: onToggle,
-        onKeyDown: (e: KeyboardEvent) => onActivateKey(e, onToggle),
-      }
-    : {};
   return (
-    <section aria-label={name} className="shrink-0 overflow-hidden rounded-lg border border-border">
-      <ListRow
-        {...disclosure}
-        className={cn(
-          'bg-muted/40',
-          open && 'border-b border-border',
-          !collapsible && 'hover:bg-muted/40',
-        )}
-        icon={
-          collapsible ? (
-            <ChevronRight
-              aria-hidden
-              className={cn(
-                'size-(--icon-sm) transition-transform duration-(--motion-micro)',
-                open && 'rotate-90',
-              )}
-            />
-          ) : undefined
-        }
-        trailing={
-          <span className="flex items-center gap-3 text-caption text-muted-foreground tabular-nums">
-            <span>{t('auto5.runs.steps', { done, total: x.steps.length })}</span>
-            {total > 0 && <span title={t('auto5.runs.stepsSum')}>{formatStepMs(total)}</span>}
-          </span>
-        }
-      >
-        <span className="shrink-0 font-medium">{name}</span>
-        <span
-          className="min-w-0 truncate font-mono text-mono text-muted-foreground"
-          data-selectable
-        >
-          {x.target.address}
-        </span>
-        <EnvironmentBadge env={x.target.environment} />
-        {x.sudo !== 'none' && <Badge variant="secondary">sudo</Badge>}
-        <RunStatus status={x.status} warnings={warnings} compact className="ml-auto shrink-0" />
-      </ListRow>
-      {open && children}
-    </section>
+    <ServerGroup
+      target={x.target}
+      sudo={x.sudo !== 'none'}
+      status={<RunStatus status={x.status} warnings={targetWarnings(x, expected)} compact />}
+      meta={
+        <>
+          <span>{t('auto5.runs.steps', { done, total: x.steps.length })}</span>
+          {total > 0 && <span title={t('auto5.runs.stepsSum')}>{formatStepMs(total)}</span>}
+        </>
+      }
+      collapsible={collapsible}
+      open={open}
+      onToggle={onToggle}
+    >
+      {children}
+    </ServerGroup>
   );
 }
 
@@ -340,15 +299,7 @@ function StepRow({
   // Pending and running steps have nothing to show yet.
   const expandable = finished(s);
   const firstLine = s.message.split('\n', 1)[0] ?? '';
-  const disclosure = expandable
-    ? {
-        role: 'button',
-        tabIndex: 0,
-        'aria-expanded': open,
-        onClick: onToggle,
-        onKeyDown: (e: KeyboardEvent) => onActivateKey(e, onToggle),
-      }
-    : {};
+  const disclosure = expandable ? disclosureProps(open, onToggle) : {};
   return (
     <li ref={rowRef} className={cn('flex flex-col', open && 'bg-muted/20')}>
       <ListRow
@@ -365,13 +316,9 @@ function StepRow({
                 <span className="text-subtle-foreground">—</span>
               )}
             </span>
-            <ChevronRight
-              aria-hidden
-              className={cn(
-                'size-(--icon-sm) shrink-0 text-muted-foreground transition-transform duration-(--motion-micro)',
-                open && 'rotate-90',
-                !expandable && 'invisible',
-              )}
+            <DisclosureChevron
+              open={open}
+              className={cn('text-muted-foreground', !expandable && 'invisible')}
             />
           </>
         }

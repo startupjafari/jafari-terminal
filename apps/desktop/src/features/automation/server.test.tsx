@@ -79,15 +79,39 @@ describe('server automation section', () => {
     expect(screen.getByRole('region', { name: 'Сценарии' })).toHaveTextContent('2');
 
     // Nothing selected: no details, the work column alone.
-    expect(screen.queryByRole('region', { name: 'Результаты запуска «Deploy»' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Запуск «Deploy»' })).toBeNull();
     expect(grid(container).children).toHaveLength(1);
     expect(grid(container)).toHaveAttribute('data-cols', '2');
 
     fireEvent.click(last);
-    const details = await screen.findByRole('region', { name: 'Результаты запуска «Deploy»' });
+    // One region, one name: the Panel names it, RunProgress inside is a plain column.
+    const details = await screen.findByRole('region', { name: 'Запуск «Deploy»' });
+    expect(screen.getAllByRole('region', { name: 'Запуск «Deploy»' })).toHaveLength(1);
     expect(grid(container).children).toHaveLength(2);
     expect(grid(container).lastElementChild).toBe(details);
     expect(within(details).getByText('Job for nginx.service failed')).toBeInTheDocument();
+
+    // ✕ in the run's header clears the selection: the work area takes it all again.
+    fireEvent.click(within(details).getByRole('button', { name: 'Закрыть результаты запуска' }));
+    await waitFor(() => expect(grid(container).children).toHaveLength(1));
+  });
+
+  it('a failed history load stays in the history panel with «Повторить»', async () => {
+    serve([runbook()]);
+    let calls = 0;
+    answers.automation_runs = () => {
+      calls += 1;
+      return calls === 1 ? Promise.reject(new Error('history is down')) : [run()];
+    };
+    show();
+    const history = screen.getByRole('region', { name: 'История запусков' });
+    expect(await within(history).findByRole('alert')).toHaveTextContent(
+      'Не удалось загрузить историю запусков',
+    );
+    expect(within(history).queryByText('Запусков пока нет')).toBeNull();
+    fireEvent.click(within(history).getByRole('button', { name: 'Повторить' }));
+    await waitFor(() => expect(within(history).queryByRole('alert')).toBeNull());
+    expect(calls).toBe(2);
   });
 
   it('runs a runbook here through the run dialog', async () => {

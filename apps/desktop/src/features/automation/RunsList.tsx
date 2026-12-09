@@ -1,27 +1,22 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { History } from 'lucide-react';
-import type { AutoRun, AutoRunStatus } from '@jafari-terminal/shared-types';
+import type { AutoRun } from '@jafari-terminal/shared-types';
 
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { EmptyState } from '../../shared/ui/empty-state';
-import { type Status } from '../../shared/ui/status-indicator';
 import { runStatusLabel } from './labels';
 import { runCounts, runDuration } from './model';
 import {
-  RUN_MARK,
+  RunResult,
   RunStatus,
   formatMs,
   formatShortTime,
   formatTime,
   warningsLabel,
+  warningsOf,
 } from './runParts';
-import { expectedFacts, runWarnings } from './runsDiagnostics';
-import { useAutomation } from './store';
-
-/** A run's state as a status mark: shape + colour + its words. */
-export const RUN_STATUS: Record<AutoRunStatus, Status> = RUN_MARK;
 
 const serverNames = (r: AutoRun) => r.targets.map((x) => x.target.profileName).join(', ');
 const runId = (r: AutoRun) => r.id;
@@ -31,27 +26,28 @@ const NEWEST_FIRST = { column: 'started', direction: 'desc' } as const;
 const finishedMs = (r: AutoRun) => (r.finishedAt === null ? null : runDuration(r, r.finishedAt));
 
 /**
- * Steps that ran fine but found problems, per run record (a record never changes once
- * stored; a live run comes as a new object with every event). The runbook's «expect»
- * checks are read as they are now.
+ * When the table is narrower than its columns, these step aside — in this order — instead
+ * of a sideways scroll: «Серверы», «Итог», «Длительность», and at the very narrowest
+ * «Запущен» (its time stays in the run's title). The run and its state always stay.
  */
-const warnCache = new WeakMap<AutoRun, number>();
-function warningsOf(r: AutoRun): number {
-  let n = warnCache.get(r);
-  if (n === undefined) {
-    const rb = useAutomation.getState().runbooks.find((x) => x.id === r.runbookId);
-    n = runWarnings(r, expectedFacts(rb));
-    warnCache.set(r, n);
-  }
-  return n;
-}
+const GIVE_WAY = ['servers', 'result', 'duration', 'started'] as const;
+/** Room for the body's vertical scrollbar. */
+const SCROLLBAR = 12;
 
-/**
- * Below these widths of the table (the sums of the column widths) the optional columns
- * step aside instead of a sideways scroll: «Серверы» first, then «Итог».
- */
-const HIDE_SERVERS_BELOW = 720;
-const HIDE_RESULT_BELOW = 608;
+/** The columns that fit `width` (all of them until it is measured). */
+export function fittingColumns<T extends { id: string; width: number }>(
+  all: readonly T[],
+  width: number,
+): T[] {
+  if (width <= 0) return [...all];
+  let shown = [...all];
+  const sum = () => shown.reduce((n, c) => n + c.width, 0) + SCROLLBAR;
+  for (const id of GIVE_WAY) {
+    if (sum() <= width) break;
+    shown = shown.filter((c) => c.id !== id);
+  }
+  return shown;
+}
 
 function runColumns(): DataTableColumn<AutoRun>[] {
   return [
@@ -63,6 +59,7 @@ function runColumns(): DataTableColumn<AutoRun>[] {
       maxWidth: 360,
       pinned: true,
       sortValue: (r) => r.runbookName,
+      cellTitle: (r) => `${r.runbookName} · ${formatTime(r.startedAt)}`,
       cell: (r) => <span className="truncate font-medium">{r.runbookName}</span>,
     },
     {
@@ -127,21 +124,7 @@ function runColumns(): DataTableColumn<AutoRun>[] {
       optional: true,
       sortValue: (r) => runCounts(r).failed,
       filterValue: () => null,
-      cellTitle: (r) => {
-        const c = runCounts(r);
-        return t('auto.counts', { ok: c.ok, failed: c.failed, total: c.total });
-      },
-      cell: (r) => {
-        const c = runCounts(r);
-        return (
-          <span>
-            <span className="text-success">{c.ok}</span>
-            {' / '}
-            <span className={c.failed > 0 ? 'text-destructive' : undefined}>{c.failed}</span>
-            <span className="text-muted-foreground"> / {c.total}</span>
-          </span>
-        );
-      },
+      cell: (r) => <RunResult run={r} />,
     },
   ];
 }
@@ -171,6 +154,9 @@ export function RunsList({
   tableId = 'automation.runs',
   className,
   loading = false,
+  error = null,
+  onRetry,
+  onClearFilter,
   empty,
 }: {
   runs: readonly AutoRun[];
@@ -182,18 +168,21 @@ export function RunsList({
   className?: string;
   /** The first load: skeleton rows under the real header. */
   loading?: boolean;
-  /** The empty body (default: «no runs»); e.g. «nothing by filter» with a reset. */
+  /**
+   * The history failed to load (the technical text): with no rows the body says so with
+   * «Повторить» (never «no runs»); with rows a strip over them.
+   */
+  error?: string | null;
+  /** «Повторить» of the error (reload the history). */
+  onRetry?: () => void;
+  /** «Сбросить фильтр» when `filterText` hides every run. */
+  onClearFilter?: () => void;
+  /** The empty body (default: «no runs»). */
   empty?: ReactNode;
 }) {
   const all = useMemo(() => runColumns(), []);
   const [attach, width] = useWidth();
-  const hideServers = width > 0 && width < HIDE_SERVERS_BELOW;
-  const hideResult = width > 0 && width < HIDE_RESULT_BELOW;
-  const columns = useMemo(
-    () =>
-      all.filter((c) => !(hideServers && c.id === 'servers') && !(hideResult && c.id === 'result')),
-    [all, hideServers, hideResult],
-  );
+  const columns = useMemo(() => fittingColumns(all, width), [all, width]);
   const ids = useMemo(() => (selected ? [selected] : []), [selected]);
   return (
     <div ref={attach} className={cn('flex min-h-0 min-w-0 flex-col', className ?? 'flex-1')}>
@@ -211,7 +200,11 @@ export function RunsList({
         }
         typeahead={(r) => r.runbookName}
         filterText={filterText}
+        onClearFilter={onClearFilter}
         loading={loading}
+        error={error ? t('auto5.common.runsLoadFailed') : null}
+        errorDetails={error ?? undefined}
+        onRetry={onRetry}
         empty={empty ?? <EmptyState icon={<History />} title={t('auto.noRuns')} />}
         className="min-h-0 flex-1"
       />

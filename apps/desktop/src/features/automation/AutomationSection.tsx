@@ -9,6 +9,7 @@ import { EmptyState } from '../../shared/ui/empty-state';
 import { ErrorState } from '../../shared/ui/error-state';
 import { Panel, PanelLayout } from '../../shared/ui/panel';
 import { PanelGrid } from '../../shared/ui/panel-grid';
+import { SearchInput } from '../../shared/ui/search-input';
 import { useSessions } from '../../stores/sessions';
 import { useUi } from '../../stores/ui';
 import { toast } from '../../stores/toasts';
@@ -18,6 +19,7 @@ import { RunDialog } from './RunDialog';
 import { RunProgress } from './RunProgress';
 import { RunsList } from './RunsList';
 import { sortedRuns, useAutomationRuns } from './runs';
+import { useRunsHistory } from './runsHistory';
 import { ServerRunbookList, ServerRunbooksSkeleton } from './serverRunbooks';
 import { useAutomation } from './store';
 
@@ -32,10 +34,9 @@ import { useAutomation } from './store';
 export default function AutomationSection({ sessionId, compact }: SectionViewProps) {
   const { runbooks, loaded, error, load } = useAutomation();
   const runsById = useAutomationRuns((s) => s.byId);
-  const runsLoaded = useAutomationRuns((s) => s.loaded);
-  // A failed history load is a toast; the table then stops showing its skeleton.
-  const [runsFailed, setRunsFailed] = useState(false);
-  const runsLoading = !runsLoaded && !runsFailed;
+  // A failed history load stays in the history panel with «Повторить».
+  const history = useRunsHistory();
+  const [runFilter, setRunFilter] = useState('');
   const session = useSessions((s) => s.sessions[sessionId]);
   const profileId = session?.kind.type === 'ssh' ? session.kind.profileId : null;
   const runs = useMemo(
@@ -51,13 +52,6 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
 
   useEffect(() => {
     void load();
-    useAutomationRuns
-      .getState()
-      .load()
-      .catch((e: unknown) => {
-        setRunsFailed(true);
-        toast.error(describeError(e));
-      });
   }, [load]);
 
   const rerun = (run: AutoRun) => {
@@ -68,18 +62,21 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
 
   const openPage = () => useUi.getState().setView('automation');
 
-  // Two equal halves while a run is selected (ADR-0037 §3): the runbooks and the
-  // history on one side, the run's results on the other — side by side, stacked in
-  // the narrow side column (`compact`) and in a pane too narrow for two columns. With
-  // nothing selected the details are gone (ADR-0035 §8) and the work area takes it all.
-  // The work column stays the grid's first child, so selecting a run does not rebuild
-  // the history table (its scroll and keyboard focus stay).
+  // Two equal halves while a run is selected (ADR-0037 §3, ADR-0038): the runbooks and
+  // the history on one side, the run's results on the other — side by side, stacked in
+  // the narrow side column (`compact`) and in a pane too narrow for two columns (the
+  // page's «Запуски» tab splits the same way). With nothing selected the details are
+  // gone (ADR-0035 §8) and the work area takes it all. The work column stays the grid's
+  // first child, so selecting a run does not rebuild the history table (its scroll and
+  // keyboard focus stay).
   const details = shown && profileId && (
-    <Panel
-      aria-label={t('auto5.server.runDetails', { name: shown.runbookName })}
-      className="flex-1"
-    >
-      <RunProgress run={shown} onRerun={rerun} profileId={profileId} />
+    <Panel aria-label={t('auto.runOf', { name: shown.runbookName })} className="flex-1">
+      <RunProgress
+        run={shown}
+        onRerun={rerun}
+        onClose={() => setSelectedRun(null)}
+        profileId={profileId}
+      />
     </Panel>
   );
 
@@ -92,7 +89,7 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
           <Panel
             aria-label={t('auto.tab.runbooks')}
             title={t('auto.tab.runbooks')}
-            description={loaded && !error ? String(runbooks.length) : undefined}
+            description={loaded && !error && runbooks.length > 0 ? runbooks.length : undefined}
             actions={
               loaded && !error && runbooks.length > 0 ? (
                 <Button onClick={openPage}>{t('auto.openPage')}</Button>
@@ -127,6 +124,7 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
                 runbooks={runbooks}
                 runs={runs}
                 profileId={profileId}
+                runsLoading={history.loading}
                 onRun={(rb) => setRunning({ rb })}
                 onOpenRun={setSelectedRun}
               />
@@ -135,14 +133,26 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
           <Panel
             aria-label={t('auto.history')}
             title={t('auto.history')}
-            description={runsLoading ? undefined : String(runs.length)}
+            description={runs.length > 0 ? runs.length : undefined}
+            actions={
+              <SearchInput
+                value={runFilter}
+                onValueChange={setRunFilter}
+                aria-label={t('ui3.modules.auto.filterRuns')}
+                className="w-44"
+              />
+            }
             className="flex-1"
           >
             <RunsList
               runs={runs}
-              loading={runsLoading}
+              loading={history.loading}
+              error={history.error}
+              onRetry={history.retry}
               selected={shown?.id ?? null}
               onSelect={setSelectedRun}
+              filterText={runFilter}
+              onClearFilter={() => setRunFilter('')}
               tableId="automation.serverRuns"
             />
           </Panel>
