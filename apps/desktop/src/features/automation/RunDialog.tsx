@@ -188,7 +188,7 @@ export function RunDialog({
         )
       }
     >
-      <div className="flex max-h-[60vh] flex-col gap-4 overflow-auto text-body">
+      <div className="flex flex-col gap-4 text-body">
         {error && (
           <p role="alert" className="rounded-md bg-destructive/10 p-2 text-destructive">
             {error}
@@ -276,7 +276,6 @@ export function RunDialog({
                         <span className="flex items-center gap-2">
                           <KeyRound className="size-(--icon) text-muted-foreground" aria-hidden />
                           <Choice
-                            size="sm"
                             label={t('auto.sudoFor', { name: s.name })}
                             value={pick.mode}
                             onChange={(mode) =>
