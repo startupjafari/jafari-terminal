@@ -31,7 +31,12 @@ import { useCapabilities } from './capabilities';
 // ── s7b: smart visualization ──
 import { SmartVizHint } from '../smartviz/SmartVizHint';
 // ── end s7b ──
-import { EnvironmentBadge } from './environment';
+import {
+  EnvironmentBadge,
+  EnvironmentGlow,
+  EnvironmentGlowFrame,
+  useSessionEnvironment,
+} from './environment';
 import { HYBRID_DEFAULT, HYBRID_FILES, sideSection, tabMode, tabSection } from './mode';
 // ── s7d ──
 import { HybridColumn, HybridFiles } from './HybridPanes';
@@ -61,12 +66,15 @@ export function useTabServer(tab: TerminalTab): SessionInfo | null {
  * Server Workspace (ТЗ §3, §28): a terminal tab whose focused pane is an SSH
  * session gets the server's section bar; the panes stay mounted below it
  * whatever section is open, so switching sections or modes never touches
- * the SSH connection or the shell.
+ * the SSH connection or the shell. Everything under the bar glows in the
+ * server's environment colour as one area (ADR-0039), the same in every
+ * section; the panes inside do not add a glow of their own.
  */
 export function ServerWorkspace({ tab, children }: { tab: TerminalTab; children: ReactNode }) {
   const server = useTabServer(tab);
   const mode = tabMode(tab);
   const section = tabSection(tab);
+  const env = useSessionEnvironment(server?.id);
   if (!server || mode === 'classic') return <>{children}</>;
   // ── s7d: hybrid = terminal + files + chosen module + server state (ТЗ §28) ──
   if (mode === 'hybrid') {
@@ -76,34 +84,37 @@ export function ServerWorkspace({ tab, children }: { tab: TerminalTab; children:
     return (
       <div className="flex h-full min-h-0 flex-col">
         <ServerBar tab={tab} server={server} active={side.id} hybrid />
-        <div className="flex min-h-0 flex-1">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <div className="relative min-h-0 flex-1">
-              {children}
-              {/* ── s7b ── */}
-              <SmartVizHint tabId={tab.id} sessionId={server.id} />
-              {/* ── end s7b ── */}
+        <div className="relative isolate flex min-h-0 flex-1">
+          <EnvironmentGlowFrame value={env !== 'none'}>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <div className="relative min-h-0 flex-1">
+                {children}
+                {/* ── s7b ── */}
+                <SmartVizHint tabId={tab.id} sessionId={server.id} />
+                {/* ── end s7b ── */}
+              </div>
+              {filesBelow && (
+                <HybridFiles tab={tab}>
+                  <SectionHost
+                    def={sectionById(HYBRID_FILES)}
+                    server={server}
+                    tabId={tab.id}
+                    compact
+                  />
+                </HybridFiles>
+              )}
             </div>
-            {filesBelow && (
-              <HybridFiles tab={tab}>
-                <SectionHost
-                  def={sectionById(HYBRID_FILES)}
-                  server={server}
-                  tabId={tab.id}
-                  compact
-                />
-              </HybridFiles>
-            )}
-          </div>
-          <HybridColumn tab={tab} sessionId={server.id}>
-            <div
-              role="tabpanel"
-              aria-label={`${t('hybrid.side')}: ${t(side.label)}`}
-              className="flex h-full min-h-0 flex-col"
-            >
-              <SectionHost def={side} server={server} tabId={tab.id} compact />
-            </div>
-          </HybridColumn>
+            <HybridColumn tab={tab} sessionId={server.id}>
+              <div
+                role="tabpanel"
+                aria-label={`${t('hybrid.side')}: ${t(side.label)}`}
+                className="flex h-full min-h-0 flex-col"
+              >
+                <SectionHost def={side} server={server} tabId={tab.id} compact />
+              </div>
+            </HybridColumn>
+          </EnvironmentGlowFrame>
+          <EnvironmentGlow env={env} />
         </div>
       </div>
     );
@@ -114,27 +125,30 @@ export function ServerWorkspace({ tab, children }: { tab: TerminalTab; children:
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ServerBar tab={tab} server={server} active={def.id} />
-      <div className="relative min-h-0 flex-1">
-        {/* Hidden, not unmounted: the terminal keeps its buffer and session. */}
-        <div
-          className={cn('absolute inset-0', !showTerminal && 'invisible')}
-          aria-hidden={!showTerminal}
-        >
-          {children}
-          {/* ── s7b ── */}
-          <SmartVizHint tabId={tab.id} sessionId={server.id} />
-          {/* ── end s7b ── */}
-        </div>
-        {!showTerminal && (
+      <div className="relative isolate min-h-0 flex-1">
+        <EnvironmentGlowFrame value={env !== 'none'}>
+          {/* Hidden, not unmounted: the terminal keeps its buffer and session. */}
           <div
-            role="tabpanel"
-            aria-label={t(def.label)}
-            // A flex column: the section root (`flex min-h-0 flex-1 flex-col`) fills it.
-            className="absolute inset-0 flex min-h-0 flex-col bg-background"
+            className={cn('absolute inset-0', !showTerminal && 'invisible')}
+            aria-hidden={!showTerminal}
           >
-            <SectionHost def={def} server={server} tabId={tab.id} />
+            {children}
+            {/* ── s7b ── */}
+            <SmartVizHint tabId={tab.id} sessionId={server.id} />
+            {/* ── end s7b ── */}
           </div>
-        )}
+          {!showTerminal && (
+            <div
+              role="tabpanel"
+              aria-label={t(def.label)}
+              // A flex column: the section root (`flex min-h-0 flex-1 flex-col`) fills it.
+              className="absolute inset-0 flex min-h-0 flex-col bg-background"
+            >
+              <SectionHost def={def} server={server} tabId={tab.id} />
+            </div>
+          )}
+        </EnvironmentGlowFrame>
+        <EnvironmentGlow env={env} />
       </div>
     </div>
   );
