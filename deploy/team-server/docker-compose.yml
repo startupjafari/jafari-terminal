@@ -81,8 +81,38 @@ services:
       - no-new-privileges:true
     networks: [internal]
 
+  # Optional SSH gateway with session recording (ADMIN_GUIDE §25), started
+  # only with `--profile gateway`. It talks to the Team Server through its
+  # public address (JAFARI_TEAM_PUBLIC_URL), like any other gateway, and
+  # needs its own volume for the host key and the gateway token. Enrol once:
+  #   docker compose --profile gateway run --rm -T team-gateway \
+  #       enroll --server https://team.example.com --token-file - <token.txt
+  team-gateway:
+    profiles: [gateway]
+    image: ${JAFARI_TEAM_GATEWAY_IMAGE:-jafari-team-gateway:local}
+    build:
+      context: ../..
+      dockerfile: deploy/team-gateway/Dockerfile
+    command: ["run"]
+    restart: unless-stopped
+    environment:
+      JAFARI_GATEWAY_LOG: ${JAFARI_GATEWAY_LOG:-info,russh=warn}
+    volumes:
+      - gateway-state:/var/lib/jafari-team-gateway
+    ports:
+      - "${JAFARI_GATEWAY_BIND:-0.0.0.0:2222}:2222"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    networks: [gateway]
+
 volumes:
   postgres-data:
+  gateway-state:
 
 networks:
   internal:
+  # The gateway's own network: out to the Team Server and the servers, not
+  # into the database network.
+  gateway:
