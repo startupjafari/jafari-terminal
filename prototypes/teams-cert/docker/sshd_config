@@ -1,0 +1,12 @@
+# What the team agent / "prepare server" wizard would write (ARCHITECTURE.md §3.3).
+Port 22
+HostKey /etc/ssh/ssh_host_ed25519_key
+HostCertificate /etc/ssh/ssh_host_ed25519_key-cert.pub
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AuthorizedKeysFile none
+TrustedUserCAKeys /etc/ssh/jafari-team/user_ca.pub
+AuthorizedPrincipalsFile /etc/ssh/jafari-team/principals/%u
+RevokedKeys /etc/ssh/jafari-team/revoked.krl
+LogLevel VERBOSE
