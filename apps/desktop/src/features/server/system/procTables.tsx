@@ -7,7 +7,8 @@ import { t, type MessageKey } from '../../../shared/i18n';
 /**
  * A process's open files and connections as virtualized tables (ТЗ §29
  * «виртуализация больших таблиц»): a busy server process holds thousands
- * of descriptors (the core stops at 5000); only the visible rows are drawn.
+ * of descriptors (the core stops at 5000); only the visible rows are drawn. Each table
+ * fills the rest of its details panel edge to edge and scrolls itself (no second scroll).
  */
 
 export function FdTable({ files }: { files: readonly ProcessOpenFile[] }) {
@@ -43,7 +44,7 @@ export function FdTable({ files }: { files: readonly ProcessOpenFile[] }) {
     [],
   );
   return (
-    <div className="flex min-h-64 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <DataTable<ProcessOpenFile>
         className="min-h-0 flex-1"
         label={t('perf.proc.files')}
@@ -106,7 +107,7 @@ export function ConnTable({
     [renderLocal],
   );
   return (
-    <div className="flex min-h-64 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <DataTable<ConnRow>
         className="min-h-0 flex-1"
         label={t('proc.tab.net')}

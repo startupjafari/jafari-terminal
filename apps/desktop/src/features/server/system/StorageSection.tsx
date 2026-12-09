@@ -29,9 +29,9 @@ import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { Input } from '../../../shared/ui/input';
-import { LoadingState } from '../../../shared/ui/loading-state';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { ChartSkeleton, ListSkeleton } from '../../../shared/ui/skeletons';
 import { SplitPane } from '../../../shared/ui/split-pane';
 import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
 import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
@@ -261,6 +261,8 @@ function Overview({ sessionId, compact }: { sessionId: string; compact: boolean 
         groupBy={groupOf}
         typeahead={(n) => n.dev.name}
         loading={loading && !data}
+        error={data ? null : error}
+        onRetry={refresh}
         empty={<EmptyState icon={<HardDrive />} title={t('stor.noDevices')} fill={false} />}
         className="min-h-0 flex-1"
       />
@@ -613,11 +615,11 @@ function RunButtons({
   label: string;
 }) {
   return running ? (
-    <Button size="md" icon={<Square size={16} />} onClick={onCancel} disabled={!canCancel}>
+    <Button icon={<Square size={16} />} onClick={onCancel} disabled={!canCancel}>
       {t('stor.cancel')}
     </Button>
   ) : (
-    <Button size="md" variant="primary" icon={<Play size={16} />} onClick={onRun}>
+    <Button variant="primary" icon={<Play size={16} />} onClick={onRun}>
       {label}
     </Button>
   );
@@ -677,7 +679,6 @@ function Analyzer({
     >
       <Toolbar label={t('stor.tab.analyze')} bordered={false}>
         <Input
-          size="md"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           aria-label={t('stor.path')}
@@ -695,22 +696,21 @@ function Analyzer({
     </form>
   );
   const charts = !!u && u.entries.length > 0;
+  // The first run: the result's panels already stand, as skeletons (nothing jumps).
+  const pending = job.running && !u;
 
   return (
-    <PanelLayout>
+    <PanelLayout className="@container/analyzer">
       <Panel
         aria-label={t('stor.tab.analyze')}
         toolbar={form}
         padded
         scroll
-        className={charts ? 'max-h-[45%] shrink-0' : 'flex-1'}
+        className={charts || pending ? 'max-h-[45%] shrink-0' : 'flex-1'}
         bodyClassName="gap-3"
       >
         <Note>{t('stor.analyzeNote')}</Note>
         {job.error && <ErrorLine text={job.error} className="rounded-lg border" />}
-        {job.running && !u && (
-          <LoadingState variant="block" label={t('ui3.system.stor.analyzing')} />
-        )}
         {!u && !job.running && !job.error && (
           <EmptyState
             icon={<Folder />}
@@ -777,11 +777,14 @@ function Analyzer({
           </div>
         )}
       </Panel>
-      {u && charts && (
+      {(charts || pending) && (
+        // The biggest entries and their shares: 2 : 1 side by side, stacked when narrow.
         <div
+          aria-busy={job.running || undefined}
           className={cn(
-            'flex min-h-0 flex-1 flex-col gap-(--panel-gap) xl:flex-row',
-            job.running && 'opacity-60',
+            'grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,2fr)_minmax(0,1fr)] gap-(--panel-gap)',
+            '@4xl/analyzer:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] @4xl/analyzer:grid-rows-1',
+            job.running && u && 'opacity-60',
           )}
         >
           <Panel
@@ -799,24 +802,25 @@ function Analyzer({
               />
             }
             footer={
-              u.entriesTotal > u.entries.length ? (
+              u && u.entriesTotal > u.entries.length ? (
                 <span className="truncate">
                   {t('stor.moreEntries', { n: u.entriesTotal - u.entries.length })}
                 </span>
               ) : undefined
             }
-            padded
+            padded={!!u}
             scroll
-            className="min-h-48 flex-1"
           >
-            {view === 'bars' ? (
+            {!u ? (
+              <ListSkeleton rows={12} />
+            ) : view === 'bars' ? (
               <UsageBars usage={u} onOpen={(p) => analyze(p)} busy={job.running} />
             ) : (
               <Treemap usage={u} onOpen={(p) => analyze(p)} />
             )}
           </Panel>
-          <Panel title={t('stor.share')} padded scroll className="min-h-48 shrink-0 xl:w-68">
-            <Donut usage={u} />
+          <Panel title={t('stor.share')} padded={!!u} scroll>
+            {u ? <Donut usage={u} /> : <ChartSkeleton />}
           </Panel>
         </div>
       )}
@@ -837,12 +841,15 @@ function UsageBars({
   return (
     <ul className="flex flex-col gap-1">
       {usage.entries.slice(0, 200).map((e) => (
-        <li key={e.path} className="flex h-(--h-xs) items-center gap-2 text-caption">
+        <li
+          key={e.path}
+          className="grid h-(--h-xs) grid-cols-[minmax(0,2fr)_minmax(0,5fr)_4ch] items-center gap-2 text-caption"
+        >
           <button
             type="button"
             disabled={!e.dir || busy}
             onClick={() => onOpen(e.path)}
-            className="flex w-56 min-w-0 shrink-0 items-center gap-1.5 truncate rounded-sm px-1 text-left font-mono enabled:hover:bg-accent"
+            className="flex min-w-0 items-center gap-1.5 truncate rounded-sm px-1 text-left font-mono enabled:hover:bg-accent"
             title={e.path}
           >
             {e.dir ? (
@@ -857,9 +864,9 @@ function UsageBars({
             thresholds={SHARE}
             label={`${e.name}: ${bytes(e.bytes)}`}
             valueText={bytes(e.bytes)}
-            className="flex-1 [&>span]:w-20"
+            className="min-w-0 [&>span]:w-20"
           />
-          <span className="w-12 shrink-0 text-right text-muted-foreground tabular-nums">
+          <span className="text-right text-muted-foreground tabular-nums">
             {usage.totalBytes ? pct((e.bytes / usage.totalBytes) * 100) : DASH}
           </span>
         </li>
@@ -1068,7 +1075,6 @@ function Finder({
     >
       <Toolbar label={t('stor.tab.find')} bordered={false}>
         <Choice
-          size="md"
           label={t('stor.scanKind')}
           value={kind}
           onChange={(v) => {
@@ -1080,7 +1086,6 @@ function Finder({
         />
         {withPath(kind) && (
           <Input
-            size="md"
             value={path}
             onChange={(e) => setPath(e.target.value)}
             aria-label={t('stor.path')}
@@ -1092,7 +1097,6 @@ function Finder({
           <label className="flex shrink-0 items-center gap-1 text-caption text-muted-foreground">
             {t('stor.minMb')}
             <Input
-              size="md"
               type="number"
               min={1}
               value={minMb}
@@ -1113,20 +1117,20 @@ function Finder({
     </form>
   );
 
+  // The first search: the result's panel already stands, its table a skeleton.
+  const pending = job.running && !r;
+
   return (
     <PanelLayout>
       <Panel
         aria-label={t('stor.tab.find')}
         toolbar={form}
         padded
-        className={r ? 'shrink-0' : 'flex-1'}
+        className={r || pending ? 'shrink-0' : 'flex-1'}
         bodyClassName="gap-3"
       >
         <Note>{t(`stor.scanNote.${kind}` as MessageKey)}</Note>
         {job.error && <ErrorLine text={job.error} className="rounded-lg border" />}
-        {job.running && !r && (
-          <LoadingState variant="block" label={t('ui3.system.stor.searching')} />
-        )}
         {!r && !job.running && !job.error && (
           <EmptyState
             icon={<SearchX />}
@@ -1135,19 +1139,23 @@ function Finder({
           />
         )}
       </Panel>
-      {r && (
+      {(r || pending) && (
         <Panel
           aria-label={t('stor.found')}
+          aria-busy={job.running || undefined}
           title={t('stor.found')}
-          description={t('stor.foundSummary', {
-            n: r.count,
-            size: bytes(r.totalBytes),
-            ms: r.durationMs,
-          })}
+          description={
+            r
+              ? t('stor.foundSummary', {
+                  n: r.count,
+                  size: bytes(r.totalBytes),
+                  ms: r.durationMs,
+                })
+              : undefined
+          }
           // The one action here removes files: the danger tone, confirmed by the engine.
           actions={
             <Button
-              size="sm"
               variant="danger"
               icon={<Trash2 size={16} />}
               disabled={removable.length === 0 || removing}
@@ -1165,7 +1173,7 @@ function Finder({
             ) : undefined
           }
           footer={
-            r.count > r.files.length || r.denied > 0 ? (
+            r && (r.count > r.files.length || r.denied > 0) ? (
               <>
                 {r.count > r.files.length && (
                   <span>{t('stor.foundShown', { n: r.files.length })}</span>
@@ -1181,7 +1189,8 @@ function Finder({
           <DataTable
             label={t('stor.found')}
             tableId="server.storage.found"
-            rows={r.files}
+            rows={r?.files ?? []}
+            loading={!r}
             columns={columns}
             getRowId={(f) => f.path}
             selected={selected}
@@ -1272,7 +1281,7 @@ function DockerUsage({
           </>
         }
         footer={<span className="truncate">{t('stor.dockerNote')}</span>}
-        className="shrink-0"
+        className="flex-1"
       >
         {!caps.docker.daemon && (
           <div className="p-2">
@@ -1291,7 +1300,7 @@ function DockerUsage({
           empty={
             <EmptyState icon={<Database />} title={t('ui3.system.stor.dockerEmpty')} fill={false} />
           }
-          className="max-h-64 min-h-40"
+          className="min-h-0 flex-1"
         />
       </Panel>
     </PanelLayout>
