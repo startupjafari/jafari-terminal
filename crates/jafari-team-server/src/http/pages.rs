@@ -95,6 +95,13 @@ pub async fn login_page(
         None => None,
     };
     drop(tx);
+    // Without a pending login this page is only a plain sign-in form. When
+    // the web admin is served it has its own (`/signin`), so there is one
+    // page per purpose: this one approves a Terminal/CLI login, the admin
+    // signs in to the console.
+    if pending.is_none() && state.config.admin_dir.is_some() {
+        return Ok((StatusCode::SEE_OTHER, [(header::LOCATION, "/")]).into_response());
+    }
     let auth = authenticate(&state, &headers)
         .await?
         .filter(|a| a.via_cookie);
@@ -129,9 +136,6 @@ pub async fn login_page(
             escape(&a.member.email),
         ),
         (Some(a), None) => {
-            if state.config.admin_dir.is_some() {
-                return Ok((StatusCode::SEE_OTHER, [(header::LOCATION, "/")]).into_response());
-            }
             format!(
                 "<main id=\"app\" data-csrf=\"{}\"><h1>{space_name}</h1>\
                  <p>You are signed in as {}.</p>\

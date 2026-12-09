@@ -46,6 +46,15 @@ pub struct Spool {
     data: Data,
 }
 
+/// Unix milliseconds: far above any count of events a server produces, and
+/// increasing from one queue of a server to its next.
+fn fresh_seq_base() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX / 2))
+        .max(1)
+}
+
 impl Spool {
     /// Opens the spool. A damaged file is set aside (`.corrupt`) and the
     /// spool starts empty; the second value says so.
@@ -64,6 +73,13 @@ impl Spool {
             max: max.max(1),
             data,
         };
+        if spool.data.next_seq == 0 {
+            // A new (or set-aside) queue starts numbering at the clock, so
+            // its numbers stay above everything an earlier queue of this
+            // server ever reported: the Team Server skips numbers it has
+            // already recorded.
+            spool.data.next_seq = fresh_seq_base();
+        }
         spool.trim();
         Ok((spool, damaged))
     }
@@ -137,6 +153,12 @@ impl Spool {
             batch.iter().map(|q| q.event.clone()).collect(),
             batch.last().map(|q| q.seq),
         )
+    }
+
+    /// Sequence number of the oldest queued event; the queue is numbered
+    /// consecutively from there ([`jafari_team_proto::AgentReport::first_seq`]).
+    pub fn first_seq(&self) -> Option<u64> {
+        self.data.events.front().map(|q| q.seq)
     }
 
     /// Removes delivered events (up to `through`) and `dropped_reported`

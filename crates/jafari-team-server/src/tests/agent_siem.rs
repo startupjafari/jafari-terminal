@@ -60,7 +60,8 @@ async fn agent_enrols_fetches_bundles_and_reports() {
     assert_eq!(
         token.install_command,
         format!(
-            "sudo jafari-team-agent enroll --server https://team.acme.test --token {}",
+            "sudo jafari-team-agent enroll --server https://team.acme.test --token {} \
+             && sudo systemctl enable --now jafari-team-agent",
             token.token
         )
     );
@@ -252,7 +253,13 @@ async fn agent_enrols_fetches_bundles_and_reports() {
             event("rejected", "mallory@acme/x/1", Some(issued.serial)),
             event("closed", "", None),
             event("exploded", "", None),
+            // sshd let somebody in without a team certificate.
+            SshdEvent {
+                reason: "no certificate: publickey".into(),
+                ..event("accepted", "", None)
+            },
         ],
+        first_seq: Some(100),
         config_version: fourth.config_version,
         krl_version: fourth.krl_version,
         sshd_ok: true,
@@ -268,14 +275,92 @@ async fn agent_enrols_fetches_bundles_and_reports() {
         .await
         .json();
     let kinds: Vec<&str> = log.items.iter().rev().map(|r| r.kind.as_str()).collect();
-    assert_eq!(kinds, ["sshd.accepted", "sshd.rejected", "sshd.closed"]);
+    assert_eq!(
+        kinds,
+        [
+            "sshd.accepted",
+            "sshd.rejected",
+            "sshd.closed",
+            "sshd.accepted.bypass"
+        ]
+    );
+    let bypass = &log.items[0];
+    assert_eq!(bypass.member_id, None);
+    assert_eq!(bypass.details["reason"], "no certificate: publickey");
+    assert_eq!(bypass.server_id.as_deref(), Some(server.id.as_str()));
+
+    // Delivery is at-least-once: the same report again (its answer was
+    // lost), now with one more event behind it, adds only the new event.
+    let mut resent = report.clone();
+    resent
+        .events
+        .push(event("accepted", "eve@elsewhere/x/9", Some(9)));
+    for _ in 0..2 {
+        app.call(post(routes::AGENT_EVENTS, &resent).bearer(&enrolled.agent_token))
+            .await
+            .expect(StatusCode::NO_CONTENT);
+    }
+    let log: Page<AuditRecord> = app
+        .call(get(&format!("{}?source=agent", routes::ADMIN_AUDIT)).bearer(&owner.token))
+        .await
+        .json();
+    let kinds: Vec<&str> = log.items.iter().rev().map(|r| r.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "sshd.accepted",
+            "sshd.rejected",
+            "sshd.closed",
+            "sshd.accepted.bypass",
+            // A certificate this space did not issue is a bypass too.
+            "sshd.accepted.bypass"
+        ]
+    );
+    // An agent that does not number its events is recorded as it comes.
+    // sshd names a revoked certificate only by the fingerprint of its key:
+    // that is enough to say whose device it was.
+    let unnumbered = AgentReport {
+        events: vec![
+            event("closed", "", None),
+            SshdEvent {
+                reason: format!("revoked: ED25519-CERT {}", device.fingerprint),
+                ..event("rejected", "", None)
+            },
+        ],
+        first_seq: None,
+        ..report.clone()
+    };
+    app.call(post(routes::AGENT_EVENTS, &unnumbered).bearer(&enrolled.agent_token))
+        .await
+        .expect(StatusCode::NO_CONTENT);
+    let closed: Page<AuditRecord> = app
+        .call(get(&format!("{}?kind=sshd.closed", routes::ADMIN_AUDIT)).bearer(&owner.token))
+        .await
+        .json();
+    assert_eq!(closed.items.len(), 2);
+    let rejected: Page<AuditRecord> = app
+        .call(get(&format!("{}?kind=sshd.rejected", routes::ADMIN_AUDIT)).bearer(&owner.token))
+        .await
+        .json();
+    assert_eq!(rejected.items.len(), 2);
+    assert_eq!(
+        rejected.items[0].device_id.as_deref(),
+        Some(device.id.as_str())
+    );
+    assert_eq!(rejected.items[0].member_login.as_deref(), Some("alice"));
+    // A serial with somebody else's key id is attributed to nobody.
+    assert_eq!(rejected.items[1].member_id, None);
+
+    let log: Page<AuditRecord> = app
+        .call(get(&format!("{}?kind=sshd.accepted", routes::ADMIN_AUDIT)).bearer(&owner.token))
+        .await
+        .json();
     let accepted = log.items.last().unwrap();
     assert_eq!(accepted.member_login.as_deref(), Some("alice"));
     assert_eq!(accepted.device_id.as_deref(), Some(device.id.as_str()));
     assert_eq!(accepted.server_id.as_deref(), Some(server.id.as_str()));
     assert_eq!(accepted.environment, Some(Environment::Production));
     assert_eq!(accepted.details["sourceIp"], "203.0.113.7");
-    assert_eq!(log.items[1].member_id, None);
 
     // The admin sees the agent's state, including how far its KRL is.
     let seen: TeamServer = app

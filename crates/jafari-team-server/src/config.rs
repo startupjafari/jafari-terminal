@@ -72,8 +72,11 @@ impl fmt::Debug for Config {
     }
 }
 
-pub const DEFAULT_INSTALL_COMMAND: &str =
-    "sudo jafari-team-agent enroll --server {server} --token {token}";
+/// Enrols the server and starts the service: after `enroll` alone nothing
+/// would poll (the package enables the unit but starts it only once the
+/// server is enrolled).
+pub const DEFAULT_INSTALL_COMMAND: &str = "sudo jafari-team-agent enroll --server {server} --token {token} \
+     && sudo systemctl enable --now jafari-team-agent";
 
 impl Config {
     /// Reads the process environment; `config_path` (or `JAFARI_TEAM_CONFIG`)

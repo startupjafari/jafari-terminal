@@ -234,6 +234,7 @@ fn server_from(r: &PgRow) -> StoreResult<ServerRow> {
         agent_version: r.try_get("agent_version").map_err(e)?,
         agent_error: r.try_get("agent_error").map_err(e)?,
         sshd_ok: r.try_get("sshd_ok").map_err(e)?,
+        agent_event_seq: r.try_get("agent_event_seq").map_err(e)?,
     })
 }
 
@@ -818,8 +819,8 @@ impl Tx for PgTx {
             "INSERT INTO servers (id, name, host, port, environment, group_id, os_users, notes, \
              created_at, config_version, agent_token_hash, host_public_key, host_certificate, \
              host_cert_expires_at, agent_last_seen_at, agent_krl_version, agent_config_version, \
-             sshd_version, agent_version, agent_error, sshd_ok) VALUES \
-             ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)",
+             sshd_version, agent_version, agent_error, sshd_ok, agent_event_seq) VALUES \
+             ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)",
         )
         .bind(&s.id)
         .bind(&s.name)
@@ -842,6 +843,7 @@ impl Tx for PgTx {
         .bind(&s.agent_version)
         .bind(&s.agent_error)
         .bind(s.sshd_ok)
+        .bind(s.agent_event_seq)
         .execute(&mut *self.tx)
         .await
         .map_err(e)?;
@@ -853,7 +855,7 @@ impl Tx for PgTx {
              os_users=$7, notes=$8, config_version=$9, agent_token_hash=$10, host_public_key=$11, \
              host_certificate=$12, host_cert_expires_at=$13, agent_last_seen_at=$14, \
              agent_krl_version=$15, agent_config_version=$16, sshd_version=$17, agent_version=$18, \
-             agent_error=$19, sshd_ok=$20 WHERE id=$1",
+             agent_error=$19, sshd_ok=$20, agent_event_seq=$21 WHERE id=$1",
         )
         .bind(&s.id)
         .bind(&s.name)
@@ -875,6 +877,7 @@ impl Tx for PgTx {
         .bind(&s.agent_version)
         .bind(&s.agent_error)
         .bind(s.sshd_ok)
+        .bind(s.agent_event_seq)
         .execute(&mut *self.tx)
         .await
         .map_err(e)?;

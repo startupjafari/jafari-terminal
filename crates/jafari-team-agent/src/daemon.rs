@@ -245,14 +245,15 @@ impl Daemon {
     /// take them (they stay queued).
     pub fn report(&mut self) -> bool {
         for _ in 0..BATCHES_PER_TICK {
-            let Ok((events, through, dropped)) = self.spool.lock().map(|s| {
+            let Ok((events, through, first_seq, dropped)) = self.spool.lock().map(|s| {
                 let (events, through) = s.peek(EVENT_BATCH);
-                (events, through, s.dropped())
+                (events, through, s.first_seq(), s.dropped())
             }) else {
                 return false;
             };
             let report = AgentReport {
                 events,
+                first_seq,
                 config_version: self.state.config_version,
                 krl_version: self.state.krl_version,
                 sshd_ok: self.state.sshd_ok,

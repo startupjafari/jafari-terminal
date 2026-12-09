@@ -21,53 +21,129 @@ pub mod server_ext;
 
 pub const API_VERSION: u32 = 1;
 
-/// Route paths. `{id}` segments are filled by the caller.
+/// Route paths with their HTTP methods — the one authoritative list; the
+/// Team Server's router follows it. `{id}` segments are filled by the caller.
+///
+/// Conventions:
+/// - bodies and answers are JSON; `→ 204` means no body;
+/// - "session" = `Authorization: Bearer <session token>` (Terminal, CLI) or
+///   the session cookie (web admin). A cookie-authenticated request with any
+///   method other than `GET`/`HEAD` must also carry the
+///   [`server_ext::CSRF_HEADER`] header; bearer requests need none;
+/// - lists are plain JSON arrays; only the audit log is a [`Page`];
+/// - where the server accepts a second method for the same handler it is
+///   named as "also"; clients use the first.
 pub mod routes {
+    /// `GET` → [`super::Meta`]. No authentication.
     pub const META: &str = "/api/v1/meta";
 
     // ── login (Terminal / CLI start it, a browser finishes it) ──
+    /// `POST` [`super::LoginStartRequest`] → [`super::LoginStartResponse`].
+    /// No authentication.
     pub const LOGIN_START: &str = "/api/v1/auth/login/start";
+    /// `POST` [`super::LoginPollRequest`] → [`super::LoginPollResponse`]. No
+    /// authentication: the poll token is the secret.
     pub const LOGIN_POLL: &str = "/api/v1/auth/login/poll";
-    /// Browser page that completes a login: `?login=<loginId>`.
+    /// `GET` → HTML. The one browser page that completes a login:
+    /// `?login=<loginId>` (this is where `verification_url` points). It shows
+    /// the user code, signs the person in and approves in one step, or
+    /// offers Approve / Deny to a browser that is already signed in.
     pub const LOGIN_PAGE: &str = "/login";
+    /// `POST` [`super::LocalLoginRequest`] →
+    /// [`super::server_ext::LocalLoginResponse`]. No session needed.
     pub const LOGIN_LOCAL: &str = "/api/v1/auth/local";
+    /// `GET` `?login=<loginId>` (optional) → 303 to the identity provider.
     pub const OIDC_START: &str = "/auth/oidc/start";
+    /// `GET` (the identity provider's redirect) → HTML or 303.
     pub const OIDC_CALLBACK: &str = "/auth/oidc/callback";
+    /// `POST` (no body) → 204. Session; ends it.
     pub const LOGOUT: &str = "/api/v1/auth/logout";
+    /// `GET` → [`super::Me`]. Session.
     pub const ME: &str = "/api/v1/me";
 
-    // ── member ──
+    // ── member (any signed-in member) ──
+    /// `GET` → `[`[`super::Device`]`]` (the caller's own devices);
+    /// `POST` [`super::RegisterDeviceRequest`] → [`super::Device`]
+    /// (registering the same key again answers the existing device; a name
+    /// already used by the member is `conflict`).
     pub const DEVICES: &str = "/api/v1/devices";
+    /// `POST` (body ignored; clients send `{"deviceId": …}`) →
+    /// [`super::CertNonce`]. Also `GET`.
     pub const CERT_NONCE: &str = "/api/v1/certificates/nonce";
+    /// `POST` [`super::CertificateRequest`] → [`super::IssuedCertificate`].
     pub const CERTIFICATES: &str = "/api/v1/certificates";
+    /// `GET` → `[`[`super::AccessibleServer`]`]`.
     pub const SERVERS: &str = "/api/v1/servers";
+    /// `GET` → [`super::Trust`].
     pub const TRUST: &str = "/api/v1/trust";
+    /// `POST` [`super::ClientEvents`] → 204.
     pub const EVENTS: &str = "/api/v1/events";
+    /// `POST` [`super::PresenceReport`] → 204. Also `PUT`. A heartbeat is
+    /// expected at least every 60 s; the server forgets one after 150 s.
     pub const PRESENCE: &str = "/api/v1/presence";
 
-    // ── admin (role admin/owner; audit also for auditor) ──
+    // ── admin (role admin/owner; audit and presence also for auditor) ──
+    /// `GET` → `[`[`super::Member`]`]`; `POST` [`super::MemberInput`] →
+    /// [`super::Member`].
     pub const ADMIN_MEMBERS: &str = "/api/v1/admin/members";
+    /// `GET` → [`super::Member`]; `PATCH` [`super::MemberPatch`] →
+    /// [`super::Member`] (also `PUT`).
     pub const ADMIN_MEMBER: &str = "/api/v1/admin/members/{id}";
+    /// `GET` → `[`[`super::Device`]`]` (every member's).
     pub const ADMIN_DEVICES: &str = "/api/v1/admin/devices";
+    /// `POST` (no body) → [`super::Device`].
     pub const ADMIN_DEVICE_APPROVE: &str = "/api/v1/admin/devices/{id}/approve";
+    /// `POST` (no body) → [`super::Device`].
     pub const ADMIN_DEVICE_DISABLE: &str = "/api/v1/admin/devices/{id}/disable";
+    /// `GET` → `[`[`super::ServerGroup`]`]`; `POST`
+    /// [`super::server_ext::ServerGroupInput`] → [`super::ServerGroup`].
     pub const ADMIN_GROUPS: &str = "/api/v1/admin/groups";
+    /// `GET` → [`super::ServerGroup`]; `PUT`
+    /// [`super::server_ext::ServerGroupInput`] → [`super::ServerGroup`] (also
+    /// `PATCH`); `DELETE` → 204.
     pub const ADMIN_GROUP: &str = "/api/v1/admin/groups/{id}";
+    /// `GET` → `[`[`super::TeamServer`]`]`; `POST` [`super::TeamServerInput`]
+    /// → [`super::TeamServer`].
     pub const ADMIN_SERVERS: &str = "/api/v1/admin/servers";
+    /// `GET` → [`super::TeamServer`]; `PUT` [`super::TeamServerInput`] →
+    /// [`super::TeamServer`] (also `PATCH`); `DELETE` → 204.
     pub const ADMIN_SERVER: &str = "/api/v1/admin/servers/{id}";
+    /// `POST` (no body) → [`super::EnrollmentToken`].
     pub const ADMIN_SERVER_ENROLL: &str = "/api/v1/admin/servers/{id}/enroll";
+    /// `GET` → `[`[`super::Policy`]`]`; `POST` [`super::PolicyInput`] →
+    /// [`super::Policy`].
     pub const ADMIN_POLICIES: &str = "/api/v1/admin/policies";
+    /// `GET` → [`super::Policy`]; `PUT` [`super::PolicyInput`] →
+    /// [`super::Policy`] (also `PATCH`); `DELETE` → 204.
     pub const ADMIN_POLICY: &str = "/api/v1/admin/policies/{id}";
+    /// `GET` → `[`[`super::Revocation`]`]`; `POST`
+    /// [`super::RevocationRequest`] → [`super::Revocation`].
     pub const ADMIN_REVOCATIONS: &str = "/api/v1/admin/revocations";
+    /// `GET` with [`super::AuditQuery`] as the query string →
+    /// [`super::Page`]`<`[`super::AuditRecord`]`>`, newest first; `limit` is
+    /// 100 by default and at most 500; `kind` matches exactly, or by prefix
+    /// when it ends with `*`. Admin, owner, auditor.
     pub const ADMIN_AUDIT: &str = "/api/v1/admin/audit";
+    /// `GET` → [`super::AuditVerification`] (also `POST`). Admin, owner,
+    /// auditor.
     pub const ADMIN_AUDIT_VERIFY: &str = "/api/v1/admin/audit/verify";
+    /// `GET` → `[`[`super::PresenceEntry`]`]`. Admin, owner, auditor.
     pub const ADMIN_PRESENCE: &str = "/api/v1/admin/presence";
+    /// `GET` → `[`[`super::CaInfo`]`]`.
     pub const ADMIN_CAS: &str = "/api/v1/admin/cas";
+    /// `GET` → [`super::SpaceSettings`] (admin, owner); `PUT`
+    /// [`super::SpaceSettings`] → [`super::SpaceSettings`] (owner only; also
+    /// `PATCH`, with the same whole-object body).
     pub const ADMIN_SETTINGS: &str = "/api/v1/admin/settings";
 
-    // ── agent on a target server ──
+    // ── agent on a target server (`Authorization: Bearer <agent token>`) ──
+    /// `POST` [`super::AgentEnrollRequest`] → [`super::AgentEnrollResponse`].
+    /// Authenticated by the one-time enrolment token in the body.
     pub const AGENT_ENROLL: &str = "/api/v1/agent/enroll";
+    /// `GET` `?configVersion=&krlVersion=` → [`super::AgentBundle`], or 304
+    /// when both versions are the current ones.
     pub const AGENT_BUNDLE: &str = "/api/v1/agent/bundle";
+    /// `POST` [`super::AgentReport`] → 204.
     pub const AGENT_EVENTS: &str = "/api/v1/agent/events";
 }
 
@@ -683,7 +759,9 @@ pub struct AuditRecord {
     /// or `client` (a Terminal reported it).
     pub source: String,
     /// `member.login`, `device.register`, `certificate.issue`,
-    /// `certificate.revoke`, `policy.update`, `sshd.accepted`,
+    /// `certificate.revoke`, `policy.update`, `sshd.accepted` (a login with a
+    /// certificate of this space), `sshd.accepted.bypass` (a login sshd
+    /// accepted without one), `sshd.rejected`, `sshd.closed`,
     /// `session.open`, `action` …
     pub kind: String,
     pub member_id: Option<String>,
@@ -789,7 +867,10 @@ pub struct SshdEvent {
     #[ts(type = "number | null")]
     pub serial: Option<u64>,
     pub source_ip: String,
-    /// sshd's reason for a rejection, when it gave one.
+    /// `rejected`: sshd's reason, when it gave one. `accepted` without a team
+    /// certificate (a password, a key in `authorized_keys`):
+    /// `no certificate: <method>` — a login that went around the team, which
+    /// the Team Server records as `sshd.accepted.bypass`. Empty otherwise.
     pub reason: String,
 }
 
@@ -798,6 +879,14 @@ pub struct SshdEvent {
 #[ts(export, export_to = "team/")]
 pub struct AgentReport {
     pub events: Vec<SshdEvent>,
+    /// Sequence number of `events[0]`; the following events are numbered
+    /// consecutively. Delivery is at-least-once (a report whose answer was
+    /// lost is sent again): the Team Server skips numbers it has already
+    /// recorded for this server. Absent from agents that do not number
+    /// their events; those are recorded as they come.
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub first_seq: Option<u64>,
     #[ts(type = "number")]
     pub config_version: u64,
     #[ts(type = "number")]

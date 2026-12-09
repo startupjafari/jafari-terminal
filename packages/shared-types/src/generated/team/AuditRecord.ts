@@ -12,7 +12,9 @@ export type AuditRecord = { seq: number, at: number,
 source: string, 
 /**
  * `member.login`, `device.register`, `certificate.issue`,
- * `certificate.revoke`, `policy.update`, `sshd.accepted`,
+ * `certificate.revoke`, `policy.update`, `sshd.accepted` (a login with a
+ * certificate of this space), `sshd.accepted.bypass` (a login sshd
+ * accepted without one), `sshd.rejected`, `sshd.closed`,
  * `session.open`, `action` …
  */
 kind: string, memberId: string | null, memberLogin: string | null, deviceId: string | null, serverId: string | null, serverName: string | null, environment: Environment | null, 
