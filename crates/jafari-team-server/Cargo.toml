@@ -1,0 +1,59 @@
+[package]
+name = "jafari-team-server"
+description = "Jafari Terminal Teams server: members, devices, access policies, the two SSH certificate authorities, revocation, agent API and the hash-chained audit log (docs/teams/ARCHITECTURE.md)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "jafari_team_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "jafari-team-server"
+path = "src/main.rs"
+
+[dependencies]
+jafari-team-ca.workspace = true
+jafari-team-proto.workspace = true
+
+tokio = { workspace = true, features = ["signal"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["json"] }
+uuid.workspace = true
+sha2.workspace = true
+sha1.workspace = true
+
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "matched-path"] }
+# PostgreSQL through the runtime query API only: no database at build time.
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs-native-roots", "postgres", "migrate", "macros"] }
+async-trait = "0.1.92"
+# OIDC back channel and the SIEM webhook. rustls + aws-lc-rs, as in jafari-core.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "form"] }
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12", "logging"] }
+rustls-native-certs = "0.8"
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
+chacha20poly1305 = "0.11"
+subtle = "2.6"
+zeroize = "1.9"
+getrandom = "0.4"
+base64 = "0.23"
+hex = "0.4"
+url = "2.5"
+toml = "1.2"
+
+[dev-dependencies]
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
+tempfile.workspace = true
+# Signing keys of the in-process fake identity provider (OIDC tests).
+aws-lc-rs = "1.19"
+
+[lints]
+workspace = true
