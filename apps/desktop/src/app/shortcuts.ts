@@ -93,6 +93,7 @@ export const VIEW_LABELS: Record<View, string> = {
   // ── s7c: automation page ──
   automation: 'Автоматизация',
   // ── end s7c ──
+  team: 'Команда',
   connections: 'Серверы',
   diagnostics: 'Диагностика',
   settings: 'Настройки',

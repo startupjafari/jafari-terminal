@@ -44,6 +44,10 @@ import { editGroup, editProfile, editTunnel } from '../connections/editors';
 import { recentConnections, useHistory } from '../connections/history';
 import { clearHistory } from '../connections/HistoryPanel';
 import { serversIn } from '../servers/scope';
+import { teamSessionStates } from '../team/catalog';
+import { connectTeamServer, teamServerMenu } from '../team/connect';
+import { TeamIndicator } from '../team/TeamIndicator';
+import { inTeam, personalServersBlocked, useTeam } from '../../stores/team';
 import { SidebarFooter } from './SidebarFooter';
 import { SidebarTree, type RowAdd, type SelectHow } from './SidebarTree';
 import { buildTree, groupKey, rowProfile, sectionKey, type SidebarRow } from './tree';
@@ -96,6 +100,8 @@ function currentKey(view: View, scope: ServersScope): string | null {
       return sectionKey('tunnels');
     case 'history':
       return sectionKey('recent');
+    case 'team':
+      return sectionKey('team');
     // ── s7c: automation nav row ──
     case 'automation':
       return 'nav:automation';
@@ -113,6 +119,8 @@ function destination(row: SidebarRow): { view: View; scope?: ServersScope } | nu
       return n.target === 'servers' ? { view: 'servers', scope: ALL_SERVERS } : { view: n.target };
     case 'group':
       return { view: 'servers', scope: { type: 'group', id: n.group.id } };
+    case 'teamGroup':
+      return { view: 'team' };
     case 'section':
       switch (n.section) {
         case 'favorites':
@@ -123,6 +131,8 @@ function destination(row: SidebarRow): { view: View; scope?: ServersScope } | nu
           return { view: 'tunnels' };
         case 'recent':
           return { view: 'history' };
+        case 'team':
+          return { view: 'team' };
       }
       return null;
     default:
@@ -187,6 +197,18 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
   const view = useUi((s) => s.view);
   const scope = useUi((s) => s.serversScope);
   const sessionStates = useServerSessionStates();
+  // Team mode: the space's servers as their own section; null in the personal mode.
+  const teamStatus = useTeam((s) => s.status);
+  const teamServers = useTeam((s) => s.catalog?.servers);
+  const sessions = useSessions((s) => s.sessions);
+  const team = useMemo(
+    () =>
+      inTeam(teamStatus)
+        ? { servers: teamServers ?? [], sessionStates: teamSessionStates(sessions) }
+        : null,
+    [teamStatus, teamServers, sessions],
+  );
+  const personalHidden = personalServersBlocked(teamStatus);
   const [filter, setFilter] = useState('');
   const [closed, setClosed] = useState(readClosed);
   // A row picked in the tree, with the place the main area showed right after
@@ -256,8 +278,21 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
         tunnelStates,
         collapsed: closed,
         filter,
+        team,
+        personalHidden,
       }),
-    [profiles, groups, tunnels, recent, sessionStates, tunnelStates, closed, filter],
+    [
+      profiles,
+      groups,
+      tunnels,
+      recent,
+      sessionStates,
+      tunnelStates,
+      closed,
+      filter,
+      team,
+      personalHidden,
+    ],
   );
 
   const toggle = (row: SidebarRow, expanded: boolean) =>
@@ -312,6 +347,10 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
       void connectServer(p.id);
       return;
     }
+    if (row.node.kind === 'teamServer') {
+      void connectTeamServer(row.node.server);
+      return;
+    }
     if (row.node.kind === 'add') return run('create.tunnel');
     if (row.node.kind === 'tunnel') {
       const t = row.node.tunnel;
@@ -332,11 +371,17 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
   };
 
   const menu = (row: SidebarRow | null): CtxItem[] => {
-    const create: CtxItem[] = [
-      { label: 'Добавить сервер…', action: () => editProfile('new') },
-      { label: 'Новая группа…', action: () => editGroup('new') },
-    ];
-    if (!row) return [...create, { label: 'Новый туннель…', action: () => editTunnel('new') }];
+    // The team space forbids personal servers: nothing to create here.
+    const create: CtxItem[] = personalHidden
+      ? []
+      : [
+          { label: 'Добавить сервер…', action: () => editProfile('new') },
+          { label: 'Новая группа…', action: () => editGroup('new') },
+        ];
+    if (!row)
+      return personalHidden
+        ? []
+        : [...create, { label: 'Новый туннель…', action: () => editTunnel('new') }];
     const n = row.node;
     const open = () => {
       const to = destination(row);
@@ -355,6 +400,10 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
         return serverMenu(n.profile);
       case 'tunnel':
         return tunnelMenu(n.tunnel);
+      case 'teamServer':
+        return teamServerMenu(n.server);
+      case 'teamGroup':
+        return [{ label: 'Открыть', action: open }];
       case 'group':
         return groupMenu(n.group, open);
       case 'add':
@@ -381,6 +430,14 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
             return [
               { label: 'Открыть', action: open },
               { label: 'Новый туннель…', action: () => editTunnel('new') },
+            ];
+          case 'team':
+            return [
+              { label: 'Открыть', action: open },
+              {
+                label: t('team.servers.refresh'),
+                action: () => useTeam.getState().loadCatalog(true),
+              },
             ];
           case 'recent':
             return [
@@ -416,6 +473,9 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
         return add('connect');
       // Favourites are marked on a server (its menu), not created.
       case 'favorites':
+        return null;
+      // The team catalog is read-only here.
+      case 'team':
         return null;
     }
   };
@@ -534,6 +594,7 @@ export function Sidebar({ chrome }: { chrome?: SidebarChrome }) {
           }
         />
       </div>
+      <TeamIndicator />
       <SidebarFooter />
     </div>
   );

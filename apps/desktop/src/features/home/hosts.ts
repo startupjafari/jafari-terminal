@@ -14,6 +14,7 @@ import {
   updatesText,
 } from '../metrics/format';
 import type { KnownHost } from '../metrics/store';
+import { refusePersonalServers } from '../team/personal';
 
 /**
  * What the Домой page works out from the saved servers and the metrics
@@ -219,6 +220,8 @@ export function importSummary(added: number, skipped: number): string {
 
 /** Imports the hosts of `~/.ssh/config` as servers and says how many. */
 export async function importSshConfig(): Promise<void> {
+  // Team mode: the space may forbid personal servers (enforced by the UI).
+  if (refusePersonalServers()) return;
   try {
     const r = await api.profilesImportSshConfig();
     // The core announces the change too; the list is fresh before the toast.

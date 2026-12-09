@@ -16,6 +16,8 @@ import { Attention } from './Attention';
 import { importSshConfig, recentServers, useNow } from './hosts';
 import { QuickConnect } from './QuickConnect';
 import { RecentServers } from './RecentServers';
+import { TeamServersPanel } from '../team/TeamServersPanel';
+import { inTeam, personalServersBlocked, useTeam } from '../../stores/team';
 
 /**
  * The pinned Домой tab: the start page, the whole work area wide (унификация v4).
@@ -31,12 +33,22 @@ export function HomeView() {
   const profiles = useProfiles((s) => s.profiles);
   const loaded = useProfiles((s) => s.loaded);
   const now = useNow();
+  // Team mode: with no personal servers to show (none yet, or the space forbids
+  // them) the page is the team's servers. With personal servers it stays as it is —
+  // «Команда» is in the sidebar.
+  const teamStatus = useTeam((s) => s.status);
+  const teamOnly =
+    inTeam(teamStatus) && (personalServersBlocked(teamStatus) || profiles.length === 0);
 
   return (
     <div className="@container/home flex min-h-0 flex-1 flex-col">
       <h1 className="sr-only">Домой</h1>
       {!loaded ? (
         <HomeSkeleton />
+      ) : teamOnly ? (
+        <PanelLayout>
+          <TeamServersPanel className="flex-1" />
+        </PanelLayout>
       ) : profiles.length === 0 ? (
         <PanelLayout>
           <Panel aria-label="Серверы" className="flex-1">

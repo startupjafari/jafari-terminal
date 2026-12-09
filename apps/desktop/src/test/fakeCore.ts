@@ -11,8 +11,13 @@ import type {
 // ── st3b: services, processes, storage ──
 import { fakeProcesses, fakeServices, fakeStorage } from './fakeSystem';
 // ── end st3b ──
+// ── teams: team mode (docs/teams/CLIENT_IPC.md) ──
+import { createFakeTeam, NOT_TEAM, type FakeTeamOptions } from './fakeTeam';
+// ── end teams ──
 
 export interface FakeCoreOptions {
+  /** The team client's state and catalog; the personal mode when left out. */
+  team?: FakeTeamOptions;
   /** Settings to start from instead of the defaults below. */
   settings?: Settings;
   /**
@@ -98,6 +103,7 @@ export function createFakeCore(
   let metricsTick = 0;
   let history: unknown[] = [];
   let sid = 1;
+  const team = createFakeTeam(options.team);
 
   const conflict = (name: string, id?: string) =>
     groups.some((g) => g.id !== id && g.name.toLowerCase() === name.trim().toLowerCase());
@@ -427,15 +433,21 @@ export function createFakeCore(
       case 'plugin:window|is_maximized':
       case 'plugin:window|is_fullscreen':
         return false;
-      default:
+      default: {
+        // Team mode: its own state machine (`fakeTeam.ts`).
+        const answer = team.handle(cmd, a);
+        if (answer !== NOT_TEAM) return answer;
         if (options.fallback) return options.fallback(cmd, a);
         throw `unknown command ${cmd}`;
+      }
     }
   };
 
   return {
     handle,
     calls,
+    /** Drives the team flows: approve or deny a sign-in, change the state, the catalog. */
+    team,
     textFiles: () => textFiles,
     groups: () => groups,
     settings: () => settings,

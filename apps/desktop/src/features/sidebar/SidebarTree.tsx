@@ -10,6 +10,7 @@ import {
 import {
   ArrowLeftRight,
   ChevronRight,
+  Folder,
   History,
   Network,
   Plus,
@@ -29,7 +30,7 @@ import { isMac } from '../../app/platform';
 import { GroupIcon } from '../../components/GroupIcon';
 import { cn } from '../../shared/lib/utils';
 import { dragKind, readGroupDrag, readServerDrag, startGroupDrag, startServerDrag } from './dnd';
-import { dropGroupFor, rowProfile, type SidebarRow, type StatusTone } from './tree';
+import { dropGroupFor, rowProfile, teamRowTitle, type SidebarRow, type StatusTone } from './tree';
 // ── s7c: automation nav row ──
 import { Workflow } from 'lucide-react';
 import type { NavTarget } from './tree';
@@ -117,6 +118,11 @@ function RowIcon({ row }: { row: SidebarRow }) {
       return <History className="size-4 shrink-0 text-muted-foreground" aria-hidden />;
     case 'add':
       return <Plus className="size-4 shrink-0" aria-hidden />;
+    // Team mode: a server group of the catalog and a team server.
+    case 'teamGroup':
+      return <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden />;
+    case 'teamServer':
+      return <Server className="size-4 shrink-0 text-muted-foreground" aria-hidden />;
     case 'section':
       return null;
   }
@@ -377,13 +383,16 @@ export function SidebarTree({
             title={
               profile
                 ? `${row.label} — ${profile.username}@${profile.host}${row.status ? ` — ${row.status.text}` : ''}`
-                : undefined
+                : n.kind === 'teamServer'
+                  ? `${teamRowTitle(n.server)}${row.status ? ` — ${row.status.text}` : ''}`
+                  : undefined
             }
             onClick={() => onSelect(row, 'click')}
             onDoubleClick={() => {
               // The click already ran it.
               if (n.kind === 'add') return;
-              if (row.expandable && (n.kind === 'group' || isSection)) onToggle(row, !row.expanded);
+              if (row.expandable && (n.kind === 'group' || n.kind === 'teamGroup' || isSection))
+                onToggle(row, !row.expanded);
               else onActivate(row);
             }}
             onContextMenu={(e) => onContextMenu(e, row)}
@@ -435,7 +444,10 @@ export function SidebarTree({
               <RowIcon row={row} />
             </span>
             {/* A cut name shows in full on hover (a server row's tooltip has it too). */}
-            <span className="min-w-0 flex-1 truncate" title={profile ? undefined : row.label}>
+            <span
+              className="min-w-0 flex-1 truncate"
+              title={profile || n.kind === 'teamServer' ? undefined : row.label}
+            >
               {row.label}
             </span>
             {row.status && (

@@ -1,3 +1,6 @@
+// ── teams ──
+import { teamEn } from './team.en';
+// ── end teams ──
 // ── ui4-ds ──
 import { ui4DsEn } from './ui4.ds.en';
 // ── end ui4-ds ──
@@ -690,4 +693,7 @@ export const en: Record<MessageKey, string> = {
   // ── ui3-ds ──
   ...ui3DsEn,
   // ── end ui3-ds ──
+  // ── teams ──
+  ...teamEn,
+  // ── end teams ──
 };

@@ -20,6 +20,15 @@ import { ConfirmOperationHost } from '../features/server/ConfirmOperation';
 import { useOperations } from '../features/server/operations';
 import { TunnelsView } from '../features/connections/TunnelsView';
 import { ServersView } from '../features/servers/ServersView';
+// ── teams: team mode (docs/teams/CLIENT_IPC.md) ──
+import { offerModeChoice } from '../features/team/firstRun';
+import { FirstRunDialog } from '../features/team/FirstRunDialog';
+import { PersonalServersOff } from '../features/team/personal';
+import { TeamDialogs } from '../features/team/TeamDialogs';
+import { TeamSignInDialog } from '../features/team/TeamSignInDialog';
+import { TeamView } from '../features/team/TeamView';
+import { inTeam, personalServersBlocked, useTeam } from '../stores/team';
+// ── end teams ──
 import { BroadcastDialog } from '../features/broadcast/Broadcast';
 import { CommandPalette } from '../features/palette/CommandPalette';
 import { ShortcutsDialog } from '../features/shortcuts/ShortcutsDialog';
@@ -70,6 +79,16 @@ const AutomationView = lazy(() => import('../features/automation/AutomationView'
 export function App() {
   const view = useUi((s) => s.view);
   const settings = useSettings((s) => s.settings);
+  // ── teams ──
+  const teamStatus = useTeam((s) => s.status);
+  const team = inTeam(teamStatus);
+  // The space forbids personal servers: their pages say so instead of listing them.
+  const personalOff = personalServersBlocked(teamStatus);
+  // «Команда» exists only in team mode: signing out leaves the page.
+  useEffect(() => {
+    if (!team && view === 'team') useUi.getState().setView('home');
+  }, [team, view]);
+  // ── end teams ──
   // Until settings arrive: what index.html paints (no flash for saved choices).
   const theme = settings?.theme ?? cachedTheme();
 
@@ -148,6 +167,26 @@ export function App() {
       useGroups.getState().load().catch(fail),
       useProfiles.getState().load().catch(fail),
     ];
+    // ── teams: the team state (local, no network in the personal mode), then the
+    // first start's one question — only on a fresh installation, in the first window.
+    const teamLoaded = useTeam.getState().load().catch(fail);
+    if (first)
+      void Promise.all([api.historyList(1), teamLoaded, ...initial]).then(
+        ([history]) => {
+          // An unread list is not an empty one: nothing is asked on a failed start.
+          if (!useProfiles.getState().loaded || !useGroups.getState().loaded) return;
+          offerModeChoice({
+            profiles: useProfiles.getState().profiles.length,
+            groups: useGroups.getState().groups.length,
+            history: Array.isArray(history) ? history.length : 0,
+            team: useTeam.getState().status,
+          });
+        },
+        () => {
+          // The history could not be read: ask nothing.
+        },
+      );
+    // ── end teams ──
     // Startup mark for the cold-start benchmark (Phase 8): the first frame
     // after the initial data is on screen. Local log only.
     void Promise.allSettled(initial).then(() =>
@@ -206,6 +245,12 @@ export function App() {
           useAutomationRuns.getState().apply(event.run);
           break;
         // ── end s7c ──
+        // ── teams ──
+        case 'teamStatusChanged':
+        case 'teamCatalogChanged':
+          useTeam.getState().applyEvent(event);
+          break;
+        // ── end teams ──
         case 'workspaceOpenRequested':
           // Every window hears it; the primary one (brought forward) opens it.
           if (isPrimaryWindow()) openRequestedWorkspace(event.id).catch(fail);
@@ -253,9 +298,12 @@ export function App() {
         <TerminalView />
       </div>
       {view === 'home' && <HomeView />}
-      {view === 'servers' && <ServersView />}
-      {view === 'tunnels' && <TunnelsView />}
-      {view === 'history' && <HistoryPanel />}
+      {/* ── teams: personal pages are off while the team space forbids personal servers ── */}
+      {view === 'servers' && (personalOff ? <PersonalServersOff /> : <ServersView />)}
+      {view === 'tunnels' && (personalOff ? <PersonalServersOff /> : <TunnelsView />)}
+      {view === 'history' && (personalOff ? <PersonalServersOff /> : <HistoryPanel />)}
+      {view === 'team' && team && <TeamView />}
+      {/* ── end teams ── */}
       {/* ── s7c: automation (ADR-0032) ── */}
       {view === 'automation' && (
         <Suspense fallback={null}>
@@ -274,6 +322,11 @@ export function App() {
       <CloseConfirm />
       <AboutDialog />
       <UpdateDialog />
+      {/* ── teams ── */}
+      <TeamSignInDialog />
+      <TeamDialogs />
+      <FirstRunDialog />
+      {/* ── end teams ── */}
       <ShortcutsDialog />
       <Toasts />
       <DebugGrid />

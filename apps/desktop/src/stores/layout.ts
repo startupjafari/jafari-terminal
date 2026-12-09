@@ -9,6 +9,7 @@ import type {
 import { confirmDestructive } from '../app/confirm';
 import * as L from '../features/workspace/layout';
 import { getTerm } from '../features/terminal/registry';
+import { withoutTeamPanes } from '../features/team/workspace';
 import { api, type Credentials } from '../ipc/api';
 import { describeError } from '../ipc/errors';
 import { useBroadcast } from './broadcast';
@@ -273,7 +274,8 @@ export function startAutosave(enabled: () => boolean = () => true): () => void {
   let last = '';
   const save = (s: ReturnType<typeof useLayout.getState>, delay: number) => {
     if (!s.restored || !enabled()) return;
-    const layout = L.toWorkspaceLayout(s.layout);
+    // Team sessions are not saved: access is decided anew on every connection.
+    const layout = L.toWorkspaceLayout(withoutTeamPanes(s.layout));
     const json = JSON.stringify(layout);
     if (json === last) return;
     clearTimeout(autosaveTimer);

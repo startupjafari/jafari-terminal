@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   SquareTerminal,
+  UserRound,
   type LucideIcon,
 } from 'lucide-react';
 import type { Settings } from '@jafari-terminal/shared-types';
@@ -35,7 +36,9 @@ export type SettingsPaneId =
   | 'terminal'
   | 'monitoring'
   | 'security'
-  | 'logs';
+  | 'logs'
+  /** Team mode: the account (features/team/AccountPane). */
+  | 'account';
 
 /** Top-level settings a pane owns: what «Сбросить раздел» restores. */
 export type SettingsKey = keyof Settings;
@@ -93,6 +96,15 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         description: 'Версия программы, проверка и установка новых версий',
         keys: ['updates'],
       },
+      // ── teams ──
+      {
+        id: 'account',
+        label: t('team.account.pane'),
+        icon: UserRound,
+        description: t('team.account.paneDescription'),
+        keys: [],
+      },
+      // ── end teams ──
     ],
   },
   {
@@ -208,6 +220,20 @@ const staticEntries = (): SettingEntry[] => [
     label: 'Системные уведомления',
     hint: 'Только пока окно не в фокусе: потеряно SSH-соединение, остановился туннель, закончилась долгая передача файлов или передача не удалась',
     keywords: 'notifications оповещения',
+  },
+  // Аккаунт (team mode)
+  {
+    id: 'teamMode',
+    pane: 'account',
+    label: t('team.account.mode'),
+    keywords: 'личный режим без аккаунта команда personal team mode',
+  },
+  {
+    id: 'teamAccount',
+    pane: 'account',
+    label: t('team.account.account'),
+    keywords:
+      'войти выйти команда пространство устройство сертификат синхронизация team server sign in login logout account',
   },
   // Обновления
   {
