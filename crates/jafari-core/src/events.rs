@@ -62,6 +62,11 @@ pub enum CoreEvent {
     /// The cached catalog of team servers (or what the space trusts)
     /// changed: read it again with `team_servers`.
     TeamCatalogChanged,
+    /// Access on request changed: an own request was created, decided,
+    /// cancelled or expired, a grant started or ended, or the requests
+    /// awaiting this member's decision changed. Read them again with
+    /// `team_access_requests` / `team_access_inbox`.
+    TeamAccessChanged,
 }
 
 /// Broadcast bus. A slow subscriber loses old events (and is told how many)

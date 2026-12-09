@@ -144,6 +144,63 @@ pub struct TeamStatus {
     pub pending_events: u32,
     /// Team sessions open in this process.
     pub open_sessions: u32,
+    /// What this member may do from the app (buttons to show).
+    pub capabilities: TeamCapabilities,
+    /// Access on request, as of the last look at the Team Server.
+    pub access: TeamAccessSummary,
+}
+
+/// What the member may do, derived from the role (and, for approving, from
+/// requests that were addressed to them). All `false` when not signed in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TeamCapabilities {
+    /// «Управление командой»: owner, admin or auditor. `team_open_admin`
+    /// opens the web admin already signed in (or its sign-in page when the
+    /// space switched the hand-off off).
+    pub open_admin: bool,
+    /// Owner or admin, or a member a policy names as an approver (known once
+    /// a request awaited them).
+    pub approve_access: bool,
+    /// The Team Server offers access on request (phase 2).
+    pub request_access: bool,
+}
+
+/// Counts for badges; the lists come from `team_access_requests` and
+/// `team_access_inbox`. Zero until the first look of this run.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TeamAccessSummary {
+    /// Own requests waiting for a decision.
+    pub pending_mine: u32,
+    /// Requests of others waiting for this member's decision.
+    pub awaiting_my_decision: u32,
+    /// Approved grants in force right now.
+    pub active_grants: u32,
+    /// Unix seconds when the first of them ends.
+    #[ts(type = "number | null")]
+    pub next_grant_end: Option<i64>,
+    /// Unix seconds of the last successful look; `null` = not yet.
+    #[ts(type = "number | null")]
+    pub checked_at: Option<i64>,
+}
+
+/// What `team_open_admin` did. The address itself never reaches the UI:
+/// with a hand-off it is a secret for its few seconds of life.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TeamAdminOpened {
+    /// The browser was opened with a one-time pass: the console opens
+    /// signed in. `false`: it opened the console's sign-in page.
+    pub signed_in: bool,
+    /// Why not signed in: `team.handoff_disabled` (switched off in the
+    /// space), `team.forbidden` (the role has no console), `team.signed_out`
+    /// (the app's session has ended), `team.handoff_unsupported` (an older
+    /// Team Server). `null` when signed in.
+    pub reason: Option<String>,
 }
 
 /// The cached catalog of team servers the member may use.
