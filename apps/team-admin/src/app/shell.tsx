@@ -2,7 +2,13 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react
 import {
   Activity,
   Ban,
+  Bell,
+  ClipboardCheck,
   FolderTree,
+  GitPullRequestArrow,
+  Hammer,
+  IdCard,
+  ShieldAlert,
   KeyRound,
   Languages,
   Laptop,
@@ -26,6 +32,7 @@ import { cn } from '../lib/utils';
 import { IconButton } from '../ui/icon-button';
 import { NAV_SECTIONS, navFor, type ScreenId } from './nav';
 import { Link } from './router';
+import { CountsProvider, useCounts, type Counts } from './counts';
 import { useMe, useMeta, useSession } from './session';
 import { applyTheme, loadThemeChoice, type ThemeChoice } from './theme';
 
@@ -42,7 +49,73 @@ const ICONS: Record<ScreenId, LucideIcon> = {
   authorities: KeyRound,
   settings: Settings,
   myDevices: MonitorSmartphone,
+  notifications: Bell,
+  access: ClipboardCheck,
+  changes: GitPullRequestArrow,
+  security: ShieldAlert,
+  breakGlass: Hammer,
+  scim: IdCard,
 };
+
+/** Which counter a navigation entry shows, if any. */
+const COUNTED: Partial<Record<ScreenId, keyof Counts>> = {
+  notifications: 'notifications',
+  access: 'toDecide',
+  changes: 'changes',
+};
+
+function CountBadge({
+  n,
+  label,
+  tone = 'info',
+}: {
+  n: number;
+  label: string;
+  tone?: 'info' | 'danger';
+}) {
+  if (n <= 0) return null;
+  return (
+    <span
+      data-count
+      className={cn(
+        'ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-caption font-semibold tabular-nums',
+        tone === 'danger' ? 'bg-destructive text-white' : 'bg-primary text-primary-foreground',
+      )}
+    >
+      <span aria-hidden>{n > 99 ? '99+' : n}</span>
+      {/* Spoken after the section name: «Notifications, need attention: 6». */}
+      <span className="sr-only">, {label}</span>
+    </span>
+  );
+}
+
+/** The bell: unread notifications, red when one of them is critical. */
+function NotificationBell() {
+  const { counts } = useCounts();
+  const n = counts?.notifications ?? 0;
+  const critical = counts?.criticalNotifications ?? 0;
+  return (
+    <Link
+      to="/notifications"
+      aria-label={t('shell.bell', { n })}
+      title={t('shell.bell', { n })}
+      className="relative ml-auto inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Bell className={cn('size-(--icon-lg)', critical > 0 && 'text-destructive')} aria-hidden />
+      {n > 0 && (
+        <span
+          aria-hidden
+          className={cn(
+            'absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none font-semibold tabular-nums',
+            critical > 0 ? 'bg-destructive text-white' : 'bg-primary text-primary-foreground',
+          )}
+        >
+          {n > 99 ? '99+' : n}
+        </span>
+      )}
+    </Link>
+  );
+}
 
 const THEME_NEXT: Record<ThemeChoice, ThemeChoice> = {
   system: 'light',
@@ -86,6 +159,16 @@ export function AppearanceControls() {
 /** The signed-in frame: sidebar with role-aware navigation, the screen on the right. */
 export function Shell({ active, children }: { active: ScreenId | undefined; children: ReactNode }) {
   const me = useMe();
+  return (
+    <CountsProvider role={me.member.role}>
+      <ShellFrame active={active}>{children}</ShellFrame>
+    </CountsProvider>
+  );
+}
+
+function ShellFrame({ active, children }: { active: ScreenId | undefined; children: ReactNode }) {
+  const me = useMe();
+  const { counts } = useCounts();
   const meta = useMeta();
   const { signOut } = useSession();
   const items = navFor(me.member.role);
@@ -109,6 +192,7 @@ export function Shell({ active, children }: { active: ScreenId | undefined; chil
           <div className="min-w-0">
             <p className="truncate text-heading">{meta.spaceName}</p>
           </div>
+          {items.some((item) => item.id === 'notifications') && <NotificationBell />}
         </div>
         <nav aria-label={t('shell.nav')} className="min-h-0 flex-1 overflow-y-auto p-2">
           {NAV_SECTIONS.map((section) => {
@@ -123,6 +207,8 @@ export function Shell({ active, children }: { active: ScreenId | undefined; chil
                   {inSection.map((item) => {
                     const Icon = ICONS[item.id];
                     const current = item.id === active;
+                    const counter = COUNTED[item.id];
+                    const n = counter && counts ? counts[counter] : 0;
                     return (
                       <li key={item.id}>
                         <Link
@@ -136,7 +222,19 @@ export function Shell({ active, children }: { active: ScreenId | undefined; chil
                           )}
                         >
                           <Icon className="size-(--icon-lg) shrink-0" aria-hidden />
-                          <span className="truncate">{t(item.label)}</span>
+                          <span data-nav-label className="truncate">
+                            {t(item.label)}
+                          </span>
+                          <CountBadge
+                            n={n}
+                            label={t('shell.count', { n })}
+                            tone={
+                              item.id === 'notifications' &&
+                              (counts?.criticalNotifications ?? 0) > 0
+                                ? 'danger'
+                                : 'info'
+                            }
+                          />
                         </Link>
                       </li>
                     );

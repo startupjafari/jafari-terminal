@@ -17,14 +17,22 @@ import {
 import { errorDetails, errorMessage } from '../api/errors';
 import { useApi } from '../app/api-context';
 import { canManage } from '../app/nav';
+import { useLocation } from '../app/router';
 import { useMe } from '../app/session';
-import { auditColumns } from '../components/audit-bits';
+import { auditColumns, auditRowClass } from '../components/audit-bits';
 import { AuditSourceBadge, EnvBadge } from '../components/badges';
 import { CodeBlock } from '../components/copy';
 import { DataTable } from '../components/data-table';
 import { Page } from '../components/page';
 import { t, type MessageKey } from '../i18n';
-import { AUDIT_KIND_BYPASS, AUDIT_SOURCES, isBypassLogin, KNOWN_AUDIT_KINDS } from '../lib/audit';
+import {
+  AUDIT_KIND_BYPASS,
+  AUDIT_SOURCES,
+  isBreakGlass,
+  isBypassLogin,
+  isUnverified,
+  KNOWN_AUDIT_KINDS,
+} from '../lib/audit';
 import { auditToCsv, downloadText } from '../lib/csv';
 import { formatTime, isoTime } from '../lib/format';
 import { ENVIRONMENTS } from '../lib/principals';
@@ -278,7 +286,14 @@ export function AuditScreen() {
     `lookups-${admin}`,
   );
 
-  const [filters, setFilters] = useState<AuditFilters>(EMPTY_AUDIT_FILTERS);
+  // Deep links (notifications, break-glass): `/audit?kind=…&serverId=…&memberId=…`.
+  const location = useLocation();
+  const [filters, setFilters] = useState<AuditFilters>(() => ({
+    ...EMPTY_AUDIT_FILTERS,
+    kind: location.search.get('kind') ?? '',
+    serverId: location.search.get('serverId') ?? '',
+    memberId: location.search.get('memberId') ?? '',
+  }));
   const [loaded, setLoaded] = useState<Loaded>();
   const [error, setError] = useState<unknown>();
   const [loading, setLoading] = useState(true);
@@ -428,6 +443,7 @@ export function AuditScreen() {
             rows={items}
             rowKey={(r) => String(r.seq)}
             onRowClick={setSelected}
+            rowClassName={auditRowClass}
             rowLabel={(r) => t('audit.rowLabel', { seq: r.seq, kind: r.kind })}
             className={loading ? 'opacity-60' : undefined}
           />
@@ -522,6 +538,22 @@ function RecordDrawer({
             <DialogDescription className="font-mono text-mono">{record.kind}</DialogDescription>
           </DialogHeader>
           <DialogBody className="flex flex-col gap-4">
+            {isBreakGlass(record) && (
+              <p
+                role="note"
+                className="rounded-lg border border-destructive bg-destructive/15 px-3 py-2 text-caption font-medium"
+              >
+                {t('audit.breakGlass.hint')}
+              </p>
+            )}
+            {isUnverified(record) && (
+              <p
+                role="note"
+                className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-caption"
+              >
+                <strong>{t('audit.unverified')}.</strong> {t('audit.unverified.hint')}
+              </p>
+            )}
             {isBypassLogin(record) && (
               <p
                 role="note"

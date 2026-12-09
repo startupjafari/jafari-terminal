@@ -11,7 +11,7 @@ async function navLabels() {
   const nav = await screen.findByRole('navigation', { name: 'Sections' });
   return within(nav)
     .getAllByRole('link')
-    .map((a) => a.textContent);
+    .map((a) => a.querySelector('[data-nav-label]')?.textContent ?? a.textContent);
 }
 
 describe('App', () => {
@@ -36,30 +36,43 @@ describe('App', () => {
     renderWithApp(<App />, testApi({ signedInAs: 'm-olga' }));
     expect(await navLabels()).toEqual([
       'Overview',
+      'Notifications',
       'Audit',
       'Members',
       'Devices',
       'Servers',
       'Server groups',
       'Policies',
+      'Access requests',
+      'Awaiting approval',
       'Revocations',
       'Authorities',
+      'Break-glass',
+      'Security settings',
       'Settings',
+      'SCIM',
       'My devices',
     ]);
     expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('gives an auditor only Presence and Audit and lands on Presence', async () => {
+  it('gives an auditor the read-only screens and lands on Presence', async () => {
     renderWithApp(<App />, testApi({ signedInAs: 'm-aigerim' }));
-    expect(await navLabels()).toEqual(['Presence', 'Audit']);
+    expect(await navLabels()).toEqual([
+      'Presence',
+      'Notifications',
+      'Audit',
+      'Access requests',
+      'Awaiting approval',
+      'Break-glass',
+    ]);
     expect(window.location.pathname).toBe('/presence');
     expect(await screen.findByRole('table', { name: 'Connected now' })).toBeInTheDocument();
   });
 
-  it('gives a member only their own devices', async () => {
+  it('gives a member their own devices and the approval inbox', async () => {
     renderWithApp(<App />, testApi({ signedInAs: 'm-alice' }));
-    expect(await navLabels()).toEqual(['My devices']);
+    expect(await navLabels()).toEqual(['Access requests', 'My devices']);
     expect(window.location.pathname).toBe('/my/devices');
     const table = await screen.findByRole('table', { name: 'My devices' });
     expect(within(table).getByText('laptop-1')).toBeInTheDocument();

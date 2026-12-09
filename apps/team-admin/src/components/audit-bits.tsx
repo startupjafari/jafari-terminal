@@ -1,7 +1,7 @@
 import type { AuditRecord } from '@jafari-terminal/shared-types/team';
 
-import { t } from '../i18n';
-import { detailsPreview, isBypassLogin } from '../lib/audit';
+import { hasMessage, t } from '../i18n';
+import { detailsPreview, isBreakGlass, isBypassLogin, isUnverified } from '../lib/audit';
 import { Badge } from '../ui/badge';
 import { formatTime, isoTime } from '../lib/format';
 import { AuditSourceBadge, EnvBadge } from './badges';
@@ -11,16 +11,56 @@ import type { Column } from './data-table';
  * The kind of a record. A login that bypassed team certificates is named in
  * words and coloured as a danger, so it cannot be mistaken for `sshd.accepted`.
  */
-export function AuditKind({ record }: { record: Pick<AuditRecord, 'kind'> }) {
-  if (!isBypassLogin(record)) return <span className="font-mono text-mono">{record.kind}</span>;
-  return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      <Badge variant="destructive" title={t('audit.kind.bypass.hint')}>
-        {t('audit.kind.bypass')}
-      </Badge>
-      <span className="font-mono text-mono text-muted-foreground">{record.kind}</span>
-    </span>
+export function AuditKind({ record }: { record: Pick<AuditRecord, 'kind' | 'details'> }) {
+  const labelKey = `audit.kindLabel.${record.kind}`;
+  const unverified = isUnverified(record);
+  const unverifiedBadge = unverified && (
+    <Badge variant="warning" title={t('audit.unverified.hint')}>
+      {t('audit.unverified')}
+    </Badge>
   );
+  if (isBypassLogin(record)) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-2">
+        <Badge variant="destructive" title={t('audit.kind.bypass.hint')}>
+          {t('audit.kind.bypass')}
+        </Badge>
+        {unverifiedBadge}
+        <span className="font-mono text-mono text-muted-foreground">{record.kind}</span>
+      </span>
+    );
+  }
+  if (isBreakGlass(record)) {
+    // Emergency access is never routine: loud, and named in words.
+    return (
+      <span className="inline-flex flex-wrap items-center gap-2">
+        <Badge
+          variant="destructive"
+          className="border-destructive bg-destructive font-semibold text-white uppercase"
+          title={t('audit.breakGlass.hint')}
+        >
+          {hasMessage(labelKey) ? t(labelKey) : t('audit.breakGlass')}
+        </Badge>
+        {unverifiedBadge}
+        <span className="font-mono text-mono text-muted-foreground">{record.kind}</span>
+      </span>
+    );
+  }
+  if (hasMessage(labelKey) || unverified) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-2">
+        {hasMessage(labelKey) && <span>{t(labelKey)}</span>}
+        {unverifiedBadge}
+        <span className="font-mono text-mono text-muted-foreground">{record.kind}</span>
+      </span>
+    );
+  }
+  return <span className="font-mono text-mono">{record.kind}</span>;
+}
+
+/** A row of the audit table that must stand out: emergency access. */
+export function auditRowClass(record: Pick<AuditRecord, 'kind'>): string | undefined {
+  return isBreakGlass(record) ? 'bg-destructive/10' : undefined;
 }
 
 /** Columns shared by the Audit screen and «Recent security events». */

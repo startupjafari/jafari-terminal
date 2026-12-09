@@ -17,6 +17,7 @@ import { DataTable, type Column } from '../components/data-table';
 import { Field, ToggleRow } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { Page, QueryView } from '../components/page';
+import { PendingBadge, PendingChangesNotice, usePendingChanges } from '../components/pending';
 import { t, type MessageKey } from '../i18n';
 import {
   isCidr,
@@ -26,6 +27,13 @@ import {
   ttlValid,
   type PolicyContext,
 } from '../lib/policy-summary';
+import {
+  DEFAULT_MAX_REQUEST_SECS,
+  MAX_REQUEST_SECS,
+  MIN_REQUEST_SECS,
+  maxRequestValid,
+} from '../lib/access';
+import { formatDuration } from '../lib/format';
 import { ENV_PRINCIPAL, ENVIRONMENTS } from '../lib/principals';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
@@ -52,6 +60,9 @@ export function toInput(policy: Policy): PolicyInput {
     permitAgentForwarding: policy.permitAgentForwarding,
     sourceAddresses: policy.sourceAddresses,
     enabled: policy.enabled,
+    requiresApproval: policy.requiresApproval ?? false,
+    approverMemberIds: policy.approverMemberIds ?? [],
+    maxRequestSecs: policy.maxRequestSecs ?? 0,
   };
 }
 
@@ -65,6 +76,9 @@ export const EMPTY_POLICY: PolicyInput = {
   permitAgentForwarding: false,
   sourceAddresses: [],
   enabled: true,
+  requiresApproval: false,
+  approverMemberIds: [],
+  maxRequestSecs: 0,
 };
 
 export function PoliciesScreen() {
@@ -77,6 +91,11 @@ export function PoliciesScreen() {
     ]);
     return { policies, members, groups };
   }, 'policies');
+  const pending = usePendingChanges(['policy.create', 'policy.update']);
+  const reloadAll = () => {
+    query.reload();
+    pending.reload();
+  };
   const [editing, setEditing] = useState<Policy | 'new'>();
   const [deleting, setDeleting] = useState<Policy>();
   const action = useAction();
@@ -94,6 +113,8 @@ export function PoliciesScreen() {
         <div className="flex flex-col items-start gap-1">
           <span className="font-medium">{p.name}</span>
           {!p.enabled && <Badge variant="secondary">{t('policies.disabled')}</Badge>}
+          {p.requiresApproval && <Badge variant="info">{t('policies.onRequest')}</Badge>}
+          <PendingBadge changes={pending.data} targetId={p.id} />
         </div>
       ),
     },
@@ -116,13 +137,13 @@ export function PoliciesScreen() {
           label={t('policies.toggle', { name: p.name })}
           onChange={(enabled) =>
             void action
-              .run(
+              .gated(
                 () => api.updatePolicy(p.id, { ...toInput(p), enabled }),
                 enabled
                   ? t('policies.enabledToast', { name: p.name })
                   : t('policies.disabledToast', { name: p.name }),
               )
-              .then((ok) => ok && query.reload())
+              .then((result) => result !== 'failed' && reloadAll())
           }
         />
       ),
@@ -160,6 +181,7 @@ export function PoliciesScreen() {
         </Button>
       }
     >
+      <PendingChangesNotice changes={pending.data} />
       <QueryView
         query={query}
         isEmpty={(d) => d.policies.length === 0}
@@ -191,7 +213,7 @@ export function PoliciesScreen() {
           groups={query.data.groups}
           onClose={(saved) => {
             setEditing(undefined);
-            if (saved) query.reload();
+            if (saved) reloadAll();
           }}
         />
       )}
@@ -294,6 +316,10 @@ export function PolicyDialog({
     String(draft.ttlSecs / (initialUnit === 'hours' ? 3600 : 60)),
   );
   const [memberSearch, setMemberSearch] = useState('');
+  const [approverSearch, setApproverSearch] = useState('');
+  const [maxHours, setMaxHours] = useState(
+    draft.maxRequestSecs ? String(draft.maxRequestSecs / 3600) : '',
+  );
   const [tried, setTried] = useState(false);
 
   const set = (patch: Partial<PolicyInput>) => setDraft((d) => ({ ...d, ...patch }));
@@ -325,9 +351,34 @@ export function PolicyDialog({
     );
   }, [members, memberSearch, draft.subjects.memberIds]);
 
+  const shownApprovers = useMemo(() => {
+    const q = approverSearch.trim().toLowerCase();
+    const chosen = draft.approverMemberIds ?? [];
+    return members.filter(
+      (m) =>
+        (m.active || chosen.includes(m.id)) &&
+        (!q || [m.login, m.displayName, m.email].some((v) => v.toLowerCase().includes(q))),
+    );
+  }, [members, approverSearch, draft.approverMemberIds]);
+
+  const setMax = (text: string) => {
+    setMaxHours(text);
+    const n = Number(text);
+    set({
+      maxRequestSecs: text.trim() === '' ? 0 : Number.isFinite(n) ? Math.round(n * 3600) : -1,
+    });
+  };
+
   const errors = {
     name: draft.name.trim() ? undefined : t('common.required'),
     ttl: ttlValid(draft.ttlSecs) ? undefined : t('policies.form.ttlInvalid'),
+    max:
+      !draft.requiresApproval || maxRequestValid(draft.maxRequestSecs ?? 0)
+        ? undefined
+        : t('policies.form.maxInvalid', {
+            min: formatDuration(MIN_REQUEST_SECS),
+            max: formatDuration(MAX_REQUEST_SECS),
+          }),
   };
   const ctx: PolicyContext = { members, groups };
   const summary = policySummary(draft, ctx);
@@ -335,14 +386,15 @@ export function PolicyDialog({
 
   const submit = () => {
     setTried(true);
-    if (errors.name || errors.ttl) return;
+    if (errors.name || errors.ttl || errors.max) return;
     const input = { ...draft, name: draft.name.trim() };
+    // Four-eyes: a policy that reaches production may only be proposed.
     void action
-      .run(
+      .gated(
         () => (policy ? api.updatePolicy(policy.id, input) : api.createPolicy(input)),
         t('policies.saved', { name: input.name }),
       )
-      .then((ok) => ok && onClose(true));
+      .then((result) => result !== 'failed' && onClose(true));
   };
 
   return (
@@ -567,6 +619,77 @@ export function PolicyDialog({
             }
           />
         </div>
+      </Block>
+
+      <Block step="4." title={t('policies.form.approval')} hint={t('policies.form.approvalHint')}>
+        <ToggleRow
+          htmlFor="policy-approval"
+          label={t('policies.form.requiresApproval')}
+          description={t('policies.form.requiresApprovalHint')}
+          control={
+            <ToggleSwitch
+              id="policy-approval"
+              checked={draft.requiresApproval ?? false}
+              onChange={(requiresApproval) => set({ requiresApproval })}
+            />
+          }
+        />
+        {draft.requiresApproval && (
+          <div className="grid grid-cols-2 gap-3">
+            <Field
+              label={t('policies.form.maxRequest')}
+              hint={t('policies.form.maxRequestHint', {
+                default: formatDuration(DEFAULT_MAX_REQUEST_SECS),
+              })}
+              error={errors.max}
+            >
+              {({ id, describedBy, invalid }) => (
+                <Input
+                  id={id}
+                  value={maxHours}
+                  inputMode="decimal"
+                  placeholder={String(DEFAULT_MAX_REQUEST_SECS / 3600)}
+                  aria-describedby={describedBy}
+                  aria-invalid={invalid || undefined}
+                  className="w-32"
+                  onChange={(e) => setMax(e.target.value.replace(/[^\d.]/g, ''))}
+                />
+              )}
+            </Field>
+            <div className="flex min-w-0 flex-col gap-1">
+              <p className="text-caption text-muted-foreground">
+                {t('policies.form.approvers', { n: (draft.approverMemberIds ?? []).length })}
+              </p>
+              <SearchInput value={approverSearch} onValueChange={setApproverSearch} />
+              <div
+                role="group"
+                aria-label={t('policies.form.approversLabel')}
+                className="flex max-h-40 flex-col overflow-y-auto rounded-lg border border-border px-2 py-1"
+              >
+                {shownApprovers.length === 0 && (
+                  <p className="py-1 text-caption text-muted-foreground">
+                    {t('ui4.states.filtered.title')}
+                  </p>
+                )}
+                {shownApprovers.map((m) => (
+                  <CheckRow
+                    key={m.id}
+                    checked={(draft.approverMemberIds ?? []).includes(m.id)}
+                    onChange={(on) =>
+                      set({ approverMemberIds: toggle(draft.approverMemberIds ?? [], m.id, on) })
+                    }
+                  >
+                    <span className="truncate">{m.displayName}</span>
+                    <span className="font-mono text-mono text-muted-foreground">{m.login}</span>
+                  </CheckRow>
+                ))}
+              </div>
+              <p className="text-caption text-muted-foreground">
+                {t('policies.form.approversHint')}
+              </p>
+            </div>
+          </div>
+        )}
       </Block>
 
       <div className="rounded-lg border border-primary/30 bg-primary/5 p-3">

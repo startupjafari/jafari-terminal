@@ -3,8 +3,10 @@ import { CheckCircle2, RefreshCw } from 'lucide-react';
 
 import { useApi } from '../app/api-context';
 import { Link, navigate } from '../app/router';
-import { auditColumns } from '../components/audit-bits';
-import { AgentHealthBadge, EnvBadge } from '../components/badges';
+import { lagReasonText } from '../components/agent-state';
+import { auditColumns, auditRowClass } from '../components/audit-bits';
+import { AgentHealthBadge, EnvBadge, SeverityBadge } from '../components/badges';
+import { NotificationLinks } from '../components/notification-bits';
 import { DataTable, type Column } from '../components/data-table';
 import { Page, QueryView, Section } from '../components/page';
 import { PresenceTable } from '../components/presence-table';
@@ -12,6 +14,7 @@ import { t } from '../i18n';
 import { isSecurityEvent } from '../lib/audit';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
 import { agentHealth, isRevocationLagging, type AgentHealth } from '../lib/health';
+import { notificationTitle, severityOf, unreadCritical } from '../lib/notifications';
 import { useQuery } from '../lib/use-query';
 import { EmptyState } from '../ui/empty-state';
 import { IconButton } from '../ui/icon-button';
@@ -41,13 +44,16 @@ export function OverviewScreen() {
   const presence = useQuery(() => api.presence(), 'presence', POLL_MS);
   const fleet = useQuery(
     async () => {
-      const [servers, trust, members, devices] = await Promise.all([
+      const [servers, trust, members, devices, unread, toDecide, changes] = await Promise.all([
         api.listServers(),
         api.trust(),
         api.listMembers(),
         api.listDevices(),
+        api.listNotifications({ unread: true }),
+        api.accessRequestsToDecide(),
+        api.listPendingChanges('pending'),
       ]);
-      return { servers, trust, members, devices };
+      return { servers, trust, members, devices, unread, toDecide, changes };
     },
     'fleet',
     POLL_MS,
@@ -66,11 +72,13 @@ export function OverviewScreen() {
 
   const sessions = presence.data;
   const f = fleet.data;
+  // The Team Server judges lag against the space's thresholds (`lagging`).
   const lagging: Lagging[] = f
     ? f.servers
-        .map((server) => ({ server, health: agentHealth(server, f.trust.krlVersion, now) }))
-        .filter((x) => isRevocationLagging(x.health))
+        .filter(isRevocationLagging)
+        .map((server) => ({ server, health: agentHealth(server) }))
     : [];
+  const critical = f ? unreadCritical(f.unread) : [];
   const pendingDevices = f?.devices.filter((d) => d.status === 'pending').length;
   const notEnrolled = f?.servers.filter((s) => !s.agent.enrolled).length ?? 0;
 
@@ -88,14 +96,20 @@ export function OverviewScreen() {
     {
       id: 'state',
       header: t('servers.col.agent'),
-      cell: ({ health }) => <AgentHealthBadge health={health} />,
+      cell: ({ server, health }) => (
+        <div className="flex flex-col items-start gap-0.5">
+          <AgentHealthBadge health={health} />
+          <span className="text-caption text-muted-foreground">{lagReasonText(server)}</span>
+        </div>
+      ),
     },
     {
       id: 'krl',
       header: t('overview.lag.krl'),
       cell: ({ server }) => (
         <span className="font-mono text-mono">
-          {server.agent.krlVersion ?? '—'} / {f?.trust.krlVersion}
+          {server.agent.krlVersion ?? '—'} /{' '}
+          {server.agent.expectedKrlVersion ?? f?.trust.krlVersion}
         </span>
       ),
     },
@@ -153,8 +167,59 @@ export function OverviewScreen() {
           value={f ? lagging.length : null}
           tone={lagging.length ? 'danger' : 'success'}
           secondary={f ? t('overview.kpi.krl', { n: f.trust.krlVersion }) : undefined}
+          onClick={() => navigate('/servers')}
+        />
+        <MetricCard
+          label={t('overview.kpi.critical')}
+          value={f ? critical.length : null}
+          tone={critical.length ? 'danger' : 'success'}
+          secondary={f ? t('overview.kpi.unread', { n: f.unread.length }) : undefined}
+          onClick={() => navigate('/notifications')}
+        />
+        <MetricCard
+          label={t('overview.kpi.toDecide')}
+          value={f ? f.toDecide.length : null}
+          tone={f?.toDecide.length ? 'warning' : 'default'}
+          onClick={() => navigate('/access')}
+        />
+        <MetricCard
+          label={t('overview.kpi.changes')}
+          value={f ? f.changes.length : null}
+          tone={f?.changes.length ? 'warning' : 'default'}
+          onClick={() => navigate('/changes')}
         />
       </div>
+
+      {critical.length > 0 && (
+        <Section
+          title={t('overview.critical.title')}
+          description={t('overview.critical.description')}
+          actions={
+            <Link
+              to="/notifications"
+              className="text-caption text-primary underline-offset-4 hover:underline"
+            >
+              {t('overview.critical.all')}
+            </Link>
+          }
+        >
+          <ul className="flex flex-col gap-2">
+            {critical.slice(0, 5).map((n) => (
+              <li
+                key={n.id}
+                className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2"
+              >
+                <SeverityBadge severity={severityOf(n)} />
+                <span className="min-w-0 flex-1 text-body">{notificationTitle(n)}</span>
+                <time className="text-caption text-muted-foreground" title={formatTime(n.at)}>
+                  {formatAgo(n.at, now)}
+                </time>
+                <NotificationLinks notification={n} />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
 
       <Section title={t('overview.lag.title')} description={t('overview.lag.description')}>
         <QueryView
@@ -214,6 +279,7 @@ export function OverviewScreen() {
             <DataTable
               caption={t('overview.events.title')}
               columns={auditColumns()}
+              rowClassName={auditRowClass}
               rows={items}
               rowKey={(r) => String(r.seq)}
             />

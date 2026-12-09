@@ -4,29 +4,48 @@ import { canManage, canOpen, homePath, NAV, navFor, screenForPath } from './nav'
 
 const ids = (role: Parameters<typeof navFor>[0]) => navFor(role).map((item) => item.id);
 
+const ADMIN_SCREENS = [
+  'overview',
+  'notifications',
+  'audit',
+  'members',
+  'devices',
+  'servers',
+  'groups',
+  'policies',
+  'access',
+  'changes',
+  'revocations',
+  'authorities',
+  'breakGlass',
+  'security',
+  'settings',
+  'scim',
+  'myDevices',
+];
+
 describe('role-based navigation', () => {
   it('gives owner and admin every admin screen', () => {
     for (const role of ['owner', 'admin'] as const) {
-      expect(ids(role)).toEqual([
-        'overview',
-        'audit',
-        'members',
-        'devices',
-        'servers',
-        'groups',
-        'policies',
-        'revocations',
-        'authorities',
-        'settings',
-        'myDevices',
-      ]);
+      expect(ids(role)).toEqual(ADMIN_SCREENS);
       expect(canManage(role)).toBe(true);
       expect(homePath(role)).toBe('/');
     }
   });
 
-  it('gives the auditor only presence and audit, read-only', () => {
-    expect(ids('auditor')).toEqual(['presence', 'audit']);
+  it('gives the auditor the read-only screens the server lets it read', () => {
+    // Exactly the `audit_reader` gates: notifications, access history,
+    // pending changes and the break-glass list — never settings or SCIM.
+    expect(ids('auditor')).toEqual([
+      'presence',
+      'notifications',
+      'audit',
+      'access',
+      'changes',
+      'breakGlass',
+    ]);
+    expect(canOpen('auditor', 'security')).toBe(false);
+    expect(canOpen('auditor', 'scim')).toBe(false);
     expect(canManage('auditor')).toBe(false);
     expect(canOpen('auditor', 'overview')).toBe(false);
     expect(canOpen('auditor', 'members')).toBe(false);
@@ -35,8 +54,13 @@ describe('role-based navigation', () => {
     expect(homePath('auditor')).toBe('/presence');
   });
 
-  it('gives a member only their own devices', () => {
-    expect(ids('member')).toEqual(['myDevices']);
+  it('gives a member their own devices and the requests they may approve', () => {
+    // `GET /access-requests?scope=approve` is open to every member: a
+    // member named as approver in a policy decides there.
+    expect(ids('member')).toEqual(['access', 'myDevices']);
+    expect(canOpen('member', 'changes')).toBe(false);
+    expect(canOpen('member', 'notifications')).toBe(false);
+    expect(canOpen('member', 'breakGlass')).toBe(false);
     expect(canManage('member')).toBe(false);
     expect(canOpen('member', 'audit')).toBe(false);
     expect(canOpen('member', 'devices')).toBe(false);

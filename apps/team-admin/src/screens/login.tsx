@@ -90,8 +90,14 @@ export function LoginScreen({ onRedirect = redirect }: { onRedirect?: (url: stri
           setTotp('');
           setStep('totp');
           break;
+        case 'confirm_required':
+        case 'approved':
+          // Both answer the approval of a Terminal/CLI login (`login` set,
+          // the person types the code their app shows): that flow lives on the
+          // Team Server's own /login page, never here.
+          setError(t('login.notHere'));
+          break;
         default:
-          // `approved` answers a request with `login`, which this screen never sends.
           setError(t('error.unknown'));
       }
     } catch (e) {

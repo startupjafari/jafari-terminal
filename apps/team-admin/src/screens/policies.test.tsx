@@ -47,6 +47,9 @@ describe('policy editor', () => {
       permitAgentForwarding: false,
       sourceAddresses: [],
       enabled: true,
+      requiresApproval: false,
+      approverMemberIds: [],
+      maxRequestSecs: 0,
     });
     expect(await screen.findByText('Frontend: staging')).toBeInTheDocument();
   });

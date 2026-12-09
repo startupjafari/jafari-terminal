@@ -1,7 +1,9 @@
+import { enPhase2 } from './en-phase2';
 import type { MessageKey } from './ru';
 
 /** English catalog: the same keys as the Russian one (the type enforces it). */
 export const en: Record<MessageKey, string> = {
+  ...enPhase2,
   'ui.close': 'Close',
   'ui.select.empty': 'Nothing here',
   'ui.search.placeholder': 'Search',
@@ -209,10 +211,10 @@ export const en: Record<MessageKey, string> = {
   'members.form.passwordHint':
     'At least 8 characters. Hand it to the member over a secure channel; they must replace it at first sign-in.',
   'members.form.passwordShort': 'The password is shorter than 8 characters.',
-  'members.reset.action': 'Reset password and second factor of {name}',
+  'members.reset.action': 'Reset the sign-in of {name}',
   'members.reset.title': 'Reset the sign-in of {name}',
   'members.reset.description':
-    'For a lost phone or a forgotten password of a local account. The member gets this initial password, must replace it at the next sign-in and enrols the authenticator again. All their sessions end; devices and certificates are not touched.',
+    'For a lost phone or a forgotten password of a local account. The password and the second factor are reset separately: a new password must be changed at the next sign-in, and after a second-factor reset the member links an authenticator app again.',
   'members.reset.submit': 'Reset',
   'members.reset.done': 'Sign-in of {name} was reset',
   'members.form.create': 'Create',

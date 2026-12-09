@@ -7,6 +7,7 @@ import type {
 } from '@jafari-terminal/shared-types/team';
 
 import { joinList, t, type MessageKey } from '../i18n';
+import { maxRequestSecs } from './access';
 import { formatDuration } from './format';
 
 export interface PolicyContext {
@@ -67,7 +68,28 @@ export function policySummary(policy: PolicyInput, ctx: PolicyContext): string {
     sentences.push(t('policy.summary.nothing', { who }));
     return sentences.join(' ');
   }
-  sentences.push(t('policy.summary.main', { who, what, ttl: formatDuration(policy.ttlSecs) }));
+  if (policy.requiresApproval) {
+    // A just-in-time policy grants nothing by itself: it says who may ask.
+    sentences.push(
+      t('policy.summary.onRequest', {
+        who,
+        what,
+        max: formatDuration(maxRequestSecs(policy)),
+        ttl: formatDuration(policy.ttlSecs),
+      }),
+    );
+    const approvers = (policy.approverMemberIds ?? []).map((id) => {
+      const member = ctx.members.find((m) => m.id === id);
+      return member ? member.login : t('policy.summary.unknownMember', { id });
+    });
+    sentences.push(
+      approvers.length
+        ? t('policy.summary.approvers', { list: joinList(approvers) })
+        : t('policy.summary.approversAdmins'),
+    );
+  } else {
+    sentences.push(t('policy.summary.main', { who, what, ttl: formatDuration(policy.ttlSecs) }));
+  }
 
   const port = policy.permitPortForwarding;
   const agent = policy.permitAgentForwarding;

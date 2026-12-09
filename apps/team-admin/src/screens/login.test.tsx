@@ -146,4 +146,19 @@ describe('sign-in', () => {
     expect(await screen.findByRole('button', { name: 'Sign in with SSO' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
   });
+
+  it('does not break on a Terminal-login confirmation answer', async () => {
+    const user = userEvent.setup();
+    const api = testApi();
+    vi.spyOn(api, 'loginLocal').mockResolvedValue({
+      status: 'confirm_required',
+      totpEnrollment: null,
+      csrfToken: null,
+      approvalToken: 'one-time',
+    } as Awaited<ReturnType<typeof api.loginLocal>>);
+    renderWithApp(<LoginScreen />, api);
+    await fillCredentials(user, 'olga@acme.example');
+    expect(await screen.findByText(/finished on the Team Server sign-in page/)).toBeInTheDocument();
+    await expect(api.me()).rejects.toMatchObject({ status: 401 });
+  });
 });

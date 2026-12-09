@@ -1,7 +1,13 @@
 import type {
+  AccessDecision,
+  AccessRequest,
+  AccessRequestQuery,
   AuditQuery,
   AuditRecord,
   AuditVerification,
+  BreakGlassCertificate,
+  BreakGlassInput,
+  BreakGlassIssued,
   CaInfo,
   Device,
   EnrollmentToken,
@@ -13,13 +19,21 @@ import type {
   MemberInput,
   MemberPatch,
   Meta,
+  Notification,
+  NotificationQuery,
   Page,
+  PendingChange,
+  PendingChangeStatus,
   Policy,
   PolicyInput,
   PresenceEntry,
   Revocation,
   RevocationRequest,
   ResetCredentialsRequest,
+  ScimStatus,
+  ScimTokenIssued,
+  SecuritySettings,
+  ServerDiagnostics,
   ServerGroup,
   ServerGroupInput,
   SpaceSettings,
@@ -29,6 +43,15 @@ import type {
 } from '@jafari-terminal/shared-types/team';
 
 export type { ServerGroupInput };
+
+/**
+ * Answer of a call the four-eyes rule may hold back
+ * (`SecuritySettings.fourEyes`): `applied` is the usual `200` body; `pending`
+ * is the `202` + `PendingChange` the server answers when the change now waits
+ * for a second administrator. Nothing has changed in the second case.
+ */
+export type Outcome<T> =
+  { status: 'applied'; value: T } | { status: 'pending'; change: PendingChange };
 
 /**
  * Everything the admin console asks the Team Server. One interface, two
@@ -54,9 +77,14 @@ export interface TeamApi {
 
   listMembers(): Promise<Member[]>;
   createMember(input: MemberInput): Promise<Member>;
-  patchMember(id: string, patch: MemberPatch): Promise<Member>;
-  /** New initial password; also clears the member's TOTP enrolment and sessions. */
-  resetMemberCredentials(id: string, req: ResetCredentialsRequest): Promise<Member>;
+  /** Four-eyes: a role change to admin/owner may answer `pending`. */
+  patchMember(id: string, patch: MemberPatch): Promise<Outcome<Member>>;
+  /**
+   * A new initial password and/or a cleared TOTP enrolment (separately since
+   * phase 2); ends the member's sessions. Four-eyes: a reset of an admin/owner
+   * or a full reset may answer `pending`.
+   */
+  resetMemberCredentials(id: string, req: ResetCredentialsRequest): Promise<Outcome<Member>>;
 
   listDevices(): Promise<Device[]>;
   approveDevice(id: string): Promise<Device>;
@@ -69,13 +97,15 @@ export interface TeamApi {
 
   listServers(): Promise<TeamServer[]>;
   createServer(input: TeamServerInput): Promise<TeamServer>;
-  updateServer(id: string, input: TeamServerInput): Promise<TeamServer>;
+  /** Four-eyes: a change of who gets into a production server may answer `pending`. */
+  updateServer(id: string, input: TeamServerInput): Promise<Outcome<TeamServer>>;
   deleteServer(id: string): Promise<void>;
   enrollServer(id: string): Promise<EnrollmentToken>;
 
   listPolicies(): Promise<Policy[]>;
-  createPolicy(input: PolicyInput): Promise<Policy>;
-  updatePolicy(id: string, input: PolicyInput): Promise<Policy>;
+  /** Four-eyes: an enabled policy that grants production may answer `pending`. */
+  createPolicy(input: PolicyInput): Promise<Outcome<Policy>>;
+  updatePolicy(id: string, input: PolicyInput): Promise<Outcome<Policy>>;
   deletePolicy(id: string): Promise<void>;
 
   listRevocations(): Promise<Revocation[]>;
@@ -89,4 +119,58 @@ export interface TeamApi {
   /** Owner and admin may read; only the owner may save (an admin gets 403). */
   getSettings(): Promise<SpaceSettings>;
   saveSettings(settings: SpaceSettings): Promise<SpaceSettings>;
+
+  // ── phase 2 ──
+
+  /**
+   * Pending access requests the caller may decide (`GET /access/requests?scope=approve`):
+   * any signed-in member; never the caller's own requests.
+   */
+  accessRequestsToDecide(): Promise<AccessRequest[]>;
+  /** Every request, newest first (admin, owner, auditor). */
+  listAccessRequests(
+    query?: Partial<Pick<AccessRequestQuery, 'status' | 'memberId'>>,
+  ): Promise<AccessRequest[]>;
+  /** An admin, the owner or a named approver; the requester gets `403`. */
+  decideAccessRequest(id: string, decision: AccessDecision): Promise<AccessRequest>;
+  /** Ends an approved grant early (admin, owner). Issued certificates live on until they expire. */
+  revokeAccessGrant(id: string, comment: string): Promise<AccessRequest>;
+
+  /** Admin, owner, auditor. */
+  listPendingChanges(status?: PendingChangeStatus): Promise<PendingChange[]>;
+  /** An admin or the owner who is not the author (`403` for the author). */
+  approvePendingChange(id: string, comment: string): Promise<PendingChange>;
+  rejectPendingChange(id: string, comment: string): Promise<PendingChange>;
+  /** The author only. */
+  cancelPendingChange(id: string): Promise<PendingChange>;
+
+  /** Admin and owner read; only the owner saves, and with four-eyes on the save is `pending`. */
+  getSecuritySettings(): Promise<SecuritySettings>;
+  saveSecuritySettings(settings: SecuritySettings): Promise<Outcome<SecuritySettings>>;
+  /** Admin, owner. */
+  diagnostics(): Promise<ServerDiagnostics>;
+
+  /** Owner only; `409` while a rotation of that kind is still open. */
+  rotateCa(kind: 'user' | 'host'): Promise<CaInfo[]>;
+  /** Owner only; `409` with the reasons while the CA is still needed. */
+  retireCa(id: string): Promise<CaInfo[]>;
+
+  /** Admin, owner, auditor. */
+  listNotifications(query?: Partial<NotificationQuery>): Promise<Notification[]>;
+  /** Admin, owner. The read state is shared by all administrators. */
+  readNotification(id: string): Promise<Notification>;
+  readAllNotifications(): Promise<void>;
+
+  /** Admin, owner, auditor. */
+  listBreakGlass(): Promise<BreakGlassCertificate[]>;
+  /** Owner only. The certificate in the answer is shown once and stored nowhere. */
+  issueBreakGlass(input: BreakGlassInput): Promise<BreakGlassIssued>;
+  revokeBreakGlass(id: string, comment: string): Promise<BreakGlassCertificate>;
+
+  /** Admin, owner. */
+  scimStatus(): Promise<ScimStatus>;
+  /** Owner only. Creates or replaces the token (shown once). */
+  createScimToken(): Promise<ScimTokenIssued>;
+  /** Owner only. Turns SCIM off. */
+  deleteScimToken(): Promise<void>;
 }
