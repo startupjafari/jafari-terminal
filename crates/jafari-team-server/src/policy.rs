@@ -29,6 +29,34 @@ pub struct Grant {
     pub source_addresses: Vec<String>,
     /// Names of the policies that matched, for the audit record.
     pub policies: Vec<String>,
+    /// End of the earliest time-limited grant that contributed a principal:
+    /// a certificate must not be valid after it.
+    pub deadline: Option<i64>,
+    /// Ids of the approved access requests that contributed.
+    pub access_requests: Vec<String>,
+}
+
+/// An approved, still running access request (just-in-time access).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActiveGrant {
+    pub request_id: String,
+    pub policy_id: String,
+    pub principal: String,
+    pub expires_at: i64,
+}
+
+/// The principals a policy can give: its environments and its server groups.
+pub fn policy_principals(p: &Policy, groups: &[ServerGroup]) -> Vec<String> {
+    p.environments
+        .iter()
+        .map(|e| e.principal().to_owned())
+        .chain(
+            p.group_ids
+                .iter()
+                .filter_map(|id| groups.iter().find(|g| &g.id == id))
+                .map(|g| g.principal.clone()),
+        )
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,28 +80,46 @@ pub fn evaluate(
     policies: &[Policy],
     groups: &[ServerGroup],
 ) -> Result<Grant, Denied> {
+    evaluate_with_grants(member_id, role, idp_groups, policies, groups, &[])
+}
+
+/// [`evaluate`], plus what approved access requests add through just-in-time
+/// policies.
+pub fn evaluate_with_grants(
+    member_id: &str,
+    role: Role,
+    idp_groups: &[String],
+    policies: &[Policy],
+    groups: &[ServerGroup],
+    grants: &[ActiveGrant],
+) -> Result<Grant, Denied> {
     let mut principals = BTreeSet::new();
     let mut ttl = u64::MAX;
     let mut port = true;
     let mut agent = true;
     let mut sources: Option<Vec<Cidr>> = None;
     let mut names = Vec::new();
+    let mut deadline: Option<i64> = None;
+    let mut requests = Vec::new();
 
     for p in policies
         .iter()
         .filter(|p| p.enabled && subject_matches(p, member_id, role, idp_groups))
     {
-        let granted: Vec<String> = p
-            .environments
-            .iter()
-            .map(|e| e.principal().to_owned())
-            .chain(
-                p.group_ids
-                    .iter()
-                    .filter_map(|id| groups.iter().find(|g| &g.id == id))
-                    .map(|g| g.principal.clone()),
-            )
-            .collect();
+        let mut granted = policy_principals(p, groups);
+        if p.requires_approval {
+            // A just-in-time policy gives only what an approved request asked
+            // for, and only while the policy itself still offers it.
+            let mine: Vec<&ActiveGrant> = grants
+                .iter()
+                .filter(|g| g.policy_id == p.id && granted.contains(&g.principal))
+                .collect();
+            granted = mine.iter().map(|g| g.principal.clone()).collect();
+            for g in mine {
+                deadline = Some(deadline.map_or(g.expires_at, |d| d.min(g.expires_at)));
+                requests.push(g.request_id.clone());
+            }
+        }
         // A policy that grants nothing (no environment, only deleted groups)
         // must not tighten what the others grant either.
         if granted.is_empty() {
@@ -114,6 +160,8 @@ pub fn evaluate(
             .map(Cidr::to_string)
             .collect(),
         policies: names,
+        deadline,
+        access_requests: requests,
     })
 }
 
@@ -264,6 +312,9 @@ mod tests {
             permit_agent_forwarding: true,
             source_addresses: vec![],
             enabled: true,
+            requires_approval: false,
+            approver_member_ids: vec![],
+            max_request_secs: 0,
         }
     }
 
@@ -280,6 +331,52 @@ mod tests {
             name: "Billing".into(),
             principal: "grp-billing".into(),
         }]
+    }
+
+    #[test]
+    fn a_just_in_time_policy_grants_only_what_was_approved() {
+        let mut jit = policy(
+            "prod-jit",
+            roles(&[Role::Member]),
+            &[Environment::Production, Environment::Staging],
+        );
+        jit.requires_approval = true;
+        jit.ttl_secs = 3600;
+        let dev = policy("dev", roles(&[Role::Member]), &[Environment::Development]);
+        let ps = [dev, jit];
+        // Without an approved request the policy is as good as absent: it
+        // does not even shorten the lifetime of what the others grant.
+        let g = evaluate("m", Role::Member, &[], &ps, &[]).unwrap();
+        assert_eq!(g.principals, vec!["env-dev"]);
+        assert_eq!((g.ttl_secs, g.deadline), (8 * 3600, None));
+        let grant = |policy: &str, principal: &str| ActiveGrant {
+            request_id: "r1".into(),
+            policy_id: policy.into(),
+            principal: principal.into(),
+            expires_at: 5000,
+        };
+        let g = evaluate_with_grants(
+            "m",
+            Role::Member,
+            &[],
+            &ps,
+            &[],
+            &[grant("prod-jit", "env-prod")],
+        )
+        .unwrap();
+        assert_eq!(g.principals, vec!["env-dev", "env-prod"]);
+        assert_eq!((g.ttl_secs, g.deadline), (3600, Some(5000)));
+        assert_eq!(g.access_requests, vec!["r1"]);
+        // A grant for something the policy does not offer, for another
+        // policy, or for a member the policy no longer matches gives nothing.
+        for (who, role, g) in [
+            ("m", Role::Member, grant("prod-jit", "env-test")),
+            ("m", Role::Member, grant("dev", "env-prod")),
+            ("m", Role::Auditor, grant("prod-jit", "env-prod")),
+        ] {
+            let out = evaluate_with_grants(who, role, &[], &ps, &[], &[g]);
+            assert!(out.is_err() || !out.unwrap().principals.contains(&"env-prod".into()));
+        }
     }
 
     #[test]

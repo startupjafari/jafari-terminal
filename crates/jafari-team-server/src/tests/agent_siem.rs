@@ -15,7 +15,7 @@ use tokio::io::AsyncReadExt;
 use super::*;
 use crate::siem;
 
-fn enroll_request(token: &str, host_key: &PrivateKey) -> AgentEnrollRequest {
+pub(super) fn enroll_request(token: &str, host_key: &PrivateKey) -> AgentEnrollRequest {
     AgentEnrollRequest {
         token: token.into(),
         hostname: "web-1".into(),
@@ -25,7 +25,7 @@ fn enroll_request(token: &str, host_key: &PrivateKey) -> AgentEnrollRequest {
     }
 }
 
-async fn bundle(app: &App, agent_token: &str, query: &str) -> Reply {
+pub(super) async fn bundle(app: &App, agent_token: &str, query: &str) -> Reply {
     app.call(get(&format!("{}{query}", routes::AGENT_BUNDLE)).bearer(agent_token))
         .await
 }
@@ -60,8 +60,9 @@ async fn agent_enrols_fetches_bundles_and_reports() {
     assert_eq!(
         token.install_command,
         format!(
-            "sudo jafari-team-agent enroll --server https://team.acme.test --token {} \
-             && sudo systemctl enable --now jafari-team-agent",
+            "sudo jafari-team-agent enroll --server https://team.acme.test --token-file \
+             /dev/stdin <<'JAFARI_TEAM_ENROLL_TOKEN' && sudo systemctl enable --now \
+             jafari-team-agent\n{}\nJAFARI_TEAM_ENROLL_TOKEN",
             token.token
         )
     );

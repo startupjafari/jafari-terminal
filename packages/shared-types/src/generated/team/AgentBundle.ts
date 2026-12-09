@@ -21,4 +21,9 @@ hostCertificate: string | null, krlVersion: number,
 /**
  * Base64 of the binary KRL for `RevokedKeys`.
  */
-krl: string, pollIntervalSecs: number, };
+krl: string, pollIntervalSecs: number, 
+/**
+ * The server entry says only certificates of the space may log in: the
+ * agent disables password and `authorized_keys` logins (phase 2).
+ */
+enforceCertificatesOnly: boolean, };

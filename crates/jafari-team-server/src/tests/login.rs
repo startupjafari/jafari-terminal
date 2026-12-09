@@ -15,7 +15,11 @@ use serde_json::{Value, json};
 use super::*;
 use crate::password;
 
-fn local(password: &str, totp: Option<String>, login: Option<&str>) -> LocalLoginRequest {
+pub(super) fn local(
+    password: &str,
+    totp: Option<String>,
+    login: Option<&str>,
+) -> LocalLoginRequest {
     LocalLoginRequest {
         email: OWNER_EMAIL.into(),
         password: password.into(),
@@ -24,7 +28,7 @@ fn local(password: &str, totp: Option<String>, login: Option<&str>) -> LocalLogi
     }
 }
 
-async fn start(app: &App) -> (LoginStartResponse, String) {
+pub(super) async fn start(app: &App) -> (LoginStartResponse, String) {
     let started: LoginStartResponse = app
         .call(post(
             routes::LOGIN_START,
@@ -45,7 +49,7 @@ async fn start(app: &App) -> (LoginStartResponse, String) {
     (started, login_id)
 }
 
-async fn poll(app: &App, poll_token: &str) -> LoginPollResponse {
+pub(super) async fn poll(app: &App, poll_token: &str) -> LoginPollResponse {
     app.call(post(
         routes::LOGIN_POLL,
         &LoginPollRequest {
@@ -57,11 +61,14 @@ async fn poll(app: &App, poll_token: &str) -> LoginPollResponse {
     .json()
 }
 
-fn code_now(app: &App, secret: &[u8]) -> String {
+pub(super) fn code_now(app: &App, secret: &[u8]) -> String {
     format!("{:06}", password::totp_code(secret, app.state.now() / 30))
 }
 
-async fn enroll(app: &App, login_id: &str) -> jafari_team_proto::server_ext::TotpEnrollment {
+pub(super) async fn enroll(
+    app: &App,
+    login_id: &str,
+) -> jafari_team_proto::server_ext::TotpEnrollment {
     let r: LocalLoginResponse = app
         .call(post(
             routes::LOGIN_LOCAL,
@@ -100,13 +107,15 @@ async fn terminal_login_with_local_account_and_totp() {
     );
     assert_eq!(poll(&app, "jtp_unknown").await.status, LoginStatus::Expired);
 
-    // The browser page shows the code the Terminal shows.
+    // The browser page never shows the code the Terminal shows: the person
+    // types it on the confirmation screen, after signing in.
     let page = app
         .call(get(&format!("/login?login={login_id}")))
         .await
         .expect(StatusCode::OK);
-    assert!(page.text().contains(&started.user_code));
-    assert!(page.text().contains("Sign in and approve"));
+    assert!(!page.text().contains(&started.user_code));
+    assert!(page.text().contains("Sign in first"));
+    assert!(page.text().contains("terminal 1.0.0"), "names the program");
     assert!(!page.text().contains(&started.poll_token));
     let csp = page.headers["content-security-policy"].to_str().unwrap();
     assert!(csp.contains("script-src 'self'") && !csp.contains("unsafe-inline"));
@@ -174,11 +183,28 @@ async fn terminal_login_with_local_account_and_totp() {
         .await
         .expect(StatusCode::OK)
         .json();
-    assert_eq!(r.status, LocalLoginStatus::Approved);
+    // Right credentials approve nothing by themselves.
+    assert_eq!(r.status, LocalLoginStatus::ConfirmRequired);
     assert!(
         r.csrf_token.is_none(),
-        "approving a Terminal login opens no browser session"
+        "signing in for a Terminal login opens no browser session"
     );
+    assert_eq!(
+        poll(&app, &started.poll_token).await.status,
+        LoginStatus::Pending
+    );
+    let approval_token = r.approval_token.unwrap();
+    app.call(post(
+        x::LOGIN_APPROVE,
+        &LoginApproveRequest {
+            login: login_id.clone(),
+            approve: true,
+            user_code: Some(started.user_code.clone()),
+            approval_token: Some(approval_token),
+        },
+    ))
+    .await
+    .expect(StatusCode::NO_CONTENT);
 
     // The Terminal's poll gets the session exactly once.
     let polled = poll(&app, &started.poll_token).await;
@@ -423,15 +449,20 @@ async fn pending_login_is_approved_or_denied_from_a_browser_session() {
         .await
         .expect(StatusCode::OK);
     assert!(page.text().contains("Approve sign-in to Acme Team?"));
-    assert!(page.text().contains(&started.user_code));
+    // The page asks for the code; it never shows it.
+    assert!(!page.text().contains(&started.user_code));
+    assert!(page.text().contains("id=\"approve-code\""));
     assert!(page.text().contains(OWNER_EMAIL));
 
-    let approve = |ok: bool, id: &str| {
+    let code = started.user_code.clone();
+    let approve = move |ok: bool, id: &str| {
         post(
             x::LOGIN_APPROVE,
             &LoginApproveRequest {
                 login: id.to_owned(),
                 approve: ok,
+                user_code: ok.then(|| code.clone()),
+                approval_token: None,
             },
         )
     };
@@ -516,6 +547,8 @@ async fn approved_login_of_a_deactivated_member_yields_no_session() {
             &LoginApproveRequest {
                 login: login_id,
                 approve: true,
+                user_code: Some(started.user_code.clone()),
+                approval_token: None,
             },
         )
         .cookie(SESSION_COOKIE, &browser.token)

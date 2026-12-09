@@ -477,3 +477,359 @@ async fn pg_concurrent_appends_form_one_chain() {
     drop(tx);
     db.drop_database().await;
 }
+
+/// Phase 2 over PostgreSQL: the additive migration and every new store call,
+/// driven through the API.
+#[tokio::test]
+async fn pg_phase2_through_the_api() {
+    use jafari_team_proto::phase2::{
+        AccessRequest, BreakGlassIssued, Notification, PendingChange, ScimTokenIssued,
+        SecuritySettings, routes as p,
+    };
+    use jafari_team_proto::{CaInfo, LoginStartResponse, Me, SpaceSettings};
+
+    let Some(db) = TestDb::create().await else {
+        return;
+    };
+    let app = App::over(
+        Arc::new(db.store.clone()),
+        test_config("https://team.acme.test", None),
+    )
+    .await;
+    let owner = app.owner_session().await;
+    let (admin_row, admin) = app.member("admin", Role::Admin).await;
+    let (alice_row, alice) = app.member("alice", Role::Member).await;
+    assert_eq!(
+        app.call(get(p::READYZ))
+            .await
+            .expect(StatusCode::OK)
+            .value(),
+        json!({"status": "ok"})
+    );
+
+    // Access on request: approved by somebody else, clamped certificate.
+    app.policy(
+        &owner,
+        &PolicyInput {
+            requires_approval: true,
+            max_request_secs: 3600,
+            ..policy_for_roles("on request", &[Role::Member], &[Environment::Production])
+        },
+    )
+    .await;
+    let (device, key) = app.register_device(&alice, "laptop").await;
+    let me: Me = app.call(get(routes::ME).bearer(&alice.token)).await.json();
+    assert_eq!(me.device_id.as_deref(), Some(device.id.as_str()));
+    assert_eq!(
+        app.request_certificate(&alice, &device, &key).await.code(),
+        "no_access"
+    );
+    let request: AccessRequest = app
+        .call(
+            post(
+                p::ACCESS_REQUESTS,
+                &json!({"environment": "production", "groupId": null, "durationSecs": 1200,
+                        "reason": "pg"}),
+            )
+            .bearer(&alice.token),
+        )
+        .await
+        .expect(StatusCode::OK)
+        .json();
+    let decide = |who: &Session| {
+        post(
+            &path(p::ACCESS_REQUEST_DECIDE, &request.id),
+            &json!({"approve": true, "comment": "ok"}),
+        )
+        .bearer(&who.token)
+    };
+    app.call(decide(&alice)).await.expect(StatusCode::FORBIDDEN);
+    app.call(decide(&admin)).await.expect(StatusCode::OK);
+    let issued: IssuedCertificate = app
+        .request_certificate(&alice, &device, &key)
+        .await
+        .expect(StatusCode::OK)
+        .json();
+    assert_eq!(issued.valid_before, app.state.now() + 1200);
+
+    // A session is bound to its device in the database too.
+    let other = app.session_for(&alice_row.id).await;
+    let (tablet, _) = app.register_device(&other, "tablet").await;
+    let crossed = app
+        .call(
+            post(
+                routes::PRESENCE,
+                &PresenceReport {
+                    device_id: tablet.id.clone(),
+                    sessions: vec![],
+                },
+            )
+            .bearer(&alice.token),
+        )
+        .await;
+    assert_eq!(crossed.code(), "device_mismatch");
+
+    // CA rotation: both trusted, the old one needed while its certificate lives.
+    let cas: Vec<CaInfo> = app
+        .call(post(p::ADMIN_CA_ROTATE, &json!({"kind": "user"})).bearer(&owner.token))
+        .await
+        .expect(StatusCode::OK)
+        .json();
+    let old = cas
+        .iter()
+        .find(|c| c.kind == "user" && c.state == "trust-only")
+        .unwrap();
+    assert_eq!(old.needed_until, Some(issued.valid_before));
+    app.call(post(&path(p::ADMIN_CA_RETIRE, &old.id), &json!({})).bearer(&owner.token))
+        .await
+        .expect(StatusCode::CONFLICT);
+    let trust: Trust = app
+        .call(get(routes::TRUST).bearer(&owner.token))
+        .await
+        .json();
+    assert_eq!(trust.user_cas.len(), 2);
+
+    // Break-glass: issued, listed, revoked into the KRL.
+    let safe = jafari_team_ca::generate_ed25519("safe").unwrap();
+    let bg: BreakGlassIssued = app
+        .call(
+            post(
+                p::ADMIN_BREAK_GLASS,
+                &json!({"publicKey": safe.public_key().to_openssh().unwrap(),
+                        "label": "safe-1", "ttlDays": 7}),
+            )
+            .bearer(&owner.token),
+        )
+        .await
+        .expect(StatusCode::OK)
+        .json();
+    app.call(
+        post(
+            &path(p::ADMIN_BREAK_GLASS_REVOKE, &bg.info.id),
+            &json!({"comment": "test"}),
+        )
+        .bearer(&owner.token),
+    )
+    .await
+    .expect(StatusCode::OK);
+    {
+        let mut tx = db.store.begin().await.unwrap();
+        let entries = tx.krl_entries_active(app.state.now()).await.unwrap();
+        assert!(
+            entries
+                .iter()
+                .any(|e| e.serial == Some(bg.info.serial as i64))
+        );
+    }
+
+    // Four-eyes: proposed, not applied, approved by the second person.
+    let mut security: SecuritySettings = app
+        .call(get(p::ADMIN_SECURITY_SETTINGS).bearer(&owner.token))
+        .await
+        .json();
+    security.four_eyes = true;
+    app.call(send(Method::PUT, p::ADMIN_SECURITY_SETTINGS, &security).bearer(&owner.token))
+        .await
+        .expect(StatusCode::OK);
+    let change: PendingChange = app
+        .call(
+            post(
+                routes::ADMIN_POLICIES,
+                &policy_for_roles("prod", &[Role::Admin], &[Environment::Production]),
+            )
+            .bearer(&admin.token),
+        )
+        .await
+        .expect(StatusCode::ACCEPTED)
+        .json();
+    let approve = |who: &Session| {
+        post(
+            &path(p::ADMIN_PENDING_CHANGE_APPROVE, &change.id),
+            &json!({"comment": ""}),
+        )
+        .bearer(&who.token)
+    };
+    app.call(approve(&admin))
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    app.call(approve(&owner)).await.expect(StatusCode::OK);
+    let policies: Vec<jafari_team_proto::Policy> = app
+        .call(get(routes::ADMIN_POLICIES).bearer(&owner.token))
+        .await
+        .json();
+    assert!(policies.iter().any(|p| p.name == "prod"));
+
+    // SCIM: provision, group, offboard.
+    let scim: ScimTokenIssued = app
+        .call(post(p::ADMIN_SCIM_TOKEN, &json!({})).bearer(&owner.token))
+        .await
+        .json();
+    let scim_call = |method: Method, path: &str, body: serde_json::Value| {
+        send(method, path, &body).bearer(&scim.token)
+    };
+    let created = app
+        .call(scim_call(
+            Method::POST,
+            p::SCIM_USERS,
+            json!({"schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+                   "userName": "carol@acme.test", "externalId": "x1"}),
+        ))
+        .await
+        .expect(StatusCode::CREATED)
+        .value();
+    let carol = created["id"].as_str().unwrap().to_owned();
+    app.call(scim_call(
+        Method::POST,
+        p::SCIM_GROUPS,
+        json!({"displayName": "SRE", "members": [{"value": carol}]}),
+    ))
+    .await
+    .expect(StatusCode::CREATED);
+    let carol_session = app.session_for(&carol).await;
+    let off = app
+        .call(scim_call(
+            Method::PATCH,
+            &format!("/scim/v2/Users/{carol}"),
+            json!({"schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+                   "Operations": [{"op": "Replace", "path": "active", "value": "False"}]}),
+        ))
+        .await
+        .expect(StatusCode::OK)
+        .value();
+    assert_eq!(off["active"], false);
+    assert_eq!(off["groups"][0]["display"], "SRE");
+    app.call(get(routes::ME).bearer(&carol_session.token))
+        .await
+        .expect(StatusCode::UNAUTHORIZED);
+
+    // Notifications were written with their events; the worker's lock is
+    // per transaction.
+    let raised: Vec<Notification> = app
+        .call(get(p::ADMIN_NOTIFICATIONS).bearer(&owner.token))
+        .await
+        .json();
+    for kind in [
+        "approval.pending",
+        "ca.rotation.started",
+        "breakglass.issued",
+    ] {
+        assert!(raised.iter().any(|n| n.kind == kind), "{kind}");
+    }
+    crate::notify::monitor_tick(&app.state).await.unwrap();
+    {
+        let mut one = db.store.begin().await.unwrap();
+        let mut two = db.store.begin().await.unwrap();
+        assert!(one.worker_lock("monitor").await.unwrap());
+        assert!(!two.worker_lock("monitor").await.unwrap());
+        assert!(two.worker_lock("notify").await.unwrap());
+        // The lock lives exactly as long as its transaction.
+        one.commit().await.unwrap();
+        assert!(two.worker_lock("monitor").await.unwrap());
+    }
+
+    // Pending logins of one address are bounded by eviction.
+    let mut first: Option<LoginStartResponse> = None;
+    for _ in 0..61 {
+        let started: LoginStartResponse = app
+            .call(post(
+                routes::LOGIN_START,
+                &json!({"client": "terminal", "clientVersion": "1.0.0"}),
+            ))
+            .await
+            .expect(StatusCode::OK)
+            .json();
+        if first.is_none() {
+            first = Some(started);
+            // Requests of one second are evicted in no particular order.
+            app.state.clock.advance(1);
+        }
+    }
+    let polled = app
+        .call(post(
+            routes::LOGIN_POLL,
+            &json!({"pollToken": first.unwrap().poll_token}),
+        ))
+        .await
+        .value();
+    assert_eq!(polled["status"], "expired");
+
+    // A shorter session lifetime reaches the sessions that exist.
+    app.state.clock.advance(1000);
+    let owner = app.owner_session().await;
+    let mut settings: SpaceSettings = app
+        .call(get(routes::ADMIN_SETTINGS).bearer(&owner.token))
+        .await
+        .json();
+    settings.session_ttl_secs = 900;
+    app.call(send(Method::PUT, routes::ADMIN_SETTINGS, &settings).bearer(&owner.token))
+        .await
+        .expect(StatusCode::OK);
+    app.call(get(routes::ME).bearer(&admin.token))
+        .await
+        .expect(StatusCode::UNAUTHORIZED);
+    app.call(get(routes::ME).bearer(&owner.token))
+        .await
+        .expect(StatusCode::OK);
+
+    // The secret is rotated in one transaction.
+    let old = crate::crypto::SecretBox::from_secret(SECRET).unwrap();
+    let new =
+        crate::crypto::SecretBox::from_secret("another-secret-fedcba9876543210fedcba98").unwrap();
+    let outcome = crate::setup::rotate_secret(&db.store, &old, &new, app.state.now())
+        .await
+        .unwrap();
+    assert_eq!(outcome.cas, 3);
+    crate::setup::rotate_secret(&db.store, &old, &new, app.state.now())
+        .await
+        .unwrap_err();
+
+    let verified: AuditVerification = {
+        let mut tx = db.store.begin().await.unwrap();
+        audit::verify(tx.as_mut()).await.unwrap()
+    };
+    assert!(verified.ok);
+    let _ = admin_row;
+    db.drop_database().await;
+}
+
+/// A database migrated by a newer release is recognised and refused.
+#[tokio::test]
+async fn pg_refuses_a_schema_from_the_future() {
+    use crate::store::pg::SchemaState;
+    use jafari_team_proto::phase2::routes as p;
+
+    let Some(db) = TestDb::create().await else {
+        return;
+    };
+    let SchemaState::Current(version) = db.store.schema_state().await.unwrap() else {
+        panic!("a migrated database is current");
+    };
+    assert_eq!(db.store.schema_version().await.unwrap(), version);
+    let app = App::over(
+        Arc::new(db.store.clone()),
+        test_config("https://team.acme.test", None),
+    )
+    .await;
+    app.call(get(p::READYZ)).await.expect(StatusCode::OK);
+
+    sqlx::query(
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) \
+         VALUES (99990101000000, 'from the future', true, '\\x00', 0)",
+    )
+    .execute(db.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        db.store.schema_state().await.unwrap(),
+        SchemaState::Ahead(99_990_101_000_000)
+    );
+    assert!(!db.store.schema_current().await.unwrap());
+    assert!(db.store.schema_version().await.is_err());
+    let not_ready = app
+        .call(get(p::READYZ))
+        .await
+        .expect(StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(not_ready.value(), json!({"status": "unavailable"}));
+    app.call(get(p::HEALTHZ)).await.expect(StatusCode::OK);
+    db.drop_database().await;
+}

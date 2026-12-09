@@ -31,6 +31,7 @@ struct FileConfig {
     db_max_connections: Option<u32>,
     trusted_proxy_hops: Option<u8>,
     local_login: Option<bool>,
+    dangerously_allow_plain_http_public_url: Option<bool>,
     agent_poll_interval_secs: Option<u32>,
     agent_install_command: Option<String>,
     oidc_extra_scopes: Option<String>,
@@ -52,8 +53,13 @@ pub struct Config {
     /// socket address (the header is then ignored: clients can forge it).
     pub trusted_proxy_hops: u8,
     pub local_login: bool,
+    /// The operator insisted on a plain-HTTP public URL that is not a
+    /// loopback address. Shown to admins for as long as it is set.
+    pub insecure_http_override: bool,
     pub agent_poll_interval_secs: u32,
-    /// `{server}` and `{token}` are replaced.
+    /// `{server}` and `{token}` are replaced. A custom command decides for
+    /// itself where the token goes; the default keeps it off every command
+    /// line.
     pub agent_install_command: String,
     pub oidc_extra_scopes: String,
     /// `text` or `json`.
@@ -75,8 +81,26 @@ impl fmt::Debug for Config {
 /// Enrols the server and starts the service: after `enroll` alone nothing
 /// would poll (the package enables the unit but starts it only once the
 /// server is enrolled).
-pub const DEFAULT_INSTALL_COMMAND: &str = "sudo jafari-team-agent enroll --server {server} --token {token} \
-     && sudo systemctl enable --now jafari-team-agent";
+///
+/// The one-time token is not an argument of any program: the shell feeds it
+/// to the agent on standard input (a here-document), so it never shows up in
+/// `ps`, `/proc/<pid>/cmdline` or process accounting.
+pub const DEFAULT_INSTALL_COMMAND: &str = "sudo jafari-team-agent enroll --server {server} --token-file /dev/stdin <<'JAFARI_TEAM_ENROLL_TOKEN' \
+     && sudo systemctl enable --now jafari-team-agent\n{token}\nJAFARI_TEAM_ENROLL_TOKEN";
+
+/// Environment variable (or `dangerously_allow_plain_http_public_url` in the
+/// file) without which a plain-HTTP public URL on a non-loopback address is
+/// refused: session tokens, passwords and enrolment tokens would cross the
+/// network unencrypted.
+pub const PLAIN_HTTP_OVERRIDE: &str = "JAFARI_TEAM_DANGEROUSLY_ALLOW_PLAIN_HTTP_PUBLIC_URL";
+
+fn is_loopback_host(host: &str) -> bool {
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
 
 impl Config {
     /// Reads the process environment; `config_path` (or `JAFARI_TEAM_CONFIG`)
@@ -126,6 +150,8 @@ impl Config {
                 "must be http(s)://host[:port]".into(),
             ));
         }
+        let plain_http = parsed.scheme() == "http";
+        let loopback = parsed.host_str().is_some_and(is_loopback_host);
         let public_url = public_url.trim_end_matches('/').to_owned();
 
         let database_url = var("JAFARI_TEAM_DATABASE_URL")
@@ -192,6 +218,20 @@ impl Config {
             ));
         }
 
+        let insecure_http_override = flag("plain-HTTP override", var(PLAIN_HTTP_OVERRIDE))?
+            .or(file.dangerously_allow_plain_http_public_url)
+            .unwrap_or(false);
+        if plain_http && !loopback && !insecure_http_override {
+            return Err(ConfigError::Invalid(
+                "public URL",
+                format!(
+                    "`{public_url}` is plain http on a non-loopback address: passwords, session \
+                     tokens and enrolment tokens would travel unencrypted. Put TLS in front and \
+                     use https://, or, for a closed test network only, set {PLAIN_HTTP_OVERRIDE}=true"
+                ),
+            ));
+        }
+
         Ok(Self {
             listen,
             public_url,
@@ -217,6 +257,7 @@ impl Config {
             local_login: flag("local login", var("JAFARI_TEAM_LOCAL_LOGIN"))?
                 .or(file.local_login)
                 .unwrap_or(true),
+            insecure_http_override: insecure_http_override && plain_http && !loopback,
             agent_poll_interval_secs: number(
                 "agent poll interval",
                 var("JAFARI_TEAM_AGENT_POLL_INTERVAL_SECS"),
@@ -318,6 +359,65 @@ mod tests {
             ),
             Err(ConfigError::Invalid("public URL", _))
         ));
+    }
+
+    #[test]
+    fn plain_http_needs_a_loopback_address_or_the_loud_override() {
+        let with = |url: &str, extra: &[(&str, &str)]| {
+            let mut pairs = vec![
+                ("JAFARI_TEAM_PUBLIC_URL", url),
+                ("JAFARI_TEAM_DATABASE_URL", "postgres://x/y"),
+                ("JAFARI_TEAM_SECRET", SECRET),
+            ];
+            pairs.extend_from_slice(extra);
+            Config::from_sources(None, &env(&pairs))
+        };
+        for ok in [
+            "http://localhost:8080",
+            "http://127.0.0.1:8080",
+            "http://[::1]:8080",
+            "https://team.acme.test",
+        ] {
+            let c = with(ok, &[]).unwrap();
+            assert!(!c.insecure_http_override, "{ok}");
+        }
+        for refused in [
+            "http://team.acme.test",
+            "http://10.0.0.5:8080",
+            "http://localhost.evil.test",
+        ] {
+            let e = with(refused, &[]).unwrap_err();
+            assert!(
+                matches!(e, ConfigError::Invalid("public URL", _)),
+                "{refused}"
+            );
+            assert!(e.to_string().contains(PLAIN_HTTP_OVERRIDE));
+            let c = with(refused, &[(PLAIN_HTTP_OVERRIDE, "true")]).unwrap();
+            assert!(c.insecure_http_override && !c.is_https());
+        }
+        // The override means nothing where it is not needed.
+        let c = with("https://team.acme.test", &[(PLAIN_HTTP_OVERRIDE, "true")]).unwrap();
+        assert!(!c.insecure_http_override);
+        let file = "public_url = \"http://team.lan\"\ndatabase_url = \"postgres://x/y\"\n\
+                    dangerously_allow_plain_http_public_url = true";
+        let c = Config::from_sources(Some(file), &env(&[("JAFARI_TEAM_SECRET", SECRET)])).unwrap();
+        assert!(c.insecure_http_override);
+    }
+
+    #[test]
+    fn the_default_install_command_keeps_the_token_off_every_command_line() {
+        let token = "jte_SECRET";
+        let command = DEFAULT_INSTALL_COMMAND
+            .replace("{server}", "https://team.acme.test")
+            .replace("{token}", token);
+        let mut lines = command.lines();
+        let first = lines.next().unwrap();
+        assert!(!first.contains(token), "{first}");
+        assert!(first.contains("--token-file /dev/stdin <<'JAFARI_TEAM_ENROLL_TOKEN'"));
+        assert!(!command.contains("--token "));
+        assert_eq!(lines.next(), Some(token));
+        assert_eq!(lines.next(), Some("JAFARI_TEAM_ENROLL_TOKEN"));
+        assert_eq!(lines.next(), None);
     }
 
     #[test]

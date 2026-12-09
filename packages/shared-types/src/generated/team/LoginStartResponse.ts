@@ -10,7 +10,7 @@ pollToken: string,
  */
 verificationUrl: string, 
 /**
- * Short code shown both in the client and on the browser page, so the
- * person can see they approve the right login.
+ * Short code shown in the client only; the person types it on the
+ * browser's confirmation screen to approve this very login.
  */
 userCode: string, expiresInSecs: number, pollIntervalSecs: number, };

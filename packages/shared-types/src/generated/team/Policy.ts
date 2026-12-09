@@ -13,4 +13,20 @@ groupIds: Array<string>, ttlSecs: number, permitPortForwarding: boolean, permitA
 /**
  * CIDRs for the `source-address` option; empty = anywhere.
  */
-sourceAddresses: Array<string>, enabled: boolean, };
+sourceAddresses: Array<string>, enabled: boolean, 
+/**
+ * Just-in-time policy (phase 2): it grants nothing by itself. A member
+ * it matches asks for one of its environments or groups for a limited
+ * time (`phase2::routes::ACCESS_REQUESTS`) and an approver decides.
+ */
+requiresApproval?: boolean, 
+/**
+ * Members who may decide requests under this policy besides admins and
+ * the owner. Nobody ever decides their own request.
+ */
+approverMemberIds?: Array<string>, 
+/**
+ * Longest grant a request under this policy may ask for; 0 = the
+ * server's default (8 hours).
+ */
+maxRequestSecs?: number, };

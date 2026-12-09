@@ -91,7 +91,28 @@ pub fn device_out(d: &DeviceRow) -> Device {
     }
 }
 
-pub fn server_out(s: &ServerRow) -> TeamServer {
+/// Why a server counts as lagging (threat T10): `silent` when its agent has
+/// not been seen for `agent_silence_secs`, `krl` when it still runs an older
+/// revocation list `revocation_lag_secs` after the list changed; empty when
+/// it is fine or has no agent.
+pub fn lag_reason(space: &SpaceRow, s: &ServerRow, now: i64) -> &'static str {
+    if s.agent_token_hash.is_none() {
+        return "";
+    }
+    if s.agent_last_seen_at
+        .is_none_or(|t| now - t > space.ext.agent_silence_secs)
+    {
+        return "silent";
+    }
+    let behind = s.agent_krl_version.unwrap_or(0) < space.krl_version;
+    if behind && now - space.ext.krl_changed_at > space.ext.revocation_lag_secs {
+        return "krl";
+    }
+    ""
+}
+
+pub fn server_out(space: &SpaceRow, s: &ServerRow, now: i64) -> TeamServer {
+    let lag = lag_reason(space, s, now);
     TeamServer {
         id: s.id.clone(),
         name: s.name.clone(),
@@ -107,8 +128,20 @@ pub fn server_out(s: &ServerRow) -> TeamServer {
             krl_version: s.agent_krl_version.map(|v| v as u64),
             sshd_version: s.sshd_version.clone(),
             host_certificate: s.host_certificate.is_some(),
+            last_error: s.agent_error.clone(),
+            applied_config_version: s.agent_config_version.map(|v| v as u64),
+            expected_config_version: Some(effective_config_version(space, s) as u64),
+            expected_krl_version: Some(space.krl_version as u64),
+            sshd_ok: s.sshd_ok,
+            agent_version: s.agent_version.clone(),
+            lagging: !lag.is_empty(),
+            lag_reason: lag.to_owned(),
+            enforcement: s.ext.enforcement.clone(),
+            enforcement_at: s.ext.enforcement_at,
         },
         created_at: s.created_at,
+        enforce_certificates_only: s.ext.enforce_certificates_only,
+        break_glass_users: s.ext.break_glass_users.clone(),
     }
 }
 
@@ -152,6 +185,7 @@ pub async fn create_session(
         created_at: now,
         expires_at: now + space.session_ttl_secs,
         revoked_at: None,
+        device_id: None,
     };
     tx.session_insert(&row).await?;
     Ok(Session {
@@ -181,6 +215,9 @@ async fn revoke_device_key(
 ) -> ApiResult<()> {
     device.status = DeviceStatus::Disabled;
     tx.device_update(device).await?;
+    // The Terminal on that device is signed out as well: its session must
+    // not keep reading the catalog or reporting on the member's behalf.
+    tx.sessions_revoke_for_device(&device.id, now).await?;
     let latest = tx.certificates_latest_expiry(&device.id).await?;
     tx.krl_entry_insert(&KrlEntryRow {
         id: new_id(),
@@ -191,6 +228,48 @@ async fn revoke_device_key(
         // still sign from a stale read.
         expires_at: latest.unwrap_or(0).max(now + MAX_TTL_SECS as i64) + KRL_MARGIN_SECS,
     })
+    .await?;
+    Ok(())
+}
+
+/// Moves the KRL version and restarts the revocation-lag clock.
+pub fn bump_krl(space: &mut SpaceRow, now: i64) {
+    space.krl_version += 1;
+    space.ext.krl_changed_at = now;
+}
+
+/// Offboarding (threat T4), the same whoever asks for it (an administrator,
+/// the identity provider through SCIM): the member is switched off, no
+/// session survives, and every device key goes into the KRL so certificates
+/// already issued stop working too. `space` must be held locked; it is saved
+/// here. `via` names the channel in the audit record.
+pub async fn offboard(
+    tx: &mut dyn Tx,
+    space: &mut SpaceRow,
+    member: &mut MemberRow,
+    by: Option<&MemberRow>,
+    via: &str,
+    now: i64,
+) -> ApiResult<()> {
+    member.active = false;
+    tx.member_update(member).await?;
+    tx.sessions_revoke_for_member(&member.id, now).await?;
+    let mut draft = AuditDraft::server("member.deactivate")
+        .member(member)
+        .details(json!({"via": via}));
+    if let Some(actor) = by {
+        draft = draft.by(actor);
+    }
+    audit::append(tx, now, draft).await?;
+    revoke(
+        tx,
+        space,
+        RevocationKind::Member,
+        &member.id,
+        "member deactivated",
+        by,
+        now,
+    )
     .await?;
     Ok(())
 }
@@ -207,7 +286,7 @@ pub async fn revoke(
     by: Option<&MemberRow>,
     now: i64,
 ) -> ApiResult<Revocation> {
-    space.krl_version += 1;
+    bump_krl(space, now);
     let revocation = Revocation {
         id: new_id(),
         kind,
@@ -316,7 +395,7 @@ pub async fn issue_host_cert(
     };
     let (key, _, _) = ca::parse_ed25519(host_key).map_err(ApiErr::internal)?;
     let cas = tx.cas().await?;
-    let signer = state
+    let (signer, ca_id) = state
         .signers
         .for_kind(&state.secrets, &cas, ca::KIND_HOST)?;
     let serial = space.next_serial;
@@ -331,6 +410,7 @@ pub async fn issue_host_cert(
     )?;
     server.host_certificate = Some(cert.to_openssh().map_err(ApiErr::internal)?);
     server.host_cert_expires_at = Some(now + HOST_CERT_TTL_SECS);
+    server.ext.host_cert_ca_id = Some(ca_id);
     server.config_version = next_config_version(space);
     audit::append(
         tx,
@@ -341,6 +421,7 @@ pub async fn issue_host_cert(
                 "serial": serial,
                 "host": server.host,
                 "validBefore": now + HOST_CERT_TTL_SECS,
+                "ca": signer.public_key().fingerprint(Default::default()).to_string(),
             })),
     )
     .await?;

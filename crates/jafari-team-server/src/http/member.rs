@@ -4,7 +4,11 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use jafari_team_ca::{BACKDATE_SECS, CaSigner, UserCertRequest, issue_user_certificate, key_id};
+use jafari_team_ca::{
+    BACKDATE_SECS, CaSigner, MAX_TTL_SECS, MIN_CLAMPED_TTL_SECS, MIN_TTL_SECS, UserCertRequest,
+    issue_user_certificate_with_limits, key_id,
+};
+use jafari_team_proto::phase2::AccessRequestStatus;
 use jafari_team_proto::{
     AccessibleServer, CertNonce, CertificateRequest, ClientEvents, Device, DeviceStatus,
     IssuedCertificate, PresenceReport, RegisterDeviceRequest, Trust,
@@ -16,13 +20,42 @@ use crate::audit::{self, AuditDraft, SOURCE_CLIENT};
 use crate::domain::{self, NONCE_PREFIX, NONCE_TTL_SECS, new_id};
 use crate::error::{ApiErr, ApiResult};
 use crate::model::{CertificateRow, DeviceRow, MemberRow, NonceRow, PresenceRow};
-use crate::policy::{self, Denied, Grant};
+use crate::policy::{self, ActiveGrant, Denied, Grant};
+use crate::records::{self, AccessRequestRow, KIND_ACCESS_REQUEST};
 use crate::store::Tx;
 use crate::{AppState, ca, crypto};
 
 const MAX_DEVICES_PER_MEMBER: usize = 50;
 const MAX_EVENTS_PER_REQUEST: usize = 1000;
 const MAX_SESSIONS_PER_HEARTBEAT: usize = 200;
+
+/// Binds the session to `device_id` on its first use and refuses any other
+/// device afterwards: a session token copied off one machine does not work
+/// with a device key of another, and one Terminal cannot report in the name
+/// of a second device of the same member.
+pub async fn bind_session(tx: &mut dyn Tx, auth: &Auth, device_id: &str) -> ApiResult<()> {
+    if auth
+        .session
+        .device_id
+        .as_deref()
+        .is_some_and(|bound| bound != device_id)
+    {
+        return Err(ApiErr::device_mismatch());
+    }
+    if auth.session.device_id.is_none() {
+        // Sets it only while unset; then read what is there, so two racing
+        // first uses cannot both win.
+        tx.session_bind_device(&auth.session.id, device_id).await?;
+        let bound = tx
+            .session_by_token_hash(&auth.session.token_hash)
+            .await?
+            .and_then(|s| s.device_id);
+        if bound.as_deref() != Some(device_id) {
+            return Err(ApiErr::device_mismatch());
+        }
+    }
+    Ok(())
+}
 
 pub async fn devices(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<Device>>> {
     let mut tx = state.store.begin().await?;
@@ -54,11 +87,17 @@ pub async fn register_device(
     if let Some(existing) = tx.device_by_fingerprint(&fingerprint).await? {
         // Registering the same key again is a retry, not a new device.
         if existing.member_id == auth.member.id && existing.status != DeviceStatus::Disabled {
+            bind_session(tx.as_mut(), &auth, &existing.id).await?;
+            tx.commit().await?;
             return Ok(Json(domain::device_out(&existing)));
         }
         return Err(ApiErr::conflict(
             "this device key is already registered or was disabled; generate a new key",
         ));
+    }
+    // A session that already has a device does not get a second one.
+    if auth.session.device_id.is_some() {
+        return Err(ApiErr::device_mismatch());
     }
     let mine = tx.devices_for_member(&auth.member.id).await?;
     if mine.iter().any(|d| d.name == name) {
@@ -85,6 +124,7 @@ pub async fn register_device(
         last_certificate_at: None,
     };
     tx.device_insert(&row).await?;
+    bind_session(tx.as_mut(), &auth, &row.id).await?;
     audit::append(
         tx.as_mut(),
         now,
@@ -120,16 +160,45 @@ pub async fn cert_nonce(State(state): State<AppState>, auth: Auth) -> ApiResult<
     }))
 }
 
+/// The member's approved access requests that still run long enough to
+/// sign anything under them.
+pub async fn active_grants(
+    tx: &mut dyn Tx,
+    member_id: &str,
+    now: i64,
+) -> ApiResult<Vec<ActiveGrant>> {
+    Ok(records::list::<AccessRequestRow>(tx, KIND_ACCESS_REQUEST)
+        .await?
+        .into_iter()
+        .filter(|r| r.member_id == member_id && r.status == AccessRequestStatus::Approved)
+        .filter_map(|r| {
+            let expires_at = r.grant_expires_at?;
+            (expires_at - now >= MIN_CLAMPED_TTL_SECS as i64).then_some(ActiveGrant {
+                request_id: r.id,
+                policy_id: r.policy_id,
+                principal: r.principal,
+                expires_at,
+            })
+        })
+        .collect())
+}
+
 /// The member's current grant, or why there is none.
-pub async fn grant_for(tx: &mut dyn Tx, member: &MemberRow) -> ApiResult<Result<Grant, Denied>> {
+pub async fn grant_for(
+    tx: &mut dyn Tx,
+    member: &MemberRow,
+    now: i64,
+) -> ApiResult<Result<Grant, Denied>> {
     let policies = tx.policies().await?;
     let groups = tx.groups().await?;
-    Ok(policy::evaluate(
+    let grants = active_grants(tx, &member.id, now).await?;
+    Ok(policy::evaluate_with_grants(
         &member.id,
         member.role,
         &member.idp_groups,
         &policies,
         &groups,
+        &grants,
     ))
 }
 
@@ -176,6 +245,15 @@ pub async fn issue_certificate(
         .await?
         .filter(|d| d.member_id == auth.member.id)
         .ok_or_else(|| ApiErr::not_found("device"))?;
+    if auth
+        .session
+        .device_id
+        .as_deref()
+        .is_some_and(|bound| bound != device.id)
+    {
+        let e = ApiErr::device_mismatch();
+        return Err(refuse(tx, now, &auth.member, &device.id, "device_mismatch", e).await);
+    }
     if !nonce_ok {
         let e = ApiErr::proof_rejected();
         return Err(refuse(tx, now, &auth.member, &device.id, "nonce", e).await);
@@ -211,7 +289,8 @@ pub async fn issue_certificate(
         .await?
         .filter(|m| m.active)
         .ok_or_else(ApiErr::unauthorized)?;
-    let grant = match grant_for(tx.as_mut(), &member).await? {
+    bind_session(tx.as_mut(), &auth, &device.id).await?;
+    let grant = match grant_for(tx.as_mut(), &member, now).await? {
         Ok(g) => g,
         Err(Denied::NoPolicy) => {
             let e = ApiErr::no_access("no access policy gives you any server");
@@ -225,6 +304,12 @@ pub async fn issue_certificate(
         }
     };
 
+    // A certificate never outlives a time-limited grant it carries
+    // (`active_grants` leaves out grants with under a minute to run).
+    let remaining = grant.deadline.map_or(u64::MAX, |d| (d - now).max(0) as u64);
+    let clamped = remaining < grant.ttl_secs;
+    let ttl_secs = grant.ttl_secs.min(remaining);
+
     let serial = space.next_serial;
     space.next_serial += 1;
     let request = UserCertRequest {
@@ -232,20 +317,29 @@ pub async fn issue_certificate(
         key_id: key_id(&member.login, &space.slug, &device.name, serial as u64),
         principals: grant.principals.clone(),
         now: now as u64,
-        ttl_secs: grant.ttl_secs,
+        ttl_secs,
         permit_pty: true,
         permit_port_forwarding: grant.permit_port_forwarding,
         permit_agent_forwarding: grant.permit_agent_forwarding,
         source_addresses: grant.source_addresses.clone(),
     };
     let cas = tx.cas().await?;
-    let signer = state
+    let (signer, ca_id) = state
         .signers
         .for_kind(&state.secrets, &cas, ca::KIND_USER)?;
-    let certificate =
-        issue_user_certificate(signer.as_ref() as &dyn CaSigner, &device_key, &request)?;
+    let certificate = issue_user_certificate_with_limits(
+        signer.as_ref() as &dyn CaSigner,
+        &device_key,
+        &request,
+        if clamped {
+            MIN_CLAMPED_TTL_SECS
+        } else {
+            MIN_TTL_SECS
+        },
+        MAX_TTL_SECS,
+    )?;
     let valid_after = now - BACKDATE_SECS as i64;
-    let valid_before = now + grant.ttl_secs as i64;
+    let valid_before = now + ttl_secs as i64;
 
     tx.certificate_insert(&CertificateRow {
         serial,
@@ -256,6 +350,7 @@ pub async fn issue_certificate(
         valid_after,
         valid_before,
         issued_at: now,
+        ca_id: Some(ca_id),
     })
     .await?;
     tx.device_update(&DeviceRow {
@@ -274,8 +369,10 @@ pub async fn issue_certificate(
                 "serial": serial,
                 "keyId": request.key_id,
                 "principals": grant.principals,
-                "ttlSecs": grant.ttl_secs,
+                "ttlSecs": ttl_secs,
                 "validBefore": valid_before,
+                "accessRequests": grant.access_requests,
+                "clampedToGrant": clamped,
                 "permitPortForwarding": grant.permit_port_forwarding,
                 "permitAgentForwarding": grant.permit_agent_forwarding,
                 "sourceAddresses": grant.source_addresses,
@@ -295,7 +392,7 @@ pub async fn issue_certificate(
         valid_after,
         valid_before,
         // Renew with a third of the lifetime to spare.
-        renew_after: now + (grant.ttl_secs as i64) * 2 / 3,
+        renew_after: now + (ttl_secs as i64) * 2 / 3,
     }))
 }
 
@@ -306,7 +403,8 @@ pub async fn servers(
     auth: Auth,
 ) -> ApiResult<Json<Vec<AccessibleServer>>> {
     let mut tx = state.store.begin().await?;
-    let Ok(grant) = grant_for(tx.as_mut(), &auth.member).await? else {
+    let now = state.now();
+    let Ok(grant) = grant_for(tx.as_mut(), &auth.member, now).await? else {
         return Ok(Json(Vec::new()));
     };
     let groups = tx.groups().await?;
@@ -350,12 +448,17 @@ fn clip(s: &str, max: usize) -> String {
     s.chars().filter(|c| !c.is_control()).take(max).collect()
 }
 
-/// A device of the caller that may report (not disabled).
+/// The device a report is made for: one of the caller's own, not disabled,
+/// and the one this session is bound to (a report in another device's name
+/// is refused, even for a device of the same member).
 async fn own_device(tx: &mut dyn Tx, auth: &Auth, device_id: &str) -> ApiResult<DeviceRow> {
-    tx.device_get(device_id)
+    let device = tx
+        .device_get(device_id)
         .await?
         .filter(|d| d.member_id == auth.member.id && d.status != DeviceStatus::Disabled)
-        .ok_or_else(|| ApiErr::not_found("device"))
+        .ok_or_else(|| ApiErr::not_found("device"))?;
+    bind_session(tx, auth, &device.id).await?;
+    Ok(device)
 }
 
 /// `POST /api/v1/events`: what a Terminal says it did. Stored with source

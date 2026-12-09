@@ -79,6 +79,21 @@ impl ApiErr {
             "the device proof was rejected",
         )
     }
+    /// The session is bound to one device and was used with another.
+    pub fn device_mismatch() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "device_mismatch",
+            "this session belongs to another device; sign in again on this one",
+        )
+    }
+    pub fn not_ready() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "not_ready",
+            "the server is not ready",
+        )
+    }
     pub fn rate_limited(retry_after_secs: i64) -> Self {
         Self {
             retry_after_secs: Some(retry_after_secs.max(1)),

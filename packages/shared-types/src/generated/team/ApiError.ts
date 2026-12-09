@@ -7,7 +7,9 @@ export type ApiError = {
 /**
  * Stable machine code: `unauthorized`, `forbidden`, `not_found`,
  * `invalid`, `conflict`, `device_pending`, `device_disabled`,
- * `no_access`, `proof_rejected`, `rate_limited`, `internal`.
+ * `no_access`, `proof_rejected`, `rate_limited`, `internal`; since
+ * phase 2 also `device_mismatch` (the session is bound to another device)
+ * and `not_ready`.
  */
 code: string, 
 /**

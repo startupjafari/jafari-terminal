@@ -4,4 +4,46 @@ export type AgentState = { enrolled: boolean, lastSeenAt: number | null,
 /**
  * KRL version the server has applied; behind the space's = revocation lag.
  */
-krlVersion: number | null, sshdVersion: string | null, hostCertificate: boolean, };
+krlVersion: number | null, sshdVersion: string | null, hostCertificate: boolean, 
+/**
+ * Last error the agent reported applying a bundle; empty when fine
+ * (phase 2, D-26).
+ */
+lastError?: string, 
+/**
+ * Configuration version the agent has applied.
+ */
+appliedConfigVersion?: number | null, 
+/**
+ * Configuration version the agent should have applied by now.
+ */
+expectedConfigVersion?: number | null, 
+/**
+ * KRL version of the space right now.
+ */
+expectedKrlVersion?: number | null, 
+/**
+ * `sshd -t` passed after the agent's last write.
+ */
+sshdOk?: boolean, agentVersion?: string, 
+/**
+ * The server has not applied the current KRL within the space's
+ * `revocationLagSecs`, or its agent has been silent for longer than
+ * `agentSilenceSecs` (threat T10).
+ */
+lagging?: boolean, 
+/**
+ * `krl` (stale revocation list), `silent` (agent not seen) or empty.
+ */
+lagReason?: string, 
+/**
+ * What the agent last said about certificates-only enforcement
+ * (`TeamServer::enforce_certificates_only` is what is wanted): `on`,
+ * `off`, `on, with exceptions: …`, `pending: …`, `not in effect: …`;
+ * empty when it has never said.
+ */
+enforcement?: string, 
+/**
+ * When it said so.
+ */
+enforcementAt?: number, };

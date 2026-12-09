@@ -40,6 +40,86 @@ pub struct SiemConfig {
     pub token_sealed: String,
 }
 
+/// Where notifications are posted (`phase2::NotifyWebhook` at rest).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotifyConfig {
+    pub url: String,
+    /// Sealed bearer token; empty when none.
+    pub token_sealed: String,
+}
+
+/// The SCIM bearer token of the identity provider: only its hash.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScimConfig {
+    pub token_hash: String,
+    pub created_at: i64,
+    #[serde(default)]
+    pub last_used_at: Option<i64>,
+}
+
+pub const DEFAULT_PENDING_CHANGE_TTL_SECS: i64 = 7 * 86_400;
+pub const DEFAULT_ACCESS_REQUEST_TTL_SECS: i64 = 86_400;
+pub const DEFAULT_REVOCATION_LAG_SECS: i64 = 300;
+pub const DEFAULT_AGENT_SILENCE_SECS: i64 = 600;
+pub const DEFAULT_BREAK_GLASS_TTL_DAYS: i64 = 30;
+
+fn d_change_ttl() -> i64 {
+    DEFAULT_PENDING_CHANGE_TTL_SECS
+}
+fn d_request_ttl() -> i64 {
+    DEFAULT_ACCESS_REQUEST_TTL_SECS
+}
+fn d_lag() -> i64 {
+    DEFAULT_REVOCATION_LAG_SECS
+}
+fn d_silence() -> i64 {
+    DEFAULT_AGENT_SILENCE_SECS
+}
+fn d_break_glass() -> i64 {
+    DEFAULT_BREAK_GLASS_TTL_DAYS
+}
+
+/// Phase 2 settings and state of the space (column `space.ext`). Everything
+/// has a default, so a phase 1 row reads as "all of phase 2 off".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpaceExt {
+    #[serde(default)]
+    pub four_eyes: bool,
+    #[serde(default = "d_change_ttl")]
+    pub pending_change_ttl_secs: i64,
+    #[serde(default = "d_request_ttl")]
+    pub access_request_ttl_secs: i64,
+    #[serde(default = "d_lag")]
+    pub revocation_lag_secs: i64,
+    #[serde(default = "d_silence")]
+    pub agent_silence_secs: i64,
+    #[serde(default = "d_break_glass")]
+    pub break_glass_ttl_days: i64,
+    #[serde(default)]
+    pub notify: Option<NotifyConfig>,
+    #[serde(default)]
+    pub scim: Option<ScimConfig>,
+    /// When `krl_version` moved last: the start of the revocation-lag clock.
+    #[serde(default)]
+    pub krl_changed_at: i64,
+}
+
+impl Default for SpaceExt {
+    fn default() -> Self {
+        Self {
+            four_eyes: false,
+            pending_change_ttl_secs: DEFAULT_PENDING_CHANGE_TTL_SECS,
+            access_request_ttl_secs: DEFAULT_ACCESS_REQUEST_TTL_SECS,
+            revocation_lag_secs: DEFAULT_REVOCATION_LAG_SECS,
+            agent_silence_secs: DEFAULT_AGENT_SILENCE_SECS,
+            break_glass_ttl_days: DEFAULT_BREAK_GLASS_TTL_DAYS,
+            notify: None,
+            scim: None,
+            krl_changed_at: 0,
+        }
+    }
+}
+
 /// The single space of this installation, with its counters.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpaceRow {
@@ -59,6 +139,7 @@ pub struct SpaceRow {
     /// `config_version` at the last change of the CA set.
     pub ca_version: i64,
     pub created_at: i64,
+    pub ext: SpaceExt,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,7 +153,41 @@ pub struct CaRow {
     pub signer: String,
     pub sealed_key: String,
     pub created_at: i64,
+    /// Trusted. The newest active CA of a kind signs; an older active one is
+    /// only trusted (the previous CA during a rotation).
     pub active: bool,
+    pub retired_at: Option<i64>,
+}
+
+/// Phase 2 state of a member (column `members.ext`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberExt {
+    /// Provisioned by the identity provider through SCIM: its groups come
+    /// from SCIM, not from the OIDC claim.
+    #[serde(default)]
+    pub scim: bool,
+    #[serde(default)]
+    pub scim_external_id: Option<String>,
+    /// SCIM `userName` as the provider sent it (the email is derived from it).
+    #[serde(default)]
+    pub scim_user_name: Option<String>,
+    /// Deleted through SCIM: deactivated here, and gone for the provider.
+    #[serde(default)]
+    pub scim_deleted: bool,
+    #[serde(default)]
+    pub scim_updated_at: Option<i64>,
+    /// An administrator set a new initial password at this time…
+    #[serde(default)]
+    pub password_reset_at: Option<i64>,
+    /// …and cleared the TOTP enrolment at this one.
+    #[serde(default)]
+    pub totp_reset_at: Option<i64>,
+    /// Who reset last (member id): the next sign-in is audited against it.
+    #[serde(default)]
+    pub reset_by: Option<String>,
+    /// The next successful sign-in is the first after a reset.
+    #[serde(default)]
+    pub first_login_after_reset: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,6 +208,7 @@ pub struct MemberRow {
     /// Last accepted TOTP time step: a code is never accepted twice.
     pub totp_last_step: i64,
     pub oidc_subject: Option<String>,
+    pub ext: MemberExt,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,6 +220,25 @@ pub struct SessionRow {
     pub created_at: i64,
     pub expires_at: i64,
     pub revoked_at: Option<i64>,
+    /// The device this session registered or used first; it works with no
+    /// other device afterwards.
+    pub device_id: Option<String>,
+}
+
+/// Phase 2 state of a pending login (column `logins.ext`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoginExt {
+    /// Hash of the one-time approval token handed to the browser that just
+    /// signed in for this login, who that was, and until when it works.
+    #[serde(default)]
+    pub confirm_hash: Option<String>,
+    #[serde(default)]
+    pub confirm_member_id: Option<String>,
+    #[serde(default)]
+    pub confirm_expires_at: i64,
+    /// Wrong user codes typed so far.
+    #[serde(default)]
+    pub code_attempts: u32,
 }
 
 /// A login started by a Terminal/CLI and finished in a browser.
@@ -120,6 +255,9 @@ pub struct LoginRow {
     pub expires_at: i64,
     /// The session was handed out by a poll already.
     pub consumed: bool,
+    /// Address the login was started from.
+    pub requester_ip: String,
+    pub ext: LoginExt,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -169,6 +307,30 @@ pub struct CertificateRow {
     pub valid_after: i64,
     pub valid_before: i64,
     pub issued_at: i64,
+    /// The user CA that signed it; `None` on rows older than CA rotation
+    /// (they belong to the first user CA).
+    pub ca_id: Option<String>,
+}
+
+/// Phase 2 state of a catalog server (column `servers.ext`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerExt {
+    #[serde(default)]
+    pub enforce_certificates_only: bool,
+    /// OS users the `break-glass` principal may log in as.
+    #[serde(default)]
+    pub break_glass_users: Vec<String>,
+    /// The host CA that signed `host_certificate` (`None` = the first one).
+    #[serde(default)]
+    pub host_cert_ca_id: Option<String>,
+    /// A lag notification is out for the current episode.
+    #[serde(default)]
+    pub lag_notified: bool,
+    /// The agent's last word on certificates-only enforcement, and when.
+    #[serde(default)]
+    pub enforcement: String,
+    #[serde(default)]
+    pub enforcement_at: Option<i64>,
 }
 
 pub type GroupRow = ServerGroup;
@@ -202,6 +364,7 @@ pub struct ServerRow {
     /// Sequence number of the last sshd event recorded from this agent
     /// (`AgentReport::first_seq`): a report sent twice is not recorded twice.
     pub agent_event_seq: Option<i64>,
+    pub ext: ServerExt,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -41,10 +41,42 @@ pub fn generate(secrets: &SecretBox, kind: &str, space_slug: &str, now: i64) -> 
         signer: SIGNER_FILE.to_owned(),
         created_at: now,
         active: true,
+        retired_at: None,
     })
 }
 
-pub fn info(row: &CaRow) -> CaInfo {
+pub const STATE_SIGNING: &str = "signing";
+pub const STATE_TRUST_ONLY: &str = "trust-only";
+pub const STATE_RETIRED: &str = "retired";
+
+/// The authority of `kind` that signs new certificates: the newest trusted
+/// one. During a rotation the previous one is still trusted but signs nothing.
+pub fn signing_row<'a>(cas: &'a [CaRow], kind: &str) -> Option<&'a CaRow> {
+    cas.iter()
+        .filter(|c| c.kind == kind && c.active)
+        .max_by_key(|c| c.created_at)
+}
+
+pub fn state_of(cas: &[CaRow], row: &CaRow) -> &'static str {
+    if !row.active {
+        STATE_RETIRED
+    } else if signing_row(cas, &row.kind).is_some_and(|s| s.id == row.id) {
+        STATE_SIGNING
+    } else {
+        STATE_TRUST_ONLY
+    }
+}
+
+/// Whether `row` is the first authority of its kind: certificates recorded
+/// before rotation existed name no CA and belong to it.
+pub fn is_first(cas: &[CaRow], row: &CaRow) -> bool {
+    cas.iter()
+        .filter(|c| c.kind == row.kind)
+        .min_by_key(|c| c.created_at)
+        .is_some_and(|c| c.id == row.id)
+}
+
+pub fn info(cas: &[CaRow], row: &CaRow) -> CaInfo {
     CaInfo {
         kind: row.kind.clone(),
         public_key: row.public_key.clone(),
@@ -52,6 +84,11 @@ pub fn info(row: &CaRow) -> CaInfo {
         signer: row.signer.clone(),
         created_at: row.created_at,
         active: row.active,
+        id: row.id.clone(),
+        state: state_of(cas, row).to_owned(),
+        retired_at: row.retired_at,
+        needed_until: None,
+        blockers: Vec::new(),
     }
 }
 
@@ -69,22 +106,19 @@ impl std::fmt::Debug for Signers {
 }
 
 impl Signers {
-    /// The signer of the newest active authority of `kind`.
+    /// The signer of the signing authority of `kind`, and that CA's id.
     pub fn for_kind(
         &self,
         secrets: &SecretBox,
         cas: &[CaRow],
         kind: &str,
-    ) -> ApiResult<Arc<dyn CaSigner>> {
-        let row = cas
-            .iter()
-            .filter(|c| c.kind == kind && c.active)
-            .max_by_key(|c| c.created_at)
+    ) -> ApiResult<(Arc<dyn CaSigner>, String)> {
+        let row = signing_row(cas, kind)
             .ok_or_else(|| ApiErr::internal(format!("no active {kind} CA")))?;
         if let Ok(open) = self.open.lock()
             && let Some(signer) = open.get(&row.id)
         {
-            return Ok(signer.clone());
+            return Ok((signer.clone(), row.id.clone()));
         }
         if row.signer != SIGNER_FILE {
             return Err(ApiErr::internal(format!(
@@ -106,11 +140,12 @@ impl Signers {
         if let Ok(mut open) = self.open.lock() {
             open.insert(row.id.clone(), signer.clone());
         }
-        Ok(signer)
+        Ok((signer, row.id.clone()))
     }
 }
 
-/// Public key lines of the active authorities of one kind.
+/// Public key lines of the trusted authorities of one kind: one normally,
+/// two (old and new) while a rotation is open.
 pub fn public_keys(cas: &[CaRow], kind: &str) -> Vec<String> {
     cas.iter()
         .filter(|c| c.kind == kind && c.active)

@@ -17,11 +17,12 @@ use jafari_team_proto::{
 };
 use serde_json::json;
 
-use super::{Auth, Body, ClientIp, csrf_token, session_cookie};
+use super::{Auth, Body, ClientIp, authenticate, check_csrf, csrf_token, session_cookie};
 use crate::audit::{self, AuditDraft};
 use crate::domain::{self, LOGIN_POLL_INTERVAL_SECS, LOGIN_TTL_SECS, POLL_PREFIX, new_id};
 use crate::error::{ApiErr, ApiResult};
-use crate::model::{LoginRow, MemberRow, ThrottleRow};
+use crate::model::{LoginExt, LoginRow, MemberRow, ThrottleRow};
+use crate::notify::{self, Notice, SEVERITY_CRITICAL, SEVERITY_WARNING};
 use crate::store::Tx;
 use crate::{AppState, SERVER_VERSION, crypto, password};
 
@@ -47,11 +48,28 @@ const ACCOUNT_LOCK_BASE_SECS: i64 = 30;
 const ACCOUNT_LOCK_MAX_SECS: i64 = 15 * 60;
 /// Failures older than this no longer count against an account.
 const ACCOUNT_MEMORY_SECS: i64 = 15 * 60;
-/// Per address (a whole office may share one): failed logins, and logins
-/// started, per fixed window.
+/// Per address: failed logins per fixed window. A whole office, or every
+/// client behind a reverse proxy the server was not told about, may share
+/// one address, so going over the budget must not lock everybody out: it
+/// only refuses sign-ins of accounts that have not signed in from this
+/// address lately (`known_key`). A password-spraying client is stopped; the
+/// people who work there carry on.
 const IP_WINDOW_SECS: i64 = 10 * 60;
 const IP_FAILURES_PER_WINDOW: i64 = 50;
-const IP_STARTS_PER_WINDOW: i64 = 120;
+/// How long an (address, account) pair stays known after a sign-in.
+const KNOWN_PAIR_SECS: i64 = 30 * 86_400;
+/// Pending logins one address may hold. Anyone can start a login, so the
+/// rows are bounded — by evicting the address's oldest pending login, never
+/// by refusing: a client that floods `login/start` cannot lock the others
+/// out for a window, and its effect ends the moment it stops.
+const MAX_PENDING_LOGINS_PER_IP: usize = 60;
+/// Answers to pending logins (approve or deny) one member may give per window.
+const APPROVALS_PER_WINDOW: i64 = 20;
+/// Wrong user codes before a pending login is denied.
+const MAX_CODE_ATTEMPTS: u32 = 5;
+/// How long the browser that signed in may answer the pending login.
+const CONFIRM_TTL_SECS: i64 = 600;
+const CONFIRM_PREFIX: &str = "jtc_";
 
 fn account_key(email: &str) -> String {
     format!("login:account:{}", email.trim().to_lowercase())
@@ -59,6 +77,43 @@ fn account_key(email: &str) -> String {
 
 fn ip_key(ip: &str) -> String {
     format!("login:ip:{ip}")
+}
+
+fn known_key(ip: &str, email: &str) -> String {
+    format!("login:known:{ip}:{}", email.trim().to_lowercase())
+}
+
+/// The address is over its failure budget and this account has not signed in
+/// from it lately.
+async fn ip_refuses(tx: &mut dyn Tx, ip: &str, email: &str, now: i64) -> ApiResult<()> {
+    let Some(lock) = tx
+        .throttle_get(&ip_key(ip))
+        .await?
+        .filter(|t| t.locked_until > now)
+    else {
+        return Ok(());
+    };
+    // A `known` row is a memory, not a lock: `locked_until` is its expiry.
+    let known = tx
+        .throttle_get(&known_key(ip, email))
+        .await?
+        .is_some_and(|t| t.locked_until > now);
+    if known {
+        Ok(())
+    } else {
+        Err(ApiErr::rate_limited(lock.locked_until - now))
+    }
+}
+
+async fn remember_pair(tx: &mut dyn Tx, ip: &str, email: &str, now: i64) -> ApiResult<()> {
+    tx.throttle_put(&ThrottleRow {
+        key: known_key(ip, email),
+        failures: 0,
+        last_failure_at: now,
+        locked_until: now + KNOWN_PAIR_SECS,
+    })
+    .await?;
+    Ok(())
 }
 
 async fn throttle_check(tx: &mut dyn Tx, key: &str, now: i64) -> ApiResult<()> {
@@ -69,8 +124,9 @@ async fn throttle_check(tx: &mut dyn Tx, key: &str, now: i64) -> ApiResult<()> {
 }
 
 /// Counts one failure of an account; from the `ACCOUNT_FREE_FAILURES`-th on
-/// it locks for 30 s, 60 s, 120 s … up to 15 minutes.
-async fn account_failure(tx: &mut dyn Tx, key: &str, now: i64) -> ApiResult<()> {
+/// it locks for 30 s, 60 s, 120 s … up to 15 minutes. `true` when this
+/// failure is the one that locked it first.
+async fn account_failure(tx: &mut dyn Tx, key: &str, now: i64) -> ApiResult<bool> {
     let mut row = tx
         .throttle_get(key)
         .await?
@@ -91,7 +147,7 @@ async fn account_failure(tx: &mut dyn Tx, key: &str, now: i64) -> ApiResult<()> 
                 .min(ACCOUNT_LOCK_MAX_SECS);
     }
     tx.throttle_put(&row).await?;
-    Ok(())
+    Ok(row.failures == ACCOUNT_FREE_FAILURES)
 }
 
 /// Counts one event in a fixed window (`last_failure_at` is the window
@@ -141,10 +197,17 @@ pub async fn login_start(
     }
     let now = state.now();
     let mut tx = state.store.begin().await?;
-    // Anyone can start a login, so bound the rows one address can create.
-    let key = format!("start:ip:{ip}");
-    throttle_check(tx.as_mut(), &key, now).await?;
-    window_hit(tx.as_mut(), &key, now, IP_STARTS_PER_WINDOW, IP_WINDOW_SECS).await?;
+    // Anyone can start a login, so bound the rows one address can hold:
+    // the oldest go first, those nobody has signed in for before the rest.
+    let mut pending = tx.logins_pending_for_ip(&ip, now).await?;
+    if pending.len() >= MAX_PENDING_LOGINS_PER_IP {
+        pending.sort_by_key(|l| (l.ext.confirm_hash.is_some(), l.created_at));
+        let excess = pending.len() + 1 - MAX_PENDING_LOGINS_PER_IP;
+        for mut old in pending.into_iter().take(excess) {
+            old.status = LoginStatus::Expired;
+            tx.login_update(&old).await?;
+        }
+    }
     let poll_token = crypto::random_token(POLL_PREFIX)?;
     let row = LoginRow {
         id: new_id(),
@@ -157,6 +220,8 @@ pub async fn login_start(
         created_at: now,
         expires_at: now + LOGIN_TTL_SECS,
         consumed: false,
+        requester_ip: ip,
+        ext: LoginExt::default(),
     };
     tx.login_insert(&row).await?;
     tx.commit().await?;
@@ -231,48 +296,134 @@ pub async fn login_poll(
     }
 }
 
-/// Marks a pending login approved by `member`. The poll that follows creates
-/// the session.
-pub async fn approve_pending_login(
-    tx: &mut dyn Tx,
-    login_id: &str,
-    member: &MemberRow,
-    approve: bool,
-    now: i64,
-) -> ApiResult<LoginRow> {
-    let mut login = tx
-        .login_get(login_id)
+/// A pending login that can still be answered, under its row lock.
+async fn pending_login(tx: &mut dyn Tx, login_id: &str, now: i64) -> ApiResult<LoginRow> {
+    tx.login_get(login_id)
         .await?
         .filter(|l| l.status == LoginStatus::Pending && l.expires_at > now)
-        .ok_or_else(|| {
-            ApiErr::conflict("this sign-in request has expired or was already answered")
-        })?;
-    login.status = if approve {
+        .ok_or_else(|| ApiErr::conflict("this sign-in request has expired or was already answered"))
+}
+
+/// Letters and digits of a user code, upper-cased: people type `k7qm 2hxp`.
+fn normal_code(code: &str) -> String {
+    code.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+/// `POST /api/v1/auth/login/approve`: the person at the browser answers a
+/// pending Terminal/CLI login. Signing in never approves by itself (a link to
+/// somebody else's pending login is the classic device-flow phish): approval
+/// needs the code that only the person's own Terminal shows, typed here.
+pub async fn login_approve(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ClientIp(ip): ClientIp,
+    Body(req): Body<LoginApproveRequest>,
+) -> ApiResult<StatusCode> {
+    let now = state.now();
+    // Who answers: a browser session (cookie + CSRF), or the browser that
+    // just signed in for this very login (its one-time approval token). A
+    // Terminal session cannot mint further sessions for itself.
+    let token = req.approval_token.as_deref().filter(|t| !t.is_empty());
+    let session_member = match token {
+        Some(_) => None,
+        None => {
+            let auth = authenticate(&state, &headers)
+                .await?
+                .ok_or_else(ApiErr::unauthorized)?;
+            if !auth.via_cookie {
+                return Err(ApiErr::forbidden(
+                    "a pending login is approved from the browser session",
+                ));
+            }
+            check_csrf(&auth, &headers)?;
+            Some(auth.member)
+        }
+    };
+    let mut tx = state.store.begin().await?;
+    let mut login = pending_login(tx.as_mut(), &req.login, now).await?;
+    let (member, method) = match (session_member, token) {
+        (Some(m), _) => (m, "session"),
+        (None, Some(token)) => {
+            let valid = login.ext.confirm_expires_at > now
+                && login.ext.confirm_hash.as_deref().is_some_and(|h| {
+                    crypto::ct_eq(h.as_bytes(), crypto::token_hash(token).as_bytes())
+                });
+            let member = match (&login.ext.confirm_member_id, valid) {
+                (Some(id), true) => tx.member_get(id).await?.filter(|m| m.active),
+                _ => None,
+            };
+            (member.ok_or_else(ApiErr::unauthorized)?, "local")
+        }
+        (None, None) => return Err(ApiErr::unauthorized()),
+    };
+
+    let rate_key = format!("approve:member:{}", member.id);
+    throttle_check(tx.as_mut(), &rate_key, now).await?;
+    window_hit(
+        tx.as_mut(),
+        &rate_key,
+        now,
+        // `window_hit` locks on the hit after its limit.
+        APPROVALS_PER_WINDOW - 1,
+        IP_WINDOW_SECS,
+    )
+    .await?;
+
+    let details = |reason: Option<&str>| {
+        json!({
+            "method": method,
+            "ip": ip,
+            "requesterIp": login.requester_ip,
+            "client": login.client,
+            "clientVersion": login.client_version,
+            "reason": reason,
+        })
+    };
+    if req.approve {
+        let typed = normal_code(req.user_code.as_deref().unwrap_or(""));
+        let expected = normal_code(&login.user_code);
+        if typed.is_empty() || !crypto::ct_eq(typed.as_bytes(), expected.as_bytes()) {
+            login.ext.code_attempts += 1;
+            let exhausted = login.ext.code_attempts >= MAX_CODE_ATTEMPTS;
+            if exhausted {
+                login.status = LoginStatus::Denied;
+                login.member_id = Some(member.id.clone());
+                login.ext.confirm_hash = None;
+            }
+            let record = details(Some(if exhausted {
+                "code_mismatch_limit"
+            } else {
+                "code_mismatch"
+            }));
+            tx.login_update(&login).await?;
+            audit::append(
+                tx.as_mut(),
+                now,
+                AuditDraft::server("member.login.denied")
+                    .member(&member)
+                    .details(record),
+            )
+            .await?;
+            tx.commit().await?;
+            return Err(ApiErr::invalid(if exhausted {
+                "the code was wrong too many times: this sign-in request is refused"
+            } else {
+                "the code does not match the one your app shows"
+            }));
+        }
+    }
+    let record = details((!req.approve).then_some("denied_by_member"));
+    login.status = if req.approve {
         LoginStatus::Approved
     } else {
         LoginStatus::Denied
     };
     login.member_id = Some(member.id.clone());
+    login.ext.confirm_hash = None;
     tx.login_update(&login).await?;
-    Ok(login)
-}
-
-pub async fn login_approve(
-    State(state): State<AppState>,
-    auth: Auth,
-    Body(req): Body<LoginApproveRequest>,
-) -> ApiResult<StatusCode> {
-    // A person at a browser approves; a Terminal session cannot mint further
-    // sessions for itself.
-    if !auth.via_cookie {
-        return Err(ApiErr::forbidden(
-            "a pending login is approved from the browser session",
-        ));
-    }
-    let now = state.now();
-    let mut tx = state.store.begin().await?;
-    let login =
-        approve_pending_login(tx.as_mut(), &req.login, &auth.member, req.approve, now).await?;
     let kind = if req.approve {
         "member.login"
     } else {
@@ -281,14 +432,7 @@ pub async fn login_approve(
     audit::append(
         tx.as_mut(),
         now,
-        AuditDraft::server(kind)
-            .member(&auth.member)
-            .details(json!({
-                "method": "session",
-                "client": login.client,
-                "clientVersion": login.client_version,
-                "userCode": login.user_code,
-            })),
+        AuditDraft::server(kind).member(&member).details(record),
     )
     .await?;
     tx.commit().await?;
@@ -330,7 +474,34 @@ async fn login_failed(
     reason: &str,
 ) -> ApiErr {
     let result: ApiResult<()> = async {
-        account_failure(tx.as_mut(), &account_key(email), now).await?;
+        let locked_now = account_failure(tx.as_mut(), &account_key(email), now).await?;
+        // Only for accounts that exist: otherwise anybody could fill the
+        // administrators' inbox by guessing at made-up addresses.
+        if let (true, Some(m)) = (locked_now, member) {
+            audit::append(
+                tx.as_mut(),
+                now,
+                AuditDraft::server("member.login.lockout")
+                    .member(m)
+                    .details(json!({"ip": ip, "failures": ACCOUNT_FREE_FAILURES})),
+            )
+            .await?;
+            notify::raise(
+                tx.as_mut(),
+                now,
+                Notice::new(
+                    "login.lockout",
+                    SEVERITY_WARNING,
+                    format!(
+                        "Repeated failed sign-ins: the account {} is locked",
+                        m.login
+                    ),
+                )
+                .member(&m.id)
+                .details(json!({"ip": ip, "failures": ACCOUNT_FREE_FAILURES})),
+            )
+            .await?;
+        }
         window_hit(
             tx.as_mut(),
             &ip_key(ip),
@@ -433,6 +604,7 @@ fn local_answer(status: LocalLoginStatus) -> LocalLoginResponse {
         status,
         totp_enrollment: None,
         csrf_token: None,
+        approval_token: None,
     }
 }
 
@@ -452,7 +624,7 @@ pub async fn login_local(
     }
     let now = state.now();
     let mut tx = state.store.begin().await?;
-    throttle_check(tx.as_mut(), &ip_key(&ip), now).await?;
+    ip_refuses(tx.as_mut(), &ip, &email, now).await?;
     throttle_check(tx.as_mut(), &account_key(&email), now).await?;
 
     let member = tx.member_by_email(&email).await?;
@@ -486,8 +658,12 @@ pub async fn login_local(
         }
         Totp::Passed => {}
     }
+    // An administrator reset this account's credentials: whoever signs in
+    // first with them is on record, loudly (it should be the member).
+    let after_reset = std::mem::take(&mut member.ext.first_login_after_reset);
     tx.member_update(&member).await?;
     tx.throttle_delete(&account_key(&email)).await?;
+    remember_pair(tx.as_mut(), &ip, &email, now).await?;
     if !was_enrolled {
         audit::append(
             tx.as_mut(),
@@ -496,26 +672,67 @@ pub async fn login_local(
         )
         .await?;
     }
-
-    let login_id = req.login.as_deref().filter(|l| !l.is_empty());
-    if let Some(login_id) = login_id {
-        let login = approve_pending_login(tx.as_mut(), login_id, &member, true, now).await?;
+    if after_reset {
+        let details = json!({
+            "ip": ip,
+            "resetByMemberId": member.ext.reset_by,
+            "totpEnrolledNow": !was_enrolled,
+        });
         audit::append(
             tx.as_mut(),
             now,
-            AuditDraft::server("member.login")
+            AuditDraft::server("member.login.after_reset")
+                .member(&member)
+                .details(details.clone()),
+        )
+        .await?;
+        notify::raise(
+            tx.as_mut(),
+            now,
+            Notice::new(
+                "member.login.after_reset",
+                SEVERITY_CRITICAL,
+                format!(
+                    "First sign-in of {} after an administrator reset its credentials",
+                    member.login
+                ),
+            )
+            .member(&member.id)
+            .details(details),
+        )
+        .await?;
+    }
+
+    let login_id = req.login.as_deref().filter(|l| !l.is_empty());
+    if let Some(login_id) = login_id {
+        // The credentials are right, and that is all: the pending login is
+        // answered on the confirmation screen, with the code typed there.
+        let mut login = pending_login(tx.as_mut(), login_id, now).await?;
+        let approval_token = crypto::random_token(CONFIRM_PREFIX)?;
+        login.ext.confirm_hash = Some(crypto::token_hash(&approval_token));
+        login.ext.confirm_member_id = Some(member.id.clone());
+        login.ext.confirm_expires_at = now + CONFIRM_TTL_SECS;
+        tx.login_update(&login).await?;
+        audit::append(
+            tx.as_mut(),
+            now,
+            AuditDraft::server("member.login.verified")
                 .member(&member)
                 .details(json!({
                     "method": "local",
                     "ip": ip,
+                    "requesterIp": login.requester_ip,
                     "client": login.client,
                     "clientVersion": login.client_version,
-                    "userCode": login.user_code,
                 })),
         )
         .await?;
         tx.commit().await?;
-        return Ok(Json(local_answer(LocalLoginStatus::Approved)).into_response());
+        return Ok(Json(LocalLoginResponse {
+            approval_token: Some(approval_token),
+            ..local_answer(LocalLoginStatus::ConfirmRequired)
+        })
+        .into_response());
     }
 
     let session = domain::create_session(tx.as_mut(), &space, &member.id, "web", now).await?;
@@ -568,7 +785,7 @@ pub async fn local_password(
     }
     let now = state.now();
     let mut tx = state.store.begin().await?;
-    throttle_check(tx.as_mut(), &ip_key(&ip), now).await?;
+    ip_refuses(tx.as_mut(), &ip, &email, now).await?;
     throttle_check(tx.as_mut(), &account_key(&email), now).await?;
     let member = tx.member_by_email(&email).await?;
     if !check_password(member.as_ref(), req.current_password).await? {
@@ -596,6 +813,7 @@ pub async fn local_password(
     // Whoever knew the old password loses every session opened with it.
     tx.sessions_revoke_for_member(&member.id, now).await?;
     tx.throttle_delete(&account_key(&email)).await?;
+    remember_pair(tx.as_mut(), &ip, &email, now).await?;
     audit::append(
         tx.as_mut(),
         now,
@@ -638,6 +856,7 @@ pub async fn me(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Me>
         session_id: auth.session.id,
         session_expires_at: auth.session.expires_at,
         personal_servers_allowed: space.personal_servers_allowed,
+        device_id: auth.session.device_id,
     }))
 }
 

@@ -97,12 +97,15 @@ serviceAccount:
   # -- The server does not call the Kubernetes API.
   automountServiceAccountToken: false
 
-# Probes use GET /api/v1/meta — the only unauthenticated route; it reads the
-# space row, so it fails while the database is unreachable. There are no
-# separate liveness/readiness routes. Before `init` has run the server exits
+# Liveness is GET /healthz (the process answers; the database is not touched,
+# so a database outage does not restart healthy pods). Startup and readiness
+# are GET /readyz (200 only while the database answers and its schema is
+# exactly the one this release knows; 503 otherwise — a pod left behind by an
+# upgrade drops out of the Service). Before `init` has run the server exits
 # ("no space yet"), so pods restart until the space exists.
 probes:
-  path: /api/v1/meta
+  livenessPath: /healthz
+  readinessPath: /readyz
   startup:
     periodSeconds: 3
     failureThreshold: 40

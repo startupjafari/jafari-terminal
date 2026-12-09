@@ -16,3 +16,7 @@ button.secondary, a.button.secondary { color: var(--fg); background: transparent
 button:disabled { opacity: .6; cursor: default; }
 .error { color: var(--bad); min-height: 1.5rem; margin-top: .75rem; }
 [hidden] { display: none !important; }
+dl.request{margin:0 0 1rem;display:grid;grid-template-columns:auto 1fr;gap:.25rem .75rem}
+dl.request dt{color:#667085}
+dl.request dd{margin:0;font-weight:600;word-break:break-all}
+#approve-code{font-family:ui-monospace,monospace;font-size:1.25rem;letter-spacing:.1em;text-transform:uppercase}

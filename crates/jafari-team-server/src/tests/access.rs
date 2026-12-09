@@ -5,6 +5,7 @@ use std::process::Command;
 
 use axum::http::{Method, StatusCode};
 use jafari_team_ca::ssh_key::{Certificate, HashAlg, PublicKey};
+use jafari_team_proto::phase2::routes as p2;
 use jafari_team_proto::server_ext::{ResetCredentialsRequest, ServerGroupInput, routes as x};
 use jafari_team_proto::{
     AccessibleServer, AuditRecord, AuditVerification, CertNonce, CertificateRequest, ClientEvent,
@@ -18,14 +19,14 @@ use super::*;
 use crate::audit;
 use crate::ca;
 
-async fn audit_log(app: &App, token: &str, query: &str) -> Page<AuditRecord> {
+pub(super) async fn audit_log(app: &App, token: &str, query: &str) -> Page<AuditRecord> {
     app.call(get(&format!("{}?{query}", routes::ADMIN_AUDIT)).bearer(token))
         .await
         .expect(StatusCode::OK)
         .json()
 }
 
-async fn krl_bytes(app: &App) -> Vec<u8> {
+pub(super) async fn krl_bytes(app: &App) -> Vec<u8> {
     let mut tx = app.state.store.begin().await.unwrap();
     let space = tx.space().await.unwrap().unwrap();
     let cas = tx.cas().await.unwrap();
@@ -34,7 +35,7 @@ async fn krl_bytes(app: &App) -> Vec<u8> {
         .unwrap()
 }
 
-fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+pub(super) fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)
 }
 
@@ -67,7 +68,7 @@ fn ssh_keygen_says_revoked(krl: &[u8], certificate: &str) -> Option<bool> {
 }
 
 #[track_caller]
-fn assert_revoked(krl: &[u8], certificate: &str, expected: bool) {
+pub(super) fn assert_revoked(krl: &[u8], certificate: &str, expected: bool) {
     match ssh_keygen_says_revoked(krl, certificate) {
         Some(actual) => assert_eq!(actual, expected, "ssh-keygen -Q disagrees"),
         None => eprintln!("ssh-keygen not found: KRL checked by content only"),
@@ -398,7 +399,7 @@ async fn devices_wait_for_approval_when_the_space_says_so() {
         .await
         .expect(StatusCode::OK);
 
-    let (_, alice) = app.member("alice", Role::Member).await;
+    let (alice_row, alice) = app.member("alice", Role::Member).await;
     let (device, key) = app.register_device(&alice, "laptop").await;
     assert_eq!(device.status, DeviceStatus::Pending);
     let pending = app.request_certificate(&alice, &device, &key).await;
@@ -425,6 +426,8 @@ async fn devices_wait_for_approval_when_the_space_says_so() {
         .expect(StatusCode::OK)
         .json::<Device>();
     assert_eq!(again.id, device.id);
+    // A second device is registered from its own sign-in.
+    let elsewhere = app.session_for(&alice_row.id).await;
     let register = |name: &str, key: &str| {
         post(
             routes::DEVICES,
@@ -434,7 +437,7 @@ async fn devices_wait_for_approval_when_the_space_says_so() {
                 public_key: key.into(),
             },
         )
-        .bearer(&alice.token)
+        .bearer(&elsewhere.token)
     };
     let fresh = jafari_team_ca::generate_ed25519("x")
         .unwrap()
@@ -478,6 +481,12 @@ async fn devices_wait_for_approval_when_the_space_says_so() {
         .expect(StatusCode::OK)
         .json();
     assert_eq!(disabled.status, DeviceStatus::Disabled);
+    // The Terminal on that device is signed out with it…
+    app.call(get(routes::ME).bearer(&alice.token))
+        .await
+        .expect(StatusCode::UNAUTHORIZED);
+    // …and a new sign-in gets nothing for the disabled key.
+    let alice = app.session_for(&alice_row.id).await;
     let refused = app.request_certificate(&alice, &device, &key).await;
     assert_eq!(
         (refused.status, refused.code().as_str()),
@@ -514,9 +523,11 @@ async fn revocation_reaches_the_krl() {
     )
     .await;
     let (alice_row, alice) = app.member("alice", Role::Member).await;
-    let (_, bob) = app.member("bob", Role::Member).await;
+    let (bob_row, bob) = app.member("bob", Role::Member).await;
     let (alice_device, alice_key) = app.register_device(&alice, "laptop").await;
-    let (alice_phone, alice_phone_key) = app.register_device(&alice, "tablet").await;
+    // Another device is another sign-in: a session belongs to one device.
+    let alice_on_tablet = app.session_for(&alice_row.id).await;
+    let (alice_phone, alice_phone_key) = app.register_device(&alice_on_tablet, "tablet").await;
     let (bob_device, bob_key) = app.register_device(&bob, "laptop").await;
     let cert = |reply: Reply| reply.expect(StatusCode::OK).json::<IssuedCertificate>();
     let a1 = cert(
@@ -528,7 +539,7 @@ async fn revocation_reaches_the_krl() {
             .await,
     );
     let a3 = cert(
-        app.request_certificate(&alice, &alice_phone, &alice_phone_key)
+        app.request_certificate(&alice_on_tablet, &alice_phone, &alice_phone_key)
             .await,
     );
     let b1 = cert(app.request_certificate(&bob, &bob_device, &bob_key).await);
@@ -584,6 +595,10 @@ async fn revocation_reaches_the_krl() {
     assert!(contains(&krl, &bob_blob));
     assert_revoked(&krl, &b1.certificate, true);
     assert_revoked(&krl, &a2.certificate, false);
+    app.call(get(routes::ME).bearer(&bob.token))
+        .await
+        .expect(StatusCode::UNAUTHORIZED);
+    let bob = app.session_for(&bob_row.id).await;
     let refused = app.request_certificate(&bob, &bob_device, &bob_key).await;
     assert_eq!(refused.code(), "device_disabled");
 
@@ -722,6 +737,23 @@ async fn admin_api_role_matrix() {
         .await
         .json();
     let (device, _) = app.register_device(&member, "laptop").await;
+    // Something every role may ask for (phase 2: access on request).
+    app.policy(
+        &owner,
+        &PolicyInput {
+            requires_approval: true,
+            ..policy_for_roles(
+                "on request",
+                &[Role::Owner, Role::Admin, Role::Member, Role::Auditor],
+                &[Environment::Testing],
+            )
+        },
+    )
+    .await;
+    let security: Value = app
+        .call(get(p2::ADMIN_SECURITY_SETTINGS).bearer(&owner.token))
+        .await
+        .json();
     let settings: SpaceSettings = app
         .call(get(routes::ADMIN_SETTINGS).bearer(&owner.token))
         .await
@@ -877,6 +909,130 @@ async fn admin_api_role_matrix() {
             j(json!({})),
             manage,
         ),
+        // ── phase 2 ──
+        (Method::GET, p2::ACCESS_REQUESTABLE.into(), None, everyone),
+        (Method::GET, p2::ACCESS_REQUESTS.into(), None, everyone),
+        (
+            Method::POST,
+            p2::ACCESS_REQUESTS.into(),
+            j(
+                json!({"environment": "testing", "groupId": null, "durationSecs": 600,
+                     "reason": "matrix"}),
+            ),
+            everyone,
+        ),
+        (
+            Method::POST,
+            path(p2::ACCESS_REQUEST_CANCEL, "missing"),
+            j(json!({})),
+            everyone,
+        ),
+        (
+            Method::POST,
+            path(p2::ACCESS_REQUEST_DECIDE, "missing"),
+            j(json!({"approve": true, "comment": ""})),
+            everyone,
+        ),
+        (
+            Method::GET,
+            p2::ADMIN_ACCESS_REQUESTS.into(),
+            None,
+            read_audit,
+        ),
+        (
+            Method::POST,
+            path(p2::ADMIN_ACCESS_REQUEST_REVOKE, "missing"),
+            j(json!({"comment": ""})),
+            manage,
+        ),
+        (
+            Method::GET,
+            p2::ADMIN_PENDING_CHANGES.into(),
+            None,
+            read_audit,
+        ),
+        (
+            Method::POST,
+            path(p2::ADMIN_PENDING_CHANGE_APPROVE, "missing"),
+            j(json!({"comment": ""})),
+            manage,
+        ),
+        (
+            Method::POST,
+            path(p2::ADMIN_PENDING_CHANGE_REJECT, "missing"),
+            j(json!({"comment": ""})),
+            manage,
+        ),
+        (
+            Method::POST,
+            path(p2::ADMIN_PENDING_CHANGE_CANCEL, "missing"),
+            j(json!({})),
+            manage,
+        ),
+        (
+            Method::GET,
+            p2::ADMIN_SECURITY_SETTINGS.into(),
+            None,
+            manage,
+        ),
+        (
+            Method::PUT,
+            p2::ADMIN_SECURITY_SETTINGS.into(),
+            j(security),
+            OWNER,
+        ),
+        (Method::GET, p2::ADMIN_DIAGNOSTICS.into(), None, manage),
+        (
+            Method::POST,
+            p2::ADMIN_CA_ROTATE.into(),
+            j(json!({"kind": "neither"})),
+            OWNER,
+        ),
+        (
+            Method::POST,
+            path(p2::ADMIN_CA_RETIRE, "missing"),
+            j(json!({})),
+            OWNER,
+        ),
+        (
+            Method::GET,
+            p2::ADMIN_NOTIFICATIONS.into(),
+            None,
+            read_audit,
+        ),
+        (
+            Method::POST,
+            path(p2::ADMIN_NOTIFICATION_READ, "missing"),
+            j(json!({})),
+            manage,
+        ),
+        (
+            Method::POST,
+            p2::ADMIN_NOTIFICATIONS_READ_ALL.into(),
+            j(json!({})),
+            manage,
+        ),
+        (Method::GET, p2::ADMIN_BREAK_GLASS.into(), None, read_audit),
+        (
+            Method::POST,
+            p2::ADMIN_BREAK_GLASS.into(),
+            j(json!({"publicKey": "not a key", "label": "safe-1", "ttlDays": null})),
+            OWNER,
+        ),
+        (
+            Method::POST,
+            path(p2::ADMIN_BREAK_GLASS_REVOKE, "missing"),
+            j(json!({"comment": ""})),
+            OWNER,
+        ),
+        (Method::GET, p2::ADMIN_SCIM.into(), None, manage),
+        (
+            Method::POST,
+            p2::ADMIN_SCIM_TOKEN.into(),
+            j(json!({})),
+            OWNER,
+        ),
+        (Method::DELETE, p2::ADMIN_SCIM_TOKEN.into(), None, OWNER),
         (Method::GET, routes::ME.into(), None, everyone),
         (Method::GET, routes::SERVERS.into(), None, everyone),
         (Method::GET, routes::TRUST.into(), None, everyone),
@@ -956,6 +1112,7 @@ async fn admin_api_role_matrix() {
             &path(x::ADMIN_MEMBER_RESET, &app.owner_id),
             &ResetCredentialsRequest {
                 initial_password: "temporary-1".into(),
+                reset_totp: false,
             },
         )
         .bearer(&admin.token),
@@ -1042,6 +1199,7 @@ async fn a_new_local_member_logs_in_with_the_initial_password() {
             &path(x::ADMIN_MEMBER_RESET, &created.id),
             &ResetCredentialsRequest {
                 initial_password: "welcome-2".into(),
+                reset_totp: false,
             },
         )
         .bearer(&owner.token),

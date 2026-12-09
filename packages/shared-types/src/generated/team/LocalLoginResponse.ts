@@ -6,4 +6,9 @@ import type { TotpEnrollment } from "./TotpEnrollment";
  * Answer of `POST /api/v1/auth/local` (HTTP 200 for every status here; wrong
  * credentials are a 401 `ApiError`).
  */
-export type LocalLoginResponse = { status: LocalLoginStatus, totpEnrollment: TotpEnrollment | null, csrfToken: string | null, };
+export type LocalLoginResponse = { status: LocalLoginStatus, totpEnrollment: TotpEnrollment | null, csrfToken: string | null, 
+/**
+ * With `confirm_required`: a one-time secret (10 minutes) that lets this
+ * browser answer the pending login once.
+ */
+approvalToken?: string, };

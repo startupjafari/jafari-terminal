@@ -50,6 +50,7 @@ impl Team {
             krl_version,
             krl: self.krl(krl_version, &[]),
             poll_interval_secs: 30,
+            enforce_certificates_only: false,
         }
     }
 }

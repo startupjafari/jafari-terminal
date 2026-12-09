@@ -7,8 +7,8 @@
 #   -> an OpenSSH target (container) with jafari-team-agent enroll + run
 #   -> the Terminal's own team client and SSH engine (jafari-core example
 #      `team_e2e`): browser login, device, certificate, a real SSH session
-#   -> the audit log, the policy-less member, revocation, a login that
-#      bypasses team certificates.
+#   -> the audit log, the policy-less member, access on request approved by
+#      a second person, revocation, a login that bypasses team certificates.
 #
 # Debug builds only. Two containers, both reachable on 127.0.0.1 only, both
 # removed on exit together with every file and process this script creates.
@@ -209,18 +209,34 @@ wait_for 30 docker exec "$SSHD_NAME" test -f /run/sshd.pid || die "sshd in the t
 echo "# sshd: $(docker exec "$SSHD_NAME" sshd -V 2>&1 | head -1)"
 ENROLL="$(api POST "/api/v1/admin/servers/$SERVER_ID/enroll" '{}')"
 INSTALL_COMMAND="$(jq -r '.installCommand' <<<"$ENROLL")"
-eq "enrolment: install_command is the agent's own command line" "$INSTALL_COMMAND" \
-  "sudo jafari-team-agent enroll --server $URL --token $(jq -r '.token' <<<"$ENROLL") && sudo systemctl enable --now jafari-team-agent"
-# Exactly its enrol part, as root (no sudo in the container); plain http to
-# a loopback address needs the agent's test-only flag. The container has no
+ENROLL_TOKEN="$(jq -r '.token' <<<"$ENROLL")"
+SERVICE_HALF=" && sudo systemctl enable --now jafari-team-agent"
+eq "enrolment: install_command feeds the token to the agent on standard input" "$INSTALL_COMMAND" \
+  "sudo jafari-team-agent enroll --server $URL --token-file /dev/stdin <<'JAFARI_TEAM_ENROLL_TOKEN'$SERVICE_HALF
+$ENROLL_TOKEN
+JAFARI_TEAM_ENROLL_TOKEN"
+check "enrolment: the token is on no command line of install_command" \
+  sh -c '! printf "%s" "$1" | grep -E "^(sudo|jafari-team-agent) " | grep -q "$2"' _ "$INSTALL_COMMAND" "$ENROLL_TOKEN"
+# Exactly that command, as root (no sudo in the container); plain http to a
+# loopback address needs the agent's test-only flag. The container has no
 # systemd, so the service half is replaced by starting `run` below.
-ENROLL_COMMAND="${INSTALL_COMMAND%% && *}"
-ENROLL_COMMAND="${ENROLL_COMMAND#sudo } --insecure-http"
+ENROLL_COMMAND="${INSTALL_COMMAND/$SERVICE_HALF/ --insecure-http}"
+ENROLL_COMMAND="${ENROLL_COMMAND#sudo }"
 docker exec "$SSHD_NAME" sh -c "$ENROLL_COMMAND" >"$WORK/enroll.log" 2>&1 ||
-  { cat "$WORK/enroll.log"; die "jafari-team-agent enroll"; }
-pass "jafari-team-agent enroll"
+  { cat "$WORK/enroll.log"; die "jafari-team-agent enroll (token on standard input)"; }
+pass "jafari-team-agent enroll: the token read from standard input"
 check "an enrolment token works once" \
-  sh -c "! docker exec $SSHD_NAME sh -c '$ENROLL_COMMAND --force'"
+  sh -c '! docker exec "$1" sh -c "$2" 2>/dev/null' _ "$SSHD_NAME" "${ENROLL_COMMAND/ --insecure-http/ --insecure-http --force}"
+# The other way that keeps the token off the command line: a root-only file.
+jq -r '.token' <<<"$(api POST "/api/v1/admin/servers/$SERVER_ID/enroll" '{}')" |
+  docker exec -i "$SSHD_NAME" sh -c 'umask 077 && cat >/root/enroll-token'
+if docker exec "$SSHD_NAME" sh -c "jafari-team-agent enroll --server $URL --token-file /root/enroll-token --insecure-http --force && rm -f /root/enroll-token" \
+  >>"$WORK/enroll.log" 2>&1; then
+  pass "jafari-team-agent enroll --token-file (re-enrolment with a fresh token)"
+else
+  cat "$WORK/enroll.log"
+  die "jafari-team-agent enroll --token-file"
+fi
 docker exec -d "$SSHD_NAME" sh -c 'exec jafari-team-agent run >>/var/log/jafari-team-agent.log 2>&1'
 agent_applied() {
   docker exec "$SSHD_NAME" test -s /etc/ssh/ssh_host_ed25519_key-cert.pub &&
@@ -247,11 +263,17 @@ check "agent status: healthy" docker exec "$SSHD_NAME" jafari-team-agent status
 STARTED="$(ctl raw POST /api/v1/auth/login/start '{"client":"cli","clientVersion":"e2e"}' | tail -n +2)"
 DENY_ID="$(jq -r '.verificationUrl' <<<"$STARTED" | sed 's/.*login=//')"
 PAGE="$(ctl page "$(jq -r '.verificationUrl' <<<"$STARTED")" --cookie)"
-if grep -q "$(jq -r '.userCode' <<<"$STARTED")" <<<"$PAGE" && grep -q 'id="approve-no"' <<<"$PAGE"; then
-  pass "the one sign-in page shows the user code and Approve / Deny to a signed-in browser"
+if ! grep -q "$(jq -r '.userCode' <<<"$STARTED")" <<<"$PAGE" && grep -q 'id="approve-code"' <<<"$PAGE" &&
+  grep -q 'id="approve-no"' <<<"$PAGE"; then
+  pass "the sign-in page asks a signed-in browser for the code (never shows it) and offers Approve / Deny"
 else
-  fail "the one sign-in page shows the user code and Approve / Deny to a signed-in browser"
+  fail "the sign-in page asks a signed-in browser for the code (never shows it) and offers Approve / Deny"
 fi
+eq "a signed-in browser cannot approve without the code the app shows (400)" \
+  "$(ctl raw POST /api/v1/auth/login/approve "$(jq -nc --arg l "$DENY_ID" '{login:$l,approve:true}')" \
+    --cookie --header 'x-csrf-token:@csrf' | head -1)" "400"
+eq "…and the pending login is still pending" \
+  "$(ctl raw POST /api/v1/auth/login/poll "$(jq -c '{pollToken}' <<<"$STARTED")" | tail -n +2 | jq -r '.status')" "pending"
 api POST /api/v1/auth/login/approve "$(jq -nc --arg l "$DENY_ID" '{login:$l,approve:false}')" >/dev/null
 eq "Deny really denies (the client's poll answers denied, no session)" \
   "$(ctl raw POST /api/v1/auth/login/poll "$(jq -c '{pollToken}' <<<"$STARTED")" | tail -n +2 | jq -r '"\(.status) \(.session)"')" \
@@ -284,6 +306,49 @@ client_ask 60 connect "$SERVER_ID" deploy id -un
 eq "bob cannot open a session" "$(jq -r '"\(.ok) \(.code)"' <<<"$ANSWER")" "false team.server_not_found"
 eq "audit: the refusal is on record (certificate.refused, no_policy)" \
   "$(audit "kind=certificate.refused&memberId=$BOB_ID" | jq -r '.items[0].details.reason')" "no_policy"
+
+# ── 6a. access on request: bob asks, a second person approves, bob logs in ──
+api POST /api/v1/admin/policies "$(jq -nc --arg b "$BOB_ID" \
+  '{name:"Testing on request",subjects:{memberIds:[$b],roles:[],idpGroups:[]},environments:["testing"],
+    groupIds:[],ttlSecs:900,permitPortForwarding:false,permitAgentForwarding:false,
+    sourceAddresses:[],enabled:true,requiresApproval:true,maxRequestSecs:1800}')" >/dev/null
+client_ask 60 renew
+eq "a policy that needs approval grants nothing by itself" "$(jq -r '"\(.ok) \(.code)"' <<<"$ANSWER")" "false team.no_access"
+# bob's own browser (its own cookie jar; the authenticator enrolled above).
+bob() { TEAMCTL_STATE="$WORK/browser-bob.json" python3 "$HERE/teamctl.py" "$@"; }
+cp "$TEAMCTL_STATE" "$WORK/browser-bob.json"
+bob again bob@e2e.test "$MEMBER_PASSWORD" >/dev/null || die "bob: browser sign-in"
+eq "bob sees what he may ask for" \
+  "$(bob api GET /api/v1/access/requestable | jq -r 'map("\(.environments | join(",")) \(.maxDurationSecs)") | join(";")')" "testing 1800"
+REQUEST="$(bob api POST /api/v1/access/requests \
+  '{"environment":"testing","groupId":null,"durationSecs":600,"reason":"e2e: look at web-e2e"}')"
+REQUEST_ID="$(jq -r '.id' <<<"$REQUEST")"
+eq "bob files an access request: pending" "$(jq -r '.status' <<<"$REQUEST")" "pending"
+eq "nobody approves their own request (403)" \
+  "$(bob raw POST "/api/v1/access/requests/$REQUEST_ID/decide" '{"approve":true,"comment":""}' \
+    --cookie --header 'x-csrf-token:@csrf' | head -1)" "403"
+eq "the owner (a second person) approves it" \
+  "$(api POST "/api/v1/access/requests/$REQUEST_ID/decide" '{"approve":true,"comment":"ok"}' | jq -r '.status')" "approved"
+client_ask 60 renew
+GRANTED=$ANSWER
+eq "bob's client now gets a certificate with the requested principal" \
+  "$(jq -r '"\(.ok) \(.status.certificate.principals | join(","))"' <<<"$GRANTED")" "true env-test"
+check "that certificate does not outlive the grant (10 minutes, not the policy's 15)" \
+  jq -e '.status.certificate | (.validBefore - .validAfter) <= 660' <<<"$GRANTED"
+client_ask 30 servers
+eq "the granted server appears in bob's catalog" \
+  "$(jq -r '.servers | map("\(.name) \(.osUsers|join(","))") | join(";")' <<<"$ANSWER")" "web-e2e deploy"
+client_ask 90 connect "$SERVER_ID" deploy id -un
+if [ "$(jq -r '"\(.ok) \(.output)"' <<<"$ANSWER")" = "true deploy" ]; then
+  pass "access on request ends in a working SSH login as deploy"
+else
+  fail "access on request ends in a working SSH login ($(jq -c . <<<"$ANSWER"))"
+fi
+eq "audit: the request, its approval by the owner and the certificate that used it" \
+  "$(audit "memberId=$BOB_ID" | jq -r --arg r "$REQUEST_ID" '[.items[] | select(.kind == "access.request.create"
+      or .kind == "access.request.approved" or (.kind == "certificate.issue" and (.details.accessRequests // [] | index($r))))
+    | .kind] | unique | join(",")')" \
+  "access.request.approved,access.request.create,certificate.issue"
 client_stop
 
 # ── 7. a member with a policy: device, certificate, a real SSH session ──
@@ -294,7 +359,7 @@ LOGIN=$ANSWER
 ctl approve alice@e2e.test "$MEMBER_INITIAL" "$MEMBER_PASSWORD" \
   "$(jq -r '.verificationUrl' <<<"$LOGIN")" "$(jq -r '.userCode' <<<"$LOGIN")" >/dev/null ||
   die "alice: approving the login in the browser"
-pass "the verification page shows the client's user code; approval creates no browser session"
+pass "approval needs the code typed from the app (a wrong one is refused, the token works once); no browser session"
 client_read signedIn 60 || die "alice: sign-in did not finish"
 ALICE=$ANSWER
 eq "alice signs in with the real client; the device is registered and active" \
@@ -337,8 +402,8 @@ sshd_accepted() {
 check "audit: sshd's own account of the login arrives from the agent (sshd.accepted, right key id, once)" \
   wait_for 20 sshd_accepted
 eq "audit: that record is the agent's, attributed through the certificate" \
-  "$(audit "kind=sshd.accepted&serverId=$SERVER_ID" | jq -r \
-    '.items[-1] | "\(.source) \(.memberLogin) \(.deviceId) \(.details.osUser) \(.details.serial)"')" \
+  "$(audit "kind=sshd.accepted&serverId=$SERVER_ID" | jq -r --arg k "$KEY_ID" \
+    '[.items[] | select(.details.keyId == $k)][0] | "\(.source) \(.memberLogin) \(.deviceId) \(.details.osUser) \(.details.serial)"')" \
   "agent alice $DEVICE_ID deploy $SERIAL"
 eq "audit: the Terminal's own report is marked as the client's word (session.open)" \
   "$(audit "kind=session.open&memberId=$ALICE_ID" | jq -r '.items[-1] | "\(.source) \(.serverName) \(.details.osUser)"')" \
@@ -388,7 +453,17 @@ sshd_rejected() {
 check "audit: sshd refused the revoked certificate (sshd.rejected, attributed to alice's device)" \
   wait_for 20 sshd_rejected
 client_ask 60 refresh
-eq "the client learns the device is disabled" "$(jq -r '.status.device.status' <<<"$ANSWER")" "disabled"
+eq "revoking the device ends the session bound to it: the client must sign in again" \
+  "$(jq -r '.status.state' <<<"$ANSWER")" "needsSignIn"
+client_send login
+client_read login 30 || die "alice: second login start"
+LOGIN=$ANSWER
+ctl approve alice@e2e.test "$MEMBER_INITIAL" "$MEMBER_PASSWORD" \
+  "$(jq -r '.verificationUrl' <<<"$LOGIN")" "$(jq -r '.userCode' <<<"$LOGIN")" >/dev/null ||
+  die "alice: approving the second login in the browser"
+client_read signedIn 60 || die "alice: the second sign-in did not finish"
+client_ask 60 refresh
+eq "after a new sign-in the client learns the device is disabled" "$(jq -r '.status.device.status' <<<"$ANSWER")" "disabled"
 client_ask 60 renew
 eq "a disabled device gets no new certificate" "$(jq -r '"\(.ok) \(.code)"' <<<"$ANSWER")" "false team.device_disabled"
 eq "audit: the chain still verifies at the end" \
@@ -396,5 +471,7 @@ eq "audit: the chain still verifies at the end" \
 client_stop
 
 # ── 11. nothing secret in the logs ──
+eq "healthz and readyz answer without authentication" \
+  "$(curl -fsS "$URL/healthz") $(curl -fsS "$URL/readyz" | jq -r '.status')" "ok ok"
 check "the server log has no token, password or TOTP secret" \
-  sh -c "! grep -Eq 'jt[seapn]_[A-Za-z0-9_-]{16,}|$OWNER_PASSWORD|$MEMBER_PASSWORD|$OWNER_INITIAL|$MEMBER_INITIAL' '$WORK/server.log'"
+  sh -c "! grep -Eq 'jt[seapnc]_[A-Za-z0-9_-]{16,}|jtscim_[A-Za-z0-9_-]{16,}|$OWNER_PASSWORD|$MEMBER_PASSWORD|$OWNER_INITIAL|$MEMBER_INITIAL' '$WORK/server.log'"
