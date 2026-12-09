@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TeamStatus } from '@jafari-terminal/shared-types';
 
 import { useTeam } from '../../stores/team';
@@ -59,8 +59,10 @@ describe('team sign-in', () => {
     await toCode();
     expect(called('team_login_start')[0]?.args).toEqual({ serverUrl: 'https://team.acme.test' });
     expect(screen.getByText('Acme')).toBeInTheDocument();
-    expect(screen.getByLabelText('Код подтверждения')).toHaveTextContent('WDJB-MJHT');
-    expect(screen.getByText(/Мы открыли браузер/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Код для браузера')).toHaveTextContent('WDJB-MJHT');
+    // TD-019: the person types the code into the page, which does not show it.
+    expect(screen.getByText(/Войдите там и введите этот код/)).toBeInTheDocument();
+    expect(screen.getByText(/Сама страница код не показывает/)).toBeInTheDocument();
     expect(called('team_login_open_browser')).toHaveLength(1);
     expect(screen.getByText('Ждём подтверждения в браузере…')).toBeInTheDocument();
 
@@ -68,6 +70,19 @@ describe('team sign-in', () => {
     await closed();
     expect(useTeam.getState().status?.state).toBe('signedIn');
     expect(useToasts.getState().toasts.at(-1)?.text).toBe('Вы вошли в пространство «Acme»');
+  });
+
+  it('the code is large, monospace and copyable', async () => {
+    const { user, toCode } = await open();
+    await toCode();
+    // After userEvent.setup(), which puts its own clipboard in place.
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const code = screen.getByTestId('team-user-code');
+    expect(code).toHaveClass('font-mono', 'text-display');
+    await user.click(screen.getByRole('button', { name: 'Скопировать код' }));
+    expect(writeText).toHaveBeenCalledWith('WDJB-MJHT');
+    await waitFor(() => expect(useToasts.getState().toasts.at(-1)?.text).toBe('Код скопирован'));
   });
 
   it('offers to open the browser again and to copy the link; says when the browser did not open', async () => {

@@ -1,10 +1,16 @@
 import { Channel } from '@tauri-apps/api/core';
 import type {
   SessionInfo,
+  TeamAdminOpened,
   TeamCatalog,
   TeamLoginInfo,
   TeamStatus,
 } from '@jafari-terminal/shared-types';
+import type {
+  AccessRequest,
+  AccessRequestInput,
+  RequestableAccess,
+} from '@jafari-terminal/shared-types/team';
 
 import { call } from './api';
 
@@ -44,4 +50,26 @@ export const teamApi = {
     channel.onmessage = onOutput;
     return call<SessionInfo>('team_connect', { serverId, osUser, cols, rows, onOutput: channel });
   },
+
+  // ---- access on request (phase 2) ----
+  /** What the member may ask for: the on-request policies they match. Network. */
+  accessRequestable: () => call<RequestableAccess[]>('team_access_requestable'),
+  /** Own requests, newest first, fresh from the Team Server. */
+  accessRequests: () => call<AccessRequest[]>('team_access_requests'),
+  /** Ask for access; the core checks the form before the network (`validation.invalid`). */
+  accessRequest: (input: AccessRequestInput) =>
+    call<AccessRequest>('team_access_request', { input }),
+  /** Withdraw an own request while it is `pending` (else `team.conflict`). */
+  accessCancel: (id: string) => call<AccessRequest>('team_access_cancel', { id }),
+  /** Requests of others awaiting this member's decision, newest first. */
+  accessInbox: () => call<AccessRequest[]>('team_access_inbox'),
+  /** Approve or deny; never one's own (`team.forbidden`), never twice (`team.conflict`). */
+  accessDecide: (id: string, approve: boolean, comment?: string) =>
+    call<AccessRequest>('team_access_decide', { id, approve, comment }),
+
+  /**
+   * «Управление командой»: the core opens the browser on the web admin itself
+   * (signed in with a one-time pass when it can). The address never reaches the UI.
+   */
+  openAdmin: () => call<TeamAdminOpened>('team_open_admin'),
 };

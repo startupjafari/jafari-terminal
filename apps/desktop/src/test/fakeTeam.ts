@@ -1,11 +1,19 @@
 import type {
   ErrorPayload,
   SessionInfo,
+  TeamAccessSummary,
+  TeamAdminOpened,
   TeamCatalog,
   TeamLoginInfo,
   TeamStatus,
 } from '@jafari-terminal/shared-types';
-import type { AccessibleServer } from '@jafari-terminal/shared-types/team';
+import type {
+  AccessRequest,
+  AccessRequestInput,
+  AccessRequestStatus,
+  AccessibleServer,
+  RequestableAccess,
+} from '@jafari-terminal/shared-types/team';
 
 /**
  * A stand-in for the core's team client (docs/teams/CLIENT_IPC.md): the same
@@ -99,9 +107,79 @@ export function teamServer(over: Partial<AccessibleServer> & { id: string }): Ac
   };
 }
 
+/** A request in the shape the Team Server returns (own or someone else's). */
+export function accessRequest(over: Partial<AccessRequest> & { id: string }): AccessRequest {
+  return {
+    memberId: 'm1',
+    memberLogin: 'alice',
+    policyId: 'p-prod',
+    policyName: 'Production on request',
+    environment: 'production',
+    groupId: null,
+    principal: 'env-prod',
+    durationSecs: 3600,
+    reason: 'INC-42: restart the billing worker',
+    status: 'pending',
+    createdAt: TEAM_NOW - 120,
+    expiresAt: TEAM_NOW + 3600,
+    decidedByMemberId: null,
+    decidedByLogin: null,
+    decidedAt: null,
+    comment: '',
+    grantExpiresAt: null,
+    ...over,
+  };
+}
+
+/** What a member may ask for: production for up to 4 h, or the Billing group for 1 h. */
+export function requestableAccess(): RequestableAccess[] {
+  return [
+    {
+      policyId: 'p-prod',
+      policyName: 'Production on request',
+      environments: ['production'],
+      groups: [],
+      maxDurationSecs: 4 * 3600,
+    },
+    {
+      policyId: 'p-billing',
+      policyName: 'Billing on request',
+      environments: [],
+      groups: [{ id: 'g-billing', name: 'Billing', principal: 'grp-billing' }],
+      maxDurationSecs: 3600,
+    },
+  ];
+}
+
+/** The badge counts the core derives from the lists (`TeamAccessSummary`). */
+export function accessSummary(
+  mine: AccessRequest[],
+  inbox: AccessRequest[],
+  nowSecs: number = Date.now() / 1000,
+): TeamAccessSummary {
+  const grants = mine
+    .filter((r) => r.status === 'approved' && (r.grantExpiresAt ?? 0) > nowSecs)
+    .map((r) => r.grantExpiresAt!);
+  return {
+    pendingMine: mine.filter((r) => r.status === 'pending').length,
+    awaitingMyDecision: inbox.filter((r) => r.status === 'pending').length,
+    activeGrants: grants.length,
+    nextGrantEnd: grants.length ? Math.min(...grants) : null,
+    checkedAt: TEAM_NOW,
+  };
+}
+
 export interface FakeTeamOptions {
   status?: TeamStatus;
   servers?: AccessibleServer[];
+  /** Access on request (phase 2): what may be asked for, own requests, the inbox. */
+  requestable?: RequestableAccess[];
+  requests?: AccessRequest[];
+  inbox?: AccessRequest[];
+  /** `false`: a phase 1 Team Server — every `team_access_*` is `team.access_unsupported`. */
+  accessSupported?: boolean;
+  /** The console pass: on (default), switched off by the owner, or a Team Server without it. */
+  handoff?: 'on' | 'disabled' | 'unsupported';
   /** The browser step approves itself after this many ms (the e2e/dev page). */
   autoApproveMs?: number;
 }
@@ -118,6 +196,14 @@ export function createFakeTeam(options: FakeTeamOptions = {}) {
   let waiter: { resolve: (s: TeamStatus) => void; reject: (e: ErrorPayload) => void } | null = null;
   let browserWorks = true;
   let sid = 1;
+  let requestable = options.requestable ?? [];
+  let mine = [...(options.requests ?? [])];
+  let inbox = [...(options.inbox ?? [])];
+  let accessSupported = options.accessSupported ?? true;
+  let handoff = options.handoff ?? 'on';
+  let rid = 1;
+  // Lists given up front: the counts the core would have shown with them.
+  if (options.requests || options.inbox) status = { ...status, access: accessSummary(mine, inbox) };
   const failures = new Map<string, ErrorPayload>();
 
   const err = (code: string, details?: ErrorPayload['details']): ErrorPayload => ({
@@ -252,9 +338,128 @@ export function createFakeTeam(options: FakeTeamOptions = {}) {
         status = { ...status, openSessions: status.openSessions + 1 };
         return session;
       }
+      case 'team_access_requestable':
+        signedIn();
+        return requestable.map((r) => ({ ...r }));
+      case 'team_access_requests':
+        signedIn();
+        return newestFirst(mine);
+      case 'team_access_request':
+        return createRequest(a.input as AccessRequestInput);
+      case 'team_access_cancel': {
+        signedIn();
+        const r = mine.find((x) => x.id === a.id);
+        if (!r) throw err('team.not_found');
+        if (r.status !== 'pending') throw err('team.conflict');
+        const next = { ...r, status: 'cancelled' as const };
+        mine = mine.map((x) => (x.id === r.id ? next : x));
+        recount();
+        return next;
+      }
+      case 'team_access_inbox':
+        signedIn();
+        return newestFirst(inbox.filter((r) => r.status === 'pending'));
+      case 'team_access_decide': {
+        signedIn();
+        const comment = String(a.comment ?? '').trim();
+        if ([...comment].length > 500) throw err('validation.invalid', { field: 'comment' });
+        const r = inbox.find((x) => x.id === a.id) ?? mine.find((x) => x.id === a.id);
+        if (!r) throw err('team.not_found');
+        // The Team Server never lets the requester decide their own request.
+        if (r.memberId === status.member?.id) throw err('team.forbidden');
+        if (r.status !== 'pending') throw err('team.conflict');
+        const approve = a.approve === true;
+        const decided = decide(r, approve ? 'approved' : 'denied', comment);
+        inbox = inbox.filter((x) => x.id !== r.id);
+        recount();
+        return decided;
+      }
+      case 'team_open_admin': {
+        if (status.mode !== 'team') throw err('team.not_signed_in');
+        if (!browserWorks) throw err('team.browser_unavailable');
+        const plain = (reason: string): TeamAdminOpened => ({ signedIn: false, reason });
+        if (status.state !== 'signedIn') return plain('team.signed_out');
+        if (!['owner', 'admin', 'auditor'].includes(status.member?.role ?? ''))
+          return plain('team.forbidden');
+        if (handoff === 'disabled') return plain('team.handoff_disabled');
+        if (handoff === 'unsupported') return plain('team.handoff_unsupported');
+        return { signedIn: true, reason: null } satisfies TeamAdminOpened;
+      }
       default:
         throw `unknown command ${cmd}`;
     }
+  };
+
+  /** What every `team_access_*` checks first, as the core does. */
+  const signedIn = () => {
+    if (status.mode !== 'team') throw err('team.not_signed_in');
+    if (status.state !== 'signedIn') throw err('team.signed_out');
+    if (!accessSupported) throw err('team.access_unsupported');
+  };
+
+  const newestFirst = (list: AccessRequest[]) =>
+    [...list].sort((x, y) => y.createdAt - x.createdAt);
+
+  /** The counts in `TeamStatus.access` follow the lists (the core's `teamStatusChanged`). */
+  const recount = () => {
+    status = { ...status, access: accessSummary(mine, inbox) };
+  };
+
+  const decide = (
+    r: AccessRequest,
+    to: 'approved' | 'denied',
+    comment: string,
+    by = status.member ?? { id: 'm-admin', login: 'root' },
+  ): AccessRequest => {
+    // Grants are read against the real clock (time left, in force or ended).
+    const at = Math.floor(Date.now() / 1000);
+    return {
+      ...r,
+      status: to,
+      comment,
+      decidedByMemberId: by.id,
+      decidedByLogin: by.login,
+      decidedAt: at,
+      grantExpiresAt: to === 'approved' ? at + r.durationSecs : null,
+    };
+  };
+
+  /** `team_access_request`: the core's form checks, then the Team Server's. */
+  const createRequest = (input: AccessRequestInput): AccessRequest => {
+    if ((input.environment === null) === (input.groupId === null))
+      throw err('validation.invalid', { field: 'environment' });
+    const reason = input.reason.trim();
+    if (!reason || [...reason].length > 500) throw err('validation.invalid', { field: 'reason' });
+    if (input.groupId && input.groupId.length > 128)
+      throw err('validation.invalid', { field: 'groupId' });
+    signedIn();
+    // The policy that offers it and allows the longest stay.
+    const offering = requestable.filter((p) =>
+      input.environment
+        ? p.environments.includes(input.environment)
+        : p.groups.some((g) => g.id === input.groupId),
+    );
+    if (offering.length === 0) throw err('team.no_access');
+    const policy = offering.reduce((a, b) => (b.maxDurationSecs > a.maxDurationSecs ? b : a));
+    if (input.durationSecs < 300 || input.durationSecs > policy.maxDurationSecs)
+      throw err('team.invalid');
+    const group = policy.groups.find((g) => g.id === input.groupId);
+    const created = accessRequest({
+      id: `req-${rid++}`,
+      memberId: status.member?.id ?? 'm1',
+      memberLogin: status.member?.login ?? 'alice',
+      policyId: policy.policyId,
+      policyName: policy.policyName,
+      environment: input.environment,
+      groupId: input.groupId,
+      principal: group ? group.principal : `env-${input.environment}`,
+      durationSecs: input.durationSecs,
+      reason,
+      createdAt: TEAM_NOW + rid,
+    });
+    mine = [created, ...mine];
+    recount();
+    return created;
   };
 
   const controls = {
@@ -290,6 +495,53 @@ export function createFakeTeam(options: FakeTeamOptions = {}) {
     expire: () => {
       status = { ...status, state: 'signedOut', login: null };
       settle((w) => w.reject(err('team.login_expired')));
+    },
+    /** Access on request: what may be asked for, own requests, the inbox. */
+    setRequestable: (list: RequestableAccess[]) => {
+      requestable = list;
+    },
+    setRequests: (list: AccessRequest[]) => {
+      mine = [...list];
+      recount();
+    },
+    setInbox: (list: AccessRequest[]) => {
+      inbox = [...list];
+      recount();
+    },
+    requests: () => newestFirst(mine),
+    inbox: () => newestFirst(inbox),
+    setAccessSupported: (supported: boolean) => {
+      accessSupported = supported;
+    },
+    setHandoff: (mode: 'on' | 'disabled' | 'unsupported') => {
+      handoff = mode;
+    },
+    /**
+     * The Team Server moved an own request on (an approver decided, the grant
+     * was revoked, it expired undecided). The test then emits
+     * `teamAccessChanged`, as the core's background poll would.
+     */
+    resolveRequest: (
+      id: string,
+      to: Exclude<AccessRequestStatus, 'pending'>,
+      comment = '',
+      by = { id: 'm-root', login: 'root' },
+    ) => {
+      mine = mine.map((r) => {
+        if (r.id !== id) return r;
+        if (to === 'approved' || to === 'denied') return decide(r, to, comment, by);
+        if (to === 'revoked')
+          return {
+            ...r,
+            status: to,
+            comment,
+            decidedByLogin: by.login,
+            grantExpiresAt: Math.floor(Date.now() / 1000),
+          };
+        return { ...r, status: to };
+      });
+      recount();
+      return status;
     },
     /** `team_login_wait` fails with any code (`team.device_pending`…). */
     rejectWait: (code: string) => {

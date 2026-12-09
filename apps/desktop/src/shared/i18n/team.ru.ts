@@ -1,4 +1,4 @@
-// Командный режим (Jafari Terminal Teams, Ф1). Разворачивается в ru.ts одним блоком.
+// Командный режим (Jafari Terminal Teams, Ф1–Ф2). Разворачивается в ru.ts одним блоком.
 
 export const teamRu = {
   // ── names ──
@@ -37,9 +37,12 @@ export const teamRu = {
   'team.signIn.url.insecure':
     'Нужен адрес https://. Незащищённый http:// разрешён только для этого компьютера (localhost).',
   'team.signIn.space': 'Пространство',
-  'team.signIn.code': 'Код подтверждения',
+  'team.signIn.code': 'Код для браузера',
   'team.signIn.codeHint':
-    'Мы открыли браузер. Убедитесь, что там показан тот же код, и подтвердите вход.',
+    'Мы открыли браузер. Войдите там и введите этот код — так вы подтвердите, что вход начат именно в этом приложении. Сама страница код не показывает.',
+  'team.signIn.copyCode': 'Скопировать код',
+  'team.signIn.codeCopied': 'Код скопирован',
+  'team.signIn.clipboardFailed': 'Нет доступа к буферу обмена',
   'team.signIn.browserFailed':
     'Браузер открыть не удалось. Скопируйте ссылку и откройте её в браузере сами.',
   'team.signIn.waiting': 'Ждём подтверждения в браузере…',
@@ -57,7 +60,7 @@ export const teamRu = {
   'team.signIn.pending.still': 'Устройство ещё не подтверждено',
   'team.signIn.disabled.title': 'Устройство отключено администратором',
   'team.signIn.disabled.hint':
-    'С этого устройства подключаться к серверам команды нельзя. Обратитесь к администратору пространства.',
+    'Подключаться с него к серверам команды нельзя, сохранённый сертификат не используется. Обратитесь к администратору пространства.',
   'team.signIn.unavailable.title': 'Командный режим недоступен на этом компьютере',
   'team.signIn.unavailable.hint':
     'Ключ устройства хранится только в системном хранилище паролей (keychain). Здесь его нет или Jafari Terminal запущен в переносном режиме (Portable Mode). Личный режим работает как обычно.',
@@ -236,4 +239,138 @@ export const teamRu = {
     'Сертификат или ключ устройства непригодны. Обновите сертификат (Настройки → Аккаунт); если не поможет — выйдите из команды и войдите снова.',
   'team.error.auth_failed':
     'Сервер не принял сертификат команды: доступ для этого пользователя ОС не настроен или отозван. Сообщите администратору.',
+
+  // ── Ф2: header of «Команда» ──
+  'team.tabs': 'Разделы команды',
+  'team.tab.servers': 'Серверы',
+  'team.tab.access': 'Доступ по запросу',
+  'team.tab.approvals': 'Ожидают решения',
+  'team.grants.badge': 'Разрешений: {count} · до {time}',
+  'team.grants.hint':
+    'Действующие разрешения по запросу: {count}. Ближайшее заканчивается {time}; тогда сертификат обновится сам, без доступа по разрешению.',
+
+  // ── Ф2: «Управление командой» ──
+  'team.admin.open': 'Управление командой',
+  'team.admin.hint':
+    'Веб-админка пространства откроется в браузере сразу с входом. Экранов администратора в приложении нет.',
+  'team.admin.opened': 'Админка открыта в браузере',
+  'team.admin.signIn.handoff_disabled':
+    'Владелец пространства выключил вход в админку из приложения — в браузере открыта страница входа. Войдите там.',
+  'team.admin.signIn.forbidden':
+    'У вашей роли нет доступа к админке — в браузере открыта её страница входа.',
+  'team.admin.signIn.signed_out':
+    'Сессия в команде закончилась — в браузере открыта страница входа админки.',
+  'team.admin.signIn.handoff_unsupported':
+    'Team Server не умеет открывать админку с входом из приложения — войдите в браузере.',
+  'team.admin.signIn.other': 'В браузере открыта страница входа админки. Войдите там.',
+  'team.admin.browserFailed':
+    'Браузер открыть не удалось. Откройте адрес Team Server в браузере сами: {url}',
+  'team.account.admin': 'Управление командой',
+  'team.account.adminHint':
+    'Участники, устройства, политики и журнал — в веб-админке. Она откроется в браузере сразу с входом: пропуск одноразовый и действует 30 секунд.',
+
+  // ── Ф2: access on request ──
+  'team.access.request.title': 'Запросить доступ',
+  'team.access.request.description': 'На время, после одобрения',
+  'team.access.target': 'Что нужно',
+  'team.access.targetPlaceholder': 'Окружение или группа серверов',
+  'team.access.target.env': 'Окружение «{name}»',
+  'team.access.target.group': 'Группа «{name}»',
+  'team.access.targetHint': 'Политики пространства, по которым вы можете попросить доступ.',
+  'team.access.duration': 'На сколько',
+  'team.access.durationHint': 'Не больше {max} — так задано политикой.',
+  'team.access.reason': 'Зачем',
+  'team.access.reasonPlaceholder': 'Номер задачи или инцидента и что нужно сделать',
+  'team.access.reasonCount': '{count} из {max}',
+  'team.access.submit': 'Отправить запрос',
+  'team.access.sent': 'Запрос отправлен — ждём решения',
+  'team.access.honest':
+    'После одобрения ничего делать не нужно: сертификат обновится сам примерно за 30 секунд, и серверы появятся в списке. Одобряющий может прекратить доступ раньше срока — тогда сертификаты с ним больше не выдаются, а приложение примерно за 30 секунд заменит свой на сертификат без него.',
+  'team.access.error.target': 'Выберите окружение или группу.',
+  'team.access.error.durationMin': 'Не меньше 5 минут.',
+  'team.access.error.durationMax': 'Не больше {max}.',
+  'team.access.error.reasonEmpty': 'Напишите, зачем нужен доступ.',
+  'team.access.error.reasonLong': 'Не больше {max} символов.',
+  'team.access.error.noPolicy':
+    'Ни одна политика больше не позволяет запросить это. Список обновлён — выберите снова.',
+  'team.access.error.rejected':
+    'Team Server отклонил запрос: срок должен быть от 5 минут до предела политики.',
+  'team.access.offer.empty.title': 'Запросить нечего',
+  'team.access.offer.empty.hint':
+    'Нет политик, по которым можно попросить доступ. Если он нужен, обратитесь к администратору пространства.',
+  'team.access.offer.error': 'Не удалось узнать, что можно запросить',
+  'team.access.unsupported.title': 'Доступ по запросу недоступен',
+  'team.access.unsupported.hint': 'Team Server вашей компании этого пока не умеет.',
+  'team.access.mine.title': 'Мои запросы',
+  'team.access.mine.empty.title': 'Запросов нет',
+  'team.access.mine.empty.hint': 'Здесь появятся ваши запросы доступа и решения по ним.',
+  'team.access.mine.error': 'Не удалось получить ваши запросы',
+  'team.access.count': 'Запросов: {count}',
+  'team.access.cancel': 'Отозвать',
+  'team.access.cancelled': 'Запрос отозван',
+  'team.access.status.pending': 'Ждёт решения',
+  'team.access.status.active': 'Действует',
+  'team.access.status.ended': 'Закончился',
+  'team.access.status.denied': 'Отклонён',
+  'team.access.status.cancelled': 'Отозван',
+  'team.access.status.expired': 'Истёк без решения',
+  'team.access.status.revoked': 'Прекращён досрочно',
+  'team.access.left': 'ещё {time}',
+  'team.access.leftLessMinute': 'меньше минуты',
+  'team.access.until': 'до {time}',
+  'team.access.endedAt': 'закончился {time}',
+  'team.access.pendingUntil': 'без решения истечёт {time}',
+  'team.access.reasonLine': 'Причина: {reason}',
+  'team.access.commentLine': 'Комментарий {who}: {comment}',
+  'team.access.revokedLine': 'Доступ прекращён раньше срока ({who}).',
+  'team.access.row': '{target}, {duration}: {status}',
+  'team.dur.min': '{n} мин',
+  'team.dur.h': '{n} ч',
+  'team.dur.hmin': '{h} ч {m} мин',
+  'team.dur.d': '{n} дн',
+  'team.dur.dh': '{d} дн {h} ч',
+
+  // ── Ф2: approvals ──
+  'team.inbox.title': 'Ожидают моего решения',
+  'team.inbox.description': 'Запросы доступа, которые можете решить вы',
+  'team.inbox.empty.title': 'Решать нечего',
+  'team.inbox.empty.hint':
+    'Когда кто-то попросит доступ по политике, где вы одобряющий, запрос появится здесь.',
+  'team.inbox.error': 'Не удалось получить запросы на решение',
+  'team.inbox.count': 'Ждут решения: {count}',
+  'team.inbox.approve': 'Одобрить',
+  'team.inbox.deny': 'Отклонить',
+  'team.inbox.row': '{who}: {target} на {duration}',
+  'team.inbox.asked': 'Запрошено {time}',
+  'team.inbox.yours': 'Это ваш запрос — его решает другой одобряющий.',
+  'team.inbox.dialog.approve': 'Одобрить запрос {who}?',
+  'team.inbox.dialog.deny': 'Отклонить запрос {who}?',
+  'team.inbox.dialog.who': 'Кто',
+  'team.inbox.dialog.policy': 'Политика',
+  'team.inbox.dialog.approveNote':
+    'Доступ начнётся сразу и закончится через {duration}. Прекратить его раньше срока можно в веб-админке («Управление командой»).',
+  'team.inbox.comment': 'Комментарий',
+  'team.inbox.commentHint.approve': 'Необязательно. Автор запроса его увидит.',
+  'team.inbox.commentHint.deny': 'Объясните автору, почему, — он увидит комментарий.',
+  'team.inbox.commentLong': 'Не больше {max} символов.',
+  'team.inbox.approved': 'Запрос одобрен: доступ у {who} появится примерно через 30 секунд',
+  'team.inbox.denied': 'Запрос отклонён',
+  'team.inbox.forbidden':
+    'Team Server не дал решить этот запрос: свой запрос решить нельзя, а чужой решают только администраторы и одобряющие его политики.',
+  'team.inbox.conflict': 'Запрос уже решён другим одобряющим или отозван автором. Список обновлён.',
+
+  // ── Ф2: device binding ──
+  'team.account.mismatch.hint':
+    'Сессия была привязана к другому ключу этого устройства — например, ключ пропал из системного хранилища паролей и создан заново. Войдите снова на этом устройстве.',
+  'team.account.disabled.title': 'Это устройство отключено администратором',
+  'team.account.disabled.hint':
+    'Подключаться с него к серверам команды нельзя, сохранённый сертификат не используется. Если администратор включит устройство снова, доступ вернётся после синхронизации.',
+  'team.account.certificate.disabled': 'Не выдаётся: устройство отключено администратором.',
+  'team.indicator.awaiting': 'ждут вашего решения: {count}',
+  'team.indicator.grants': 'разрешений по запросу: {count}, ближайшее до {time}',
+  'team.error.device_mismatch':
+    'Сессия привязана к другому ключу этого устройства. Войдите снова на этом устройстве.',
+  'team.error.access_unsupported': 'Team Server не поддерживает доступ по запросу.',
+  'team.error.handoff_disabled': 'Вход в админку из приложения выключен владельцем пространства.',
+  'team.error.handoff_unsupported': 'Team Server не поддерживает вход в админку из приложения.',
 };

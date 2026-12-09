@@ -1,4 +1,4 @@
-// Team mode (Jafari Terminal Teams, phase 1). Spread into en.ts as one block.
+// Team mode (Jafari Terminal Teams, phases 1–2). Spread into en.ts as one block.
 import type { teamRu } from './team.ru';
 
 export const teamEn: Record<keyof typeof teamRu, string> = {
@@ -39,9 +39,12 @@ export const teamEn: Record<keyof typeof teamRu, string> = {
   'team.signIn.url.insecure':
     'An https:// address is required. Plain http:// is allowed for this computer only (localhost).',
   'team.signIn.space': 'Space',
-  'team.signIn.code': 'Confirmation code',
+  'team.signIn.code': 'Code for the browser',
   'team.signIn.codeHint':
-    'We opened your browser. Check that it shows the same code, then confirm the sign-in there.',
+    'We opened your browser. Sign in there and type this code — that confirms the sign-in was started in this app. The page itself does not show the code.',
+  'team.signIn.copyCode': 'Copy code',
+  'team.signIn.codeCopied': 'Code copied',
+  'team.signIn.clipboardFailed': 'No access to the clipboard',
   'team.signIn.browserFailed':
     'The browser could not be opened. Copy the link and open it in a browser yourself.',
   'team.signIn.waiting': 'Waiting for the confirmation in the browser…',
@@ -59,7 +62,7 @@ export const teamEn: Record<keyof typeof teamRu, string> = {
   'team.signIn.pending.still': 'The device is not approved yet',
   'team.signIn.disabled.title': 'This device was disabled by an administrator',
   'team.signIn.disabled.hint':
-    'Team servers cannot be reached from this device. Contact an administrator of the space.',
+    'Team servers cannot be reached from it, and the saved certificate is not used. Contact an administrator of the space.',
   'team.signIn.unavailable.title': 'Team mode is not available on this computer',
   'team.signIn.unavailable.hint':
     'The device key is kept only in the system keychain. There is none here, or Jafari Terminal runs in Portable Mode. Personal mode works as usual.',
@@ -239,4 +242,141 @@ export const teamEn: Record<keyof typeof teamRu, string> = {
     'The certificate or the device key is unusable. Renew the certificate (Settings → Account); if it does not help, sign out of the team and sign in again.',
   'team.error.auth_failed':
     'The server did not accept the team certificate: access for this OS user is not set up or was revoked. Tell an administrator.',
+
+  // ── phase 2: header of «Team» ──
+  'team.tabs': 'Team sections',
+  'team.tab.servers': 'Servers',
+  'team.tab.access': 'Access on request',
+  'team.tab.approvals': 'Awaiting decision',
+  'team.grants.badge': 'Grants: {count} · until {time}',
+  'team.grants.hint':
+    'Access grants in force: {count}. The first one ends {time}; the certificate then renews itself without it.',
+
+  // ── phase 2: «Manage team» ──
+  'team.admin.open': 'Manage team',
+  'team.admin.hint':
+    'The space’s web admin opens in your browser, already signed in. The app has no admin screens.',
+  'team.admin.opened': 'The admin console is open in your browser',
+  'team.admin.signIn.handoff_disabled':
+    'The space owner turned off signing in to the admin console from the app — the browser shows its sign-in page. Sign in there.',
+  'team.admin.signIn.forbidden':
+    'Your role has no admin console — the browser shows its sign-in page.',
+  'team.admin.signIn.signed_out':
+    'Your team session has ended — the browser shows the admin console’s sign-in page.',
+  'team.admin.signIn.handoff_unsupported':
+    'This Team Server cannot open the admin console signed in from the app — sign in in the browser.',
+  'team.admin.signIn.other': 'The browser shows the admin console’s sign-in page. Sign in there.',
+  'team.admin.browserFailed':
+    'The browser could not be opened. Open the Team Server address in a browser yourself: {url}',
+  'team.account.admin': 'Manage team',
+  'team.account.adminHint':
+    'Members, devices, policies and the audit log live in the web admin. It opens in your browser already signed in: the pass works once, for 30 seconds.',
+
+  // ── phase 2: access on request ──
+  'team.access.request.title': 'Request access',
+  'team.access.request.description': 'For a while, once approved',
+  'team.access.target': 'What you need',
+  'team.access.targetPlaceholder': 'An environment or a server group',
+  'team.access.target.env': 'Environment «{name}»',
+  'team.access.target.group': 'Group «{name}»',
+  'team.access.targetHint': 'The space’s policies that let you ask for access.',
+  'team.access.duration': 'For how long',
+  'team.access.durationHint': 'At most {max}, as the policy sets.',
+  'team.access.reason': 'Why',
+  'team.access.reasonPlaceholder': 'The ticket or incident and what needs doing',
+  'team.access.reasonCount': '{count} of {max}',
+  'team.access.submit': 'Send request',
+  'team.access.sent': 'Request sent — waiting for a decision',
+  'team.access.honest':
+    'Once approved there is nothing to do: the certificate renews itself within about 30 seconds and the servers appear in the list. An approver may end the access early — certificates with it are then no longer issued, and within about 30 seconds the app swaps its own for one without it.',
+  'team.access.error.target': 'Pick an environment or a group.',
+  'team.access.error.durationMin': 'At least 5 minutes.',
+  'team.access.error.durationMax': 'At most {max}.',
+  'team.access.error.reasonEmpty': 'Say why you need the access.',
+  'team.access.error.reasonLong': 'At most {max} characters.',
+  'team.access.error.noPolicy':
+    'No policy lets you ask for this any more. The list is refreshed — pick again.',
+  'team.access.error.rejected':
+    'The Team Server refused the request: the duration must be from 5 minutes to the policy’s limit.',
+  'team.access.offer.empty.title': 'Nothing to ask for',
+  'team.access.offer.empty.hint':
+    'No policy lets you ask for access. If you need it, contact an administrator of the space.',
+  'team.access.offer.error': 'Could not get what you can ask for',
+  'team.access.unsupported.title': 'Access on request is not available',
+  'team.access.unsupported.hint': 'Your company’s Team Server cannot do this yet.',
+  'team.access.mine.title': 'My requests',
+  'team.access.mine.empty.title': 'No requests',
+  'team.access.mine.empty.hint': 'Your access requests and their decisions will show here.',
+  'team.access.mine.error': 'Could not get your requests',
+  'team.access.count': 'Requests: {count}',
+  'team.access.cancel': 'Withdraw',
+  'team.access.cancelled': 'Request withdrawn',
+  'team.access.status.pending': 'Awaiting decision',
+  'team.access.status.active': 'In force',
+  'team.access.status.ended': 'Ended',
+  'team.access.status.denied': 'Denied',
+  'team.access.status.cancelled': 'Withdrawn',
+  'team.access.status.expired': 'Expired undecided',
+  'team.access.status.revoked': 'Ended early',
+  'team.access.left': '{time} left',
+  'team.access.leftLessMinute': 'under a minute',
+  'team.access.until': 'until {time}',
+  'team.access.endedAt': 'ended {time}',
+  'team.access.pendingUntil': 'expires undecided {time}',
+  'team.access.reasonLine': 'Reason: {reason}',
+  'team.access.commentLine': 'Comment by {who}: {comment}',
+  'team.access.revokedLine': 'Access was ended early ({who}).',
+  'team.access.row': '{target}, {duration}: {status}',
+  'team.dur.min': '{n} min',
+  'team.dur.h': '{n} h',
+  'team.dur.hmin': '{h} h {m} min',
+  'team.dur.d': '{n} d',
+  'team.dur.dh': '{d} d {h} h',
+
+  // ── phase 2: approvals ──
+  'team.inbox.title': 'Awaiting my decision',
+  'team.inbox.description': 'Access requests you can decide',
+  'team.inbox.empty.title': 'Nothing to decide',
+  'team.inbox.empty.hint':
+    'When someone asks for access under a policy that names you as an approver, the request shows here.',
+  'team.inbox.error': 'Could not get the requests awaiting you',
+  'team.inbox.count': 'Awaiting: {count}',
+  'team.inbox.approve': 'Approve',
+  'team.inbox.deny': 'Deny',
+  'team.inbox.row': '{who}: {target} for {duration}',
+  'team.inbox.asked': 'Asked {time}',
+  'team.inbox.yours': 'This is your request — another approver decides it.',
+  'team.inbox.dialog.approve': 'Approve the request of {who}?',
+  'team.inbox.dialog.deny': 'Deny the request of {who}?',
+  'team.inbox.dialog.who': 'Who',
+  'team.inbox.dialog.policy': 'Policy',
+  'team.inbox.dialog.approveNote':
+    'Access starts at once and ends in {duration}. It can be ended early in the web admin («Manage team»).',
+  'team.inbox.comment': 'Comment',
+  'team.inbox.commentHint.approve': 'Optional. The requester will see it.',
+  'team.inbox.commentHint.deny': 'Tell the requester why — they will see the comment.',
+  'team.inbox.commentLong': 'At most {max} characters.',
+  'team.inbox.approved': 'Request approved: {who} gets the access within about 30 seconds',
+  'team.inbox.denied': 'Request denied',
+  'team.inbox.forbidden':
+    'The Team Server did not let you decide this request: nobody decides their own request, and others’ are decided only by administrators and the approvers of its policy.',
+  'team.inbox.conflict':
+    'The request was already decided by another approver or withdrawn. The list is refreshed.',
+
+  // ── phase 2: device binding ──
+  'team.account.mismatch.hint':
+    'The session was bound to another key of this device — for example, the key went missing from the system password store and was made again. Sign in again on this device.',
+  'team.account.disabled.title': 'This device was disabled by an administrator',
+  'team.account.disabled.hint':
+    'Team servers cannot be reached from it, and the saved certificate is not used. If an administrator enables the device again, access returns after a sync.',
+  'team.account.certificate.disabled': 'Not issued: the device was disabled by an administrator.',
+  'team.indicator.awaiting': 'awaiting your decision: {count}',
+  'team.indicator.grants': 'access grants: {count}, the first until {time}',
+  'team.error.device_mismatch':
+    'The session is bound to another key of this device. Sign in again on this device.',
+  'team.error.access_unsupported': 'The Team Server does not support access on request.',
+  'team.error.handoff_disabled':
+    'The space owner turned off signing in to the admin console from the app.',
+  'team.error.handoff_unsupported':
+    'The Team Server does not support signing in to the admin console from the app.',
 };

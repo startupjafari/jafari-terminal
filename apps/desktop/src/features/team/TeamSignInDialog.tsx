@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Clock, Copy, KeyRound, ShieldOff } from 'lucide-react';
 import type { TeamLoginInfo, TeamStatus } from '@jafari-terminal/shared-types';
 
-import { Button, Spinner } from '../../components/Button';
+import { Button, IconButton, Spinner } from '../../components/Button';
 import { Dialog, DialogActions } from '../../components/Dialog';
 import { Field, TextInput } from '../../components/Field';
 import { describeError, toIpcError } from '../../ipc/errors';
@@ -25,14 +25,14 @@ async function copy(text: string, done: string) {
     await navigator.clipboard.writeText(text);
     toast.success(done);
   } catch {
-    toast.error('Нет доступа к буферу обмена');
+    toast.error(t('team.signIn.clipboardFailed'));
   }
 }
 
 /**
  * Signing in to a Team Server (docs/teams/CLIENT_IPC.md, «Вход»): the address,
- * then the code to compare with the browser page while `team_login_wait`
- * runs, then — when the space wants it — waiting for an administrator to
+ * then the code the person types into the browser page (TD-019: the page does
+ * not show it) while `team_login_wait` runs, then — when the space wants it — waiting for an administrator to
  * approve the device. Closing the dialog while the browser step is open
  * cancels the sign-in. One per window (`openTeamSignIn`).
  */
@@ -215,13 +215,21 @@ function SignInFlow({ open }: { open: boolean }) {
           </p>
           <div className="flex flex-col items-center gap-2 rounded-xl bg-muted px-4 py-4">
             <span className="text-caption text-muted-foreground">{t('team.signIn.code')}</span>
-            <output
-              aria-label={t('team.signIn.code')}
-              data-selectable
-              className="font-mono text-display tracking-widest text-foreground"
-            >
-              {login.userCode}
-            </output>
+            <div className="flex items-center gap-2">
+              <output
+                aria-label={t('team.signIn.code')}
+                data-selectable
+                data-testid="team-user-code"
+                className="font-mono text-display tracking-widest text-foreground select-all"
+              >
+                {login.userCode}
+              </output>
+              <IconButton
+                label={t('team.signIn.copyCode')}
+                icon={<Copy />}
+                onClick={() => void copy(login.userCode, t('team.signIn.codeCopied'))}
+              />
+            </div>
           </div>
           <p>{t('team.signIn.codeHint')}</p>
           {step.browserFailed && (
