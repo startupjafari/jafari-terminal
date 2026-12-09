@@ -67,6 +67,8 @@ struct State {
     user_agents: Vec<String>,
     /// Protected routes called without the right bearer token.
     unauthenticated: Vec<String>,
+    /// The device the session is bound to (`Me.deviceId`, phase 2).
+    bound_device: Option<String>,
 }
 
 struct Fake {
@@ -114,6 +116,7 @@ impl State {
             log: Vec::new(),
             user_agents: Vec::new(),
             unauthenticated: Vec::new(),
+            bound_device: None,
         }
     }
 
@@ -201,6 +204,7 @@ impl State {
                 session_id: format!("sess-{}", self.logins_started),
                 session_expires_at: now() + 86_400,
                 personal_servers_allowed: self.personal_servers_allowed,
+                device_id: self.bound_device.clone(),
             }),
             ("POST", r::DEVICES) => {
                 if self.register_conflicts > 0 {
