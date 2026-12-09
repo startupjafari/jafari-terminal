@@ -193,6 +193,9 @@ struct Inner {
     /// Read-modify-write of the space row.
     space_lock: Arc<Mutex<()>>,
     wake: tokio::sync::Notify,
+    /// What the UI was last told, so the background speaks only of changes
+    /// (including ones made by another process: the CLI signing out).
+    last_published: Mutex<Option<TeamStatus>>,
     background: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
@@ -253,6 +256,7 @@ impl TeamService {
                 cert_lock: tokio::sync::Mutex::new(()),
                 space_lock: Arc::default(),
                 wake: tokio::sync::Notify::new(),
+                last_published: Mutex::new(None),
                 background: Mutex::new(None),
             }),
         }
@@ -422,9 +426,30 @@ impl TeamService {
 
     async fn publish_status(&self) {
         if let Ok(status) = self.status().await {
+            *lock(&self.inner.last_published) = Some(status.clone());
             self.inner.events.publish(CoreEvent::TeamStatusChanged {
                 status: Box::new(status),
             });
+        }
+    }
+
+    async fn publish_if_changed(&self) {
+        if let Ok(status) = self.status().await {
+            let changed = {
+                let mut last = lock(&self.inner.last_published);
+                let first = last.is_none();
+                let changed = last.as_ref() != Some(&status);
+                if changed {
+                    *last = Some(status.clone());
+                }
+                // The first look of a run is not news.
+                changed && !first
+            };
+            if changed {
+                self.inner.events.publish(CoreEvent::TeamStatusChanged {
+                    status: Box::new(status),
+                });
+            }
         }
     }
 
@@ -511,8 +536,8 @@ impl TeamService {
     /// version, and returns the URL to open and the code to show. The poll
     /// token stays here. A login already in progress is replaced.
     pub async fn login_start(&self, server_url: &str) -> CoreResult<TeamLoginInfo> {
-        self.secrets()?;
         let client = self.client_for(server_url)?;
+        self.secrets()?;
         if let Some(space) = self.db(|s| s.team_space()).await? {
             if space.signed_in {
                 return Err(err(
@@ -1318,13 +1343,13 @@ impl TeamService {
     /// One round of what is due: sync, certificate renewal, event delivery,
     /// presence. Does nothing — and contacts nobody — in personal mode.
     pub async fn tick(&self) {
-        let Ok(Some(space)) = self.db(|s| s.team_space()).await else {
-            return;
+        let space = match self.db(|s| s.team_space()).await {
+            Ok(Some(space)) if space.signed_in => space,
+            _ => {
+                self.publish_if_changed().await;
+                return;
+            }
         };
-        if !space.signed_in {
-            return;
-        }
-        let before = self.status().await.ok();
 
         let pending = space.device_status != wire(&proto::DeviceStatus::Active);
         let every = if pending {
@@ -1358,9 +1383,7 @@ impl TeamService {
             let _ = self.send_presence().await;
         }
 
-        if self.status().await.ok() != before {
-            self.publish_status().await;
-        }
+        self.publish_if_changed().await;
     }
 
     /// Starts the background task (idempotent). Safe to call in personal
