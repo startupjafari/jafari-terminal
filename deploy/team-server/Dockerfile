@@ -52,6 +52,8 @@ RUN apt-get update \
 
 COPY --from=build /usr/local/bin/jafari-team-server /usr/local/bin/jafari-team-server
 COPY --from=admin /src/apps/team-admin/dist /usr/share/jafari-team-server/admin
+# TODO(reconcile): third-party licence notices for the server and the admin are
+# not generated yet (ADR-0040; docs/teams/OPEN_DETAILS.md D-18).
 COPY LICENSE NOTICE /usr/share/doc/jafari-team-server/
 
 # TODO(reconcile): every JAFARI_TEAM_* name below is a placeholder until the
