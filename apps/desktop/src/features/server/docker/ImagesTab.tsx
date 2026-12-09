@@ -18,7 +18,6 @@ import { IconButton } from '../../../components/Button';
 import { DataTable, type DataTableColumn, type RowGroup } from '../../../components/DataTable';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
-import { EmptyState } from '../../../shared/ui/empty-state';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { StatusIndicator } from '../../../shared/ui/status-indicator';
@@ -47,6 +46,7 @@ import {
   DetailsSplit,
   Fact,
   Facts,
+  ListEmpty,
   nameList,
   PromptDialog,
   runAction,
@@ -332,7 +332,6 @@ export function ImagesTab({
     <>
       <Toolbar label={t('ui3.docker.i.toolbar')} bordered={false}>
         <SearchInput
-          size="sm"
           className="w-56 min-w-32 shrink"
           aria-label={t('docker.filter')}
           placeholder={t('ui3.docker.i.filter')}
@@ -403,9 +402,14 @@ export function ImagesTab({
             error={list.error ? describeServerError(list.error) : null}
             onRetry={list.reload}
             empty={
-              <EmptyState
+              <ListEmpty
                 icon={<Layers />}
-                title={filter || onlyUnused ? t('ui3.docker.noMatch') : t('docker.i.none')}
+                title={t('docker.i.none')}
+                filtered={(!!filter || onlyUnused) && images.length > 0}
+                onReset={() => {
+                  setFilter('');
+                  setOnlyUnused(false);
+                }}
               />
             }
           />

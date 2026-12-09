@@ -92,24 +92,28 @@ export function EnvDialog({
       description={t('docker.env.hint', { n: secrets })}
       onClose={onClose}
     >
-      {r.error ? (
-        <ErrorState variant="inline" message={describeServerError(r.error)} onRetry={r.reload} />
-      ) : (
-        <div className="flex flex-col gap-2">
-          <div className="flex justify-end gap-1">
-            {secrets > 0 && (
-              <IconButton
-                label={allShown ? t('docker.env.hideAll') : t('docker.env.showAll')}
-                icon={allShown ? <EyeOff size={16} /> : <Eye size={16} />}
-                onClick={() =>
-                  setShown(
-                    allShown ? new Set() : new Set(vars.filter((v) => v.secret).map((v) => v.key)),
-                  )
-                }
-              />
-            )}
-          </div>
-          <div className="flex h-[55vh] min-h-0 flex-col">
+      {/* The bar and the box keep their place whatever the answer (no jump). */}
+      <div className="flex flex-col gap-2">
+        <div className="flex shrink-0 items-center justify-end gap-1">
+          <IconButton
+            label={allShown ? t('docker.env.hideAll') : t('docker.env.showAll')}
+            icon={allShown ? <EyeOff size={16} /> : <Eye size={16} />}
+            disabled={secrets === 0}
+            onClick={() =>
+              setShown(
+                allShown ? new Set() : new Set(vars.filter((v) => v.secret).map((v) => v.key)),
+              )
+            }
+          />
+        </div>
+        <div className="flex h-[55vh] min-h-0 flex-col">
+          {r.error ? (
+            <ErrorState
+              message={describeServerError(r.error)}
+              onRetry={r.reload}
+              retryLabel={t('caps.retry')}
+            />
+          ) : (
             <DataTable<DockerEnvVar>
               className="min-h-0 flex-1"
               label={t('docker.c.env')}
@@ -131,9 +135,9 @@ export function EnvDialog({
               loading={r.loading}
               empty={<EmptyState fill title={t('docker.env.none')} />}
             />
-          </div>
+          )}
         </div>
-      )}
+      </div>
     </Dialog>
   );
 }
@@ -249,7 +253,7 @@ export function FilesDialog({
             onClick={r.reload}
           />
           <code
-            className="min-w-0 flex-1 truncate rounded-sm bg-muted px-2 py-1 font-mono text-mono"
+            className="flex h-(--h-control) min-w-0 flex-1 items-center truncate rounded-md bg-muted px-2 font-mono text-mono"
             title={path}
           >
             {path}
@@ -260,10 +264,14 @@ export function FilesDialog({
             onClick={() => void copyText(path)}
           />
         </div>
-        {r.error ? (
-          <ErrorState variant="inline" message={describeServerError(r.error)} onRetry={r.reload} />
-        ) : (
-          <div className="flex h-[55vh] min-h-0 flex-col">
+        <div className="flex h-[55vh] min-h-0 flex-col">
+          {r.error ? (
+            <ErrorState
+              message={describeServerError(r.error)}
+              onRetry={r.reload}
+              retryLabel={t('caps.retry')}
+            />
+          ) : (
             <DataTable<DockerFsEntry>
               className="min-h-0 flex-1"
               label={t('docker.c.files')}
@@ -278,8 +286,8 @@ export function FilesDialog({
               loading={r.loading}
               empty={<EmptyState fill title={t('docker.fs.empty')} />}
             />
-          </div>
-        )}
+          )}
+        </div>
       </div>
       {viewing && source.kind === 'container' && (
         <FileViewer
@@ -316,6 +324,13 @@ function FileViewer({
       : r.data.text + (r.data.truncated ? `\n\n${t('docker.fs.truncated')}` : '')
     : undefined;
   return (
-    <TextDialog title={path} text={text} loading={r.loading} error={r.error} onClose={onClose} />
+    <TextDialog
+      title={path}
+      text={text}
+      loading={r.loading}
+      error={r.error}
+      onRetry={r.reload}
+      onClose={onClose}
+    />
   );
 }

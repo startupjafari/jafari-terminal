@@ -17,7 +17,6 @@ import { IconButton } from '../../../components/Button';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { t } from '../../../shared/i18n';
 import { Badge } from '../../../shared/ui/badge';
-import { EmptyState } from '../../../shared/ui/empty-state';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { StatusIndicator } from '../../../shared/ui/status-indicator';
@@ -40,6 +39,7 @@ import {
   DetailsSplit,
   Fact,
   Facts,
+  ListEmpty,
   nameList,
   PromptDialog,
   runAction,
@@ -302,9 +302,11 @@ export function VolumesTab({
       error={list.error ? describeServerError(list.error) : null}
       onRetry={list.reload}
       empty={
-        <EmptyState
+        <ListEmpty
           icon={<HardDrive />}
-          title={filter ? t('ui3.docker.noMatch') : t('docker.v.none')}
+          title={t('docker.v.none')}
+          filtered={!!filter && rows.length > 0}
+          onReset={() => setFilter('')}
         />
       }
     />
@@ -314,7 +316,6 @@ export function VolumesTab({
     <>
       <Toolbar label={t('ui3.docker.v.toolbar')} bordered={false}>
         <SearchInput
-          size="sm"
           className="w-56 min-w-32 shrink"
           aria-label={t('docker.filter')}
           placeholder={t('ui3.docker.v.filter')}

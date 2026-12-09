@@ -15,6 +15,8 @@ import { Checkbox } from '../../../shared/ui/checkbox';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
+import { PanelGrid } from '../../../shared/ui/panel-grid';
+import { Skeleton } from '../../../shared/ui/skeleton';
 import { Toolbar } from '../../../shared/ui/toolbar';
 import { toast } from '../../../stores/toasts';
 import { DASH } from '../../metrics/format';
@@ -144,6 +146,8 @@ export function CleanupTab({
     }
   };
 
+  // First analysis: the same two rows of cards, their bodies as placeholders.
+  if (!plan && loading) return <CleanupSkeleton />;
   if (!plan) {
     return (
       <PanelLayout>
@@ -268,9 +272,11 @@ export function CleanupTab({
   );
 
   // Each group is its own card (ADR-0035 §8); the safe ones apart from the
-  // dangerous ones. «Обновить анализ» is secondary: the prunes are the actions.
+  // dangerous ones — two rows of three equal cards sharing the height; a long
+  // list scrolls inside its card. «Обновить анализ» is secondary: the prunes
+  // are the actions.
   return (
-    <PanelLayout className="overflow-y-auto">
+    <PanelLayout>
       <Toolbar label={t('docker.cl.title')} bordered={false} className="px-0">
         <p
           className="min-w-0 flex-1 truncate text-caption text-muted-foreground"
@@ -288,7 +294,6 @@ export function CleanupTab({
           </span>
         ) : null}
         <Button
-          size="sm"
           className="shrink-0"
           icon={<RefreshCw size={16} className={loading ? 'animate-spin' : undefined} />}
           disabled={loading || !!busy}
@@ -297,23 +302,84 @@ export function CleanupTab({
           {t('docker.cl.again')}
         </Button>
       </Toolbar>
-      <section aria-labelledby="docker-cl-safe" className="flex shrink-0 flex-col gap-2">
-        <h3 id="docker-cl-safe" className="text-label">
-          {t('ui3.docker.cl.safe')}
-        </h3>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(22rem,1fr))] gap-(--panel-gap)">
-          {groups.filter((g) => g.risk === 'low').map(block)}
-        </div>
-      </section>
-      <section aria-labelledby="docker-cl-danger" className="flex shrink-0 flex-col gap-2">
-        <h3 id="docker-cl-danger" className="flex items-center gap-2 text-label">
-          <ShieldAlert aria-hidden className="size-(--icon) text-warning" />
-          {t('ui3.docker.cl.dangerous')}
-        </h3>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(22rem,1fr))] gap-(--panel-gap)">
-          {groups.filter((g) => g.risk !== 'low').map(block)}
-        </div>
-      </section>
+      <GroupRow id="docker-cl-safe" title={t('ui3.docker.cl.safe')}>
+        {groups.filter((g) => g.risk === 'low').map(block)}
+      </GroupRow>
+      <GroupRow
+        id="docker-cl-danger"
+        title={t('ui3.docker.cl.dangerous')}
+        icon={<ShieldAlert aria-hidden className="size-(--icon) text-warning" />}
+      >
+        {groups.filter((g) => g.risk !== 'low').map(block)}
+      </GroupRow>
+    </PanelLayout>
+  );
+}
+
+/** A titled row of three equal cards; the rows share the work area's height. */
+function GroupRow({
+  id,
+  title,
+  icon,
+  children,
+}: {
+  id: string;
+  title: ReactNode;
+  icon?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-labelledby={id} className="flex min-h-0 flex-1 flex-col gap-2">
+      <h3 id={id} className="flex shrink-0 items-center gap-2 text-label">
+        {icon}
+        {title}
+      </h3>
+      <PanelGrid cols={3}>{children}</PanelGrid>
+    </section>
+  );
+}
+
+/** The cleanup before the first analysis answers: the toolbar and the six cards. */
+function CleanupSkeleton() {
+  const card = (key: number) => (
+    <Panel
+      key={key}
+      aria-hidden
+      title={<Skeleton className="h-3 w-40" />}
+      actions={<Skeleton className="h-(--h-control) w-24" />}
+      padded
+      bodyClassName="gap-2"
+    >
+      <Skeleton className="h-3 w-1/2" />
+      <Skeleton className="h-3 w-5/6" />
+      <Skeleton className="h-3 w-2/3" />
+      <Skeleton className="h-3 w-3/4" />
+    </Panel>
+  );
+  return (
+    <PanelLayout role="status" aria-busy="true">
+      <Toolbar label={t('docker.cl.title')} bordered={false} className="px-0">
+        <p className="min-w-0 flex-1 truncate text-caption text-muted-foreground">
+          {t('ui4.docker.cl.analyzing')}
+        </p>
+        <Button
+          className="shrink-0"
+          icon={<RefreshCw size={16} className="animate-spin" />}
+          disabled
+        >
+          {t('docker.cl.again')}
+        </Button>
+      </Toolbar>
+      <GroupRow id="docker-cl-safe" title={t('ui3.docker.cl.safe')}>
+        {[0, 1, 2].map(card)}
+      </GroupRow>
+      <GroupRow
+        id="docker-cl-danger"
+        title={t('ui3.docker.cl.dangerous')}
+        icon={<ShieldAlert aria-hidden className="size-(--icon) text-warning" />}
+      >
+        {[3, 4, 5].map(card)}
+      </GroupRow>
     </PanelLayout>
   );
 }
@@ -377,7 +443,6 @@ function Group({
           {/* Removing is always the dangerous kind of action: danger tone, and the
               engine's confirmation names the server and the exact command. */}
           <Button
-            size="sm"
             className="shrink-0"
             variant="danger"
             busy={busy}
@@ -390,6 +455,7 @@ function Group({
         </>
       }
       padded
+      scroll
       bodyClassName="gap-2"
     >
       <p className="text-caption text-muted-foreground tabular-nums">
