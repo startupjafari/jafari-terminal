@@ -1,0 +1,16 @@
+[package]
+name = "jafari-team-proto"
+description = "Jafari Terminal Teams wire contract: the JSON types and routes shared by the Team Server, the agent on target servers, the web admin and the Terminal client (docs/teams/API.md)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+ts-rs.workspace = true
+
+[lints]
+workspace = true
