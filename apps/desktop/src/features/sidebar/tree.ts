@@ -6,7 +6,10 @@ import type {
   TunnelProfile,
   TunnelState,
 } from '@jafari-terminal/shared-types';
+import type { AccessibleServer } from '@jafari-terminal/shared-types/team';
 
+import { groupTeamServers } from '../team/catalog';
+import { teamAddress } from '../team/ids';
 // ── s7c: automation nav row ──
 import { t } from '../../shared/i18n';
 // ── end s7c ──
@@ -19,7 +22,7 @@ import { t } from '../../shared/i18n';
  * Pure: the component renders and drives it.
  */
 
-export type SectionId = 'favorites' | 'groups' | 'tunnels' | 'recent';
+export type SectionId = 'favorites' | 'groups' | 'tunnels' | 'recent' | 'team';
 
 // ── s7c: automation nav row ──
 /** The app-level places at the top; `automation` is ADR-0032's page. */
@@ -33,6 +36,9 @@ export type SidebarNode =
   | { kind: 'server'; profile: SshProfile }
   | { kind: 'tunnel'; tunnel: TunnelProfile }
   | { kind: 'recent'; profile: SshProfile; entry: HistoryEntry }
+  /** Team mode: a server group of the space's catalog and a server of it (read-only). */
+  | { kind: 'teamGroup'; name: string }
+  | { kind: 'teamServer'; server: AccessibleServer }
   /** A row that creates the first item of an empty section. */
   | { kind: 'add'; what: 'tunnel' };
 
@@ -70,6 +76,17 @@ export interface TreeInput {
   collapsed: ReadonlySet<string>;
   /** Filter text: servers and tunnels whose name or address contain it. */
   filter: string;
+  /**
+   * Team mode: the space's servers, listed as their own section «Команда»
+   * (absent or null — the personal mode, no such section at all).
+   */
+  team?: {
+    servers: readonly AccessibleServer[];
+    /** The most telling session state per team server id. */
+    sessionStates: Readonly<Record<string, SessionState>>;
+  } | null;
+  /** The team space forbids personal servers: their sections are not listed. */
+  personalHidden?: boolean;
 }
 
 export const SECTION_LABEL: Record<SectionId, string> = {
@@ -77,10 +94,12 @@ export const SECTION_LABEL: Record<SectionId, string> = {
   groups: 'Группы',
   tunnels: 'Туннели',
   recent: 'Недавние',
+  team: t('team.title'),
 };
 
 export const sectionKey = (s: SectionId) => `sec:${s}`;
 export const groupKey = (id: string) => `group:${id}`;
+export const teamGroupKey = (name: string) => `tgroup:${name}`;
 
 const SESSION_TONE: Record<SessionState, { tone: StatusTone; text: string }> = {
   connected: { tone: 'ok', text: 'подключён' },
@@ -165,16 +184,20 @@ export function buildTree(input: TreeInput): SidebarRow[] {
         expandable: false,
         expanded: false,
       },
-      {
-        key: 'nav:servers',
-        node: { kind: 'nav', target: 'servers' },
-        label: 'Все серверы',
-        level: 1,
-        parent: null,
-        expandable: false,
-        expanded: false,
-        count: profiles.length,
-      },
+      ...(input.personalHidden
+        ? []
+        : [
+            {
+              key: 'nav:servers',
+              node: { kind: 'nav', target: 'servers' },
+              label: 'Все серверы',
+              level: 1,
+              parent: null,
+              expandable: false,
+              expanded: false,
+              count: profiles.length,
+            } satisfies Draft,
+          ]),
       // ── s7c: automation nav row ──
       {
         key: 'nav:automation',
@@ -189,9 +212,49 @@ export function buildTree(input: TreeInput): SidebarRow[] {
     );
   }
 
+  // Команда (team mode): the space's servers by server group, then the ungrouped.
+  if (input.team) {
+    const teamRows: Draft[] = [];
+    const teamServer = (srv: AccessibleServer, level: number, parent: string): Draft => {
+      const state = input.team!.sessionStates[srv.id];
+      return {
+        key: `team:${srv.id}`,
+        node: { kind: 'teamServer', server: srv },
+        label: srv.name,
+        level,
+        parent,
+        expandable: false,
+        expanded: false,
+        status: state ? SESSION_TONE[state] : undefined,
+      };
+    };
+    for (const g of groupTeamServers(input.team.servers, q)) {
+      if (g.name === null) {
+        teamRows.push(...g.servers.map((x) => teamServer(x, 2, sectionKey('team'))));
+        continue;
+      }
+      const key = teamGroupKey(g.name);
+      const expanded = open(key);
+      teamRows.push({
+        key,
+        node: { kind: 'teamGroup', name: g.name },
+        label: g.name,
+        level: 2,
+        parent: sectionKey('team'),
+        expandable: true,
+        expanded,
+        count: g.servers.length,
+      });
+      if (expanded) teamRows.push(...g.servers.map((x) => teamServer(x, 3, key)));
+    }
+    if (!filtering || teamRows.length > 0) section('team', teamRows);
+  }
+
+  const personal = !input.personalHidden;
+
   // Избранное.
   const favorites = profiles.filter((p) => p.favorite && serverMatches(p, q));
-  if (favorites.length > 0)
+  if (personal && favorites.length > 0)
     section(
       'favorites',
       favorites.map((p) => server(p, `fav:${p.id}`, 2, sectionKey('favorites'))),
@@ -223,7 +286,7 @@ export function buildTree(input: TreeInput): SidebarRow[] {
     if ((!p.groupId || !groupIds.has(p.groupId)) && serverMatches(p, q))
       groupRows.push(server(p, `srv:${p.id}`, 2, sectionKey('groups')));
   // Shown even when empty: its menu creates the first group or server.
-  if (!filtering || groupRows.length > 0)
+  if (personal && (!filtering || groupRows.length > 0))
     section('groups', groupRows, input.groups.length > 0 ? 'Группы' : 'Серверы');
 
   // Туннели; none yet: a row that creates the first.
@@ -248,11 +311,11 @@ export function buildTree(input: TreeInput): SidebarRow[] {
       expandable: false,
       expanded: false,
     });
-  if (!filtering || tunnels.length > 0) section('tunnels', tunnelRows);
+  if (personal && (!filtering || tunnels.length > 0)) section('tunnels', tunnelRows);
 
   // Недавние.
   const recent = input.recent.filter(({ profile }) => serverMatches(profile, q));
-  if (!filtering || recent.length > 0)
+  if (personal && (!filtering || recent.length > 0))
     section(
       'recent',
       recent.map(({ entry, profile }) => ({
@@ -280,6 +343,11 @@ export function buildTree(input: TreeInput): SidebarRow[] {
 }
 
 /** The server a row stands for (a server, a favourite, a recent connection). */
+/** A team server row's tooltip: its name and address. */
+export function teamRowTitle(server: AccessibleServer): string {
+  return `${server.name} — ${teamAddress(server)}`;
+}
+
 export function rowProfile(row: SidebarRow): SshProfile | null {
   return row.node.kind === 'server' || row.node.kind === 'recent' ? row.node.profile : null;
 }

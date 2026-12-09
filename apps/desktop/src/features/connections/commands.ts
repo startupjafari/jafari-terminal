@@ -18,6 +18,7 @@ import { toast } from '../../stores/toasts';
 import { useTunnels } from '../../stores/tunnels';
 import { useUi } from '../../stores/ui';
 import { openSftpTab } from '../files/openSftp';
+import { refusePersonalServers } from '../team/personal';
 import { editGroup, editProfile, editTunnel, unlockVault } from './editors';
 
 /**
@@ -270,6 +271,8 @@ export function tunnelActive(id: string): boolean {
 }
 
 export async function startTunnel(t: TunnelProfile, credentials: Credentials | null = null) {
+  // A tunnel connects a personal server: off while the team space forbids them.
+  if (refusePersonalServers()) return;
   try {
     await api.tunnelStart(t.id, credentials);
   } catch (e) {

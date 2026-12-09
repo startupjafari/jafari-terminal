@@ -78,6 +78,9 @@ import { useProfileGroup } from './serverGroup';
 import { tabTitle } from './titles';
 import { WorkspaceMenu } from './WorkspaceMenu';
 import { EnvironmentBadge } from '../server/environment';
+import { isTeamProfileId } from '../team/ids';
+import { teamEnvironmentOf } from '../team/titles';
+import { useTeam } from '../../stores/team';
 import { activeOn, useOperations } from '../server/operations';
 import { tabMode } from '../server/mode';
 import { t } from '../../shared/i18n';
@@ -172,7 +175,9 @@ function terminalItems(store: Store, tab: TerminalTab): CtxItem[] {
   const targets = layout.tabs.filter((t): t is TerminalTab => isTerminal(t) && t.id !== tab.id);
   const canDuplicate =
     spec?.type === 'local' ||
-    (spec?.type === 'ssh' && useProfiles.getState().profiles.some((p) => p.id === spec.profileId));
+    (spec?.type === 'ssh' &&
+      (isTeamProfileId(spec.profileId) ||
+        useProfiles.getState().profiles.some((p) => p.id === spec.profileId)));
   return [
     canDuplicate && spec && { label: 'Дублировать', action: () => store.newTab(spec) },
     pane &&
@@ -372,6 +377,8 @@ function TabStrip({ inTitleBar }: { inTitleBar: boolean }) {
   useSessions((s) => s.remoteTitles); // re-render on title changes
   const views = useFiles((s) => s.views);
   const profiles = useProfiles((s) => s.profiles);
+  // Team mode: a team server's environment badge comes from the catalog.
+  const teamCatalog = useTeam((s) => s.catalog);
   const operations = useOperations((s) => s.byId);
   const view = useUi((s) => s.view);
   // The row is on screen in every view: a session tab is the selected one
@@ -595,7 +602,8 @@ function TabStrip({ inTitleBar }: { inTitleBar: boolean }) {
             const busy = activeOn(operations, tabSessions);
             const profileId = tabProfile(tab, pane, session);
             const environment = profileId
-              ? profiles.find((p) => p.id === profileId)?.environment
+              ? (profiles.find((p) => p.id === profileId)?.environment ??
+                teamEnvironmentOf(profileId, teamCatalog))
               : undefined;
             return (
               <div

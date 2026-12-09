@@ -18,6 +18,7 @@ import { CredentialDialog, HostKeyDialog } from '../terminal/SessionBanner';
 import { GroupDialog } from './GroupDialog';
 import { ProfileDialog } from './ProfileDialog';
 import { TunnelDialog } from './TunnelDialog';
+import { refusePersonalServers } from '../team/personal';
 
 /**
  * The server, group and tunnel dialogs, open over whatever the window shows:
@@ -51,6 +52,8 @@ export function editProfile(
   groupId: string | null = null,
   prefill: Partial<SshProfileInput> | null = null,
 ) {
+  // Team mode: the space may forbid personal servers (enforced by the UI).
+  if (profile === 'new' && refusePersonalServers()) return;
   useEditors.setState({ profile, profileGroup: groupId, profilePrefill: prefill });
 }
 

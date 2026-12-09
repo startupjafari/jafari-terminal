@@ -15,6 +15,8 @@ export type View =
   // ── s7c: automation page (ADR-0032) ──
   | 'automation'
   // ── end s7c ──
+  /** «Команда»: the team space's servers (features/team), only in team mode. */
+  | 'team'
   | LegacyView;
 
 /**
