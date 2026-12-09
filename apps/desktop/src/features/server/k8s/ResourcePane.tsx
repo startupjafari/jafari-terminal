@@ -3,14 +3,14 @@ import { Inbox, RefreshCw, SearchX } from 'lucide-react';
 import type { K8sItems, K8sKind, K8sUsageRow } from '@jafari-terminal/shared-types';
 
 import type { CtxItem } from '../../../app/contextMenu';
-import { IconButton } from '../../../components/Button';
+import { Button, IconButton } from '../../../components/Button';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { t } from '../../../shared/i18n';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
-import { LoadingState } from '../../../shared/ui/loading-state';
 import { Panel } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
+import { TableSkeleton } from '../../../shared/ui/skeletons';
 import { Toolbar, ToolbarSpacer } from '../../../shared/ui/toolbar';
 import { askPortForward, askReplicas, k8sActions } from './actions';
 import { k8sApi } from './api';
@@ -370,7 +370,12 @@ export function ResourcePane({
       />
     );
   } else if (!items) {
-    body = <LoadingState variant="rows" rows={4} />;
+    // The columns come with the answer (per kind): a generic table shape until then.
+    body = (
+      <TableSkeleton
+        columns={[{ grow: 2 }, { width: 120 }, { width: 96 }, { width: 120 }, { width: 96 }]}
+      />
+    );
   } else {
     body = (
       <DataTable<Row>
@@ -398,7 +403,15 @@ export function ResourcePane({
         typeahead={rowName}
         empty={
           filter ? (
-            <EmptyState icon={<SearchX />} title={t('k8s.emptyFilter')} />
+            <EmptyState
+              icon={<SearchX />}
+              title={t('k8s.emptyFilter')}
+              action={
+                <Button variant="secondary" onClick={() => setFilter('')}>
+                  {t('ui4.admin.resetFilter')}
+                </Button>
+              }
+            />
           ) : (
             <EmptyState
               icon={<Inbox />}

@@ -121,29 +121,32 @@ export function ConnectionForm({
       }
     >
       <form id="db-connection" onSubmit={(e) => void submit(e)} className="flex flex-col gap-3">
-        <Field
-          label={t('db.engine')}
-          error={missing ? t('db.clientMissing', { tool: def.tools[0] ?? '' }) : null}
-        >
-          {(id) => (
-            <Choice
-              id={id}
-              value={engine}
-              onChange={setEngine}
-              options={ENGINES.map((x) => ({ value: x.value, label: x.label }))}
-            />
-          )}
-        </Field>
-        <Field label={t('db.name')}>
-          {(id) => (
-            <TextInput
-              id={id}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={def.label}
-            />
-          )}
-        </Field>
+        {/* Short fields in pairs: the dialog stays short enough for a 700 px window. */}
+        <div className="grid grid-cols-2 items-start gap-2">
+          <Field
+            label={t('db.engine')}
+            error={missing ? t('db.clientMissing', { tool: def.tools[0] ?? '' }) : null}
+          >
+            {(id) => (
+              <Choice
+                id={id}
+                value={engine}
+                onChange={setEngine}
+                options={ENGINES.map((x) => ({ value: x.value, label: x.label }))}
+              />
+            )}
+          </Field>
+          <Field label={t('db.name')}>
+            {(id) => (
+              <TextInput
+                id={id}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={def.label}
+              />
+            )}
+          </Field>
+        </div>
         {!sqlite && (
           <div className="flex gap-2">
             <Field label={t('db.host')} hint={t('db.hostHint')} className="flex-1">
@@ -169,30 +172,32 @@ export function ConnectionForm({
             </Field>
           </div>
         )}
-        {!sqlite && (
-          <Field label={t('db.user')}>
+        <div className={sqlite ? 'contents' : 'grid grid-cols-2 items-start gap-2'}>
+          {!sqlite && (
+            <Field label={t('db.user')}>
+              {(id) => (
+                <TextInput
+                  id={id}
+                  value={user}
+                  onChange={(e) => setUser(e.target.value)}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+              )}
+            </Field>
+          )}
+          <Field label={t(`db.database.${engine}` as MessageKey)}>
             {(id) => (
               <TextInput
                 id={id}
-                value={user}
-                onChange={(e) => setUser(e.target.value)}
+                value={database}
+                onChange={(e) => setDatabase(e.target.value)}
+                placeholder={sqlite ? '/var/lib/app/data.db' : engine === 'redis' ? '0' : ''}
                 spellCheck={false}
-                autoComplete="off"
               />
             )}
           </Field>
-        )}
-        <Field label={t(`db.database.${engine}` as MessageKey)}>
-          {(id) => (
-            <TextInput
-              id={id}
-              value={database}
-              onChange={(e) => setDatabase(e.target.value)}
-              placeholder={sqlite ? '/var/lib/app/data.db' : engine === 'redis' ? '0' : ''}
-              spellCheck={false}
-            />
-          )}
-        </Field>
+        </div>
         {!sqlite && (
           <Field
             label={t('db.password')}

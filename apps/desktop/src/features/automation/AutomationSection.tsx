@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { History, Play, Workflow } from 'lucide-react';
+import { Play, Workflow } from 'lucide-react';
 import type { AutoRun, AutoRunbook } from '@jafari-terminal/shared-types';
 
 import { Button } from '../../components/Button';
@@ -7,8 +7,9 @@ import { describeError } from '../../ipc/errors';
 import { t } from '../../shared/i18n';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { ErrorState } from '../../shared/ui/error-state';
-import { LoadingState } from '../../shared/ui/loading-state';
+import { DetailsSplit } from '../../shared/ui/details-split';
 import { Panel, PanelLayout } from '../../shared/ui/panel';
+import { ListSkeleton } from '../../shared/ui/skeletons';
 import { useSessions } from '../../stores/sessions';
 import { useUi } from '../../stores/ui';
 import { toast } from '../../stores/toasts';
@@ -57,15 +58,6 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
 
   const openPage = () => useUi.getState().setView('automation');
 
-  if (!loaded) {
-    return (
-      <PanelLayout>
-        <Panel className="flex-1">
-          <LoadingState variant="rows" />
-        </Panel>
-      </PanelLayout>
-    );
-  }
   if (error) {
     return (
       <PanelLayout>
@@ -81,20 +73,21 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
     );
   }
 
+  // Runbooks on top (their own height, at most 40 % — then they scroll), the runs
+  // table fills the rest; the selected run's details beside it while one is selected.
   return (
-    <PanelLayout className="overflow-y-auto">
+    <PanelLayout>
       <Panel
         aria-label={t('auto.tab.runbooks')}
         title={t('auto.tab.runbooks')}
-        actions={
-          <Button size="sm" onClick={openPage}>
-            {t('auto.openPage')}
-          </Button>
-        }
+        actions={<Button onClick={openPage}>{t('auto.openPage')}</Button>}
         padded
-        className="shrink-0"
+        scroll
+        className="max-h-[40%] shrink-0"
       >
-        {runbooks.length === 0 ? (
+        {!loaded ? (
+          <ListSkeleton rows={2} className="py-0" />
+        ) : runbooks.length === 0 ? (
           <EmptyState
             fill={false}
             icon={<Workflow />}
@@ -115,7 +108,6 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
                   </span>
                 </span>
                 <Button
-                  size="sm"
                   variant="secondary"
                   icon={<Play className="size-(--icon)" />}
                   aria-label={t('auto.runHere', { name: rb.name })}
@@ -129,33 +121,36 @@ export default function AutomationSection({ sessionId, compact }: SectionViewPro
           </ul>
         )}
       </Panel>
-      {/* The runs table takes the full width (state, start, result); the selected
-          run's details follow under it, only while one is selected. */}
-      <Panel
-        aria-label={t('auto.history')}
-        title={t('auto.history')}
-        className={runs.length === 0 ? 'shrink-0' : 'h-80 shrink-0'}
+      <DetailsSplit
+        direction={compact ? 'vertical' : 'horizontal'}
+        id="automation-server-run-details"
+        defaultSize={compact ? 280 : 480}
+        minSize={240}
+        minOtherSize={compact ? 160 : 360}
+        details={
+          shown &&
+          profileId && (
+            <Panel
+              aria-label={t('auto.runOf', { name: shown.runbookName })}
+              padded
+              scroll
+              className="flex-1"
+            >
+              <RunProgress run={shown} onRerun={rerun} profileId={profileId} />
+            </Panel>
+          )
+        }
       >
-        {runs.length === 0 ? (
-          <EmptyState fill={false} icon={<History />} title={t('auto.noRuns')} />
-        ) : (
+        <Panel aria-label={t('auto.history')} title={t('auto.history')} className="flex-1">
           <RunsList
             runs={runs}
+            loading={!loaded}
             selected={shown?.id ?? null}
             onSelect={setSelectedRun}
             tableId="automation.serverRuns"
           />
-        )}
-      </Panel>
-      {shown && profileId && (
-        <Panel
-          aria-label={t('auto.runOf', { name: shown.runbookName })}
-          padded
-          className="shrink-0"
-        >
-          <RunProgress run={shown} onRerun={rerun} profileId={profileId} />
         </Panel>
-      )}
+      </DetailsSplit>
       {running && (
         <RunDialog
           runbook={running.rb}

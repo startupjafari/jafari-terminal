@@ -97,11 +97,11 @@ export function UpdateDialog() {
         )
       }
     >
-      <div className="flex flex-col gap-3 text-sm">
+      <div className="flex flex-col gap-3 text-body">
         {update.notes ? (
           <div
             aria-label="Что нового"
-            className="max-h-64 overflow-auto rounded-md border border-border bg-muted/40 p-3 text-xs leading-relaxed whitespace-pre-wrap"
+            className="max-h-64 overflow-auto rounded-md border border-border bg-muted/40 p-3 text-caption leading-relaxed whitespace-pre-wrap"
           >
             {update.notes}
           </div>
@@ -122,7 +122,7 @@ export function UpdateDialog() {
                     : null
               }
             />
-            <span className="text-xs text-muted-foreground">
+            <span className="text-caption text-muted-foreground">
               {phase === 'installing'
                 ? 'Установка… Приложение перезапустится само.'
                 : `Загрузка: ${progressText(progress)}`}
@@ -135,7 +135,7 @@ export function UpdateDialog() {
           </p>
         )}
         {phase === 'error' && error && (
-          <p role="alert" className="text-xs text-destructive">
+          <p role="alert" className="text-caption text-destructive">
             {error}
           </p>
         )}

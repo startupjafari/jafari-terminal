@@ -2,7 +2,9 @@ import { useState } from 'react';
 import type { SmartVizSettings } from '@jafari-terminal/shared-types';
 
 import { t } from '../../shared/i18n';
+import { Button } from '../../components/Button';
 import { Checkbox } from '../../shared/ui/checkbox';
+import { EmptyState } from '../../shared/ui/empty-state';
 import { SearchInput } from '../../shared/ui/search-input';
 import { SMART_VIZ_DEFAULTS } from '../../stores/settings';
 import { normSearch, Toggle } from '../settings/controls';
@@ -63,7 +65,11 @@ export function SmartVizSettingsSection({
           />
         </div>
         {kinds.length === 0 ? (
-          <p className="py-2 text-center text-body text-muted-foreground">Ничего не найдено</p>
+          <EmptyState
+            fill={false}
+            title={t('ui4.admin.noMatch')}
+            action={<Button onClick={() => setQuery('')}>{t('ui4.admin.resetFilter')}</Button>}
+          />
         ) : (
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-4 gap-y-1">
             {kinds.map((kind) => (

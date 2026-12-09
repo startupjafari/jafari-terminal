@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Copy, History, ListChecks, Pencil, Play, Plus, Trash2, Workflow } from 'lucide-react';
 import type { AutoRun, AutoRunbook, AutoRunbookInput } from '@jafari-terminal/shared-types';
 
@@ -11,7 +11,6 @@ import { t } from '../../shared/i18n';
 import { Badge } from '../../shared/ui/badge';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { ErrorState } from '../../shared/ui/error-state';
-import { LoadingState } from '../../shared/ui/loading-state';
 import { SearchInput } from '../../shared/ui/search-input';
 import { SegmentedTabs } from '../../shared/ui/segmented-tabs';
 import { Panel, PanelLayout } from '../../shared/ui/panel';
@@ -143,7 +142,6 @@ export default function AutomationView() {
         actions={
           tab === 'runbooks' ? (
             <Button
-              size="sm"
               variant="primary"
               icon={<Plus className="size-(--icon)" />}
               disabled={!loaded || !!editing}
@@ -153,7 +151,6 @@ export default function AutomationView() {
             </Button>
           ) : (
             <Button
-              size="sm"
               variant="danger"
               icon={<Trash2 className="size-(--icon)" />}
               disabled={runs.length === 0}
@@ -164,13 +161,7 @@ export default function AutomationView() {
           )
         }
       />
-      {!loaded ? (
-        <PanelLayout>
-          <Panel className="flex-1">
-            <LoadingState variant="rows" />
-          </Panel>
-        </PanelLayout>
-      ) : error ? (
+      {error ? (
         <PanelLayout>
           <Panel className="flex-1">
             <ErrorState
@@ -253,8 +244,10 @@ export default function AutomationView() {
               <RunbooksTable
                 runbooks={runbooks}
                 runs={runs}
+                loading={!loaded}
                 selected={selected}
                 filterText={runbookFilter}
+                onResetFilter={() => setRunbookFilter('')}
                 onSelect={(id) => {
                   setSelected(id);
                   setEditing(null);
@@ -304,9 +297,15 @@ export default function AutomationView() {
             >
               <RunsList
                 runs={runs}
+                loading={!loaded}
                 selected={selectedRun}
                 onSelect={setSelectedRun}
                 filterText={runFilter}
+                empty={
+                  runFilter && runs.length > 0 ? (
+                    <NoMatch icon={<History />} onReset={() => setRunFilter('')} />
+                  ) : undefined
+                }
               />
             </Panel>
           </DetailsSplit>
@@ -467,19 +466,39 @@ const BY_NAME = { column: 'name', direction: 'asc' } as const;
  * filter, keyboard; Enter or a double click runs the runbook (the run dialog still
  * previews and confirms every server).
  */
+/** «Nothing matches the filter» (≠ «no data»): the filter reset is the one action. */
+function NoMatch({ icon, onReset }: { icon: ReactNode; onReset: () => void }) {
+  return (
+    <EmptyState
+      icon={icon}
+      title={t('ui4.admin.noMatch')}
+      action={
+        <Button variant="secondary" onClick={onReset}>
+          {t('ui4.admin.resetFilter')}
+        </Button>
+      }
+    />
+  );
+}
+
 function RunbooksTable({
   runbooks,
   runs,
+  loading,
   selected,
   filterText,
+  onResetFilter,
   onSelect,
   onRun,
   onNew,
 }: {
   runbooks: readonly AutoRunbook[];
   runs: readonly AutoRun[];
+  /** The first load: skeleton rows under the real header. */
+  loading: boolean;
   selected: string | null;
   filterText: string;
+  onResetFilter: () => void;
   /** The picked runbook, or `null` when the selection is cleared (Ctrl+click). */
   onSelect: (id: string | null) => void;
   onRun: (rb: AutoRunbook) => void;
@@ -563,18 +582,21 @@ function RunbooksTable({
       }}
       typeahead={(rb) => rb.name}
       filterText={filterText}
+      loading={loading}
       empty={
         runbooks.length === 0 ? (
           <EmptyState
             icon={<Workflow />}
             title={t('auto.noRunbooks')}
             action={
-              <Button size="sm" icon={<Plus className="size-(--icon)" />} onClick={onNew}>
+              <Button icon={<Plus className="size-(--icon)" />} onClick={onNew}>
                 {t('auto.new')}
               </Button>
             }
           />
-        ) : undefined
+        ) : (
+          <NoMatch icon={<Workflow />} onReset={onResetFilter} />
+        )
       }
       className="min-h-0 flex-1"
     />

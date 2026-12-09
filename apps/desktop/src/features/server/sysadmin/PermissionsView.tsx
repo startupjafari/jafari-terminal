@@ -9,8 +9,10 @@ import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { Checkbox } from '../../../shared/ui/checkbox';
 import { EmptyState } from '../../../shared/ui/empty-state';
-import { LoadingState } from '../../../shared/ui/loading-state';
+import { Input } from '../../../shared/ui/input';
+import { ControlSizeProvider } from '../../../shared/ui/control-size-context';
 import { Panel, PanelSection } from '../../../shared/ui/panel';
+import { DetailsSkeleton } from '../../../shared/ui/skeletons';
 import { sysadminApi } from './api';
 import { Detail, ErrorPanel, Notice, Toolbar, runAction, useRemote, useServer } from './common';
 
@@ -46,7 +48,7 @@ function GridRow({ children, header }: { children: ReactNode; header?: boolean }
   );
 }
 
-const cell = 'flex h-(--h-md) min-w-0 items-center px-2';
+const cell = 'flex h-(--table-row-height) min-w-0 items-center px-2';
 
 /**
  * Permissions of one path (ТЗ §16): the Read/Write/Execute × Owner/Group/
@@ -87,7 +89,6 @@ export function PermissionsView({
               onChange={(e) => setInput(e.target.value)}
             />
             <Button
-              size="sm"
               type="submit"
               icon={<Search size={16} />}
               disabled={!input.trim().startsWith('/')}
@@ -105,7 +106,7 @@ export function PermissionsView({
       ) : data.status === 'error' ? (
         <ErrorPanel error={data.error} onRetry={() => void data.reload()} />
       ) : !data.data ? (
-        <LoadingState variant="block" />
+        <DetailsSkeleton rows={6} />
       ) : (
         <Editor
           key={`${data.data.path}|${data.data.mode}|${data.data.owner}|${data.data.group}|${data.data.acl.length}`}
@@ -146,8 +147,9 @@ function Editor({
     setText(octal(next));
   };
   return (
-    <div className="flex flex-col gap-4">
-      <dl className="flex flex-col gap-1">
+    // Two columns in a wide window (mode | ownership), the ACL table under them.
+    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+      <dl className="flex flex-col gap-1 xl:col-span-2">
         <Detail k={t('perms.kind')}>{p.kind}</Detail>
         <Detail k={t('perms.mode')}>
           <span className="font-mono">{`${p.modeText} (${octal(p.mode)})`}</span>
@@ -289,7 +291,9 @@ function Editor({
         </div>
       </PanelSection>
 
-      <AclEditor p={p} onApply={onApply} sessionId={sessionId} sudo={sudo} />
+      <div className="min-w-0 xl:col-span-2">
+        <AclEditor p={p} onApply={onApply} sessionId={sessionId} sudo={sudo} />
+      </div>
     </div>
   );
 }
@@ -317,6 +321,8 @@ function AclEditor({
   const changed = JSON.stringify(rows) !== JSON.stringify(p.acl);
   return (
     <PanelSection title={t('perms.acl')}>
+      {/* Controls inside the table rows are row-sized. */}
+      <ControlSizeProvider size="sm">
       <div
         role="table"
         aria-label={t('perms.acl')}
@@ -376,7 +382,7 @@ function AclEditor({
               </span>
               <span role="cell" className={c}>
                 {e.tag === 'user' || e.tag === 'group' ? (
-                  <TextInput
+                  <Input
                     className="w-32"
                     aria-label={t('perms.aclWho')}
                     placeholder={e.tag === 'user' ? p.owner : p.group}
@@ -413,9 +419,9 @@ function AclEditor({
           );
         })}
       </div>
+      </ControlSizeProvider>
       <div className="flex gap-2">
         <Button
-          size="sm"
           icon={<Plus size={16} />}
           onClick={() =>
             setRows((rs) => [
@@ -436,12 +442,11 @@ function AclEditor({
         >
           {t('perms.aclAdd')}
         </Button>
-        <Button size="sm" disabled={!changed} onClick={() => setRows(p.acl)}>
+        <Button disabled={!changed} onClick={() => setRows(p.acl)}>
           {t('perms.aclReset')}
         </Button>
         {/* Secondary: the panel's one primary action is «apply mode» above. */}
         <Button
-          size="sm"
           disabled={
             !changed ||
             rows.some((r) => (r.tag === 'user' || r.tag === 'group') && !base(r) && !r.qualifier)

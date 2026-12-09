@@ -29,11 +29,11 @@ import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { Badge } from '../../../shared/ui/badge';
 import { EmptyState } from '../../../shared/ui/empty-state';
-import { LoadingState } from '../../../shared/ui/loading-state';
+import { DetailsSplit } from '../../../shared/ui/details-split';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
-import { SplitPane } from '../../../shared/ui/split-pane';
+import { ChartSkeleton } from '../../../shared/ui/skeletons';
 import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
 import { ToolbarSpacer } from '../../../shared/ui/toolbar';
 import type { SectionViewProps } from '../sections';
@@ -300,7 +300,7 @@ export default function SchedulerSection({ sessionId, tabId }: SectionViewProps)
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <Toolbar label={t('section.scheduler')}>
         <SegmentedTabs<View>
           compact
@@ -308,14 +308,13 @@ export default function SchedulerSection({ sessionId, tabId }: SectionViewProps)
           value={view}
           onChange={setView}
           items={[
-            { value: 'table', label: t('sched.view.table'), count: rows.length },
+            { value: 'table', label: t('sched.view.table'), count: ov ? rows.length : undefined },
             { value: 'calendar', label: t('sched.view.calendar') },
           ]}
         />
         <ToolbarSpacer />
         <SudoControl sessionId={sessionId} />
         <Button
-          size="sm"
           variant="primary"
           icon={<Plus size={16} />}
           disabled={editable.length === 0}
@@ -336,16 +335,12 @@ export default function SchedulerSection({ sessionId, tabId }: SectionViewProps)
           <Panel className="flex-1">
             <ErrorPanel error={data.error} onRetry={reload} />
           </Panel>
-        ) : !ov ? (
-          <Panel className="flex-1">
-            <LoadingState variant="rows" rows={8} />
-          </Panel>
         ) : (
           <>
-            {data.status === 'error' && (
+            {ov && data.status === 'error' && (
               <ErrorPanel variant="inline" error={data.error} onRetry={reload} />
             )}
-            <Notes ov={ov} />
+            {ov && <Notes ov={ov} />}
             {view === 'table' ? (
               <JobsTable
                 key={seed.n}
@@ -353,13 +348,18 @@ export default function SchedulerSection({ sessionId, tabId }: SectionViewProps)
                 initialSelect={seed.select}
                 links={jobLinks}
                 rows={rows}
+                loading={!ov}
                 onRun={(r) => void run(r)}
                 onToggle={(r) => void toggle(r)}
                 onEdit={(r) => setEditing({ table: r.table, entry: r.entry })}
                 onDelete={remove}
               />
-            ) : (
+            ) : ov ? (
               <CalendarView sessionId={sessionId} ov={ov} rows={rows} />
+            ) : (
+              <Panel className="flex-1">
+                <ChartSkeleton />
+              </Panel>
             )}
           </>
         )}
@@ -391,7 +391,7 @@ export default function SchedulerSection({ sessionId, tabId }: SectionViewProps)
           <p className="mb-2 text-body">
             {t('sched.exitCode', { code: output.out.exitCode ?? '—', ms: output.out.durationMs })}
           </p>
-          <pre className="max-h-80 overflow-auto rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap select-text">
+          <pre className="rounded-lg bg-muted p-2 font-mono text-mono break-all whitespace-pre-wrap select-text">
             {output.out.stdout || output.out.stderr
               ? `${output.out.stdout}${output.out.stderr}`
               : t('sched.noOutput')}
@@ -422,6 +422,7 @@ function Notes({ ov }: { ov: SchedulerOverview }) {
 
 function JobsTable({
   rows,
+  loading,
   onRun,
   onToggle,
   onEdit,
@@ -439,6 +440,8 @@ function JobsTable({
   links?: (r: JobRow) => CtxItem[];
   // ── end s7a ──
   rows: JobRow[];
+  /** The first load: skeleton rows under the real header. */
+  loading: boolean;
   onRun: (r: JobRow) => void;
   onToggle: (r: JobRow) => void;
   onEdit: (r: JobRow) => void;
@@ -656,36 +659,49 @@ function JobsTable({
         contextMenu={menu}
         // ── end s7a ──
         typeahead={(r) => r.name}
-        empty={<EmptyState icon={<CalendarClock />} title={t('sched.noJobs')} />}
+        loading={loading}
+        empty={
+          filter ? (
+            <EmptyState
+              icon={<CalendarClock />}
+              title={t('ui4.admin.noMatch')}
+              action={
+                <Button variant="secondary" onClick={() => setFilter('')}>
+                  {t('ui4.admin.resetFilter')}
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState icon={<CalendarClock />} title={t('sched.noJobs')} />
+          )
+        }
       />
     </Panel>
   );
-  if (!current) return table;
   return (
-    <SplitPane
-      gap
+    <DetailsSplit
       direction="horizontal"
-      primary="second"
       id="sysadmin-job-details"
       defaultSize={340}
       minSize={280}
       maxSize={560}
       minOtherSize={420}
-      className="min-h-0 flex-1"
-      firstClassName="flex flex-col"
-      secondClassName="flex flex-col"
+      details={
+        current && (
+          <JobDetails
+            key={current.id}
+            row={current}
+            onRun={onRun}
+            onToggle={onToggle}
+            onEdit={onEdit}
+            onDelete={onDelete}
+            onClose={clear}
+          />
+        )
+      }
     >
       {table}
-      <JobDetails
-        key={current.id}
-        row={current}
-        onRun={onRun}
-        onToggle={onToggle}
-        onEdit={onEdit}
-        onDelete={onDelete}
-        onClose={clear}
-      />
-    </SplitPane>
+    </DetailsSplit>
   );
 }
 
@@ -720,17 +736,16 @@ function JobDetails({
     >
       <StatusIndicator status={row.status} label={row.state} />
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="primary" icon={<Play size={16} />} onClick={() => onRun(row)}>
+        <Button variant="primary" icon={<Play size={16} />} onClick={() => onRun(row)}>
           {t('sched.runNow')}
         </Button>
         {editable && (
-          <Button size="sm" icon={<Pencil size={16} />} onClick={() => onEdit(row)}>
+          <Button icon={<Pencil size={16} />} onClick={() => onEdit(row)}>
             {t('sched.edit')}
           </Button>
         )}
         {toggleable && (
           <Button
-            size="sm"
             variant={row.enabled ? 'danger' : 'secondary'}
             icon={row.enabled ? <Pause size={16} /> : <Power size={16} />}
             onClick={() => onToggle(row)}
@@ -740,7 +755,6 @@ function JobDetails({
         )}
         {editable && (
           <Button
-            size="sm"
             variant="danger"
             icon={<Trash2 size={16} />}
             onClick={() => onDelete(row)}
@@ -849,14 +863,15 @@ function CalendarView({
         </p>
         {cal.status === 'error' && <Notice tone="warn">{t('sched.calendarTimersFailed')}</Notice>}
         <table
-          className="border-separate border-spacing-0.5 text-caption"
+          // The hour grid fills the panel's width (fixed layout: 24 equal columns).
+          className="w-full min-w-[calc(var(--s-10)*18)] table-fixed border-separate border-spacing-0.5 text-caption"
           aria-label={t('sched.view.calendar')}
         >
           <thead>
             <tr>
-              <th />
+              <th className="w-28" />
               {HOURS.map((h) => (
-                <th key={h} className="w-7 font-normal text-muted-foreground tabular-nums">
+                <th key={h} className="font-normal text-muted-foreground tabular-nums">
                   {h}
                 </th>
               ))}
@@ -867,7 +882,7 @@ function CalendarView({
               const date = new Date(start * 3_600_000);
               return (
                 <tr key={start}>
-                  <th className="pr-2 text-left font-normal whitespace-nowrap text-muted-foreground">
+                  <th className="truncate pr-2 text-left font-normal whitespace-nowrap text-muted-foreground">
                     {date.toLocaleDateString(undefined, {
                       weekday: 'short',
                       day: 'numeric',
@@ -888,7 +903,7 @@ function CalendarView({
                           title={list.map((r) => r.name).join('\n')}
                           onClick={() => setPicked(idx)}
                           className={cn(
-                            'block h-6 w-7 rounded-sm',
+                            'block h-6 w-full rounded-sm',
                             past
                               ? 'bg-transparent'
                               : list.length === 0

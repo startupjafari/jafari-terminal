@@ -97,7 +97,7 @@ export function SnippetForm({
             spellCheck={false}
             value={v.command}
             onChange={(e) => setV({ ...v, command: e.target.value })}
-            className="font-mono text-sm"
+            className="font-mono text-mono"
           />
         )}
       </Field>
@@ -113,7 +113,7 @@ export function SnippetForm({
       <Field label="Теги (через пробел)" error={fe('tags')}>
         {(id) => <TextInput id={id} value={tags} onChange={(e) => setTags(e.target.value)} />}
       </Field>
-      <label className="flex items-center gap-2 text-sm">
+      <label className="flex items-center gap-2 text-body">
         <Checkbox
           checked={v.favorite}
           onCheckedChange={(c) => setV({ ...v, favorite: c === true })}
@@ -121,7 +121,7 @@ export function SnippetForm({
         В избранное
       </label>
       {error && !error.field && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-caption text-destructive">
           {error.text}
         </p>
       )}
