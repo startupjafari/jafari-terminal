@@ -17,6 +17,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 base64 = "0.23"
+sha2.workspace = true
 # Same HTTP/TLS stack as jafari-core (ADR-0025): hyper 1 over rustls, no OpenSSL.
 tokio = { workspace = true }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
