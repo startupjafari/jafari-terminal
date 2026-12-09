@@ -80,6 +80,10 @@ describe('shortcuts window', () => {
     await user.clear(search);
     await user.type(search, 'zzz');
     expect(screen.getByRole('status')).toHaveTextContent('Ничего не найдено');
+    // «Nothing found» (not «no data»): the reset brings every group back.
+    await user.click(screen.getByRole('button', { name: 'Сбросить фильтр' }));
+    expect(search).toHaveValue('');
+    expect(headings().length).toBeGreaterThan(1);
   });
 
   it('shows the chord in force after a rebind', async () => {

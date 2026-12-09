@@ -1,8 +1,16 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { RefreshCw } from 'lucide-react';
 
 import { reportToCore } from '../boot';
+import { t } from '../shared/i18n';
+import { Button } from '../shared/ui/button';
+import { ErrorState } from '../shared/ui/error-state';
 
-/** A render error shows a recoverable screen instead of a blank window. */
+/**
+ * A render error shows a recoverable screen instead of a blank window: the same
+ * `ErrorState` as a failed section (message, collapsible stack, «Попробовать снова»),
+ * plus «Перезагрузить интерфейс» — the reload that always gets the window back.
+ */
 export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
 
@@ -18,32 +26,31 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
   }
 
   render() {
-    if (!this.state.error) return this.props.children;
+    const { error } = this.state;
+    if (!error) return this.props.children;
     return (
-      <div
-        role="alert"
-        className="flex h-full flex-col items-center justify-center gap-4 bg-background p-8 text-center text-foreground"
-      >
-        <span className="flex size-12 items-center justify-center rounded-2xl bg-destructive/10 text-2xl text-destructive">
-          !
-        </span>
-        <h1 className="text-title">Интерфейс столкнулся с ошибкой</h1>
-        <p
-          className="max-w-xl rounded-xl bg-muted px-4 py-3 font-mono text-mono text-muted-foreground"
-          data-selectable
-        >
-          {this.state.error.message}
-        </p>
-        <p className="text-caption text-muted-foreground/70">
-          Подробности записаны в журнал приложения. Сессии в ядре продолжают работать.
-        </p>
-        <button
-          type="button"
-          className="h-(--control-md) rounded-lg bg-primary px-3 text-label text-primary-foreground transition-colors hover:bg-primary/90 active:bg-primary/80"
-          onClick={() => location.reload()}
-        >
-          Перезагрузить интерфейс
-        </button>
+      <div className="flex h-full min-h-0 flex-col bg-background p-(--panel-inset) text-foreground">
+        <ErrorState
+          title={t('ui4.states.app.crashed')}
+          message={
+            <>
+              <span data-selectable="" className="font-mono text-mono">
+                {error.message}
+              </span>
+              <br />
+              {t('ui4.states.app.crashedHint')}
+            </>
+          }
+          details={error.stack ?? undefined}
+          retryLabel={t('ui4.states.app.retry')}
+          onRetry={() => this.setState({ error: null })}
+          actions={
+            <Button onClick={() => location.reload()}>
+              <RefreshCw aria-hidden />
+              {t('ui4.states.app.reload')}
+            </Button>
+          }
+        />
       </div>
     );
   }

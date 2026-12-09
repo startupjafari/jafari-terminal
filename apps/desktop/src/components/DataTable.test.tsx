@@ -679,6 +679,42 @@ describe('DataTable v3: widths, states, filter, groups', () => {
     expect(within(grid()).getByRole('status', { name: 'Загрузка…' })).toBeInTheDocument();
   });
 
+  it('first load: a skeleton of the visible columns under the real header', () => {
+    render(<Table rows={[]} loading />);
+    // The header stays real (sortable column headers), the body is the skeleton.
+    expect(header('Имя')).toBeInTheDocument();
+    const skeleton = within(grid()).getByRole('status', { name: 'Загрузка…' });
+    expect(skeleton.querySelector('[data-skeleton-row="header"]')).toBeNull();
+    const row = skeleton.querySelector('[data-skeleton-row="row"]')!;
+    const cells = [...row.querySelectorAll<HTMLElement>('[data-skeleton-cell]')];
+    // Same boxes as the header cells: basis, grow, cap.
+    const heads = within(grid()).getAllByRole('columnheader');
+    expect(cells.map((c) => c.style.flex)).toEqual(heads.map((h) => h.style.flex));
+    expect(cells[0]!.style.maxWidth).toBe(heads[0]!.style.maxWidth);
+    // A numeric column keeps its bar on the right.
+    expect(cells[1]!.className).toContain('justify-end');
+    // No data rows, no «Нет данных» while loading.
+    expect(bodyRows()).toHaveLength(0);
+    expect(within(grid()).queryByText('Нет данных')).toBeNull();
+  });
+
+  it('a filter hiding every row shows «Ничего не найдено» with a reset, not «no data»', () => {
+    const clear = vi.fn();
+    render(
+      <Table rows={many(3)} filterText="zzz" onClearFilter={clear} empty={<p>Файлов нет</p>} />,
+    );
+    expect(within(grid()).queryByText('Файлов нет')).toBeNull();
+    expect(within(grid()).getByText('Ничего не найдено')).toBeInTheDocument();
+    fireEvent.click(within(grid()).getByRole('button', { name: 'Сбросить фильтр' }));
+    expect(clear).toHaveBeenCalled();
+  });
+
+  it('an error with no rows takes the body even while a retry is loading', () => {
+    render(<Table rows={[]} loading error="Нет доступа" />);
+    expect(within(grid()).getByRole('alert')).toHaveTextContent('Нет доступа');
+    expect(within(grid()).queryByRole('status', { name: 'Загрузка…' })).toBeNull();
+  });
+
   it('a refresh with the same ids keeps the selection', () => {
     const { rerender } = render(<Table rows={many(5)} />);
     press('r1');
