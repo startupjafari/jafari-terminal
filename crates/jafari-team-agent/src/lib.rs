@@ -11,10 +11,20 @@
 //! - [`sshlog`] and [`follow`] read sshd's own log (journald or a syslog
 //!   file) and turn it into [`SshdEvent`]s; [`spool`] keeps them on disk
 //!   until the Team Server has them.
-//! - [`daemon`] is the loop: poll the bundle, apply it, report.
+//! - [`terminate`] ends the live sessions of a certificate or key that a
+//!   newer revocation list names: the per-session sshd process, identified
+//!   through [`proc`] and checked again immediately before every signal.
+//! - [`enforce`] is certificates-only enforcement: no passwords and no
+//!   personal keys once certificate login is known to work here.
+//! - [`daemon`] is the loop: poll the bundle, apply it, check the live
+//!   sessions, report.
 //!
 //! Threat T11 (a compromised agent or a hostile answer): the agent never
 //! opens a listening socket and never runs anything the Team Server sends.
+//! What a hostile Team Server *can* do through a bundle is what the bundle
+//! is for — decide who may log in — and, since sessions of revoked
+//! credentials are ended, end the sessions of the certificates and keys it
+//! lists; it cannot name a process, a signal or a file.
 //! The only programs it starts are `sshd -t/-T/-V`, `systemctl`, `kill`,
 //! `journalctl`, `date` and `hostname`, with arguments built here; text from
 //! a bundle only ever becomes file content, after validation ([`bundle`]).
@@ -29,16 +39,19 @@ pub mod apply;
 pub mod bundle;
 pub mod cli;
 pub mod daemon;
+pub mod enforce;
 pub mod follow;
 pub mod fsutil;
 pub mod http;
 pub mod krl;
 pub mod log;
 pub mod paths;
+pub mod proc;
 pub mod spool;
 pub mod sshlog;
 pub mod state;
 pub mod system;
+pub mod terminate;
 pub mod timeutil;
 
 /// Version reported to the Team Server.

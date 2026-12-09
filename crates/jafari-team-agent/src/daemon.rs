@@ -8,14 +8,49 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use jafari_team_proto::AgentReport;
 
-use crate::apply;
+use jafari_team_proto::SshdEvent;
+
 use crate::http::{HttpError, TeamClient, Trust};
-use crate::log;
 use crate::paths::Paths;
+use crate::proc::ProcTable;
 use crate::spool::Spool;
 use crate::state::State;
 use crate::system::{self, System};
-use crate::{AGENT_VERSION, timeutil};
+use crate::{AGENT_VERSION, apply, enforce, fsutil, krl, log, terminate, timeutil};
+
+/// `kind` of the event that reports a change of certificates-only
+/// enforcement; its `reason` is [`enforce::describe`].
+pub const KIND_ENFORCEMENT: &str = "enforcement";
+pub const DEFAULT_MAX_POLL_AGE_SECS: i64 = 300;
+/// Live sessions are checked against the revocation list at least this
+/// often, whether or not the list changed.
+const SESSION_CHECK_EVERY: Duration = Duration::from_secs(600);
+
+/// Enforcement that is on is checked against sshd's effective settings at
+/// least this often (somebody may put a conflicting line in front of the
+/// drop-in at any time).
+const ENFORCEMENT_CHECK_EVERY: Duration = Duration::from_secs(600);
+
+/// What `run` was started with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Options {
+    pub terminate: terminate::Options,
+    /// `--assume-cert-login-works`.
+    pub assume_cert_login_works: bool,
+    /// The revocation list counts as stale when the Team Server has not
+    /// confirmed it for this long.
+    pub max_poll_age_secs: i64,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            terminate: terminate::Options::default(),
+            assume_cert_login_works: false,
+            max_poll_age_secs: DEFAULT_MAX_POLL_AGE_SECS,
+        }
+    }
+}
 
 /// Events per report.
 pub const EVENT_BATCH: usize = 500;
@@ -65,8 +100,17 @@ pub struct Daemon {
     state: State,
     spool: Arc<Mutex<Spool>>,
     follower_error: Arc<Mutex<String>>,
+    procs: Arc<dyn ProcTable>,
+    options: Options,
     failures: u32,
     sshd_version_at: Option<Instant>,
+    /// Last look at the live sessions; `None` before the first.
+    sessions_checked_at: Option<Instant>,
+    /// Look again on the next round (a `SIGTERM` waits for its grace
+    /// period, or a login may have slipped in next to a new list).
+    sessions_check_due: bool,
+    /// Last time a bundle was applied (which verifies enforcement).
+    applied_at: Option<Instant>,
 }
 
 impl std::fmt::Debug for Daemon {
@@ -96,6 +140,8 @@ impl Daemon {
         state: State,
         spool: Arc<Mutex<Spool>>,
         follower_error: Arc<Mutex<String>>,
+        procs: Arc<dyn ProcTable>,
+        options: Options,
     ) -> Result<Self, HttpError> {
         let client = client_for(&paths, &state)?;
         Ok(Self {
@@ -105,8 +151,13 @@ impl Daemon {
             state,
             spool,
             follower_error,
+            procs,
+            options,
             failures: 0,
             sshd_version_at: None,
+            sessions_checked_at: None,
+            sessions_check_due: false,
+            applied_at: None,
         })
     }
 
@@ -148,12 +199,25 @@ impl Daemon {
     /// not be asked.
     pub fn poll(&mut self) -> bool {
         // Team files missing under an installed drop-in: sshd refuses
-        // logins until they are back, so ask for everything again.
-        let (config_version, krl_version) = if apply::needs_repair(&self.paths) {
-            (0, 0)
-        } else {
-            (self.state.config_version, self.state.krl_version)
-        };
+        // logins until they are back, so ask for everything again. The same
+        // when certificates-only enforcement is wanted, not on, and may be
+        // possible now: the settings are written while applying a bundle.
+        let now = timeutil::now();
+        let context = self.enforce_context(now);
+        let enforcement_due = self.state.enforce_wanted
+            && !self.state.enforcing
+            && enforce::decide(true, &self.state, &context) == enforce::Decision::On
+            && self.state.enforce_retry_at.is_none_or(|at| now >= at);
+        let enforcement_check = self.state.enforcing
+            && self
+                .applied_at
+                .is_none_or(|at| at.elapsed() >= ENFORCEMENT_CHECK_EVERY);
+        let (config_version, krl_version) =
+            if apply::needs_repair(&self.paths) || enforcement_due || enforcement_check {
+                (0, 0)
+            } else {
+                (self.state.config_version, self.state.krl_version)
+            };
         let bundle = match self.client.bundle(config_version, krl_version) {
             Ok(bundle) => bundle,
             Err(e) => {
@@ -162,7 +226,8 @@ impl Daemon {
             }
         };
         self.state.last_server_error.clear();
-        self.state.last_contact_at = Some(timeutil::now());
+        self.state.last_contact_at = Some(now);
+        self.state.last_poll_at = Some(now);
         let Some(bundle) = bundle else {
             // 304: everything applied is current. Only an sshd problem from
             // outside the agent's files can still be open.
@@ -186,8 +251,35 @@ impl Daemon {
             return true;
         }
         let before = self.state.last_error.clone();
-        match apply::apply_bundle(&self.paths, self.sys.as_ref(), &mut self.state, &bundle) {
+        let enforcement_before = enforce::describe(&self.state);
+        let result = apply::apply_bundle_with(
+            &self.paths,
+            self.sys.as_ref(),
+            &mut self.state,
+            &bundle,
+            &context,
+        );
+        self.applied_at = Some(Instant::now());
+        let enforcement = enforce::describe(&self.state);
+        if enforcement != enforcement_before {
+            log::info(&format!("certificates only: {enforcement}"));
+            self.enqueue(vec![SshdEvent {
+                at: now,
+                kind: KIND_ENFORCEMENT.to_owned(),
+                os_user: String::new(),
+                key_id: String::new(),
+                serial: None,
+                source_ip: String::new(),
+                reason: enforcement.chars().take(ERROR_MAX).collect(),
+            }]);
+        }
+        match result {
             Ok(applied) => {
+                if applied.krl_written {
+                    // A login may have been accepted a moment before the
+                    // new list: look now and once more on the next round.
+                    self.sessions_checked_at = None;
+                }
                 if applied.changed() || applied.reloaded {
                     self.state.last_applied_at = Some(timeutil::now());
                     log::info(&format!(
@@ -216,6 +308,103 @@ impl Daemon {
         true
     }
 
+    fn enforce_context(&self, now: i64) -> enforce::Context {
+        enforce::Context {
+            now,
+            cert_login_at: self
+                .spool
+                .lock()
+                .ok()
+                .and_then(|s| s.last_cert_login(&self.state.user_ca_fingerprints)),
+            assume_cert_login_works: self.options.assume_cert_login_works,
+        }
+    }
+
+    fn enqueue(&self, events: Vec<SshdEvent>) {
+        let stored = self
+            .spool
+            .lock()
+            .map_err(|_| "event queue lock poisoned".to_owned())
+            .and_then(|mut spool| spool.enqueue(events).map_err(|e| e.to_string()));
+        if let Err(e) = stored {
+            log::error(&format!("cannot queue the agent's own events: {e}"));
+        }
+    }
+
+    /// Ends live sessions whose credential is on the revocation list in
+    /// effect ([`terminate::pass`]). Runs when the list changed, on the
+    /// round after that, while a `SIGTERM` waits for its grace period, at
+    /// start and every ten minutes. Returns true when another look is due
+    /// after the grace period.
+    pub fn check_sessions(&mut self) -> bool {
+        let due = self.sessions_check_due
+            || self.state.sessions_checked_krl != self.state.krl_version
+            || self
+                .sessions_checked_at
+                .is_none_or(|at| at.elapsed() >= SESSION_CHECK_EVERY);
+        // Only a list sshd itself reads: until the drop-in is in effect a
+        // "revoked" certificate still logs in, and ending its sessions
+        // would be the agent acting ahead of sshd.
+        if !due || !self.paths.dropin().is_file() || self.state.reload_pending || self.released() {
+            return false;
+        }
+        let revoked = match fsutil::read_opt(&self.paths.krl()) {
+            Ok(Some(bytes)) => match krl::read(&bytes) {
+                Ok(revoked) => revoked,
+                Err(e) => {
+                    log::error(&format!("cannot read the revocation list in effect: {e}"));
+                    return false;
+                }
+            },
+            _ => return false,
+        };
+        let Ok(sessions) = self.spool.lock().map(|s| s.sessions().to_vec()) else {
+            return false;
+        };
+        let first_look_at_this_list = self.state.sessions_checked_krl != self.state.krl_version
+            || self.sessions_checked_at.is_none();
+        let pass = terminate::pass(
+            &self.paths,
+            self.sys.as_ref(),
+            self.procs.as_ref(),
+            &revoked,
+            &sessions,
+            &mut self.state.terminations,
+            timeutil::now(),
+            self.options.terminate,
+        );
+        for event in &pass.events {
+            log::warn(&format!(
+                "session of {} from {} ({}): {}",
+                event.os_user, event.source_ip, event.kind, event.reason
+            ));
+        }
+        self.enqueue(pass.events);
+        self.state.sessions_checked_krl = self.state.krl_version;
+        self.sessions_checked_at = Some(Instant::now());
+        self.sessions_check_due = pass.waiting || first_look_at_this_list;
+        pass.waiting
+    }
+
+    /// How long ago the Team Server last confirmed the revocation list, in
+    /// words, when that is longer than allowed (threat T10).
+    fn lag_text(&self, now: i64) -> String {
+        let since = self.state.last_poll_at.unwrap_or(self.state.enrolled_at);
+        let age = now.saturating_sub(since);
+        if age <= self.options.max_poll_age_secs {
+            return String::new();
+        }
+        format!(
+            "revocation list version {} was last confirmed by the Team Server {age} s ago \
+             (applied {})",
+            self.state.krl_version,
+            match self.state.krl_applied_at {
+                Some(at) => format!("{} s ago", now.saturating_sub(at)),
+                None => "never".into(),
+            }
+        )
+    }
+
     fn error_text(&self, dropped: u64) -> String {
         let follower = self
             .follower_error
@@ -229,8 +418,20 @@ impl Daemon {
                 "{dropped} sshd events were dropped: the queue was full while the Team Server was unreachable"
             )
         };
+        let lag = self.lag_text(timeutil::now());
+        // Enforcement that is wanted and not (fully) in effect is a problem
+        // the Team Server's administrator has to see.
+        let enforcement = match (
+            self.state.enforce_wanted,
+            self.state.enforce_note.is_empty(),
+        ) {
+            (true, false) => format!("certificates only: {}", enforce::describe(&self.state)),
+            _ => String::new(),
+        };
         let text = [
             self.state.last_error.as_str(),
+            lag.as_str(),
+            enforcement.as_str(),
             follower.as_str(),
             dropped.as_str(),
         ]
@@ -292,14 +493,23 @@ impl Daemon {
             }
             self.sshd_version_at = Some(Instant::now());
         }
-        let ok = self.poll() && self.report();
+        let polled = self.poll();
+        let waiting = self.check_sessions();
+        // The report goes out even when the bundle could not be fetched: it
+        // is how the Team Server hears that this server's list is stale.
+        let poll_error = self.state.last_server_error.clone();
+        let ok = self.report() && polled;
+        if !polled {
+            // The failed bundle request is the news, whatever the report did.
+            self.state.last_server_error = poll_error;
+        }
         self.failures = if ok {
             0
         } else {
             self.failures.saturating_add(1)
         };
         self.save();
-        if ok {
+        let delay = if ok {
             let interval = match self.state.poll_interval_secs {
                 0 => POLL_DEFAULT_SECS,
                 n => n,
@@ -307,6 +517,13 @@ impl Daemon {
             poll_delay(interval, jitter())
         } else {
             backoff(self.failures, jitter())
+        };
+        if waiting {
+            // Back in time for the SIGKILL of a session that ignored SIGTERM.
+            let grace = u64::try_from(self.options.terminate.grace_secs).unwrap_or(0) + 1;
+            delay.min(Duration::from_secs(grace))
+        } else {
+            delay
         }
     }
 

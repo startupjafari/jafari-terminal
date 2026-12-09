@@ -13,6 +13,10 @@
 //!    with `sshd -t` before the change (so a configuration somebody else
 //!    broke is not blamed on the agent) and after it; when the check fails
 //!    the previous files are restored. sshd is reloaded only for this step.
+//!    The certificates-only settings ([`crate::enforce`]) are part of it,
+//!    with a fallback of their own: when sshd rejects them or does not use
+//!    them, the drop-in is written without them and the rest of the bundle
+//!    still takes effect.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -22,6 +26,7 @@ use std::path::Path;
 use jafari_team_proto::AgentBundle;
 
 use crate::bundle;
+use crate::enforce::{self, Decision};
 use crate::fsutil::{self, MODE_PUBLIC_DIR, MODE_PUBLIC_FILE};
 use crate::paths::{self, Paths};
 use crate::state::State;
@@ -78,8 +83,9 @@ impl Applied {
 
 // ───────────────────────── sshd configuration ─────────────────────────
 
-/// Content of the drop-in.
-pub fn render_dropin(paths: &Paths, host_certificate: bool) -> String {
+/// Content of the drop-in. `certificates_only` adds the settings of
+/// [`crate::enforce`].
+pub fn render_dropin(paths: &Paths, host_certificate: bool, certificates_only: bool) -> String {
     let mut text = String::from(
         "# Managed by jafari-team-agent (Jafari Terminal Teams). Do not edit:\n\
          # the agent rewrites this file. `jafari-team-agent unenroll` removes it.\n",
@@ -99,11 +105,14 @@ pub fn render_dropin(paths: &Paths, host_certificate: bool) -> String {
             paths::text(&paths.host_cert())
         ));
     }
+    if certificates_only {
+        text.push_str(enforce::DROPIN_LINES);
+    }
     text
 }
 
 /// Shell-style match with `*` and `?`, neither crossing a `/`.
-fn glob_match(pattern: &str, text: &str) -> bool {
+pub(crate) fn glob_match(pattern: &str, text: &str) -> bool {
     let (p, t): (Vec<char>, Vec<char>) = (pattern.chars().collect(), text.chars().collect());
     let (mut pi, mut ti) = (0, 0);
     let mut star: Option<(usize, usize)> = None;
@@ -127,7 +136,7 @@ fn glob_match(pattern: &str, text: &str) -> bool {
 
 /// Keyword and arguments of one sshd_config line (`Keyword value` or
 /// `Keyword=value`, optional quotes, `#` comments).
-fn config_line(line: &str) -> Option<(String, Vec<String>)> {
+pub(crate) fn config_line(line: &str) -> Option<(String, Vec<String>)> {
     let line = line.trim();
     if line.is_empty() || line.starts_with('#') {
         return None;
@@ -198,7 +207,7 @@ pub fn check_include(paths: &Paths) -> Result<(), String> {
     ))
 }
 
-fn sshd_args<'a>(paths: &Paths, flag: &'a str, config: &'a str) -> Vec<&'a str> {
+pub(crate) fn sshd_args<'a>(paths: &Paths, flag: &'a str, config: &'a str) -> Vec<&'a str> {
     if paths.is_system_root() {
         vec![flag]
     } else {
@@ -339,14 +348,83 @@ fn write_trust(paths: &Paths, trust: &bundle::Trust) -> Result<bool, ApplyError>
     Ok(changed)
 }
 
-/// Brings this server in line with `bundle`. Updates `state` (versions,
-/// `sshd_ok`, `reload_pending`) to what is true afterwards — on error too,
-/// so the caller saves `state` either way.
+/// Brings this server in line with `bundle`, without the evidence that
+/// certificates-only enforcement needs: enforcement that is not on yet
+/// stays pending. See [`apply_bundle_with`].
 pub fn apply_bundle(
     paths: &Paths,
     sys: &dyn System,
     state: &mut State,
     bundle: &AgentBundle,
+) -> Result<Applied, ApplyError> {
+    let context = enforce::Context {
+        now: crate::timeutil::now(),
+        ..Default::default()
+    };
+    apply_bundle_with(paths, sys, state, bundle, &context)
+}
+
+/// The sshd configuration files of one apply, before and after.
+struct ConfigFiles {
+    dropin_path: std::path::PathBuf,
+    cert_path: std::path::PathBuf,
+    dropin_old: Option<Vec<u8>>,
+    cert_old: Option<Vec<u8>>,
+    cert_new: Option<Vec<u8>>,
+}
+
+impl ConfigFiles {
+    fn differs(&self, dropin_new: &[u8]) -> bool {
+        self.dropin_old.as_deref() != Some(dropin_new) || self.cert_old != self.cert_new
+    }
+
+    /// Writes the new files and has sshd check them. `Ok` carries the
+    /// exceptions of certificates-only enforcement (empty without it).
+    fn install(
+        &self,
+        paths: &Paths,
+        sys: &dyn System,
+        certificates_only: bool,
+    ) -> Result<Vec<String>, String> {
+        let dropin = render_dropin(paths, self.cert_new.is_some(), certificates_only);
+        fsutil::restore(&self.cert_path, self.cert_new.as_deref(), MODE_PUBLIC_FILE)
+            .and_then(|()| {
+                fsutil::write_atomic(&self.dropin_path, dropin.as_bytes(), MODE_PUBLIC_FILE)
+            })
+            .map_err(|e| format!("cannot write the sshd configuration: {e}"))?;
+        sshd_test(paths, sys)?;
+        effective_settings(paths, sys, self.cert_new.is_some())?;
+        if certificates_only {
+            enforce::verify(paths, sys)
+        } else {
+            Ok(Vec::new())
+        }
+    }
+
+    fn roll_back(&self) -> Result<(), ApplyError> {
+        fsutil::restore(
+            &self.dropin_path,
+            self.dropin_old.as_deref(),
+            MODE_PUBLIC_FILE,
+        )
+        .map_err(io_at("ROLLBACK FAILED for", &self.dropin_path))?;
+        fsutil::restore(&self.cert_path, self.cert_old.as_deref(), MODE_PUBLIC_FILE)
+            .map_err(io_at("ROLLBACK FAILED for", &self.cert_path))
+    }
+}
+
+/// A conflicting sshd configuration is tried again this often.
+const ENFORCE_RETRY_SECS: i64 = 300;
+
+/// Brings this server in line with `bundle`. Updates `state` (versions,
+/// `sshd_ok`, `reload_pending`, enforcement) to what is true afterwards —
+/// on error too, so the caller saves `state` either way.
+pub fn apply_bundle_with(
+    paths: &Paths,
+    sys: &dyn System,
+    state: &mut State,
+    bundle: &AgentBundle,
+    context: &enforce::Context,
 ) -> Result<Applied, ApplyError> {
     if bundle.krl_version < state.krl_version {
         return Err(ApplyError::Stale(format!(
@@ -370,6 +448,9 @@ pub fn apply_bundle(
     applied.krl_written = fsutil::write_if_changed(&krl_path, &krl, MODE_PUBLIC_FILE)
         .map_err(io_at("cannot write", &krl_path))?;
     if in_effect {
+        if applied.krl_written || state.krl_version != bundle.krl_version {
+            state.krl_applied_at = Some(context.now);
+        }
         state.krl_version = bundle.krl_version;
     }
 
@@ -387,6 +468,12 @@ pub fn apply_bundle(
         .map(|b| String::from_utf8_lossy(&b).into_owned());
     let trust = bundle::validate_trust(bundle, host_key.as_deref()).map_err(ApplyError::Invalid)?;
     applied.trust_changed = write_trust(paths, &trust)?;
+    if applied.trust_changed || state.trust_changed_at.is_none() {
+        // From here on only a newer certificate login proves that
+        // certificate login works (crate::enforce).
+        state.trust_changed_at = Some(context.now);
+    }
+    state.user_ca_fingerprints = trust.user_ca_fingerprints.clone();
 
     // 3. sshd configuration.
     let cert_path = paths.host_cert();
@@ -398,42 +485,103 @@ pub fn apply_bundle(
         None if state.host_cert_managed => None,
         None => cert_old.clone(),
     };
-    let dropin_new = render_dropin(paths, cert_new.is_some()).into_bytes();
-    applied.config_changed =
-        dropin_old.as_deref() != Some(dropin_new.as_slice()) || cert_old != cert_new;
+    let files = ConfigFiles {
+        dropin_path,
+        cert_path,
+        dropin_old,
+        cert_old,
+        cert_new,
+    };
+    state.enforce_wanted = bundle.enforce_certificates_only;
+    let was_enforcing = state.enforcing;
+    // Certificates only: wanted, safe to switch on, and not just refused by
+    // this server's sshd configuration.
+    let mut enforce_now = match enforce::decide(bundle.enforce_certificates_only, state, context) {
+        Decision::Off => {
+            state.enforce_note.clear();
+            state.enforce_retry_at = None;
+            false
+        }
+        Decision::Pending(why) => {
+            state.enforce_note = format!("pending: {why}");
+            false
+        }
+        Decision::On => was_enforcing || state.enforce_retry_at.is_none_or(|at| context.now >= at),
+    };
+    state.enforcing = false;
+    let rendered = |certificates_only| {
+        render_dropin(paths, files.cert_new.is_some(), certificates_only).into_bytes()
+    };
+    applied.config_changed = files.differs(&rendered(enforce_now));
+    let dropin_dir = paths.dropin_dir();
+    if !dropin_dir.is_dir() {
+        fsutil::ensure_dir(&dropin_dir, MODE_PUBLIC_DIR)
+            .map_err(io_at("cannot create", &dropin_dir))?;
+    }
 
-    if applied.config_changed {
+    let mut installed = false;
+    if enforce_now {
+        if !applied.config_changed {
+            // Already written: is it still what sshd uses? Somebody may
+            // have put a conflicting line in front of the drop-in since.
+            match enforce::verify(paths, sys) {
+                Ok(exceptions) => {
+                    state.enforcing = true;
+                    state.enforce_note = exceptions.join("; ");
+                    state.enforce_retry_at = None;
+                }
+                Err(why) => {
+                    state.enforce_note = format!("not in effect: {why}");
+                    state.enforce_retry_at = Some(context.now + ENFORCE_RETRY_SECS);
+                    enforce_now = false;
+                    applied.config_changed = files.differs(&rendered(false));
+                }
+            }
+        } else {
+            if let Err(why) = sshd_test(paths, sys) {
+                state.sshd_ok = false;
+                state.enforcing = was_enforcing;
+                return Err(ApplyError::SshdBroken(why));
+            }
+            match files.install(paths, sys, true) {
+                Ok(exceptions) => {
+                    installed = true;
+                    state.enforcing = true;
+                    state.enforce_note = exceptions.join("; ");
+                    state.enforce_retry_at = None;
+                }
+                Err(why) => {
+                    // Not with these settings: the bundle goes on without
+                    // them, from the files as they were.
+                    files.roll_back()?;
+                    state.enforce_note = format!("not in effect: {why}");
+                    state.enforce_retry_at = Some(context.now + ENFORCE_RETRY_SECS);
+                    enforce_now = false;
+                    applied.config_changed = files.differs(&rendered(false));
+                }
+            }
+        }
+    }
+
+    if applied.config_changed && !installed {
         if let Err(why) = sshd_test(paths, sys) {
             state.sshd_ok = false;
+            state.enforcing = was_enforcing;
             return Err(ApplyError::SshdBroken(why));
         }
-        let dropin_dir = paths.dropin_dir();
-        if !dropin_dir.is_dir() {
-            fsutil::ensure_dir(&dropin_dir, MODE_PUBLIC_DIR)
-                .map_err(io_at("cannot create", &dropin_dir))?;
-        }
-        let write = || -> Result<(), ApplyError> {
-            fsutil::restore(&cert_path, cert_new.as_deref(), MODE_PUBLIC_FILE)
-                .map_err(io_at("cannot write", &cert_path))?;
-            fsutil::write_atomic(&dropin_path, &dropin_new, MODE_PUBLIC_FILE)
-                .map_err(io_at("cannot write", &dropin_path))
-        };
-        let checked = match write() {
-            Ok(()) => sshd_test(paths, sys)
-                .and_then(|()| effective_settings(paths, sys, cert_new.is_some())),
-            Err(e) => Err(e.to_string()),
-        };
-        if let Err(why) = checked {
-            fsutil::restore(&dropin_path, dropin_old.as_deref(), MODE_PUBLIC_FILE)
-                .map_err(io_at("ROLLBACK FAILED for", &dropin_path))?;
-            fsutil::restore(&cert_path, cert_old.as_deref(), MODE_PUBLIC_FILE)
-                .map_err(io_at("ROLLBACK FAILED for", &cert_path))?;
+        if let Err(why) = files.install(paths, sys, enforce_now) {
+            files.roll_back()?;
             state.sshd_ok = sshd_test(paths, sys).is_ok();
+            // The previous drop-in is back, with whatever it enforced.
+            state.enforcing = was_enforcing;
             return Err(ApplyError::Rejected(why));
         }
+        installed = true;
+    }
+    if installed {
         state.sshd_ok = true;
         state.host_cert_managed =
-            trust.host_cert.is_some() || (state.host_cert_managed && cert_new.is_some());
+            trust.host_cert.is_some() || (state.host_cert_managed && files.cert_new.is_some());
         // Survives a crash between here and the reload.
         state.reload_pending = true;
         state
@@ -455,6 +603,9 @@ pub fn apply_bundle(
                 ));
             }
         }
+    }
+    if state.krl_version != bundle.krl_version || state.krl_applied_at.is_none() {
+        state.krl_applied_at = Some(context.now);
     }
     state.config_version = bundle.config_version;
     state.krl_version = bundle.krl_version;
@@ -1078,5 +1229,337 @@ mod tests {
         let error = remove_team_config(&e.paths, &fragile, false, false).unwrap_err();
         assert!(matches!(error, ApplyError::Rejected(_)), "{error}");
         assert!(e.paths.dropin().exists() && e.paths.krl().is_file());
+    }
+
+    // ── certificates-only enforcement ──
+
+    /// An sshd that answers `-T` from the files, keeping the first value of
+    /// a keyword like the real one, and fails `-t` while the drop-in holds
+    /// `reject` (when given).
+    fn emulated(paths: &Paths, reject: Option<&'static str>) -> ScriptedSystem {
+        let paths = paths.clone();
+        ScriptedSystem::new(move |program, args| {
+            let mut lines = Vec::new();
+            for line in fs::read_to_string(paths.sshd_config()).unwrap().lines() {
+                if line.starts_with("Include") {
+                    let mut files: Vec<_> = fs::read_dir(paths.dropin_dir())
+                        .map(|d| d.flatten().map(|e| e.path()).collect())
+                        .unwrap_or_default();
+                    files.sort();
+                    for file in files
+                        .iter()
+                        .filter(|f| f.extension().is_some_and(|x| x == "conf"))
+                    {
+                        lines.extend(fs::read_to_string(file).unwrap().lines().map(str::to_owned));
+                    }
+                } else {
+                    lines.push(line.to_owned());
+                }
+            }
+            match (program, args.first().copied()) {
+                ("sshd", Some("-t")) => match reject {
+                    Some(bad) if lines.iter().any(|l| l.contains(bad)) => Ok(CmdOutput::failed(
+                        &format!("line 9: Bad configuration option: {bad}"),
+                    )),
+                    _ => Ok(CmdOutput::ok("")),
+                },
+                ("sshd", Some("-T")) => {
+                    let mut seen = BTreeSet::new();
+                    let mut out = String::new();
+                    let defaults = [
+                        "pubkeyauthentication yes",
+                        "passwordauthentication yes",
+                        "kbdinteractiveauthentication no",
+                        "authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2",
+                    ];
+                    for line in lines.iter().map(String::as_str).chain(defaults) {
+                        if let Some((keyword, args)) = config_line(line)
+                            && seen.insert(keyword.clone())
+                        {
+                            out.push_str(&format!("{keyword} {}\n", args.join(" ")));
+                        }
+                    }
+                    Ok(CmdOutput::ok(&out))
+                }
+                ("kill", _) => Ok(CmdOutput::ok("")),
+                _ => Err(io::Error::other("not installed")),
+            }
+        })
+    }
+
+    fn enforced(e: &Env) -> bool {
+        read(&e.paths.dropin()).contains("AuthorizedKeysFile none\n")
+    }
+
+    fn context(now: i64, cert_login_at: Option<i64>) -> enforce::Context {
+        enforce::Context {
+            now,
+            cert_login_at,
+            assume_cert_login_works: false,
+        }
+    }
+
+    /// The environment's sshd_config without its own PasswordAuthentication.
+    fn plain_config(e: &Env) {
+        fs::write(
+            e.paths.sshd_config(),
+            "Include /etc/ssh/sshd_config.d/*.conf\n",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn enforcement_waits_for_a_certificate_login_then_switches_on_and_off() {
+        let mut e = env();
+        plain_config(&e);
+        let sys = emulated(&e.paths, None);
+        let mut bundle = e.fixture.bundle(1, 1);
+        bundle.enforce_certificates_only = true;
+
+        // First apply: trust is new, nothing proves certificate login works.
+        let applied =
+            apply_bundle_with(&e.paths, &sys, &mut e.state, &bundle, &context(1_000, None))
+                .unwrap();
+        assert!(applied.config_changed && applied.reloaded);
+        assert!(!enforced(&e));
+        assert!(e.state.enforce_wanted && !e.state.enforcing);
+        assert!(
+            e.state
+                .enforce_note
+                .starts_with("pending: no login with a team certificate")
+        );
+        assert_eq!(e.state.trust_changed_at, Some(1_000));
+        assert!(enforce::describe(&e.state).starts_with("pending: "));
+        // A login from before the trust files changed does not count.
+        apply_bundle_with(
+            &e.paths,
+            &sys,
+            &mut e.state,
+            &bundle,
+            &context(1_010, Some(999)),
+        )
+        .unwrap();
+        assert!(!enforced(&e) && !e.state.enforcing);
+        assert_eq!(sys.count("kill -HUP"), 1, "nothing changed, no reload");
+
+        // A certificate login was seen: on, checked by sshd, reloaded.
+        let applied = apply_bundle_with(
+            &e.paths,
+            &sys,
+            &mut e.state,
+            &bundle,
+            &context(1_020, Some(1_015)),
+        )
+        .unwrap();
+        assert!(applied.config_changed && applied.reloaded);
+        let dropin = read(&e.paths.dropin());
+        for line in [
+            "PubkeyAuthentication yes\n",
+            "PasswordAuthentication no\n",
+            "KbdInteractiveAuthentication no\n",
+            "AuthorizedKeysFile none\n",
+            "TrustedUserCAKeys ",
+        ] {
+            assert!(dropin.contains(line), "{line}");
+        }
+        assert!(e.state.enforcing && e.state.sshd_ok);
+        assert_eq!(e.state.enforce_note, "");
+        assert_eq!(enforce::describe(&e.state), "on");
+
+        // It stays on without new evidence, even when principals change.
+        let mut next = bundle.clone();
+        next.config_version = 2;
+        next.os_users.push(OsUser {
+            user: "ops".into(),
+            principals: vec!["env-prod".into()],
+        });
+        let applied =
+            apply_bundle_with(&e.paths, &sys, &mut e.state, &next, &context(1_100, None)).unwrap();
+        assert!(applied.trust_changed && !applied.config_changed);
+        assert!(enforced(&e) && e.state.enforcing);
+        assert_eq!(e.state.trust_changed_at, Some(1_100));
+
+        // Switched off by the Team Server: the previous behaviour is back.
+        next.config_version = 3;
+        next.enforce_certificates_only = false;
+        let applied =
+            apply_bundle_with(&e.paths, &sys, &mut e.state, &next, &context(1_200, None)).unwrap();
+        assert!(applied.config_changed && applied.reloaded);
+        assert!(!enforced(&e));
+        assert!(!read(&e.paths.dropin()).contains("PasswordAuthentication"));
+        assert!(!e.state.enforce_wanted && !e.state.enforcing);
+        assert_eq!(enforce::describe(&e.state), "off");
+        // And on again needs evidence newer than the last trust change.
+        next.config_version = 4;
+        next.enforce_certificates_only = true;
+        apply_bundle_with(
+            &e.paths,
+            &sys,
+            &mut e.state,
+            &next,
+            &context(1_300, Some(1_015)),
+        )
+        .unwrap();
+        assert!(!enforced(&e));
+    }
+
+    #[test]
+    fn the_administrator_can_vouch_for_certificate_login() {
+        let mut e = env();
+        plain_config(&e);
+        let sys = emulated(&e.paths, None);
+        let mut bundle = e.fixture.bundle(1, 1);
+        bundle.enforce_certificates_only = true;
+        let context = enforce::Context {
+            now: 1_000,
+            cert_login_at: None,
+            assume_cert_login_works: true,
+        };
+        apply_bundle_with(&e.paths, &sys, &mut e.state, &bundle, &context).unwrap();
+        assert!(enforced(&e) && e.state.enforcing);
+        // The plain entry point never vouches and never has evidence.
+        let mut other = env();
+        plain_config(&other);
+        let sys = emulated(&other.paths, None);
+        apply_bundle(&other.paths, &sys, &mut other.state, &bundle).unwrap();
+        assert!(!enforced(&other) && !other.state.enforcing);
+    }
+
+    #[test]
+    fn a_conflicting_earlier_setting_is_reported_and_enforcement_is_not_claimed() {
+        let mut e = env();
+        // The main file sets PasswordAuthentication after the Include: no
+        // conflict. A drop-in that sorts first is one.
+        fs::write(
+            e.paths.sshd_config(),
+            "Include /etc/ssh/sshd_config.d/*.conf\nPasswordAuthentication yes\n",
+        )
+        .unwrap();
+        fs::create_dir_all(e.paths.dropin_dir()).unwrap();
+        let cloud = e.paths.dropin_dir().join("50-cloud-init.conf");
+        fs::write(&cloud, "PasswordAuthentication yes\n").unwrap();
+        let sys = emulated(&e.paths, None);
+        let mut bundle = e.fixture.bundle(1, 1);
+        bundle.enforce_certificates_only = true;
+        let applied =
+            apply_bundle_with(&e.paths, &sys, &mut e.state, &bundle, &context(1_000, None))
+                .unwrap();
+        assert!(applied.reloaded);
+
+        let applied = apply_bundle_with(
+            &e.paths,
+            &sys,
+            &mut e.state,
+            &bundle,
+            &context(1_020, Some(1_010)),
+        )
+        .unwrap();
+        // The rest of the bundle is in effect, without the enforcement lines.
+        assert!(!enforced(&e));
+        assert!(!applied.config_changed && !applied.reloaded);
+        assert!(e.state.enforce_wanted && !e.state.enforcing && e.state.sshd_ok);
+        let note = e.state.enforce_note.clone();
+        assert!(
+            note.starts_with("not in effect: sshd uses `passwordauthentication yes`"),
+            "{note}"
+        );
+        assert!(note.contains("50-cloud-init.conf line 1"), "{note}");
+        assert_eq!(e.state.enforce_retry_at, Some(1_320));
+        let tests_before = sys.count("sshd -T");
+
+        // Not tried again before the retry time …
+        apply_bundle_with(
+            &e.paths,
+            &sys,
+            &mut e.state,
+            &bundle,
+            &context(1_100, Some(1_010)),
+        )
+        .unwrap();
+        assert_eq!(sys.count("sshd -T"), tests_before);
+        assert_eq!(e.state.enforce_note, note);
+        // … and after it, once the administrator removed the line, it works.
+        fs::remove_file(&cloud).unwrap();
+        apply_bundle_with(
+            &e.paths,
+            &sys,
+            &mut e.state,
+            &bundle,
+            &context(1_400, Some(1_010)),
+        )
+        .unwrap();
+        assert!(enforced(&e) && e.state.enforcing);
+        assert_eq!(e.state.enforce_note, "");
+        assert_eq!(e.state.enforce_retry_at, None);
+
+        // The line comes back later: enforcement is no longer claimed, and
+        // the lines that would only pretend are taken out again.
+        fs::write(&cloud, "AuthorizedKeysFile .ssh/authorized_keys\n").unwrap();
+        apply_bundle_with(&e.paths, &sys, &mut e.state, &bundle, &context(1_500, None)).unwrap();
+        assert!(!enforced(&e) && !e.state.enforcing);
+        assert!(
+            e.state
+                .enforce_note
+                .contains("`authorizedkeysfile .ssh/authorized_keys`")
+        );
+    }
+
+    #[test]
+    fn settings_sshd_rejects_are_rolled_back_and_the_bundle_still_applies() {
+        let mut e = env();
+        plain_config(&e);
+        // An sshd that does not know one of the keywords.
+        let sys = emulated(&e.paths, Some("KbdInteractiveAuthentication"));
+        let mut bundle = e.fixture.bundle(1, 1);
+        bundle.enforce_certificates_only = true;
+        bundle.host_certificate = Some(e.fixture.host_cert());
+        let context = enforce::Context {
+            now: 1_000,
+            cert_login_at: None,
+            assume_cert_login_works: true,
+        };
+        let applied = apply_bundle_with(&e.paths, &sys, &mut e.state, &bundle, &context).unwrap();
+        // Trust, revocation list and host certificate are in effect.
+        assert!(applied.config_changed && applied.reloaded && e.state.sshd_ok);
+        assert!(read(&e.paths.dropin()).contains("HostCertificate "));
+        assert!(e.paths.host_cert().exists() && e.state.host_cert_managed);
+        assert!(!enforced(&e) && !e.state.enforcing);
+        assert!(
+            e.state
+                .enforce_note
+                .starts_with("not in effect: sshd -t: line 9: Bad configuration"),
+            "{}",
+            e.state.enforce_note
+        );
+        assert_eq!((e.state.config_version, e.state.krl_version), (1, 1));
+        assert_eq!(sys.count("kill -HUP"), 1);
+    }
+
+    #[test]
+    fn match_blocks_are_reported_as_exceptions_of_enforcement_that_is_on() {
+        let mut e = env();
+        fs::write(
+            e.paths.sshd_config(),
+            "Include /etc/ssh/sshd_config.d/*.conf\nMatch User breakglass\n  PasswordAuthentication yes\n",
+        )
+        .unwrap();
+        let sys = emulated(&e.paths, None);
+        let mut bundle = e.fixture.bundle(1, 1);
+        bundle.enforce_certificates_only = true;
+        let context = enforce::Context {
+            now: 1_000,
+            cert_login_at: None,
+            assume_cert_login_works: true,
+        };
+        apply_bundle_with(&e.paths, &sys, &mut e.state, &bundle, &context).unwrap();
+        assert!(enforced(&e) && e.state.enforcing);
+        assert!(
+            e.state
+                .enforce_note
+                .contains("line 3 sets `passwordauthentication yes` inside a Match block"),
+            "{}",
+            e.state.enforce_note
+        );
+        assert!(enforce::describe(&e.state).starts_with("on, with exceptions: "));
     }
 }

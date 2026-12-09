@@ -36,6 +36,8 @@ pub struct Trust {
     /// no entry: with no file, no certificate logs in as that user.
     pub principals: BTreeMap<String, Vec<u8>>,
     pub host_cert: Option<Vec<u8>>,
+    /// `SHA256:…` of every user CA key, as sshd names the CA of a login.
+    pub user_ca_fingerprints: Vec<String>,
 }
 
 /// The binary KRL of a bundle, checked for structure.
@@ -120,13 +122,15 @@ pub fn validate_trust(bundle: &AgentBundle, host_key_pub: Option<&str>) -> Resul
         return Err("no user CA key".into());
     }
     let mut user_ca = HEADER.to_owned();
+    let mut user_ca_fingerprints = Vec::new();
     for (i, line) in bundle.user_cas.iter().enumerate() {
         let what = format!("user CA key {}", i + 1);
-        let (line, _) = key_line(line, &what)?;
+        let (line, blob) = key_line(line, &what)?;
         let kind = line.split(' ').next().unwrap_or_default();
         if !CA_KEY_TYPES.contains(&kind) {
             return Err(format!("{what}: unsupported key type {kind}"));
         }
+        user_ca_fingerprints.push(krl::fingerprint(&blob));
         user_ca.push_str(&line);
         user_ca.push('\n');
     }
@@ -185,6 +189,7 @@ pub fn validate_trust(bundle: &AgentBundle, host_key_pub: Option<&str>) -> Resul
         user_ca: user_ca.into_bytes(),
         principals,
         host_cert,
+        user_ca_fingerprints,
     })
 }
 

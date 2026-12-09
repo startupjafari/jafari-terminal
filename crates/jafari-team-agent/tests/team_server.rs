@@ -21,6 +21,7 @@ use jafari_team_agent::cli;
 use jafari_team_agent::follow::Cursor;
 use jafari_team_agent::http::{HttpError, TeamClient, Trust};
 use jafari_team_agent::spool::Spool;
+use jafari_team_agent::sshlog::OpenSession;
 use jafari_team_agent::state::State;
 use jafari_team_agent::system::{CmdOutput, ScriptedSystem};
 use jafari_team_proto::{
@@ -38,6 +39,8 @@ struct Fake {
     requests: Mutex<Vec<String>>,
     /// Non-zero: answer every request with this status.
     outage: AtomicU16,
+    /// Non-zero: answer the bundle request with this status.
+    bundle_outage: AtomicU16,
 }
 
 impl Fake {
@@ -48,6 +51,7 @@ impl Fake {
             enrolments: Mutex::new(Vec::new()),
             requests: Mutex::new(Vec::new()),
             outage: AtomicU16::new(0),
+            bundle_outage: AtomicU16::new(0),
         })
     }
 
@@ -95,6 +99,10 @@ impl Fake {
         }
         match (method, path) {
             ("GET", routes::AGENT_BUNDLE) => {
+                let down = self.bundle_outage.load(Ordering::SeqCst);
+                if down != 0 {
+                    return (down, Self::error("internal"));
+                }
                 let bundle = self.bundle.lock().unwrap();
                 let current = format!(
                     "configVersion={}&krlVersion={}",
@@ -660,6 +668,17 @@ fn a_login_in_the_auth_log_reaches_the_team_server() {
     // The follower starts at the end of the log; give it its first look.
     std::thread::sleep(Duration::from_millis(1500));
 
+    // The process behind the login the log is about to show; the second
+    // login further down has none and is marked.
+    common::fake_process(
+        &root.paths,
+        812,
+        4242,
+        "sshd",
+        0,
+        5_000,
+        "sshd: deploy [priv]",
+    );
     let line = "2026-12-09T10:11:12.000000+00:00 prod-01 sshd[812]: Accepted publickey for deploy from 172.17.0.1 port 41464 ssh2: ED25519-CERT SHA256:XKTik/e2sPlp6nW819DV4pATVPj0gXuTPxMbLcsqi8s ID alice@acme/laptop-1/1001 (serial 1001) CA ED25519 SHA256:yEEv8PEONh6QWxojWI2JYH2gf6ZXXRsX176B1rks16s\n";
     let mut file = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
     file.write_all(line.as_bytes()).unwrap();
@@ -680,6 +699,23 @@ fn a_login_in_the_auth_log_reaches_the_team_server() {
         }],
         "history from before the agent is not reported, the new login once"
     );
+    // The live-session table on disk knows the login's process.
+    let (spool, _) = Spool::open(root.paths.spool_file(), 100).unwrap();
+    assert_eq!(spool.sessions().len(), 1);
+    assert_eq!(spool.sessions()[0].start_ticks, Some(5_000));
+    drop(spool);
+
+    // A line nobody stands behind (`logger -t sshd` by a local user).
+    let forged = line
+        .replace("sshd[812]", "sshd[31337]")
+        .replace("41464", "50000");
+    file.write_all(forged.as_bytes()).unwrap();
+    wait_for("the unverified login event", &|| {
+        fake.reports()
+            .iter()
+            .flat_map(|r| r.events.iter())
+            .any(|e| e.reason.starts_with("unverified log line"))
+    });
 
     // Unenrol under a running service: it must not write the files back.
     assert_eq!(agent(&root, &sys, "unenroll").0, 0);
@@ -692,4 +728,407 @@ fn a_login_in_the_auth_log_reaches_the_team_server() {
     assert!(!root.paths.dropin().exists() && !root.paths.state_file().exists());
     assert!(!root.paths.team_dir().exists());
     assert_eq!(fake.reports().len(), reports, "no report after unenroll");
+}
+
+// ───────────────────────── phase 2 ─────────────────────────
+
+/// `sshd -T` as an sshd whose configuration holds only the team drop-in.
+fn system_with_effective_settings(root: &Root) -> Arc<ScriptedSystem> {
+    let paths = root.paths.clone();
+    Arc::new(ScriptedSystem::new(move |program, args| {
+        match (program, args.first().copied()) {
+            ("sshd", Some("-V")) => Ok(CmdOutput {
+                success: true,
+                stdout: String::new(),
+                stderr: "OpenSSH_9.7p1, OpenSSL 3.3.1 4 Jun 2024\n".into(),
+            }),
+            ("sshd", Some("-T")) => {
+                let dropin = std::fs::read_to_string(paths.dropin()).unwrap_or_default();
+                let mut out = dropin
+                    .lines()
+                    .filter(|l| !l.starts_with('#'))
+                    .filter_map(|l| l.split_once(' '))
+                    .map(|(k, v)| format!("{} {v}\n", k.to_ascii_lowercase()))
+                    .collect::<String>();
+                if !dropin.contains("PasswordAuthentication") {
+                    out.push_str(
+                        "pubkeyauthentication yes\npasswordauthentication yes\n\
+                         kbdinteractiveauthentication no\nauthorizedkeysfile .ssh/authorized_keys\n",
+                    );
+                }
+                Ok(CmdOutput::ok(&out))
+            }
+            ("sshd", Some("-t")) => Ok(CmdOutput::ok("")),
+            ("kill", _) => {
+                // A signalled process exits.
+                common::remove_process(&paths, args[1].parse().unwrap());
+                Ok(CmdOutput::ok(""))
+            }
+            ("date", _) => Ok(CmdOutput::ok("+0000\n")),
+            _ => Err(io::Error::new(io::ErrorKind::NotFound, "not installed")),
+        }
+    }))
+}
+
+fn live_session(team: &Team, pid: u32, user: &str, serial: u64) -> OpenSession {
+    use jafari_team_ca::CaSigner;
+    OpenSession {
+        ip: "10.0.0.7".into(),
+        port: 40_000 + pid,
+        os_user: user.into(),
+        key_id: format!("{user}@acme/laptop/{serial}"),
+        serial: Some(serial),
+        at: 1_796_811_072,
+        pid: Some(pid),
+        key_fp: format!("SHA256:device-key-of-{serial}"),
+        ca_fp: jafari_team_agent::krl::fingerprint(&team.user_ca.public_key().to_bytes().unwrap()),
+        start_ticks: Some(u64::from(pid) * 10),
+        closing: None,
+        gone: false,
+    }
+}
+
+fn all_events(fake: &Fake) -> Vec<SshdEvent> {
+    fake.reports().into_iter().flat_map(|r| r.events).collect()
+}
+
+#[test]
+fn a_revoked_certificate_ends_its_live_session_and_no_other() {
+    let team = Team::new();
+    let fake = Fake::new(team.bundle(1, 1));
+    let port = start(fake.clone(), None);
+    let root = Root::new();
+    let sys = system_with_effective_settings(&root);
+    enrol(&root, &sys, port);
+    assert_eq!(agent(&root, &sys, "run --once").0, 0);
+
+    // Three live sessions, as the follower recorded them, and the listener
+    // (its pid is in sshd's pid file). The service is not running: what it
+    // knows after the restart below, it knows from disk.
+    common::fake_process(
+        &root.paths,
+        4242,
+        1,
+        "sshd",
+        0,
+        1,
+        "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups",
+    );
+    for (pid, user) in [(200, "deploy"), (300, "intern"), (400, "ops")] {
+        common::fake_process(
+            &root.paths,
+            pid,
+            4242,
+            "sshd",
+            0,
+            u64::from(pid) * 10,
+            &format!("sshd: {user} [priv]"),
+        );
+    }
+    let sessions = vec![
+        live_session(&team, 200, "deploy", 1001),
+        live_session(&team, 300, "intern", 1002),
+        live_session(&team, 400, "ops", 1003),
+    ];
+    {
+        let (mut spool, _) = Spool::open(root.paths.spool_file(), 100).unwrap();
+        spool.commit(vec![], Cursor::None, sessions).unwrap();
+    }
+    // Nothing is revoked: nobody is signalled.
+    assert_eq!(agent(&root, &sys, "run --once").0, 0);
+    assert_eq!(sys.count("kill -TERM"), 0);
+    let (_, out) = agent(&root, &sys, "status");
+    assert!(
+        out.contains("Live sessions:            3 (revoked, being handled: 0)"),
+        "{out}"
+    );
+
+    // Serial 1001 is revoked.
+    {
+        let mut bundle = fake.bundle.lock().unwrap();
+        bundle.krl_version = 2;
+        bundle.krl = team.krl(2, &[1001]);
+    }
+    assert_eq!(agent(&root, &sys, "run --once").0, 0);
+    assert_eq!(
+        sys.calls()
+            .iter()
+            .filter(|c| c.starts_with("kill -"))
+            .collect::<Vec<_>>(),
+        ["kill -HUP 4242", "kill -TERM 200"]
+    );
+    let terminated: Vec<SshdEvent> = all_events(&fake)
+        .into_iter()
+        .filter(|e| e.kind == "terminated")
+        .collect();
+    assert_eq!(terminated.len(), 1);
+    assert_eq!(terminated[0].os_user, "deploy");
+    assert_eq!(terminated[0].key_id, "deploy@acme/laptop/1001");
+    assert_eq!(terminated[0].serial, Some(1001));
+    assert_eq!(terminated[0].source_ip, "10.0.0.7");
+    assert_eq!(
+        terminated[0].reason,
+        "certificate serial 1001 revoked; SIGTERM"
+    );
+    // Again and again: nothing more.
+    assert_eq!(agent(&root, &sys, "run --once").0, 0);
+    assert_eq!(agent(&root, &sys, "run --once").0, 0);
+    assert_eq!(sys.count("kill -TERM"), 1);
+    assert_eq!(
+        all_events(&fake)
+            .iter()
+            .filter(|e| e.kind == "terminated")
+            .count(),
+        1
+    );
+
+    // A cautious rollout: with --no-terminate a revoked session is reported
+    // and left alone …
+    {
+        let mut bundle = fake.bundle.lock().unwrap();
+        bundle.krl_version = 3;
+        bundle.krl = team.krl(3, &[1001, 1002]);
+    }
+    assert_eq!(agent(&root, &sys, "run --once --no-terminate").0, 0);
+    assert_eq!(sys.count("kill -TERM"), 1);
+    let left: Vec<SshdEvent> = all_events(&fake)
+        .into_iter()
+        .filter(|e| e.kind == "revoked-active")
+        .collect();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].os_user, "intern");
+    assert!(
+        left[0]
+            .reason
+            .ends_with("session not ended: termination is switched off (--no-terminate)")
+    );
+    // … until the agent runs without it.
+    assert_eq!(agent(&root, &sys, "run --once").0, 0);
+    assert_eq!(sys.count("kill -TERM 300"), 1);
+    // The third session was never touched.
+    assert_eq!(sys.count("kill -TERM 400"), 0);
+    assert!(root.paths.at("/proc/400").is_dir() && root.paths.at("/proc/4242").is_dir());
+}
+
+#[test]
+fn certificates_only_goes_from_pending_to_on_to_off() {
+    let team = Team::new();
+    let mut bundle = team.bundle(1, 1);
+    bundle.enforce_certificates_only = true;
+    let fake = Fake::new(bundle);
+    let port = start(fake.clone(), None);
+    let root = Root::new();
+    // Nothing but the Include: no setting of the main file gets in the way.
+    std::fs::write(
+        root.paths.sshd_config(),
+        "Include /etc/ssh/sshd_config.d/*.conf\n",
+    )
+    .unwrap();
+    let sys = system_with_effective_settings(&root);
+    enrol(&root, &sys, port);
+    let dropin = || std::fs::read_to_string(root.paths.dropin()).unwrap();
+    let enforcement = || -> Vec<String> {
+        all_events(&fake)
+            .into_iter()
+            .filter(|e| e.kind == "enforcement")
+            .map(|e| e.reason)
+            .collect()
+    };
+
+    // No certificate login seen yet: pending, and the Team Server is told.
+    assert_eq!(agent(&root, &sys, "run --once").0, 0);
+    assert!(!dropin().contains("PasswordAuthentication"));
+    let report = fake.reports().pop().unwrap();
+    assert!(
+        report
+            .error
+            .starts_with("certificates only: pending: no login with a team certificate"),
+        "{}",
+        report.error
+    );
+    assert_eq!(enforcement().len(), 1);
+    assert!(enforcement()[0].starts_with("pending: "));
+    let (code, out) = agent(&root, &sys, "status");
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("Certificates only:        pending: "), "{out}");
+    // Still pending, said once.
+    assert_eq!(agent(&root, &sys, "run --once").0, 0);
+    assert_eq!(enforcement().len(), 1);
+
+    // The follower sees a login with a certificate of the team's CA.
+    {
+        use jafari_team_ca::CaSigner;
+        let ca =
+            jafari_team_agent::krl::fingerprint(&team.user_ca.public_key().to_bytes().unwrap());
+        let (mut spool, _) = Spool::open(root.paths.spool_file(), 100).unwrap();
+        spool.note_cert_logins(&[(ca, i64::MAX / 2)]);
+        spool.commit(vec![], Cursor::None, vec![]).unwrap();
+    }
+    assert_eq!(agent(&root, &sys, "run --once").0, 0);
+    // The agent asked for the whole bundle again to apply it.
+    assert!(
+        fake.requests()
+            .iter()
+            .rev()
+            .take(3)
+            .any(|r| r.contains("configVersion=0"))
+    );
+    for line in [
+        "PasswordAuthentication no\n",
+        "KbdInteractiveAuthentication no\n",
+        "AuthorizedKeysFile none\n",
+        "PubkeyAuthentication yes\n",
+    ] {
+        assert!(dropin().contains(line), "{line}");
+    }
+    assert_eq!(enforcement().last().unwrap(), "on");
+    assert!(fake.reports().pop().unwrap().error.is_empty());
+    let (code, out) = agent(&root, &sys, "status");
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Certificates only:        on"), "{out}");
+    let (_, json) = agent(&root, &sys, "status --json");
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["certificatesOnly"]["inEffect"], true);
+    assert_eq!(json["certificatesOnly"]["state"], "on");
+    let reloads = sys.count("kill -HUP");
+
+    // Switched off in the Team Server.
+    {
+        let mut bundle = fake.bundle.lock().unwrap();
+        bundle.config_version = 2;
+        bundle.enforce_certificates_only = false;
+    }
+    assert_eq!(agent(&root, &sys, "run --once").0, 0);
+    assert!(!dropin().contains("PasswordAuthentication"));
+    assert!(dropin().contains("TrustedUserCAKeys "));
+    assert_eq!(enforcement().last().unwrap(), "off");
+    assert_eq!(sys.count("kill -HUP"), reloads + 1);
+    assert_eq!(agent(&root, &sys, "status").0, 0);
+}
+
+#[test]
+fn assume_cert_login_works_switches_enforcement_on_at_once() {
+    let team = Team::new();
+    let mut bundle = team.bundle(1, 1);
+    bundle.enforce_certificates_only = true;
+    let fake = Fake::new(bundle);
+    let port = start(fake.clone(), None);
+    let root = Root::new();
+    // The main file of the test root says `PasswordAuthentication no`
+    // after the Include: no conflict.
+    let sys = system_with_effective_settings(&root);
+    enrol(&root, &sys, port);
+    assert_eq!(
+        agent(&root, &sys, "run --once --assume-cert-login-works").0,
+        0
+    );
+    assert!(
+        std::fs::read_to_string(root.paths.dropin())
+            .unwrap()
+            .contains("AuthorizedKeysFile none\n")
+    );
+    assert_eq!(
+        all_events(&fake)
+            .into_iter()
+            .filter(|e| e.kind == "enforcement")
+            .map(|e| e.reason)
+            .collect::<Vec<_>>(),
+        ["on"]
+    );
+}
+
+#[test]
+fn the_enrolment_token_can_come_from_standard_input() {
+    let team = Team::new();
+    let fake = Fake::new(team.bundle(1, 1));
+    let port = start(fake.clone(), None);
+    let enroll = |flag: &str, input: &str| {
+        let root = Root::new();
+        let mut args = vec!["--root".to_owned(), root.root_arg()];
+        args.extend(
+            format!("enroll --server http://127.0.0.1:{port} --insecure-http {flag}")
+                .split_whitespace()
+                .map(str::to_owned),
+        );
+        let mut out = Vec::new();
+        let code = cli::main_io(&args, system(), &mut out, &mut input.as_bytes());
+        (code, root)
+    };
+    // A trailing newline, as `echo` or a paste leaves it.
+    let (code, root) = enroll("--token-stdin", &format!("{ENROLL_TOKEN}\n"));
+    assert_eq!(code, 0);
+    assert!(State::load(&root.paths).unwrap().unwrap().is_enrolled());
+    assert_eq!(enroll("--token -", ENROLL_TOKEN).0, 0);
+    assert_eq!(fake.enrolments.lock().unwrap().len(), 2);
+    // Nothing on standard input, a wrong token, two sources at once.
+    assert_eq!(enroll("--token-stdin", "").0, 1);
+    assert_eq!(enroll("--token-stdin", "wrong\n").0, 1);
+    assert_eq!(
+        enroll(&format!("--token-stdin --token {ENROLL_TOKEN}"), "").0,
+        64
+    );
+    assert_eq!(enroll("--token - --token-file /nonexistent", "").0, 64);
+    assert_eq!(fake.enrolments.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn a_stale_revocation_list_fails_status_and_is_reported() {
+    let team = Team::new();
+    let fake = Fake::new(team.bundle(1, 1));
+    let port = start(fake.clone(), None);
+    let root = Root::new();
+    let sys = system();
+    enrol(&root, &sys, port);
+    // Enrolled, never polled: not healthy.
+    assert_eq!(agent(&root, &sys, "status").0, 2);
+    assert_eq!(agent(&root, &sys, "run --once").0, 0);
+    let (code, out) = agent(&root, &sys, "status");
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Last successful poll:"), "{out}");
+    assert!(out.contains("Revocation list applied:"), "{out}");
+    assert!(!out.contains("STALE"), "{out}");
+
+    // The last successful poll was 20 minutes ago.
+    let mut state = State::load(&root.paths).unwrap().unwrap();
+    let polled = state.last_poll_at.unwrap();
+    state.last_poll_at = Some(polled - 1_200);
+    state.save(&root.paths).unwrap();
+    let (code, out) = agent(&root, &sys, "status");
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("STALE (older than 300 s)"), "{out}");
+    let (code, json) = agent(&root, &sys, "status --json");
+    assert_eq!(code, 2);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["stale"], true);
+    assert_eq!(json["healthy"], false);
+    assert!(json["pollAgeSecs"].as_i64().unwrap() >= 1_200);
+    // A wider threshold accepts it; a narrower one does not.
+    assert_eq!(agent(&root, &sys, "status --max-poll-age 3600").0, 0);
+    assert_eq!(agent(&root, &sys, "status --max-poll-age 60").0, 2);
+    assert_eq!(agent(&root, &sys, "status --max-poll-age 0").0, 64);
+
+    // The bundle route fails while reports still get through: the agent
+    // says how old its list is.
+    fake.bundle_outage.store(503, Ordering::SeqCst);
+    assert_eq!(agent(&root, &sys, "run --once").0, 1);
+    let report = fake.reports().pop().unwrap();
+    assert!(
+        report
+            .error
+            .contains("revocation list version 1 was last confirmed by the Team Server 12"),
+        "{}",
+        report.error
+    );
+    let state = State::load(&root.paths).unwrap().unwrap();
+    assert!(
+        state.last_server_error.starts_with("bundle: "),
+        "{}",
+        state.last_server_error
+    );
+    assert_eq!(agent(&root, &sys, "status --max-poll-age 3600").0, 2);
+    // Back: polled again, nothing to complain about.
+    fake.bundle_outage.store(0, Ordering::SeqCst);
+    assert_eq!(agent(&root, &sys, "run --once").0, 0);
+    assert!(fake.reports().pop().unwrap().error.is_empty());
+    assert_eq!(agent(&root, &sys, "status").0, 0);
 }
