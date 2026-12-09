@@ -37,6 +37,14 @@ export function personalStatus(over: Partial<TeamStatus> = {}): TeamStatus {
     lastError: null,
     pendingEvents: 0,
     openSessions: 0,
+    capabilities: { openAdmin: false, approveAccess: false, requestAccess: false },
+    access: {
+      pendingMine: 0,
+      awaitingMyDecision: 0,
+      activeGrants: 0,
+      nextGrantEnd: null,
+      checkedAt: null,
+    },
     ...over,
   };
 }

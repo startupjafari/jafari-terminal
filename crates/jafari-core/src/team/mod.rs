@@ -15,6 +15,11 @@
 //! * client events (`session.open`, `session.close`, `action`) and the
 //!   presence heartbeat — for team servers only, never for personal ones
 //!   (threat T18);
+//! * access on request (phase 2): asking, cancelling, deciding as an
+//!   approver, and following a grant without a manual step — the catalog and
+//!   the certificate are refreshed when a grant starts or ends;
+//! * «Управление командой»: the web admin opened in the system browser,
+//!   already signed in, with a one-time pass (TD-029);
 //! * sign-out, which removes every trace of the space from this machine.
 //!
 //! Secrets (device key, session token, certificate) are in the OS keychain
@@ -24,7 +29,7 @@
 pub mod client;
 mod types;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -32,14 +37,18 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use jafari_security::{SecretString, SecurityResult, TeamSecrets};
 use jafari_storage::team::{parse_team_profile_id, team_profile_id};
 use jafari_storage::{SshProfile, Storage, TeamServerRecord, TeamSpace, TeamTrust};
-use jafari_team_proto as proto;
+/// The wire contract, for adapters (Tauri commands, CLI) that pass its
+/// types through.
+pub use jafari_team_proto as proto;
+use jafari_team_proto::phase2 as p2;
 use tokio::sync::watch;
 
-pub use client::{TeamClient, TeamError, TeamResult};
+pub use client::{AccessScope, TeamClient, TeamError, TeamResult};
 pub(crate) use types::CertMeta;
 pub use types::{
-    TeamCatalog, TeamCertificateInfo, TeamCertificateState, TeamDeviceInfo, TeamLoginInfo,
-    TeamMemberInfo, TeamMode, TeamSpaceInfo, TeamState, TeamStatus,
+    TeamAccessSummary, TeamAdminOpened, TeamCapabilities, TeamCatalog, TeamCertificateInfo,
+    TeamCertificateState, TeamDeviceInfo, TeamLoginInfo, TeamMemberInfo, TeamMode, TeamSpaceInfo,
+    TeamState, TeamStatus,
 };
 
 use crate::events::{CoreEvent, EventBus};
@@ -53,6 +62,13 @@ const SYNC_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// A device waiting for approval is checked more often.
 const PENDING_SYNC_INTERVAL: Duration = Duration::from_secs(30);
 const PRESENCE_INTERVAL: Duration = Duration::from_secs(60);
+/// Own access requests are looked at this often while one waits for a
+/// decision or a grant is in force: an approval is picked up without a
+/// manual step.
+const ACCESS_POLL_INTERVAL: Duration = Duration::from_secs(30);
+/// Requests awaiting an approver's decision are looked at this many times
+/// less often (every 60 s).
+const INBOX_POLL_FACTOR: u32 = 2;
 /// Events sent per request.
 const OUTBOX_BATCH: usize = 100;
 /// A batch the server keeps refusing (not an outage) is dropped after this
@@ -173,6 +189,50 @@ struct PendingLogin {
     cancel: watch::Sender<bool>,
 }
 
+/// Access on request as last seen on the Team Server (memory only: the
+/// first sync of a run fills it).
+#[derive(Clone, Debug, Default)]
+struct AccessSnapshot {
+    /// `Some(false)`: the Team Server does not offer it (phase 1).
+    supported: Option<bool>,
+    mine: Vec<p2::AccessRequest>,
+    inbox: Vec<p2::AccessRequest>,
+    /// Ids of the grants in force at the last look.
+    active: BTreeSet<String>,
+    /// A request awaited this member's decision during this run: a member
+    /// a policy names as an approver.
+    approver: bool,
+    last_poll: Option<Instant>,
+    checked_at: Option<i64>,
+}
+
+/// Ids of the approved requests whose grant is in force at `now`.
+fn active_grants(mine: &[p2::AccessRequest], now: i64) -> BTreeSet<String> {
+    mine.iter()
+        .filter(|r| {
+            r.status == p2::AccessRequestStatus::Approved
+                && r.grant_expires_at.is_some_and(|end| end > now)
+        })
+        .map(|r| r.id.clone())
+        .collect()
+}
+
+/// Where `team_open_admin` / `jafari team admin` send the browser. `url` is
+/// a secret while `opened.signed_in` (a one-time pass): open it at once,
+/// never show, log or hand it to a web view.
+pub struct TeamAdminLink {
+    pub url: SecretString,
+    pub opened: TeamAdminOpened,
+}
+
+impl std::fmt::Debug for TeamAdminLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TeamAdminLink")
+            .field("opened", &self.opened)
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Clone, Debug)]
 struct OpenTeamSession {
     server_id: String,
@@ -189,9 +249,12 @@ struct Inner {
     secrets: OnceLock<Result<Arc<TeamSecrets>, String>>,
     client_kind: Mutex<&'static str>,
     request_timeout: Mutex<Duration>,
+    /// [`ACCESS_POLL_INTERVAL`]; shorter in tests.
+    access_poll: Mutex<Duration>,
     login: Mutex<Option<PendingLogin>>,
     login_waiting: AtomicBool,
     sessions: Mutex<HashMap<String, OpenTeamSession>>,
+    access: Mutex<AccessSnapshot>,
     presence_dirty: AtomicBool,
     online: Mutex<Option<bool>>,
     last_sync_try: Mutex<Option<Instant>>,
@@ -254,9 +317,11 @@ impl TeamService {
                 secrets: OnceLock::new(),
                 client_kind: Mutex::new("terminal"),
                 request_timeout: Mutex::new(Duration::from_secs(20)),
+                access_poll: Mutex::new(ACCESS_POLL_INTERVAL),
                 login: Mutex::new(None),
                 login_waiting: AtomicBool::new(false),
                 sessions: Mutex::default(),
+                access: Mutex::default(),
                 presence_dirty: AtomicBool::new(false),
                 online: Mutex::new(None),
                 last_sync_try: Mutex::new(None),
@@ -278,6 +343,13 @@ impl TeamService {
     /// Timeout of one request to the Team Server (default 20 s).
     pub fn set_request_timeout(&self, timeout: Duration) {
         *lock(&self.inner.request_timeout) = timeout;
+    }
+
+    /// How often own access requests are looked at while one is pending or
+    /// a grant runs (default 30 s; approvers' inbox: twice that). Tests and
+    /// the end-to-end run shorten it.
+    pub fn set_access_poll_interval(&self, every: Duration) {
+        *lock(&self.inner.access_poll) = every.max(Duration::from_millis(100));
     }
 
     // ---- plumbing ------------------------------------------------------------
@@ -379,9 +451,9 @@ impl TeamService {
     async fn seen<T>(&self, result: TeamResult<T>) -> TeamResult<T> {
         match &result {
             Ok(_) => *lock(&self.inner.online) = Some(true),
-            Err(TeamError::Unauthorized) => {
+            Err(e @ (TeamError::Unauthorized | TeamError::DeviceMismatch)) => {
                 *lock(&self.inner.online) = Some(true);
-                self.mark_signed_out().await;
+                self.mark_signed_out(e).await;
             }
             Err(e) if e.is_offline() => *lock(&self.inner.online) = Some(false),
             Err(_) => *lock(&self.inner.online) = Some(true),
@@ -389,18 +461,21 @@ impl TeamService {
         result
     }
 
-    /// The server said the session is over: the token and the certificate
-    /// go, the state becomes "sign in again". Personal data, the space's
-    /// address and this device's key stay (the next sign-in reuses the
-    /// registered device).
-    async fn mark_signed_out(&self) {
+    /// The server said the session is over (`401`: expired, revoked, its
+    /// device disabled; or `device_mismatch`: it belongs to another device):
+    /// the token and the certificate go, the state becomes "sign in again".
+    /// Personal data, the space's address and this device's key stay (the
+    /// next sign-in reuses the registered device and learns its state).
+    async fn mark_signed_out(&self, reason: &TeamError) {
+        let last_error = error_json(reason.code(), &reason.to_string());
+        *lock(&self.inner.access) = AccessSnapshot::default();
         let changed = self
-            .update_space(|space| {
+            .update_space(move |space| {
                 space.signed_in = false;
                 space.certificate = None;
                 space.session_id.clear();
                 space.session_expires_at = 0;
-                space.last_error = error_json("team.signed_out", "the team session has ended");
+                space.last_error = last_error;
             })
             .await;
         if let Ok(secrets) = self.secrets() {
@@ -478,6 +553,51 @@ impl TeamService {
             (None, None) => TeamState::SignedOut,
         };
         let now = now_secs();
+        let signed_in = state == TeamState::SignedIn;
+        let role = space
+            .as_ref()
+            .and_then(|s| unwire::<proto::Role>(&s.member_role))
+            .unwrap_or(proto::Role::Member);
+        let (capabilities, access) = {
+            let a = lock(&self.inner.access);
+            let ends: Vec<i64> = a
+                .mine
+                .iter()
+                .filter(|r| a.active.contains(&r.id))
+                .filter_map(|r| r.grant_expires_at)
+                .filter(|end| *end > now)
+                .collect();
+            let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+            (
+                TeamCapabilities {
+                    open_admin: signed_in
+                        && matches!(
+                            role,
+                            proto::Role::Owner | proto::Role::Admin | proto::Role::Auditor
+                        ),
+                    approve_access: signed_in
+                        && (matches!(role, proto::Role::Owner | proto::Role::Admin) || a.approver),
+                    request_access: signed_in && a.supported != Some(false),
+                },
+                TeamAccessSummary {
+                    pending_mine: count(
+                        a.mine
+                            .iter()
+                            .filter(|r| r.status == p2::AccessRequestStatus::Pending)
+                            .count(),
+                    ),
+                    awaiting_my_decision: count(
+                        a.inbox
+                            .iter()
+                            .filter(|r| r.status == p2::AccessRequestStatus::Pending)
+                            .count(),
+                    ),
+                    active_grants: count(ends.len()),
+                    next_grant_end: ends.into_iter().min(),
+                    checked_at: a.checked_at,
+                },
+            )
+        };
         Ok(TeamStatus {
             mode: if space.is_some() {
                 TeamMode::Team
@@ -535,6 +655,8 @@ impl TeamService {
                 .and_then(|e| serde_json::from_str::<ErrorPayload>(e).ok()),
             pending_events: u32::try_from(pending_events).unwrap_or(u32::MAX),
             open_sessions,
+            capabilities,
+            access,
         })
     }
 
@@ -735,6 +857,7 @@ impl TeamService {
             })
             .await?;
         }
+        *lock(&self.inner.access) = AccessSnapshot::default();
         let mut space = same.unwrap_or_default();
         space.server_url = server_url;
         space.space_id = pending.meta.space_id.clone();
@@ -776,8 +899,14 @@ impl TeamService {
     }
 
     async fn sync(&self) -> CoreResult<()> {
+        self.sync_with(false).await
+    }
+
+    /// `renew`: ask for a new certificate whatever the age of the current one
+    /// (a grant started or ended).
+    async fn sync_with(&self, renew: bool) -> CoreResult<()> {
         *lock(&self.inner.last_sync_try) = Some(Instant::now());
-        let result = self.sync_inner().await;
+        let result = self.sync_inner(renew).await;
         match &result {
             Ok(()) => self.set_last_error(None).await,
             Err(e) => self.set_last_error(Some(e)).await,
@@ -785,15 +914,37 @@ impl TeamService {
         result
     }
 
-    async fn sync_inner(&self) -> CoreResult<()> {
+    async fn sync_inner(&self, renew: bool) -> CoreResult<()> {
         let space = self.signed_in_space().await?;
         let token = self.token().await?;
         let client = self.client_for(&space.server_url)?;
 
         let me = self.seen(client.me(&token).await).await?;
+        // Phase 2: the session is bound to the first device it used. Bound
+        // to another one than this machine's, it is of no use here.
+        if let Some(bound) = me.device_id.as_deref()
+            && !space.device_id.is_empty()
+            && bound != space.device_id
+        {
+            self.mark_signed_out(&TeamError::DeviceMismatch).await;
+            return Err(TeamError::DeviceMismatch.into());
+        }
         self.update_space(move |s| apply_me(s, &me)).await?;
 
         self.ensure_device(&client, &token).await?;
+
+        // Before the catalog and the certificate: a grant that started or
+        // ended changes both.
+        let grants_changed = match self.poll_access(&client, &token, true).await {
+            Ok(changed) => changed,
+            Err(e) if matches!(e.code(), "team.signed_out" | "team.device_mismatch") => {
+                return Err(e);
+            }
+            Err(e) => {
+                tracing::info!(code = e.code(), "access requests not refreshed");
+                false
+            }
+        };
 
         let trust = self.seen(client.trust(&token).await).await?;
         let servers = self.seen(client.servers(&token).await).await?;
@@ -819,12 +970,33 @@ impl TeamService {
             self.inner.events.publish(CoreEvent::TeamCatalogChanged);
         }
 
-        // A device still waiting for approval has no certificate to ask for.
+        // A device still waiting for approval has no certificate to ask
+        // for; a disabled one has none any more.
         let space = self.signed_in_space().await?;
         if space.device_status == wire(&proto::DeviceStatus::Active) {
-            self.ensure_certificate(false).await?;
+            self.ensure_certificate(renew || grants_changed).await?;
+        } else if space.device_status == wire(&proto::DeviceStatus::Disabled) {
+            return Err(TeamError::DeviceDisabled.into());
         }
         Ok(())
+    }
+
+    /// Forgets the certificate in hand: the device it certifies was
+    /// disabled, so it is not offered for a connection any more, even while
+    /// it would still be valid (or the Team Server unreachable).
+    async fn drop_certificate(&self) {
+        let had = self
+            .update_space(|s| s.certificate = None)
+            .await
+            .ok()
+            .flatten()
+            .is_some();
+        if let Ok(secrets) = self.secrets() {
+            let _ = tokio::task::spawn_blocking(move || secrets.clear_certificate()).await;
+        }
+        if had {
+            tracing::info!("the team certificate in hand is dropped");
+        }
     }
 
     /// Makes sure this machine has a device key registered in the space and
@@ -875,6 +1047,7 @@ impl TeamService {
                 }
             }
         };
+        let disabled = device.status == proto::DeviceStatus::Disabled;
         self.update_space(move |s| {
             s.device_id = device.id;
             s.device_name = device.name;
@@ -882,6 +1055,9 @@ impl TeamService {
             s.device_fingerprint = device.fingerprint;
         })
         .await?;
+        if disabled {
+            self.drop_certificate().await;
+        }
         Ok(())
     }
 
@@ -911,8 +1087,11 @@ impl TeamService {
             None => None,
         };
         let now = now_secs();
+        // A device known to be disabled gets no certificate from the cache:
+        // only the Team Server can say it was enabled again.
+        let disabled = space.device_status == wire(&proto::DeviceStatus::Disabled);
         let usable = match (&meta, &cached) {
-            (Some(m), Some(c)) if now < m.valid_before => Some((m.clone(), c.clone())),
+            (Some(m), Some(c)) if now < m.valid_before && !disabled => Some((m.clone(), c.clone())),
             _ => None,
         };
         if let Some((m, c)) = &usable
@@ -931,6 +1110,7 @@ impl TeamService {
                     );
                     Ok(c)
                 }
+                None if disabled => Err(TeamError::DeviceDisabled.into()),
                 None if meta.is_some() => Err(err(
                     "team.certificate_expired",
                     format!("the team certificate has expired and cannot be renewed: {e}"),
@@ -940,6 +1120,13 @@ impl TeamService {
                     format!("no team certificate yet, and one cannot be issued: {e}"),
                 )),
             },
+            Err(e @ (TeamError::NoAccess(_) | TeamError::DeviceDisabled)) => {
+                // The Team Server refused this member or device a
+                // certificate: the one in hand is not offered any more either
+                // (a grant revoked early, a policy taken away).
+                self.drop_certificate().await;
+                Err(e.into())
+            }
             Err(e) => Err(e.into()),
         }
     }
@@ -991,6 +1178,7 @@ impl TeamService {
             Err(_) => None,
         };
         if let Some(status) = device_status {
+            let disabled = status == proto::DeviceStatus::Disabled;
             let status = wire(&status);
             let _ = self
                 .update_space(move |s| {
@@ -999,6 +1187,9 @@ impl TeamService {
                     }
                 })
                 .await;
+            if disabled {
+                self.drop_certificate().await;
+            }
         }
         let issued = result?;
         if issued.valid_before <= now_secs() {
@@ -1345,6 +1536,339 @@ impl TeamService {
         Ok(result?)
     }
 
+    // ---- access on request (phase 2) -------------------------------------------------
+
+    /// The session's client, for calls that need a signed-in member.
+    async fn session_client(&self) -> CoreResult<(TeamSpace, SecretString, TeamClient)> {
+        let space = self.signed_in_space().await?;
+        let token = self.token().await?;
+        let client = self.client_for(&space.server_url)?;
+        Ok((space, token, client))
+    }
+
+    fn access_unsupported() -> CoreError {
+        err(
+            "team.access_unsupported",
+            "this Team Server does not offer access on request",
+        )
+    }
+
+    /// Owner/admin, or a member a request was addressed to.
+    fn can_approve(&self, space: &TeamSpace) -> bool {
+        matches!(
+            unwire::<proto::Role>(&space.member_role),
+            Some(proto::Role::Owner | proto::Role::Admin)
+        ) || lock(&self.inner.access).approver
+    }
+
+    /// Looks at the member's own requests (and, with `inbox`, those awaiting
+    /// their decision) and tells the UI when anything changed. Returns
+    /// whether the set of grants in force changed: the catalog and the
+    /// certificate must then follow.
+    async fn poll_access(
+        &self,
+        client: &TeamClient,
+        token: &SecretString,
+        inbox: bool,
+    ) -> CoreResult<bool> {
+        lock(&self.inner.access).last_poll = Some(Instant::now());
+        let mine = match self
+            .seen(client.access_requests(token, AccessScope::Mine).await)
+            .await
+        {
+            Ok(mine) => mine,
+            // A phase 1 Team Server: nothing to ask, nothing to poll.
+            Err(TeamError::NotFound(_)) => {
+                lock(&self.inner.access).supported = Some(false);
+                return Ok(false);
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let inbox = if inbox {
+            match self
+                .seen(client.access_requests(token, AccessScope::Approve).await)
+                .await
+            {
+                Ok(list) => Some(list),
+                Err(TeamError::Forbidden(_) | TeamError::NotFound(_)) => Some(Vec::new()),
+                Err(e) => return Err(e.into()),
+            }
+        } else {
+            None
+        };
+        let now = now_secs();
+        let (changed, grants_changed) = {
+            let mut a = lock(&self.inner.access);
+            a.supported = Some(true);
+            a.checked_at = Some(now);
+            let active = active_grants(&mine, now);
+            let grants_changed = active != a.active;
+            let mut changed = grants_changed || a.mine != mine;
+            a.mine = mine;
+            a.active = active;
+            if let Some(inbox) = inbox {
+                a.approver |= !inbox.is_empty();
+                changed |= a.inbox != inbox;
+                a.inbox = inbox;
+            }
+            (changed, grants_changed)
+        };
+        if changed {
+            self.inner.events.publish(CoreEvent::TeamAccessChanged);
+        }
+        Ok(grants_changed)
+    }
+
+    /// After a grant started or ended: a fresh catalog and a certificate
+    /// with (or without) the granted label, at once.
+    async fn follow_grants(&self) {
+        if let Err(e) = self.sync_with(true).await {
+            tracing::info!(
+                code = e.code(),
+                "catalog and certificate not refreshed after a grant change"
+            );
+        }
+        self.publish_status().await;
+    }
+
+    /// An own request as the server answered it after a change made here.
+    async fn merge_own(&self, request: &p2::AccessRequest) {
+        let grants_changed = {
+            let mut a = lock(&self.inner.access);
+            match a.mine.iter_mut().find(|r| r.id == request.id) {
+                Some(r) => *r = request.clone(),
+                None => a.mine.insert(0, request.clone()),
+            }
+            a.supported = Some(true);
+            let active = active_grants(&a.mine, now_secs());
+            let changed = active != a.active;
+            a.active = active;
+            changed
+        };
+        self.inner.events.publish(CoreEvent::TeamAccessChanged);
+        if grants_changed {
+            self.follow_grants().await;
+        } else {
+            self.publish_status().await;
+        }
+    }
+
+    /// What the member may ask for (just-in-time policies they match).
+    pub async fn access_requestable(&self) -> CoreResult<Vec<p2::RequestableAccess>> {
+        let (_, token, client) = self.session_client().await?;
+        match self.seen(client.access_requestable(&token).await).await {
+            Err(TeamError::NotFound(_)) => {
+                lock(&self.inner.access).supported = Some(false);
+                Err(Self::access_unsupported())
+            }
+            other => Ok(other?),
+        }
+    }
+
+    /// The member's own requests, newest first, fresh from the Team Server.
+    /// A grant that started or ended meanwhile is followed at once.
+    pub async fn access_requests(&self) -> CoreResult<Vec<p2::AccessRequest>> {
+        let (space, token, client) = self.session_client().await?;
+        let inbox = self.can_approve(&space);
+        let grants_changed = self.poll_access(&client, &token, inbox).await?;
+        if lock(&self.inner.access).supported == Some(false) {
+            return Err(Self::access_unsupported());
+        }
+        if grants_changed {
+            self.follow_grants().await;
+        } else {
+            self.publish_if_changed().await;
+        }
+        Ok(lock(&self.inner.access).mine.clone())
+    }
+
+    /// Asks for access: exactly one of `environment` and `group_id`, how
+    /// long (5 minutes … the policy's maximum) and why.
+    pub async fn access_request(
+        &self,
+        input: p2::AccessRequestInput,
+    ) -> CoreResult<p2::AccessRequest> {
+        if input.environment.is_some() == input.group_id.is_some() {
+            return Err(CoreError::invalid(
+                "environment",
+                "ask for exactly one environment or one group",
+            ));
+        }
+        let reason = input.reason.trim();
+        if reason.is_empty() || reason.chars().count() > 500 {
+            return Err(CoreError::invalid("reason", "say why, in 1–500 characters"));
+        }
+        if input.group_id.as_deref().is_some_and(|g| g.len() > 128) {
+            return Err(CoreError::invalid("groupId", "too long"));
+        }
+        let input = p2::AccessRequestInput {
+            reason: reason.to_owned(),
+            ..input
+        };
+        let (_, token, client) = self.session_client().await?;
+        let created = match self
+            .seen(client.access_request_create(&token, &input).await)
+            .await
+        {
+            Err(TeamError::NotFound(_)) if lock(&self.inner.access).supported == Some(false) => {
+                return Err(Self::access_unsupported());
+            }
+            other => other?,
+        };
+        tracing::info!("access requested");
+        self.merge_own(&created).await;
+        Ok(created)
+    }
+
+    /// Withdraws an own request that is still pending.
+    pub async fn access_cancel(&self, id: &str) -> CoreResult<p2::AccessRequest> {
+        let (_, token, client) = self.session_client().await?;
+        let cancelled = self
+            .seen(client.access_request_cancel(&token, id).await)
+            .await?;
+        self.merge_own(&cancelled).await;
+        Ok(cancelled)
+    }
+
+    /// Pending requests of others that this member may decide, newest first.
+    pub async fn access_inbox(&self) -> CoreResult<Vec<p2::AccessRequest>> {
+        let (_, token, client) = self.session_client().await?;
+        let grants_changed = self.poll_access(&client, &token, true).await?;
+        if lock(&self.inner.access).supported == Some(false) {
+            return Err(Self::access_unsupported());
+        }
+        if grants_changed {
+            self.follow_grants().await;
+        } else {
+            self.publish_if_changed().await;
+        }
+        Ok(lock(&self.inner.access).inbox.clone())
+    }
+
+    /// Approves or denies a request awaiting this member. The Team Server
+    /// decides who may (never the requester).
+    pub async fn access_decide(
+        &self,
+        id: &str,
+        approve: bool,
+        comment: String,
+    ) -> CoreResult<p2::AccessRequest> {
+        let comment = comment.trim().to_owned();
+        if comment.chars().count() > 500 {
+            return Err(CoreError::invalid("comment", "at most 500 characters"));
+        }
+        let (_, token, client) = self.session_client().await?;
+        let decided = self
+            .seen(
+                client
+                    .access_request_decide(&token, id, &p2::AccessDecision { approve, comment })
+                    .await,
+            )
+            .await?;
+        tracing::info!(approve, "access request decided");
+        {
+            let mut a = lock(&self.inner.access);
+            a.inbox.retain(|r| r.id != decided.id);
+        }
+        self.inner.events.publish(CoreEvent::TeamAccessChanged);
+        self.publish_status().await;
+        Ok(decided)
+    }
+
+    /// Whether the background should look at access requests now: an own
+    /// request is pending or a grant is in force (every 30 s), or the member
+    /// approves (every 60 s); or a grant in force has just run out.
+    fn access_due(&self, can_approve: bool) -> bool {
+        let a = lock(&self.inner.access);
+        if a.supported == Some(false) {
+            return false;
+        }
+        if active_grants(&a.mine, now_secs()) != a.active {
+            return true;
+        }
+        let own_open = !a.active.is_empty()
+            || a.mine
+                .iter()
+                .any(|r| r.status == p2::AccessRequestStatus::Pending);
+        let base = *lock(&self.inner.access_poll);
+        let every = if own_open {
+            base
+        } else if can_approve {
+            base.saturating_mul(INBOX_POLL_FACTOR)
+        } else {
+            return false;
+        };
+        a.last_poll.is_none_or(|t| t.elapsed() >= every)
+    }
+
+    // ---- «Управление командой» ------------------------------------------------------
+
+    /// Where to send the browser for the web admin: with a one-time pass
+    /// when the member's role has a console and the space allows it, else
+    /// the console's plain address (its sign-in page). Fails only when there
+    /// is no space, or the Team Server cannot be asked.
+    pub async fn admin_link(&self) -> CoreResult<TeamAdminLink> {
+        let space = self.db(|s| s.team_space()).await?.ok_or_else(|| {
+            err(
+                "team.not_signed_in",
+                "this Jafari Terminal is not signed in to a team space",
+            )
+        })?;
+        let plain = |reason: &str| TeamAdminLink {
+            url: SecretString::new(space.server_url.clone()),
+            opened: TeamAdminOpened {
+                signed_in: false,
+                reason: Some(reason.to_owned()),
+            },
+        };
+        if !space.signed_in {
+            return Ok(plain("team.signed_out"));
+        }
+        let console = matches!(
+            unwire::<proto::Role>(&space.member_role),
+            Some(proto::Role::Owner | proto::Role::Admin | proto::Role::Auditor)
+        );
+        if !console {
+            return Ok(plain("team.forbidden"));
+        }
+        let token = match self.token().await {
+            Ok(t) => t,
+            Err(_) => return Ok(plain("team.signed_out")),
+        };
+        let client = self.client_for(&space.server_url)?;
+        match self.seen(client.handoff_ticket(&token).await).await {
+            Ok(ticket) => {
+                let redeem = url::Url::parse(&ticket.url).ok().is_some_and(|u| {
+                    u.path() == proto::handoff::routes::HANDOFF_REDEEM
+                        && u.query_pairs()
+                            .any(|(k, _)| k == proto::handoff::TICKET_PARAM)
+                });
+                if !client::browser_url_allowed(&ticket.url) || !redeem {
+                    return Err(TeamError::Protocol(
+                        "the console pass is not an acceptable address".into(),
+                    )
+                    .into());
+                }
+                tracing::info!("team console opened with a one-time pass");
+                Ok(TeamAdminLink {
+                    url: SecretString::new(ticket.url),
+                    opened: TeamAdminOpened {
+                        signed_in: true,
+                        reason: None,
+                    },
+                })
+            }
+            Err(TeamError::HandoffDisabled) => Ok(plain("team.handoff_disabled")),
+            Err(TeamError::Forbidden(_)) => Ok(plain("team.forbidden")),
+            // A Team Server older than the hand-off.
+            Err(TeamError::NotFound(_)) => Ok(plain("team.handoff_unsupported")),
+            Err(TeamError::Unauthorized | TeamError::DeviceMismatch) => {
+                Ok(plain("team.signed_out"))
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
     // ---- background ---------------------------------------------------------------
 
     /// One round of what is due: sync, certificate renewal, event delivery,
@@ -1367,7 +1891,22 @@ impl TeamService {
         let sync_due = lock(&self.inner.last_sync_try).is_none_or(|t| t.elapsed() >= every);
         if sync_due {
             let _ = self.sync().await;
-        } else if !pending {
+        } else if self.access_due(self.can_approve(&space))
+            && let Ok(token) = self.token().await
+            && let Ok(client) = self.client_for(&space.server_url)
+        {
+            // An approval (or the end of a grant) is followed without a
+            // manual step: new catalog, new certificate.
+            match self
+                .poll_access(&client, &token, self.can_approve(&space))
+                .await
+            {
+                Ok(true) => self.follow_grants().await,
+                Ok(false) => {}
+                Err(e) => tracing::debug!(code = e.code(), "access requests not refreshed"),
+            }
+        }
+        if !sync_due && !pending {
             // Renewal ahead of expiry, unnoticed by the user.
             let due = space
                 .certificate
@@ -1411,8 +1950,11 @@ impl TeamService {
                 };
                 let service = TeamService { inner };
                 service.tick().await;
+                // A shorter access poll (tests, the end-to-end run) is not
+                // held back by the regular round.
+                let every = TICK.min(*lock(&service.inner.access_poll));
                 tokio::select! {
-                    () = tokio::time::sleep(TICK) => {}
+                    () = tokio::time::sleep(every) => {}
                     () = service.inner.wake.notified() => {
                         // Let a burst of events gather into one request.
                         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -1450,6 +1992,7 @@ impl TeamService {
             let _ = tokio::time::timeout(Duration::from_secs(10), goodbye).await;
         }
         lock(&self.inner.sessions).clear();
+        *lock(&self.inner.access) = AccessSnapshot::default();
         self.inner.presence_dirty.store(false, Ordering::SeqCst);
         *lock(&self.inner.online) = None;
         *lock(&self.inner.last_sync_try) = None;

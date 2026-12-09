@@ -13,6 +13,7 @@
 
 use jafari_security::SecretString;
 use jafari_team_proto as proto;
+use jafari_team_proto::phase2 as p2;
 use jafari_team_proto::routes;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -50,6 +51,13 @@ pub enum TeamError {
     DevicePending,
     #[error("this device was disabled by an administrator")]
     DeviceDisabled,
+    /// The session is bound to another device of this member (phase 2):
+    /// it cannot be used with this one; sign in again here.
+    #[error("this team session belongs to another device; sign in again")]
+    DeviceMismatch,
+    /// The space switched off opening the web admin from the app.
+    #[error("opening the team console from the app is switched off in this space")]
+    HandoffDisabled,
     #[error("no access: {0}")]
     NoAccess(String),
     #[error("the Team Server rejected the device proof: {0}")]
@@ -82,6 +90,8 @@ impl TeamError {
             Self::Conflict(_) => "team.conflict",
             Self::DevicePending => "team.device_pending",
             Self::DeviceDisabled => "team.device_disabled",
+            Self::DeviceMismatch => "team.device_mismatch",
+            Self::HandoffDisabled => "team.handoff_disabled",
             Self::NoAccess(_) => "team.no_access",
             Self::ProofRejected(_) => "team.proof_rejected",
             Self::RateLimited => "team.rate_limited",
@@ -121,6 +131,8 @@ impl TeamError {
             (Some("conflict"), _) | (None, 409) => Self::Conflict(message),
             (Some("device_pending"), _) => Self::DevicePending,
             (Some("device_disabled"), _) => Self::DeviceDisabled,
+            (Some("device_mismatch"), _) => Self::DeviceMismatch,
+            (Some("handoff_disabled"), _) => Self::HandoffDisabled,
             (Some("no_access"), _) => Self::NoAccess(message),
             (Some("proof_rejected"), _) => Self::ProofRejected(message),
             (Some("rate_limited"), _) | (None, 429) => Self::RateLimited,
@@ -205,6 +217,29 @@ pub fn browser_url_allowed(raw: &str) -> bool {
             && u.password().is_none()
             && (u.scheme() == "https" || (u.scheme() == "http" && is_loopback(&u)))
     })
+}
+
+/// Which access requests to list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessScope {
+    /// The caller's own.
+    Mine,
+    /// Pending ones the caller may decide.
+    Approve,
+}
+
+/// `{id}` of a route template, filled with an id the server gave us. Ids are
+/// short and URL-safe; anything else is refused rather than escaped.
+fn with_id(template: &str, id: &str) -> TeamResult<String> {
+    if id.is_empty()
+        || id.len() > 128
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(TeamError::Invalid("not a valid request id".into()));
+    }
+    Ok(template.replace("{id}", id))
 }
 
 #[derive(Clone, Debug)]
@@ -333,7 +368,8 @@ impl TeamClient {
                     let q: String = url::form_urlencoded::Serializer::new(String::new())
                         .append_pair("cursor", c)
                         .finish();
-                    format!("{path}?{q}")
+                    let sep = if path.contains('?') { '&' } else { '?' };
+                    format!("{path}{sep}{q}")
                 }
                 None => path.to_owned(),
             };
@@ -482,6 +518,82 @@ impl TeamClient {
         .map(|_| ())
     }
 
+    // ---- phase 2: access on request -------------------------------------------
+
+    /// What the member may ask for.
+    pub async fn access_requestable(
+        &self,
+        token: &SecretString,
+    ) -> TeamResult<Vec<p2::RequestableAccess>> {
+        self.list(p2::routes::ACCESS_REQUESTABLE, token).await
+    }
+
+    /// `mine` (own requests) or `approve` (pending ones the caller decides).
+    pub async fn access_requests(
+        &self,
+        token: &SecretString,
+        scope: AccessScope,
+    ) -> TeamResult<Vec<p2::AccessRequest>> {
+        let scope = match scope {
+            AccessScope::Mine => "mine",
+            AccessScope::Approve => "approve",
+        };
+        self.list(
+            &format!("{}?scope={scope}", p2::routes::ACCESS_REQUESTS),
+            token,
+        )
+        .await
+    }
+
+    pub async fn access_request_create(
+        &self,
+        token: &SecretString,
+        input: &p2::AccessRequestInput,
+    ) -> TeamResult<p2::AccessRequest> {
+        self.json(
+            HttpMethod::Post,
+            p2::routes::ACCESS_REQUESTS,
+            Some(token),
+            Self::body(input)?,
+        )
+        .await
+    }
+
+    pub async fn access_request_cancel(
+        &self,
+        token: &SecretString,
+        id: &str,
+    ) -> TeamResult<p2::AccessRequest> {
+        let path = with_id(p2::routes::ACCESS_REQUEST_CANCEL, id)?;
+        self.json(HttpMethod::Post, &path, Some(token), None).await
+    }
+
+    pub async fn access_request_decide(
+        &self,
+        token: &SecretString,
+        id: &str,
+        decision: &p2::AccessDecision,
+    ) -> TeamResult<p2::AccessRequest> {
+        let path = with_id(p2::routes::ACCESS_REQUEST_DECIDE, id)?;
+        self.json(HttpMethod::Post, &path, Some(token), Self::body(decision)?)
+            .await
+    }
+
+    /// A one-time pass into the web admin (`jafari_team_proto::handoff`).
+    /// The URL inside is a secret for its few seconds of life.
+    pub async fn handoff_ticket(
+        &self,
+        token: &SecretString,
+    ) -> TeamResult<jafari_team_proto::handoff::HandoffTicket> {
+        self.json(
+            HttpMethod::Post,
+            jafari_team_proto::handoff::routes::HANDOFF_TICKET,
+            Some(token),
+            None,
+        )
+        .await
+    }
+
     pub async fn presence(
         &self,
         token: &SecretString,
@@ -537,6 +649,17 @@ mod tests {
     }
 
     #[test]
+    fn request_ids_fill_route_templates_only_when_safe() {
+        assert_eq!(
+            with_id("/a/{id}/cancel", "r-1_x").unwrap(),
+            "/a/r-1_x/cancel"
+        );
+        for bad in ["", "../x", "a/b", "a?b", "a b", &"x".repeat(129)] {
+            assert!(with_id("/a/{id}", bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
     fn browser_urls_are_https_or_loopback() {
         assert!(browser_url_allowed(
             "https://team.acme.internal/login?login=abc"
@@ -563,6 +686,9 @@ mod tests {
         assert_eq!(e(409, "conflict").code(), "team.conflict");
         assert_eq!(e(403, "device_pending"), TeamError::DevicePending);
         assert_eq!(e(403, "device_disabled"), TeamError::DeviceDisabled);
+        assert_eq!(e(403, "device_mismatch"), TeamError::DeviceMismatch);
+        assert_eq!(e(403, "handoff_disabled"), TeamError::HandoffDisabled);
+        assert_eq!(TeamError::DeviceMismatch.code(), "team.device_mismatch");
         assert_eq!(e(403, "no_access"), TeamError::NoAccess("why not".into()));
         assert_eq!(e(400, "proof_rejected").code(), "team.proof_rejected");
         assert_eq!(e(429, "rate_limited"), TeamError::RateLimited);
@@ -588,6 +714,8 @@ mod tests {
             TeamError::Unauthorized,
             TeamError::DevicePending,
             TeamError::DeviceDisabled,
+            TeamError::DeviceMismatch,
+            TeamError::HandoffDisabled,
             TeamError::NoAccess("x".into()),
             TeamError::Forbidden("x".into()),
             TeamError::ProofRejected("x".into()),

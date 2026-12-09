@@ -30,6 +30,7 @@ export type { Device } from './generated/team/Device';
 export type { DeviceStatus } from './generated/team/DeviceStatus';
 export type { EnrollmentToken } from './generated/team/EnrollmentToken';
 export type { Environment } from './generated/team/Environment';
+export type { HandoffTicket } from './generated/team/HandoffTicket';
 export type { Health } from './generated/team/Health';
 export type { IssuedCertificate } from './generated/team/IssuedCertificate';
 export type { LocalLoginRequest } from './generated/team/LocalLoginRequest';

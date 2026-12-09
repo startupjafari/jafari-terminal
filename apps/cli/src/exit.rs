@@ -45,6 +45,7 @@ pub fn for_code(code: &str) -> u8 {
         | "team.login_expired"
         | "team.device_pending"
         | "team.device_disabled"
+        | "team.device_mismatch"
         | "team.device_key_missing"
         | "team.no_access"
         | "team.forbidden"

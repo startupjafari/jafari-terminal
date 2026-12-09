@@ -17,6 +17,7 @@ pub const KIND_PENDING_CHANGE: &str = "pending_change";
 pub const KIND_NOTIFICATION: &str = "notification";
 pub const KIND_BREAK_GLASS: &str = "break_glass";
 pub const KIND_SCIM_GROUP: &str = "scim_group";
+pub const KIND_HANDOFF: &str = "handoff_ticket";
 
 /// Lists are read whole; nothing here is expected to come near this.
 pub const LIST_LIMIT: i64 = 5000;

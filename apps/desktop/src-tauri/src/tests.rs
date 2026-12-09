@@ -507,6 +507,41 @@ fn team_mode_over_ipc_is_personal_until_signed_in() {
             json!({"serverId": "s", "osUser": "deploy", "cols": 80, "rows": 24, "onOutput": "__CHANNEL__:3"}),
             "team.not_signed_in",
         ),
+        ("team_access_requestable", json!({}), "team.not_signed_in"),
+        ("team_access_requests", json!({}), "team.not_signed_in"),
+        (
+            "team_access_request",
+            json!({"input": {"environment": "staging", "groupId": null, "durationSecs": 3600, "reason": "INC-1"}}),
+            "team.not_signed_in",
+        ),
+        (
+            "team_access_request",
+            json!({"input": {"environment": null, "groupId": null, "durationSecs": 3600, "reason": "x"}}),
+            "validation.invalid",
+        ),
+        (
+            "team_access_cancel",
+            json!({"id": "r-1"}),
+            "team.not_signed_in",
+        ),
+        (
+            "team_access_cancel",
+            json!({"id": ""}),
+            "validation.invalid",
+        ),
+        ("team_access_inbox", json!({}), "team.not_signed_in"),
+        (
+            "team_access_decide",
+            json!({"id": "r-1", "approve": true, "comment": "ok"}),
+            "team.not_signed_in",
+        ),
+        (
+            "team_access_decide",
+            json!({"id": "r-1", "approve": false}),
+            "team.not_signed_in",
+        ),
+        // The IPC test build has no opener: refused before any pass exists.
+        ("team_open_admin", json!({}), "team.browser_unavailable"),
     ] {
         let err = invoke(&w, cmd, args).unwrap_err();
         assert_eq!(err["code"], code, "{cmd}");
@@ -803,6 +838,8 @@ fn every_command_survives_hostile_arguments() {
         "serverId",
         "osUser",
         "refresh",
+        "approve",
+        "comment",
     ];
     let mut errors = 0usize;
     for cmd in COMMANDS {

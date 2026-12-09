@@ -4,6 +4,7 @@
 mod access;
 mod agent_siem;
 mod control;
+mod handoff;
 mod hardening;
 mod login;
 mod oidc;

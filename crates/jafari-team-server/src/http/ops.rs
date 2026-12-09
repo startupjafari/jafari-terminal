@@ -80,6 +80,7 @@ fn security_out(space: &SpaceRow) -> SecuritySettings {
             url: n.url.clone(),
             token: String::new(),
         }),
+        admin_handoff: Some(!e.admin_handoff_disabled),
     }
 }
 
@@ -193,6 +194,10 @@ pub async fn apply_security_settings(
     space.ext.revocation_lag_secs = i64::from(input.revocation_lag_secs);
     space.ext.agent_silence_secs = i64::from(input.agent_silence_secs);
     space.ext.break_glass_ttl_days = i64::from(input.break_glass_ttl_days);
+    // Absent = keep: a client that does not know the setting changes nothing.
+    if let Some(on) = input.admin_handoff {
+        space.ext.admin_handoff_disabled = !on;
+    }
     let token_changed = notify.as_ref().map(|n| &n.token_sealed)
         != space.ext.notify.as_ref().map(|n| &n.token_sealed);
     space.ext.notify = notify;

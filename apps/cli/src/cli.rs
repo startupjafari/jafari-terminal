@@ -72,7 +72,7 @@ pub enum Command {
 
 #[derive(Debug, Subcommand)]
 pub enum TeamCmd {
-    /// Sign in to a team space: prints a page to open in the browser and waits for approval
+    /// Sign in to a team space: prints a page to open in the browser and a code to enter there, then waits
     Login {
         /// Address of the Team Server (https://team.example.com)
         url: String,
@@ -100,6 +100,111 @@ pub enum TeamCmd {
     },
     /// Sign out: removes the device key, the certificate and the cached catalog from this computer
     Logout,
+    /// Open the team console (web admin) in the browser, already signed in when your role has one
+    Admin,
+    /// Access on request: ask for an environment or a group for a while, follow and decide requests
+    #[command(subcommand)]
+    Access(AccessCmd),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AccessCmd {
+    /// What you may ask for (just-in-time policies you match)
+    Offer {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Your requests, newest first
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Ask for access to one environment or one group, for a while, with a reason
+    #[command(group(clap::ArgGroup::new("target").required(true).args(["env", "group"])))]
+    Request {
+        /// Environment to ask for
+        #[arg(long, value_enum)]
+        env: Option<EnvArg>,
+        /// Server group id (from `jafari team access offer --json`)
+        #[arg(long, value_name = "GROUP_ID")]
+        group: Option<String>,
+        /// How long: 30m, 2h, 1h30m (5 minutes … the policy's maximum)
+        #[arg(long = "for", value_name = "DURATION", value_parser = parse_duration)]
+        duration: u32,
+        /// Why (a ticket, an incident), 1–500 characters
+        #[arg(long)]
+        reason: String,
+        /// Wait until the request is decided (the certificate then follows)
+        #[arg(long)]
+        wait: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Withdraw a pending request of yours
+    Cancel {
+        /// Request id
+        id: String,
+    },
+    /// Requests of others awaiting your decision
+    Inbox {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Approve a request awaiting your decision
+    Approve {
+        id: String,
+        #[arg(long, default_value = "")]
+        comment: String,
+    },
+    /// Deny a request awaiting your decision
+    Deny {
+        id: String,
+        #[arg(long, default_value = "")]
+        comment: String,
+    },
+}
+
+/// Environments of the team catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum EnvArg {
+    Production,
+    Staging,
+    Development,
+    Testing,
+}
+
+/// `30m`, `2h`, `1h30m`, `90s`, or plain seconds → seconds.
+pub fn parse_duration(raw: &str) -> Result<u32, String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Err("empty duration".into());
+    }
+    if let Ok(secs) = raw.parse::<u32>() {
+        return Ok(secs);
+    }
+    let mut total: u64 = 0;
+    let mut number = String::new();
+    for c in raw.chars() {
+        if c.is_ascii_digit() {
+            number.push(c);
+            continue;
+        }
+        let n: u64 = number
+            .parse()
+            .map_err(|_| format!("not a duration: {raw} (use 30m, 2h, 1h30m)"))?;
+        number.clear();
+        total += n * match c {
+            'd' => 86_400,
+            'h' => 3600,
+            'm' => 60,
+            's' => 1,
+            _ => return Err(format!("not a duration: {raw} (use 30m, 2h, 1h30m)")),
+        };
+    }
+    if !number.is_empty() {
+        return Err(format!("not a duration: {raw} (a unit is missing)"));
+    }
+    u32::try_from(total).map_err(|_| "too long".to_owned())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -234,6 +339,44 @@ mod tests {
             })
         ));
         assert!(Cli::try_parse_from(["jafari", "team", "login"]).is_err());
+        let c = Cli::try_parse_from([
+            "jafari", "team", "access", "request", "--env", "staging", "--for", "1h30m",
+            "--reason", "INC-42",
+        ])
+        .unwrap();
+        assert!(matches!(
+            c.command,
+            Command::Team(TeamCmd::Access(AccessCmd::Request {
+                env: Some(EnvArg::Staging),
+                group: None,
+                duration: 5400,
+                wait: false,
+                ..
+            }))
+        ));
+        // One target, exactly.
+        assert!(
+            Cli::try_parse_from([
+                "jafari", "team", "access", "request", "--for", "1h", "--reason", "x"
+            ])
+            .is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "jafari", "team", "access", "request", "--env", "staging", "--group", "g", "--for",
+                "1h", "--reason", "x",
+            ])
+            .is_err()
+        );
+        assert!(matches!(
+            Cli::try_parse_from(["jafari", "team", "admin"])
+                .unwrap()
+                .command,
+            Command::Team(TeamCmd::Admin)
+        ));
+        assert_eq!(parse_duration("45m"), Ok(2700));
+        assert_eq!(parse_duration("900"), Ok(900));
+        assert!(parse_duration("2x").is_err() && parse_duration("1h30").is_err());
         // No token, key or code is ever taken from the command line.
         assert!(Cli::try_parse_from(["jafari", "team", "login", "u", "--token", "x"]).is_err());
     }
