@@ -8,13 +8,18 @@ import { api } from '../../ipc/api';
 import { describeError } from '../../ipc/errors';
 import { toast } from '../../stores/toasts';
 import { useUi } from '../../stores/ui';
-import { LoadingState } from '../../shared/ui/loading-state';
+import { t } from '../../shared/i18n';
+import { Skeleton } from '../../shared/ui/skeleton';
 import { Row, Section } from '../settings/SettingsView';
 import { ConnectionCheck } from './ConnectionCheck';
 import { ReportSection } from './ReportSection';
 import { measureLatency, measureThroughput, type LatencyStats } from './measure';
 
 const MiB = 1 << 20;
+
+/** The «Приложение» group's label/value grid (and its loading skeleton). */
+const INFO_GRID =
+  'grid grid-cols-[--spacing(35)_minmax(0,1fr)] gap-x-4 gap-y-2 px-4 py-3 text-body';
 
 /**
  * The main window's former Diagnostics section: Diagnostics now open in their
@@ -41,14 +46,15 @@ export function DiagnosticsContent({ benchmarks = import.meta.env.DEV }: { bench
   }, []);
 
   return (
-    // Each group is a panel (ADR-0035 §8): the panel inset around, the panel gap between.
+    // Each group is a panel (ADR-0035 §8): the panel inset around, the panel gap between,
+    // the window's full width (rows keep the label left and the control right).
     <div
       data-slot="panel-layout"
-      className="mx-auto flex w-full max-w-3xl flex-col gap-(--panel-gap) p-(--panel-inset)"
+      className="flex w-full min-w-0 flex-col gap-(--panel-gap) p-(--panel-inset)"
     >
       <Section title="Приложение" subtitle="Сборка, платформа и где лежат данные">
         {info ? (
-          <dl className="grid grid-cols-[--spacing(35)_minmax(0,1fr)] gap-x-4 gap-y-2 px-4 py-3 text-body">
+          <dl className={INFO_GRID}>
             <Item k="Версия" v={`${info.version}${info.debugBuild ? ' (debug)' : ''}`} />
             <Item k="Платформа" v={`${info.os} / ${info.arch}`} />
             <Item k="SQLite" v={`${info.sqliteVersion}, схема v${info.schemaVersion}`} />
@@ -65,7 +71,16 @@ export function DiagnosticsContent({ benchmarks = import.meta.env.DEV }: { bench
             <Item k="Журналы" v={info.logDir} mono />
           </dl>
         ) : (
-          <LoadingState className="px-4 py-3" />
+          // First load: the same label/value grid, the same number of lines.
+          <div role="status" aria-busy="true" className={INFO_GRID}>
+            <span className="sr-only">{t('ui.loading')}</span>
+            {Array.from({ length: 6 }, (_, i) => (
+              <div key={i} className="contents">
+                <Skeleton className="my-1 h-3 w-3/4 opacity-70" />
+                <Skeleton className={`my-1 h-3 ${i % 2 ? 'w-1/2' : 'w-2/3'}`} />
+              </div>
+            ))}
+          </div>
         )}
       </Section>
 

@@ -82,7 +82,6 @@ function ThresholdRow({
       <StatusIndicator status={status} className="shrink-0" />
       <span className="whitespace-nowrap">{t(name)}</span>
       <Input
-        size="md"
         type="number"
         inputMode="numeric"
         min={1}

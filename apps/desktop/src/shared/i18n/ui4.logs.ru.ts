@@ -1,3 +1,12 @@
 // Унификация UI v4, агент «logs». Разворачивается в ru.ts одним блоком.
 
-export const ui4LogsRu = {};
+export const ui4LogsRu = {
+  // Журналы
+  'ui4.logs.showAll': 'Показать все',
+  'ui4.logs.noLines': 'Строк пока нет',
+  'ui4.logs.noLinesHint': 'Источник ещё ничего не прислал. Новые строки появятся здесь сами.',
+  'ui4.logs.noMatch': 'Ничего не найдено по фильтрам',
+  'ui4.logs.noMatchHint':
+    'Строк в буфере: {n}, но поиск, уровни, источники или время скрывают все.',
+  'ui4.logs.resetFilters': 'Сбросить фильтры',
+};

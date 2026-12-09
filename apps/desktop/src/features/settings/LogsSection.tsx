@@ -229,12 +229,7 @@ export function LogsSection({
             : 'Записанные журналы сессий, новые сверху'
         }
         actions={
-          <Button
-            size="sm"
-            icon={<RefreshCw className="size-(--icon)" />}
-            busy={loading}
-            onClick={reload}
-          >
+          <Button icon={<RefreshCw className="size-(--icon)" />} busy={loading} onClick={reload}>
             Обновить
           </Button>
         }
@@ -253,7 +248,7 @@ export function LogsSection({
                 {t('settings.logs.retry')}
               </Button>
             </GroupBlock>
-          ) : files === null ? null : files.length === 0 ? (
+          ) : files !== null && files.length === 0 ? (
             <EmptyState
               icon={<FileText className="size-5" />}
               title="Журналов пока нет"
@@ -262,15 +257,19 @@ export function LogsSection({
             />
           ) : (
             // As high as its rows (header + files), up to 320 px: a few files
-            // show no second scroll bar inside the pane's own.
+            // show no second scroll bar inside the pane's own. The first load is the
+            // table's own skeleton (its columns) in the same place, a few rows high.
             <div
               className="flex max-h-80 min-h-0 flex-col overflow-hidden"
-              style={{ height: `calc(var(--table-row-height) * ${files.length + 1} + 1px)` }}
+              style={{
+                height: `calc(var(--table-row-height) * ${(files?.length ?? 3) + 1} + 1px)`,
+              }}
             >
               <DataTable
                 label="Файлы логов"
                 tableId="settings-session-logs"
-                rows={files}
+                rows={files ?? []}
+                loading={files === null}
                 columns={columns}
                 getRowId={logName}
                 defaultSort={NEWEST_FIRST}

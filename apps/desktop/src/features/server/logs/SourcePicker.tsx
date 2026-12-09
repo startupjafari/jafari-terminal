@@ -5,9 +5,11 @@ import {
   ChevronRight,
   Container,
   FileText,
+  FilterX,
   Lock,
   RefreshCw,
   ScrollText,
+  SearchX,
   SquareChartGantt,
 } from 'lucide-react';
 import type {
@@ -21,8 +23,13 @@ import { Button, IconButton } from '../../../components/Button';
 import { Choice } from '../../../components/Choice';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
+import { ControlSizeProvider } from '../../../shared/ui/control-size-context';
+import { EmptyState } from '../../../shared/ui/empty-state';
+import { ErrorState } from '../../../shared/ui/error-state';
 import { Input } from '../../../shared/ui/input';
+import { ListRow } from '../../../shared/ui/list-row';
 import { SearchInput } from '../../../shared/ui/search-input';
+import { FormSkeleton, TableSkeleton } from '../../../shared/ui/skeletons';
 import { StatusIndicator } from '../../../shared/ui/status-indicator';
 import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
 import { bytes } from '../../metrics/format';
@@ -120,9 +127,22 @@ export function SourcePicker({
   const journal = sources.data?.journal ?? 'none';
   const validPath = customPath.startsWith('/') && !customPath.includes('\n');
 
+  const firstLoad = sources.loading && !sources.data;
+  // Rows of a list as long as the list: a table skeleton of its two columns (name, size).
+  const listSkeleton = (rows: number) => (
+    <TableSkeleton
+      header={false}
+      rows={rows}
+      columns={[{ grow: 1 }, { width: 72 }]}
+      className="flex-none"
+    />
+  );
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-auto text-body">
-      <div className="shrink-0 border-b border-border p-3">
+    // The picker scrolls as one column (one scroll bar): its lists are not boxes of
+    // their own with a second scroll bar inside.
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto text-body">
+      <div className="shrink-0 border-b border-border p-(--pad-x)">
         <SearchInput
           value={query}
           onValueChange={setQuery}
@@ -131,40 +151,41 @@ export function SourcePicker({
         />
       </div>
       <details className="group shrink-0 border-b border-border" open>
-        <summary className="flex h-(--h-md) cursor-default items-center gap-1 px-3 text-caption font-semibold tracking-wide text-muted-foreground uppercase select-none hover:text-foreground">
+        <summary className="flex h-(--h-md) cursor-default items-center gap-1 px-(--pad-x) text-caption font-semibold tracking-wide text-muted-foreground uppercase select-none hover:text-foreground">
           <ChevronRight
             aria-hidden
             className="size-(--icon-sm) transition-transform group-open:rotate-90"
           />
           {t('ui3.system.logs.sourceOptions')}
         </summary>
-        <div className="flex flex-col gap-2 px-3 pb-3">
+        <div className="flex flex-col gap-2 px-(--pad-x) pb-3">
           <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1 text-caption text-muted-foreground">
+            <label className="flex min-w-0 flex-col gap-1 text-caption text-muted-foreground">
               {t('logs.tail')}
               <Choice
-                size="sm"
                 value={tail}
                 onChange={setTail}
                 options={TAILS.map((v) => ({ value: v, label: v }))}
               />
             </label>
-            <label className="flex flex-col gap-1 text-caption text-muted-foreground">
+            <label className="flex min-w-0 flex-col gap-1 text-caption text-muted-foreground">
               {t('logs.since')}
               <Choice
-                size="sm"
                 value={since}
                 onChange={setSince}
                 options={SINCE.map((v) => ({ value: v, label: sinceLabel(v) }))}
               />
             </label>
           </div>
-          <label className="flex items-center gap-2 text-caption">
+          <label className="flex min-h-(--h-control) items-center gap-2 text-caption">
             <ToggleSwitch checked={follow} onChange={setFollow} />
             {t('logs.follow')}
           </label>
           <label
-            className={cn('flex items-center gap-2 text-caption', !canMerge && 'opacity-50')}
+            className={cn(
+              'flex min-h-(--h-control) items-center gap-2 text-caption',
+              !canMerge && 'opacity-50',
+            )}
             title={canMerge ? undefined : t('logs.mergeNoTab')}
           >
             <ToggleSwitch checked={merge && canMerge} onChange={setMerge} disabled={!canMerge} />
@@ -174,80 +195,81 @@ export function SourcePicker({
       </details>
 
       <Group title={t('logs.src.journal')} icon={<SquareChartGantt className="size-(--icon-sm)" />}>
-        {sources.loading && !sources.data ? (
-          <p className="text-caption text-muted-foreground">{t('live.loading')}</p>
-        ) : journal === 'none' ? (
-          <p className="text-caption text-muted-foreground">{t('logs.noJournal')}</p>
-        ) : (
-          <>
-            {journal === 'own' && sudo.mode === 'none' && (
-              <p className="text-caption text-warning-foreground dark:text-warning">
-                {t('logs.journalOwn')}
-              </p>
-            )}
-            <div className="flex items-end gap-2">
-              <label className="flex min-w-0 flex-1 flex-col gap-1 text-caption text-muted-foreground">
-                {t('logs.unit')}
-                {unitsWanted && units.data?.length ? (
+        <div className="flex flex-col gap-2 px-(--pad-x) pb-3">
+          {firstLoad ? (
+            <FormSkeleton fields={1} className="p-0" />
+          ) : sources.error && !sources.data ? null : journal === 'none' ? (
+            <p className="text-caption text-muted-foreground">{t('logs.noJournal')}</p>
+          ) : (
+            <>
+              {journal === 'own' && sudo.mode === 'none' && (
+                <p className="text-caption text-warning-foreground dark:text-warning">
+                  {t('logs.journalOwn')}
+                </p>
+              )}
+              <div className="flex items-end gap-2">
+                <label className="flex min-w-0 flex-1 flex-col gap-1 text-caption text-muted-foreground">
+                  {t('logs.unit')}
+                  {unitsWanted && units.data?.length ? (
+                    <Choice
+                      value={unit}
+                      onChange={setUnit}
+                      options={[
+                        { value: '', label: t('logs.allUnits') },
+                        ...(shownUnits.includes(unit) || !unit
+                          ? []
+                          : [{ value: unit, label: unit }]),
+                        ...shownUnits.map((u) => ({ value: u, label: u })),
+                      ]}
+                    />
+                  ) : (
+                    <Input
+                      value={unit}
+                      placeholder="nginx.service"
+                      spellCheck={false}
+                      onChange={(e) => setUnit(e.target.value.trim())}
+                      onFocus={() => setUnitsWanted(true)}
+                    />
+                  )}
+                </label>
+                <label className="flex w-28 shrink-0 flex-col gap-1 text-caption text-muted-foreground">
+                  {t('logs.priority')}
                   <Choice
-                    size="sm"
-                    value={unit}
-                    onChange={setUnit}
-                    options={[
-                      { value: '', label: t('logs.allUnits') },
-                      ...(shownUnits.includes(unit) || !unit ? [] : [{ value: unit, label: unit }]),
-                      ...shownUnits.map((u) => ({ value: u, label: u })),
-                    ]}
+                    value={priority}
+                    onChange={setPriority}
+                    options={PRIORITIES.map((p) => ({
+                      value: p,
+                      label:
+                        p === '' ? t('logs.anyPriority') : t(`logs.prio.${p}` as 'logs.prio.0'),
+                    }))}
                   />
-                ) : (
-                  <Input
-                    size="sm"
-                    value={unit}
-                    placeholder="nginx.service"
-                    spellCheck={false}
-                    onChange={(e) => setUnit(e.target.value.trim())}
-                    onFocus={() => setUnitsWanted(true)}
-                  />
-                )}
-              </label>
-              <label className="flex w-28 flex-col gap-1 text-caption text-muted-foreground">
-                {t('logs.priority')}
-                <Choice
-                  size="sm"
-                  value={priority}
-                  onChange={setPriority}
-                  options={PRIORITIES.map((p) => ({
-                    value: p,
-                    label: p === '' ? t('logs.anyPriority') : t(`logs.prio.${p}` as 'logs.prio.0'),
-                  }))}
-                />
-              </label>
-            </div>
-            {units.error ? (
-              <p className="text-caption text-destructive">{describeServerError(units.error)}</p>
-            ) : null}
-            <Button
-              size="sm"
-              icon={<ScrollText size={16} />}
-              disabled={!!unit && !/^[\w@.:-]+$/.test(unit)}
-              onClick={() =>
-                open(
-                  {
-                    type: 'journal',
-                    unit: unit || null,
-                    priority: priority === '' ? null : Number(priority),
-                  },
-                  unit ? unit : t('logs.src.journal'),
-                )
-              }
-            >
-              {t('logs.openJournal')}
-            </Button>
-            {sources.data?.journalUsage && (
-              <p className="text-caption text-muted-foreground">{sources.data.journalUsage}</p>
-            )}
-          </>
-        )}
+                </label>
+              </div>
+              {units.error ? (
+                <p className="text-caption text-destructive">{describeServerError(units.error)}</p>
+              ) : null}
+              <Button
+                icon={<ScrollText size={16} />}
+                disabled={!!unit && !/^[\w@.:-]+$/.test(unit)}
+                onClick={() =>
+                  open(
+                    {
+                      type: 'journal',
+                      unit: unit || null,
+                      priority: priority === '' ? null : Number(priority),
+                    },
+                    unit ? unit : t('logs.src.journal'),
+                  )
+                }
+              >
+                {t('logs.openJournal')}
+              </Button>
+              {sources.data?.journalUsage && (
+                <p className="text-caption text-muted-foreground">{sources.data.journalUsage}</p>
+              )}
+            </>
+          )}
+        </div>
       </Group>
 
       <Group
@@ -261,12 +283,12 @@ export function SourcePicker({
           />
         }
       >
-        <div className="flex gap-1">
+        <div className="flex gap-2 px-(--pad-x) pb-2">
           <Input
-            size="sm"
             placeholder={t('logs.customPath')}
             aria-label={t('logs.customPath')}
             spellCheck={false}
+            className="min-w-0 flex-1"
             value={customPath}
             onChange={(e) => setCustomPath(e.target.value)}
             onKeyDown={(e) => {
@@ -275,7 +297,6 @@ export function SourcePicker({
             }}
           />
           <Button
-            size="sm"
             disabled={!validPath}
             onClick={() => open({ type: 'file', path: customPath.trim() }, customPath.trim())}
           >
@@ -283,29 +304,47 @@ export function SourcePicker({
           </Button>
         </div>
         {sources.error ? (
-          <p className="text-caption text-destructive">{describeServerError(sources.error)}</p>
+          // Not readable (journald or /var/log closed to this user): the reason and a retry;
+          // the sudo choice above the list is the way in — never switched on by itself.
+          <ErrorState
+            variant="inline"
+            title={describeServerError(sources.error)}
+            onRetry={sources.reload}
+            retrying={sources.loading}
+            className="mx-(--pad-x) mb-2"
+          />
         ) : null}
-        <ul className="flex max-h-72 flex-col overflow-auto" aria-label={t('logs.src.files')}>
-          {files.map((f) => (
-            <FileItem
-              key={f.path}
-              f={f}
-              needsSudo={!f.readable && sudo.mode === 'none'}
-              onOpen={() =>
-                open({ type: 'file', path: f.path }, f.path.replace(/^\/var\/log\//, ''), {
-                  follow: f.compressed ? false : undefined,
-                })
-              }
-            />
-          ))}
-          {!files.length && sources.data && (
-            <li className="text-caption text-muted-foreground">
-              {q ? t('ui3.system.logs.noMatch') : t('logs.noFiles')}
-            </li>
-          )}
-        </ul>
+        {firstLoad ? (
+          listSkeleton(8)
+        ) : (
+          <ul className="flex flex-col pb-2" aria-label={t('logs.src.files')}>
+            {files.map((f) => (
+              <FileItem
+                key={f.path}
+                f={f}
+                needsSudo={!f.readable && sudo.mode === 'none'}
+                onOpen={() =>
+                  open({ type: 'file', path: f.path }, f.path.replace(/^\/var\/log\//, ''), {
+                    follow: f.compressed ? false : undefined,
+                  })
+                }
+              />
+            ))}
+            {!files.length &&
+              sources.data &&
+              (q ? (
+                <NoMatch onReset={() => setQuery('')} />
+              ) : (
+                <li className="flex h-(--table-row-height) items-center px-(--pad-x) text-caption text-muted-foreground">
+                  {t('logs.noFiles')}
+                </li>
+              ))}
+          </ul>
+        )}
         {sources.data?.filesTruncated && (
-          <p className="text-caption text-muted-foreground">{t('logs.filesTruncated')}</p>
+          <p className="px-(--pad-x) pb-3 text-caption text-muted-foreground">
+            {t('logs.filesTruncated')}
+          </p>
         )}
       </Group>
 
@@ -325,47 +364,62 @@ export function SourcePicker({
           }
         >
           {containers.error ? (
-            <p className="text-caption text-destructive">{describeServerError(containers.error)}</p>
+            <ErrorState
+              variant="inline"
+              title={describeServerError(containers.error)}
+              onRetry={() => {
+                containers.reload();
+                projects.reload();
+              }}
+              retrying={containers.loading}
+              className="mx-(--pad-x) mb-2"
+            />
           ) : null}
-          <ul className="flex max-h-56 flex-col overflow-auto">
-            {shownContainers.map((c) => (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  className="flex h-(--h-sm) w-full items-center gap-2 rounded-sm px-1 text-left hover:bg-accent"
-                  onClick={() => open({ type: 'container', id: c.id }, c.name)}
-                  title={`${c.image} · ${c.status}`}
-                >
-                  <StatusIndicator
-                    status={c.state === 'running' ? 'ok' : 'stopped'}
-                    title={c.status}
-                  />
-                  <span className="truncate">{c.name}</span>
-                </button>
-              </li>
-            ))}
-            {containers.data?.length === 0 && (
-              <li className="text-caption text-muted-foreground">{t('docker.c.none')}</li>
-            )}
-            {!!containers.data?.length && shownContainers.length === 0 && (
-              <li className="text-caption text-muted-foreground">{t('ui3.system.logs.noMatch')}</li>
-            )}
-          </ul>
+          {containers.loading && !containers.data ? (
+            listSkeleton(4)
+          ) : (
+            <ul className="flex flex-col pb-2" aria-label={t('logs.src.docker')}>
+              {shownContainers.map((c) => (
+                <li key={c.id}>
+                  <SourceRow
+                    icon={
+                      <StatusIndicator
+                        status={c.state === 'running' ? 'ok' : 'stopped'}
+                        title={c.status}
+                      />
+                    }
+                    title={`${c.image} · ${c.status}`}
+                    onOpen={() => open({ type: 'container', id: c.id }, c.name)}
+                  >
+                    <span className="truncate">{c.name}</span>
+                  </SourceRow>
+                </li>
+              ))}
+              {containers.data?.length === 0 && (
+                <li className="flex h-(--table-row-height) items-center px-(--pad-x) text-caption text-muted-foreground">
+                  {t('docker.c.none')}
+                </li>
+              )}
+              {!!containers.data?.length && shownContainers.length === 0 && (
+                <NoMatch onReset={() => setQuery('')} />
+              )}
+            </ul>
+          )}
           {shownProjects.length > 0 && (
             <>
-              <p className="mt-1 flex items-center gap-1 text-caption font-medium text-muted-foreground">
+              <p className="flex items-center gap-1 px-(--pad-x) text-caption font-medium text-muted-foreground">
                 <Boxes className="size-(--icon-sm)" aria-hidden /> {t('docker.tab.compose')}
               </p>
-              <ul className="flex flex-col">
+              <ul className="flex flex-col pb-2" aria-label={t('docker.tab.compose')}>
                 {shownProjects.map((p) => (
                   <li key={p.name}>
-                    <button
-                      type="button"
-                      className="h-(--h-sm) w-full truncate rounded-sm px-1 text-left hover:bg-accent"
-                      onClick={() => open({ type: 'compose', project: p.name }, p.name)}
+                    <SourceRow
+                      icon={<Boxes className="size-(--icon)" aria-hidden />}
+                      title={p.name}
+                      onOpen={() => open({ type: 'compose', project: p.name }, p.name)}
                     >
-                      {p.name}
-                    </button>
+                      <span className="truncate">{p.name}</span>
+                    </SourceRow>
                   </li>
                 ))}
               </ul>
@@ -389,14 +443,66 @@ function Group({
   children: ReactNode;
 }) {
   return (
-    <section aria-label={title} className="flex flex-col gap-2 border-b border-border p-3">
-      <h3 className="flex items-center gap-1 text-caption font-semibold tracking-wide text-muted-foreground uppercase">
+    // The group's caption row, then its form (padded) and its list (rows edge to edge).
+    <section aria-label={title} className="flex flex-col border-b border-border">
+      <h3 className="flex h-(--h-md) items-center gap-1 px-(--pad-x) text-caption font-semibold tracking-wide text-muted-foreground uppercase">
         {icon}
         <span className="flex-1">{title}</span>
-        {action}
+        {/* A caption-row action: row-sized, as in a list row. */}
+        <ControlSizeProvider size="sm">{action}</ControlSizeProvider>
       </h3>
       {children}
     </section>
+  );
+}
+
+/** «Nothing found by the search» in a source list (not «no sources»): the search can be reset. */
+function NoMatch({ onReset }: { onReset: () => void }) {
+  return (
+    <li>
+      <EmptyState
+        icon={<SearchX />}
+        title={t('ui3.system.logs.noMatch')}
+        fill={false}
+        action={
+          <Button icon={<FilterX size={16} />} onClick={onReset}>
+            {t('ui4.logs.resetFilters')}
+          </Button>
+        }
+      />
+    </li>
+  );
+}
+
+/** One source in a list: a list row (the table row's height, hover and focus). */
+function SourceRow({
+  icon,
+  title,
+  onOpen,
+  children,
+}: {
+  icon: ReactNode;
+  title: string;
+  onOpen: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <ListRow
+      role="button"
+      tabIndex={0}
+      icon={icon}
+      title={title}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+      className="cursor-default"
+    >
+      {children}
+    </ListRow>
   );
 }
 
@@ -411,19 +517,13 @@ function FileItem({
 }) {
   return (
     <li>
-      <button
-        type="button"
-        onClick={onOpen}
+      <SourceRow
+        icon={f.compressed ? <Archive aria-hidden /> : <FileText aria-hidden />}
         title={[f.path, f.size !== null ? bytes(f.size) : '', needsSudo ? t('logs.needsSudo') : '']
           .filter(Boolean)
           .join(' · ')}
-        className="flex h-(--h-sm) w-full items-center gap-1.5 rounded-sm px-1 text-left hover:bg-accent"
+        onOpen={onOpen}
       >
-        {f.compressed ? (
-          <Archive className="size-(--icon-sm) shrink-0 text-muted-foreground" aria-hidden />
-        ) : (
-          <FileText className="size-(--icon-sm) shrink-0 text-muted-foreground" aria-hidden />
-        )}
         <span className={cn('min-w-0 flex-1 truncate', needsSudo && 'text-muted-foreground')}>
           {f.path.replace(/^\/var\/log\//, '')}
         </span>
@@ -436,7 +536,7 @@ function FileItem({
         <span className="shrink-0 text-caption text-muted-foreground tabular-nums">
           {f.size !== null ? bytes(f.size) : ''}
         </span>
-      </button>
+      </SourceRow>
     </li>
   );
 }

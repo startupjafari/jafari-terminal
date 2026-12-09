@@ -2,7 +2,9 @@ import { useEffect, useId } from 'react';
 
 import { openAuxWindow } from '../../app/auxWindows';
 import { cn } from '../../shared/lib/utils';
+import { t } from '../../shared/i18n';
 import { Panel } from '../../shared/ui/panel';
+import { Skeleton } from '../../shared/ui/skeleton';
 import { describeError } from '../../ipc/errors';
 import { toast } from '../../stores/toasts';
 import { useUi } from '../../stores/ui';
@@ -33,11 +35,11 @@ export function Segments<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    // As high as the fields and selects beside it (`--h-md`) in either density.
+    // As high as the fields and selects beside it (`--h-control`) in either density.
     <div
       role="radiogroup"
       aria-label={label}
-      className="flex h-(--h-md) shrink-0 gap-1 rounded-xl bg-muted p-1"
+      className="flex h-(--h-control) shrink-0 gap-1 rounded-xl bg-muted p-1"
     >
       {options.map((o) => (
         <button
@@ -135,6 +137,28 @@ export function Row({
       <div className="ml-auto flex max-w-full min-w-0 shrink-0 flex-wrap items-center justify-end gap-2">
         {children}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Rows of a group while what they show is loading: the shape of `Row` (name and
+ * description on the left, a control on the right, the same height), so nothing moves
+ * when the values arrive.
+ */
+export function RowsSkeleton({ rows = 2 }: { rows?: number }) {
+  return (
+    <div role="status" aria-busy="true" className="flex min-w-0 flex-col divide-y divide-border">
+      <span className="sr-only">{t('ui.loading')}</span>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex min-h-14 items-center justify-between gap-x-6 px-4 py-3">
+          <div className="flex min-w-0 flex-1 basis-60 flex-col gap-2">
+            <Skeleton className="h-3 w-1/3" />
+            <Skeleton className="h-3 w-2/3 opacity-70" />
+          </div>
+          <Skeleton className="h-(--h-control) w-32 shrink-0" />
+        </div>
+      ))}
     </div>
   );
 }
