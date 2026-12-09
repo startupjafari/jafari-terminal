@@ -9,13 +9,15 @@ import type {
   NetTraffic,
 } from '@jafari-terminal/shared-types';
 
-import { IconButton } from '../../../components/Button';
+import { Button, IconButton } from '../../../components/Button';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { Badge } from '../../../shared/ui/badge';
 import { EmptyState } from '../../../shared/ui/empty-state';
-import { LoadingState } from '../../../shared/ui/loading-state';
+import { ListRow } from '../../../shared/ui/list-row';
+import { PanelGrid } from '../../../shared/ui/panel-grid';
+import { ListSkeleton } from '../../../shared/ui/skeletons';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
@@ -314,10 +316,11 @@ const routeRowId = (r: NetRoute) =>
 
 /**
  * Network Overview (ТЗ §25): interfaces with IPv4/IPv6, MAC, MTU, speed,
- * traffic and errors, the routing table (IPv4/IPv6 filter) and the DNS servers —
- * compact blocks; the tables size their columns, never stretch the first one.
+ * traffic and errors, the routing table (IPv4/IPv6 filter) and the DNS servers.
+ * UI v4: one equal grid — interfaces across the top half, routes and DNS 50/50
+ * under them; each card scrolls its own table, the area never scrolls as a page.
  */
-export function NetOverviewView({ sessionId, compact }: { sessionId: string; compact?: boolean }) {
+export function NetOverviewView({ sessionId }: { sessionId: string }) {
   const loadOverview = useCallback(() => netApi.overview(sessionId), [sessionId]);
   const { data, error, busy: loading, reload } = useLoader<NetOverview>(loadOverview);
   const [traffic, setTraffic] = useState<{ prev: NetTraffic | null; cur: NetTraffic | null }>({
@@ -395,67 +398,64 @@ export function NetOverviewView({ sessionId, compact }: { sessionId: string; com
       ? data.dns.resolved.flatMap((l) => l.servers.map((s) => ({ server: s, link: l.link })))
       : data.dns.nameservers.map((s) => ({ server: s, link: null as string | null }));
 
-  return (
-    // Panels (ADR-0035 §8): interfaces on top, routes and DNS under them; the
-    // area scrolls, each table keeps its header in view within its own panel.
-    <PanelLayout className="overflow-y-auto">
-      <Panel
-        className="shrink-0"
-        aria-label={t('ui3.net.interfacesTable')}
-        title={t('net.interfaces', { n: ifRows.length })}
-        description={t('net.interfacesHint')}
-        actions={
-          <>
-            {virtualCount > 0 && (
-              <label className="flex shrink-0 items-center gap-2 text-caption text-muted-foreground">
-                {t('net.showVirtual', { n: virtualCount })}
-                <ToggleSwitch checked={showVirtual} onChange={setShowVirtual} />
-              </label>
-            )}
-            <IconButton
-              label={t('net.refresh')}
-              icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
-              onClick={() => reload()}
-              disabled={loading}
-            />
-          </>
-        }
-        footer={
-          <>
-            <span
-              className={cn('min-w-0 truncate', trafficError && 'text-destructive')}
-              title={trafficError ?? undefined}
-            >
-              {trafficError
-                ? t('net.trafficFailed', { error: trafficError })
-                : t('net.trafficEvery', { s: every / 1000 })}
-            </span>
-            {error && data && (
-              <span role="alert" className="ml-auto min-w-0 truncate text-destructive">
-                {t('net.refreshFailed')}
-              </span>
-            )}
-          </>
-        }
-      >
-        <DataTable<IfRow>
-          label={t('ui3.net.interfacesTable')}
-          tableId="net-interfaces"
-          rows={ifRows}
-          columns={ifCols}
-          getRowId={ifRowId}
-          loading={!data}
-          empty={<EmptyState fill={false} title={t('net.noInterfaces')} />}
-          className="max-h-96"
-        />
-      </Panel>
+  const routesFiltered = routeQuery.trim() !== '' || family !== 'all';
 
-      <div
-        className={cn(
-          'grid shrink-0 gap-(--panel-gap)',
-          !compact && 'xl:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]',
-        )}
-      >
+  return (
+    // Panels (ADR-0035 §8) on an equal grid (UI v4): interfaces span the top row,
+    // routes and DNS share the bottom one; in a narrow window the cells stack.
+    <PanelLayout>
+      <PanelGrid cols={2}>
+        <Panel
+          className="col-span-full"
+          aria-label={t('ui3.net.interfacesTable')}
+          title={t('net.interfaces', { n: ifRows.length })}
+          description={t('net.interfacesHint')}
+          actions={
+            <>
+              {virtualCount > 0 && (
+                <label className="flex shrink-0 items-center gap-2 text-caption text-muted-foreground">
+                  {t('net.showVirtual', { n: virtualCount })}
+                  <ToggleSwitch checked={showVirtual} onChange={setShowVirtual} />
+                </label>
+              )}
+              <IconButton
+                label={t('net.refresh')}
+                icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
+                onClick={() => reload()}
+                disabled={loading}
+              />
+            </>
+          }
+          footer={
+            <>
+              <span
+                className={cn('min-w-0 truncate', trafficError && 'text-destructive')}
+                title={trafficError ?? undefined}
+              >
+                {trafficError
+                  ? t('net.trafficFailed', { error: trafficError })
+                  : t('net.trafficEvery', { s: every / 1000 })}
+              </span>
+              {error && data && (
+                <span role="alert" className="ml-auto min-w-0 truncate text-destructive">
+                  {t('net.refreshFailed')}
+                </span>
+              )}
+            </>
+          }
+        >
+          <DataTable<IfRow>
+            label={t('ui3.net.interfacesTable')}
+            tableId="net-interfaces"
+            rows={ifRows}
+            columns={ifCols}
+            getRowId={ifRowId}
+            loading={!data}
+            empty={<EmptyState title={t('net.noInterfaces')} />}
+            className="min-h-0 flex-1"
+          />
+        </Panel>
+
         <Panel
           aria-label={t('ui3.net.routesTable')}
           title={t('net.routes', { n: routes.length })}
@@ -463,7 +463,6 @@ export function NetOverviewView({ sessionId, compact }: { sessionId: string; com
           toolbar={
             <Toolbar label={t('ui3.net.routesTable')} bordered={false}>
               <SearchInput
-                size="sm"
                 value={routeQuery}
                 onValueChange={setRouteQuery}
                 placeholder={t('ui3.net.routeFilter')}
@@ -491,8 +490,27 @@ export function NetOverviewView({ sessionId, compact }: { sessionId: string; com
             getRowId={routeRowId}
             filterText={routeQuery}
             loading={!data}
-            empty={<EmptyState fill={false} title={t('net.noRoutes')} />}
-            className="max-h-96"
+            empty={
+              routesFiltered ? (
+                <EmptyState
+                  title={t('ui3.net.http.noMatch')}
+                  action={
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        setRouteQuery('');
+                        setFamily('all');
+                      }}
+                    >
+                      {t('ui4.net.resetFilter')}
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState title={t('net.noRoutes')} />
+              )
+            }
+            className="min-h-0 flex-1"
           />
         </Panel>
 
@@ -500,33 +518,46 @@ export function NetOverviewView({ sessionId, compact }: { sessionId: string; com
           aria-label={t('net.dns')}
           title={t('net.dns')}
           description={data?.dns.stub ? t('net.dnsStub') : t('net.dnsHint')}
-          padded
+          footer={
+            data && data.dns.search.length > 0 ? (
+              <span
+                className="min-w-0 truncate"
+                title={t('net.dnsSearch', { list: data.dns.search.join(' ') })}
+              >
+                {t('net.dnsSearch', { list: data.dns.search.join(' ') })}
+              </span>
+            ) : undefined
+          }
         >
           {!data ? (
-            <LoadingState variant="rows" rows={2} />
+            <ListSkeleton rows={3} />
           ) : dnsServers.length === 0 ? (
-            <p className="text-body text-muted-foreground">{t('net.noDns')}</p>
+            <EmptyState title={t('net.noDns')} />
           ) : (
-            <ul className="flex flex-col gap-1 text-body">
+            // Rows of the list look (UI v4 ListRow): full width, the address selectable.
+            <ul className="flex min-h-0 flex-1 flex-col overflow-y-auto py-1">
               {dnsServers.map((s) => (
-                <li key={`${s.server}-${s.link ?? ''}`} className="flex min-w-0 items-center gap-2">
-                  <span className="truncate font-mono text-mono select-text">{s.server}</span>
-                  {s.link && (
-                    <Badge variant="secondary" className="shrink-0">
-                      {s.link}
-                    </Badge>
-                  )}
+                <li key={`${s.server}-${s.link ?? ''}`}>
+                  <ListRow
+                    className="select-text"
+                    trailing={
+                      s.link ? (
+                        <Badge variant="secondary" className="max-w-40 truncate" title={s.link}>
+                          {s.link}
+                        </Badge>
+                      ) : undefined
+                    }
+                  >
+                    <span className="truncate font-mono text-mono" title={s.server}>
+                      {s.server}
+                    </span>
+                  </ListRow>
                 </li>
               ))}
             </ul>
           )}
-          {data && data.dns.search.length > 0 && (
-            <p className="mt-2 text-caption text-muted-foreground">
-              {t('net.dnsSearch', { list: data.dns.search.join(' ') })}
-            </p>
-          )}
         </Panel>
-      </div>
+      </PanelGrid>
     </PanelLayout>
   );
 }

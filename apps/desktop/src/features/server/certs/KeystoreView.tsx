@@ -209,7 +209,6 @@ export function KeystoreView({
         }}
       >
         <Input
-          size="sm"
           type="password"
           autoComplete="off"
           aria-label={t('certs.store.password')}
@@ -218,12 +217,11 @@ export function KeystoreView({
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        <Button size="sm" type="submit" variant="primary" busy={busy} icon={<LockOpen size={16} />}>
+        <Button type="submit" variant="primary" busy={busy} icon={<LockOpen size={16} />}>
           {t('certs.store.open')}
         </Button>
         {editable && (
           <Button
-            size="sm"
             icon={<FilePlus2 size={16} />}
             disabled={!password}
             title={password ? undefined : t('certs.store.needPassword')}
@@ -302,7 +300,6 @@ export function KeystoreView({
                 <span className="flex-1" />
                 {editable && entry.alias && (
                   <Button
-                    size="sm"
                     variant="danger"
                     icon={<Trash2 size={16} />}
                     disabled={!password}

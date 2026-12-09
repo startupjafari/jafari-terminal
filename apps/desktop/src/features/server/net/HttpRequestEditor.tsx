@@ -50,9 +50,11 @@ export function HttpRequestEditor({
   const activeHeaders = spec.headers.filter((h) => h.enabled).length;
   const queryCount = useMemo(() => readQuery(spec.url).length, [spec.url]);
   return (
-    <div className="flex min-h-0 flex-col gap-2">
+    // Fills the request card: the part switch stays, the part scrolls under it.
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       <SegmentedTabs<EditorTab>
         compact
+        className="shrink-0 self-start"
         aria-label={t('http.parts')}
         value={tab}
         onChange={setTab}
@@ -64,21 +66,57 @@ export function HttpRequestEditor({
           { value: 'settings', label: t('ui3.net.http.tab.settings') },
         ]}
       />
-      {tab === 'query' && <QueryEditor url={spec.url} onChange={(url) => set({ url })} />}
-      {tab === 'headers' && (
-        <HeadersEditor
-          headers={spec.headers}
-          onChange={(headers) => set({ headers })}
-          stored={hasStoredSecrets}
-        />
-      )}
-      {tab === 'body' && (
-        <BodyEditor spec={spec} onChange={set} source={source} stored={hasStoredSecrets} />
-      )}
-      {tab === 'auth' && <AuthEditor spec={spec} onChange={set} stored={hasStoredSecrets} />}
-      {tab === 'settings' && (
-        <SettingsEditor spec={spec} onChange={set} source={source} stored={hasStoredSecrets} />
-      )}
+      {/* -m-1 p-1: focus rings of the fields at the edges are not clipped. */}
+      <div className="-m-1 flex min-h-0 flex-1 flex-col overflow-y-auto p-1">
+        {tab === 'query' && <QueryEditor url={spec.url} onChange={(url) => set({ url })} />}
+        {tab === 'headers' && (
+          <HeadersEditor
+            headers={spec.headers}
+            onChange={(headers) => set({ headers })}
+            stored={hasStoredSecrets}
+          />
+        )}
+        {tab === 'body' && (
+          <BodyEditor spec={spec} onChange={set} source={source} stored={hasStoredSecrets} />
+        )}
+        {tab === 'auth' && <AuthEditor spec={spec} onChange={set} stored={hasStoredSecrets} />}
+        {tab === 'settings' && (
+          <SettingsEditor spec={spec} onChange={set} source={source} stored={hasStoredSecrets} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Column captions over key/value rows, on the same grid as the rows: an optional
+ * checkbox column, the name (`nameClass` — the same width as the name field), the
+ * value, and room for `trailing` row icons (--h-control each).
+ */
+function KvHead({
+  name,
+  value,
+  nameClass,
+  check = false,
+  trailing,
+}: {
+  name: string;
+  value: string;
+  nameClass: string;
+  check?: boolean;
+  trailing: number;
+}) {
+  return (
+    <div
+      aria-hidden
+      className="flex shrink-0 items-center gap-1.5 text-caption text-muted-foreground"
+    >
+      {check && <span className="size-4 shrink-0" />}
+      <span className={cn('shrink-0 truncate px-3', nameClass)}>{name}</span>
+      <span className="min-w-0 flex-1 truncate px-3">{value}</span>
+      {Array.from({ length: trailing }, (_, i) => (
+        <span key={i} className="w-(--h-control) shrink-0" />
+      ))}
     </div>
   );
 }
@@ -104,14 +142,21 @@ function QueryEditor({ url, onChange }: { url: string; onChange: (url: string) =
     update(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
   return (
     <div className="flex flex-col gap-1.5">
-      {rows.length === 0 && (
+      {rows.length === 0 ? (
         <p className="text-caption text-muted-foreground">{t('ui3.net.http.queryEmpty')}</p>
+      ) : (
+        <KvHead
+          name={t('ui3.net.http.paramName')}
+          value={t('http.fieldValue')}
+          nameClass="w-48"
+          trailing={1}
+        />
       )}
       {rows.map((r, i) => (
-        <div key={i} className="flex items-center gap-1.5">
+        <div key={i} className="flex shrink-0 items-center gap-1.5">
           <Input
             size="md"
-            className="w-48 font-mono"
+            className="w-48 shrink-0 font-mono"
             value={r.name}
             placeholder={t('ui3.net.http.paramName')}
             aria-label={t('ui3.net.http.paramName')}
@@ -136,10 +181,10 @@ function QueryEditor({ url, onChange }: { url: string; onChange: (url: string) =
       ))}
       <div>
         <Button
-          size="sm"
           variant="ghost"
           icon={<Plus className="size-(--icon)" />}
           onClick={() => setRows([...rows, { name: '', value: '' }])}
+          className="self-start"
         >
           {t('ui3.net.http.addParam')}
         </Button>
@@ -162,8 +207,17 @@ function HeadersEditor({
     onChange(headers.map((h, j) => (j === i ? { ...h, ...p } : h)));
   return (
     <div className="flex flex-col gap-1.5">
+      {headers.length > 0 && (
+        <KvHead
+          check
+          name={t('http.headerName')}
+          value={t('http.headerValue')}
+          nameClass="w-48"
+          trailing={2}
+        />
+      )}
       {headers.map((h, i) => (
-        <div key={i} className="flex items-center gap-1.5">
+        <div key={i} className="flex shrink-0 items-center gap-1.5">
           <Checkbox
             checked={h.enabled}
             aria-label={t('http.enabled')}
@@ -171,7 +225,7 @@ function HeadersEditor({
           />
           <Input
             size="md"
-            className="w-48 font-mono"
+            className="w-48 shrink-0 font-mono"
             value={h.name}
             placeholder={t('http.headerName')}
             aria-label={t('http.headerName')}
@@ -205,7 +259,6 @@ function HeadersEditor({
       ))}
       <div>
         <Button
-          size="sm"
           variant="ghost"
           icon={<Plus className="size-(--icon)" />}
           onClick={() =>
@@ -256,8 +309,8 @@ function BodyEditor({
         })()
       : null;
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-end gap-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 flex-wrap items-end gap-2">
         <Field label={t('http.body.kind')}>
           {() => (
             <Choice<BodyKind>
@@ -291,7 +344,6 @@ function BodyEditor({
         )}
         {body.kind === 'json' && body.text.trim() && !jsonError && (
           <Button
-            size="sm"
             variant="ghost"
             onClick={() => setBody({ text: JSON.stringify(JSON.parse(body.text), null, 2) })}
           >
@@ -302,7 +354,7 @@ function BodyEditor({
       {(body.kind === 'json' || body.kind === 'xml' || body.kind === 'text') && (
         <>
           <Textarea
-            className="min-h-40 font-mono text-mono"
+            className="min-h-40 flex-1 font-mono text-mono"
             value={body.text}
             spellCheck={false}
             aria-label={t('http.tab.body')}
@@ -322,8 +374,17 @@ function BodyEditor({
       )}
       {(body.kind === 'form' || body.kind === 'multipart') && (
         <div className="flex flex-col gap-1.5">
+          {fields.length > 0 && (
+            <KvHead
+              check
+              name={t('http.fieldName')}
+              value={t('http.fieldValue')}
+              nameClass="w-44"
+              trailing={body.kind === 'multipart' ? 0 : 1}
+            />
+          )}
           {fields.map((f, i) => (
-            <div key={i} className="flex items-center gap-1.5">
+            <div key={i} className="flex shrink-0 items-center gap-1.5">
               <Checkbox
                 checked={f.enabled}
                 aria-label={t('http.enabled')}
@@ -331,7 +392,7 @@ function BodyEditor({
               />
               <Input
                 size="md"
-                className="w-44 font-mono"
+                className="w-44 shrink-0 font-mono"
                 value={f.name}
                 placeholder={t('http.fieldName')}
                 aria-label={t('http.fieldName')}
@@ -386,7 +447,6 @@ function BodyEditor({
           ))}
           <div>
             <Button
-              size="sm"
               variant="ghost"
               icon={<Plus className="size-(--icon)" />}
               onClick={() =>

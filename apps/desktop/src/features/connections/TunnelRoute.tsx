@@ -31,7 +31,7 @@ export function TunnelRoute({
         const Icon = ICON[n.role];
         const next = nodes[i + 1];
         return (
-          <li key={`${n.role}-${i}`} className="flex items-center gap-1">
+          <li key={`${n.role}-${i}`} className="flex max-w-full min-w-0 items-center gap-1">
             <span
               className={cn(
                 'flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 ring-1',
@@ -40,9 +40,13 @@ export function TunnelRoute({
             >
               <Icon className="size-(--icon) shrink-0 text-muted-foreground" aria-hidden />
               <span className="flex min-w-0 flex-col">
-                <span className="truncate font-medium">{n.title}</span>
+                <span className="truncate font-medium" title={n.title}>
+                  {n.title}
+                </span>
                 {n.detail && (
-                  <span className="truncate font-mono text-muted-foreground">{n.detail}</span>
+                  <span className="truncate font-mono text-muted-foreground" title={n.detail}>
+                    {n.detail}
+                  </span>
                 )}
               </span>
             </span>

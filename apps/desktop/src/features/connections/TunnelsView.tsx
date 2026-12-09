@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
 import type {
   SshProfile,
@@ -190,9 +190,23 @@ export function TunnelsView() {
   // Picked in the sidebar: becomes the selection here.
   const selected = focused && !own.includes(focused) ? [focused] : own;
 
+  // The first load: the table's skeleton until it answers, an error with a retry
+  // when it fails and nothing is shown yet (a failed refresh keeps the rows).
+  const [phase, setPhase] = useState<'loading' | 'ready' | { error: string }>('loading');
+  const reload = useCallback(
+    () =>
+      load().then(
+        () => setPhase('ready'),
+        (e: unknown) => {
+          toast.error(describeError(e));
+          setPhase({ error: describeError(e) });
+        },
+      ),
+    [load],
+  );
   useEffect(() => {
-    load().catch((e) => toast.error(describeError(e)));
-  }, [load]);
+    void reload();
+  }, [reload]);
 
   const columns = useMemo(() => {
     const names = new Map(profiles.map((p) => [p.id, p.name]));
@@ -219,7 +233,18 @@ export function TunnelsView() {
         }
       />
       <PanelLayout>
-        {tunnels.length === 0 ? (
+        {tunnels.length === 0 && typeof phase === 'object' ? (
+          <Panel className="flex-1">
+            <ErrorState
+              title={tr('ui4.net.tunnels.loadFailed')}
+              message={phase.error}
+              onRetry={() => {
+                setPhase('loading');
+                void reload();
+              }}
+            />
+          </Panel>
+        ) : tunnels.length === 0 && phase === 'ready' ? (
           <Panel className="flex-1">
             <EmptyState
               icon={<ArrowLeftRight />}
@@ -228,7 +253,6 @@ export function TunnelsView() {
               action={
                 profiles.length > 0 ? (
                   <Button
-                    size="sm"
                     variant="primary"
                     icon={<Plus className="size-(--icon)" />}
                     onClick={() => editTunnel('new')}
@@ -266,6 +290,7 @@ export function TunnelsView() {
                 label="Туннели"
                 tableId="tunnels"
                 rows={tunnels}
+                loading={tunnels.length === 0 && phase === 'loading'}
                 columns={columns}
                 getRowId={tunnelId}
                 defaultSort={BY_NAME}

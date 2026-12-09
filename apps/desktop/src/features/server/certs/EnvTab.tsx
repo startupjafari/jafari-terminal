@@ -6,7 +6,7 @@ import { Button } from '../../../components/Button';
 import { t } from '../../../shared/i18n';
 import { Badge } from '../../../shared/ui/badge';
 import { ErrorState } from '../../../shared/ui/error-state';
-import { LoadingState } from '../../../shared/ui/loading-state';
+import { DetailsSkeleton } from '../../../shared/ui/skeletons';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
 
 function Line({ label, children }: { label: string; children: ReactNode }) {
@@ -39,14 +39,25 @@ export function EnvTab({
         className="flex-1"
         title={t('certs.tab.env')}
         actions={
-          <Button size="sm" icon={<RefreshCw size={16} />} busy={loading} onClick={onRefresh}>
+          <Button icon={<RefreshCw size={16} />} busy={loading} onClick={onRefresh}>
             {t('certs.env.refresh')}
           </Button>
         }
-        padded={!error && !!env}
+        padded={!!env}
         scroll
       >
-        {error ? (
+        {error && env && (
+          // A failed refresh keeps what was shown.
+          <ErrorState
+            variant="inline"
+            title={t('ui3.security.certs.envFailed')}
+            details={error}
+            onRetry={onRefresh}
+            retrying={loading}
+            retryLabel={t('certs.env.retry')}
+          />
+        )}
+        {error && !env ? (
           <ErrorState
             title={t('ui3.security.certs.envFailed')}
             details={error}
@@ -55,9 +66,9 @@ export function EnvTab({
             retryLabel={t('certs.env.retry')}
           />
         ) : !env ? (
-          <LoadingState variant="block" label={t('certs.env.loading')} />
+          <DetailsSkeleton rows={6} />
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className={error ? 'mt-3 flex flex-col gap-3' : 'flex flex-col gap-3'}>
             <dl className="grid grid-cols-[minmax(8rem,max-content)_1fr] gap-x-3 gap-y-1.5">
               <Line label="OpenSSL">{env.openssl ?? t('certs.env.none')}</Line>
               <Line label={t('certs.env.providers')}>
