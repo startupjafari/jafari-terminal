@@ -161,10 +161,7 @@ export default function FilesSection({ sessionId, tabId, compact }: SectionViewP
             />
           )}
           {/* ── st3b: archives ── */}
-          {/* The path bar's one control height for the archive menu's trigger too. */}
-          <span className="contents [&>button]:size-(--h-control) [&>button]:rounded-lg">
-            <ArchiveMenu sessionId={sessionId} viewId={viewId} />
-          </span>
+          <ArchiveMenu sessionId={sessionId} viewId={viewId} />
           {/* ── end st3b ── */}
         </>
       }

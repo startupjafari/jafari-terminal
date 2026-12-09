@@ -89,7 +89,6 @@ function ResetPane({ pane, settings }: { pane: SettingsPaneId; settings: Setting
   const label = paneMeta(pane).label;
   return (
     <Button
-      size="md"
       icon={<RotateCcw className="size-(--icon)" />}
       disabled={!changed}
       title={changed ? undefined : 'Все параметры раздела — по умолчанию'}

@@ -45,6 +45,7 @@
 | [0034](0034-unification-and-windows-correctness.md) | Долги объединения волны 1 (stdin, sudo, X.509) и корректность на Windows | Accepted |
 | [0035](0035-ui-refactor-v3.md) | UI/UX-рефакторинг v3 — единая дизайн-система для всех разделов | Accepted |
 | [0036](0036-auto-update.md) | Автообновление (Tauri updater, лента GitHub Releases, подпись обновлений) | Accepted |
+| [0037](0037-ui-unification-v4.md) | Унификация UI v4 — одна высота контролов на область, равные доли, структурные состояния | Accepted |
 
 ## Шаблон
 
