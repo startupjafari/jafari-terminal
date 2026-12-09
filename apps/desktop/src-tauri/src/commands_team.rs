@@ -1,10 +1,12 @@
 //! Team mode over IPC (docs/teams/CLIENT_IPC.md): sign-in to a team space,
-//! its catalog of servers, connecting with the team certificate, sign-out.
-//! The rules live in `jafari_core::team`; these commands only pass through.
-//! Status and catalog changes reach the UI as core events
-//! (`teamStatusChanged`, `teamCatalogChanged`).
+//! its catalog of servers, connecting with the team certificate, sign-out;
+//! since phase 2 access on request and «Управление командой». The rules
+//! live in `jafari_core::team`; these commands only pass through. Status,
+//! catalog and access changes reach the UI as core events
+//! (`teamStatusChanged`, `teamCatalogChanged`, `teamAccessChanged`).
 
-use jafari_core::team::{TeamCatalog, TeamLoginInfo, TeamStatus};
+use jafari_core::team::proto::phase2::{AccessRequest, AccessRequestInput, RequestableAccess};
+use jafari_core::team::{TeamAdminOpened, TeamCatalog, TeamLoginInfo, TeamStatus};
 use jafari_core::{CoreError, SessionInfo};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, Runtime};
@@ -129,4 +131,102 @@ pub async fn team_connect(
     )
     .await
     .map_err(err)
+}
+
+// ---- phase 2: access on request ------------------------------------------------
+
+/// Longest request id accepted from the UI (ids are UUIDs).
+const MAX_ID: usize = 128;
+
+fn check_id(id: &str) -> CmdResult<()> {
+    if id.is_empty() || id.len() > MAX_ID {
+        return Err(err(CoreError::invalid("id", "not a request id")));
+    }
+    Ok(())
+}
+
+/// What the member may ask for: the just-in-time policies they match.
+#[tauri::command]
+pub async fn team_access_requestable(core: CoreState<'_>) -> CmdResult<Vec<RequestableAccess>> {
+    core.team().access_requestable().await.map_err(err)
+}
+
+/// The member's own requests, newest first (fresh from the Team Server).
+#[tauri::command]
+pub async fn team_access_requests(core: CoreState<'_>) -> CmdResult<Vec<AccessRequest>> {
+    core.team().access_requests().await.map_err(err)
+}
+
+/// Asks for access to one environment or one group for a while, with a
+/// reason. Once approved, the catalog and the certificate follow by
+/// themselves (`teamAccessChanged`, `teamCatalogChanged`).
+#[tauri::command]
+pub async fn team_access_request(
+    core: CoreState<'_>,
+    input: AccessRequestInput,
+) -> CmdResult<AccessRequest> {
+    core.team().access_request(input).await.map_err(err)
+}
+
+/// Withdraws an own pending request.
+#[tauri::command]
+pub async fn team_access_cancel(core: CoreState<'_>, id: String) -> CmdResult<AccessRequest> {
+    check_id(&id)?;
+    core.team().access_cancel(&id).await.map_err(err)
+}
+
+/// Pending requests of others awaiting this member's decision.
+#[tauri::command]
+pub async fn team_access_inbox(core: CoreState<'_>) -> CmdResult<Vec<AccessRequest>> {
+    core.team().access_inbox().await.map_err(err)
+}
+
+/// Approves or denies a request awaiting this member (never their own).
+#[tauri::command]
+pub async fn team_access_decide(
+    core: CoreState<'_>,
+    id: String,
+    approve: bool,
+    comment: Option<String>,
+) -> CmdResult<AccessRequest> {
+    check_id(&id)?;
+    let comment = comment.unwrap_or_default();
+    if comment.len() > 4000 {
+        return Err(err(CoreError::invalid("comment", "too long")));
+    }
+    core.team()
+        .access_decide(&id, approve, comment)
+        .await
+        .map_err(err)
+}
+
+// ---- «Управление командой» ------------------------------------------------------
+
+/// Opens the team's web admin in the system browser: signed in with a
+/// one-time pass when the role has a console and the space allows it,
+/// otherwise its sign-in page. The address never comes back to the UI.
+#[tauri::command]
+pub async fn team_open_admin<R: Runtime>(
+    app: AppHandle<R>,
+    core: CoreState<'_>,
+) -> CmdResult<TeamAdminOpened> {
+    // Checked before a pass is minted: none is wasted on a build that
+    // cannot open the browser (the IPC tests build without the opener).
+    if app.try_state::<UpdaterReady>().is_none() {
+        return Err(err(CoreError::domain(
+            "team.browser_unavailable",
+            "this build cannot open the browser",
+        )));
+    }
+    let link = core.team().admin_link().await.map_err(err)?;
+    app.opener()
+        .open_url(link.url.expose(), None::<&str>)
+        .map_err(|_| {
+            // The opener's message could carry the address.
+            err(CoreError::domain(
+                "team.browser_unavailable",
+                "the system browser could not be opened",
+            ))
+        })?;
+    Ok(link.opened)
 }

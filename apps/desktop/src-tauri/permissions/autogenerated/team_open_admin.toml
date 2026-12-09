@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-team-open-admin"
+description = "Enables the team_open_admin command without any pre-configured scope."
+commands.allow = ["team_open_admin"]
+
+[[permission]]
+identifier = "deny-team-open-admin"
+description = "Denies the team_open_admin command without any pre-configured scope."
+commands.deny = ["team_open_admin"]

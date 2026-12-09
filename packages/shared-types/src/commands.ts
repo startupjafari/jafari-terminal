@@ -290,6 +290,13 @@ export const COMMANDS = [
   'team_refresh',
   'team_renew_certificate',
   'team_connect',
+  'team_access_requestable',
+  'team_access_requests',
+  'team_access_request',
+  'team_access_cancel',
+  'team_access_inbox',
+  'team_access_decide',
+  'team_open_admin',
 ] as const;
 
 export type CommandName = (typeof COMMANDS)[number];

@@ -37,7 +37,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use jafari_security::{SecretString, SecurityResult, TeamSecrets};
 use jafari_storage::team::{parse_team_profile_id, team_profile_id};
 use jafari_storage::{SshProfile, Storage, TeamServerRecord, TeamSpace, TeamTrust};
-use jafari_team_proto as proto;
+/// The wire contract, for adapters (Tauri commands, CLI) that pass its
+/// types through.
+pub use jafari_team_proto as proto;
 use jafari_team_proto::phase2 as p2;
 use tokio::sync::watch;
 
