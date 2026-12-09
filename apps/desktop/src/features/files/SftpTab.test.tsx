@@ -220,13 +220,20 @@ describe('SFTP tab', () => {
     installFakeCore();
     setup('s1', [ssh('s1', 'connected')]);
     render(<Shown />);
-    // jsdom has no layout: the split starts at its fallback width, 480 px.
+    // The split is a share of the width: equal panels until it is moved.
+    // jsdom has no layout, so the room is the 960 px fallback (16 px ≈ 1.67 %).
     const sep = screen.getByRole('separator', { name: 'Граница панелей' });
-    expect(sep).toHaveAttribute('aria-valuenow', '480');
+    expect(sep).toHaveAttribute('aria-valuenow', '50');
+    expect(localStorage.getItem('jafari-terminal.split-ratio.sftp-panels')).toBeNull();
     fireEvent.keyDown(sep, { key: 'ArrowRight' });
-    expect(sep).toHaveAttribute('aria-valuenow', '496');
-    expect(localStorage.getItem('jafari-terminal.split.sftp-panels')).toBe('496');
+    expect(sep).toHaveAttribute('aria-valuenow', '52');
+    expect(localStorage.getItem('jafari-terminal.split-ratio.sftp-panels')).toBe('0.5167');
+    // Home: the left panel at its least width (280 of 960 px).
     fireEvent.keyDown(sep, { key: 'Home' });
-    expect(sep).toHaveAttribute('aria-valuenow', '280');
+    expect(sep).toHaveAttribute('aria-valuenow', '29');
+    // Enter: back to 50/50, nothing remembered (the split follows the window again).
+    fireEvent.keyDown(sep, { key: 'Enter' });
+    expect(sep).toHaveAttribute('aria-valuenow', '50');
+    expect(localStorage.getItem('jafari-terminal.split-ratio.sftp-panels')).toBeNull();
   });
 });

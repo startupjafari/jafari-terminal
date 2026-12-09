@@ -8,6 +8,7 @@ import {
   CornerLeftUp,
   Download,
   Eye,
+  EyeOff,
   File,
   FilePen,
   FilePlus,
@@ -29,7 +30,7 @@ import {
 
 import { confirmDestructive } from '../../app/confirm';
 import type { CtxItem } from '../../app/contextMenu';
-import { IconButton } from '../../components/Button';
+import { Button, IconButton } from '../../components/Button';
 import {
   DataTable,
   type DataTableColumn,
@@ -42,7 +43,6 @@ import { EmptyState } from '../../shared/ui/empty-state';
 import { ErrorState } from '../../shared/ui/error-state';
 import { Input } from '../../shared/ui/input';
 import { Panel } from '../../shared/ui/panel';
-import { LoadingState } from '../../shared/ui/loading-state';
 import { Toolbar, ToolbarActions, type ToolbarAction } from '../../shared/ui/toolbar';
 import { describeError, toIpcError } from '../../ipc/errors';
 import {
@@ -102,8 +102,8 @@ function EntryIcon({ entry }: { entry: FileEntry }) {
 const orDash = (e: FileEntry, text: string) => (isUp(e) ? '' : text || '—');
 
 /**
- * Name grows (up to 480 px) and stays pinned; the numbers sit right; dates and
- * modes keep their natural width. The owner is not shown: neither side's
+ * Name grows (up to 420 px) and stays pinned; size and date sit right at
+ * their natural width (numbers never grow); the mode keeps its width. The owner is not shown: neither side's
  * listing reports it (FileEntry has no owner).
  */
 const COLUMNS: DataTableColumn<FileEntry>[] = [
@@ -112,7 +112,7 @@ const COLUMNS: DataTableColumn<FileEntry>[] = [
     header: 'Имя',
     width: 220,
     minWidth: 120,
-    maxWidth: 480,
+    maxWidth: 420,
     grow: true,
     pinned: true,
     selectable: true,
@@ -143,6 +143,7 @@ const COLUMNS: DataTableColumn<FileEntry>[] = [
     id: 'modified',
     header: 'Изменён',
     width: 136,
+    align: 'end',
     descFirst: true,
     className: 'text-caption text-muted-foreground tabular-nums',
     sortValue: (e) => e.modified,
@@ -167,6 +168,8 @@ export function FilePanel({
   disabled,
   placeholder,
   compact = false,
+  loading = false,
+  footerExtra,
   headerExtra,
   extraActions,
   onEdit,
@@ -186,6 +189,13 @@ export function FilePanel({
    * header names it); the commands fold into «…» sooner.
    */
   compact?: boolean;
+  /**
+   * The panel's listing is on its way though the panel is not usable yet (the
+   * SFTP channel is opening): the table shows its structural skeleton.
+   */
+  loading?: boolean;
+  /** More in the panel's status line, after the counts (where downloads go…). */
+  footerExtra?: React.ReactNode;
   /** Extra controls (menus) at the end of the path bar. */
   headerExtra?: React.ReactNode;
   /** More commands for the panel's action row (folded into «…» when narrow). */
@@ -279,7 +289,8 @@ export function FilePanel({
       setPanel({ cursor: e.path, selected: [e.path] });
   };
 
-  // `..` heads a listing that has a parent; an empty folder shows its hint instead.
+  // `..` heads a listing that has a parent; an empty folder (or one whose every
+  // entry is hidden by the dot-file filter) shows its hint instead.
   const hasParent = !!panel.path && parentPath(side, panel.path) !== panel.path;
   const hidden = !!disabled || !!panel.error;
   const shown = useMemo(
@@ -288,8 +299,10 @@ export function FilePanel({
   );
   const rows = useMemo(() => {
     if (hidden) return [];
-    return panel.entries.length > 0 && hasParent ? [UP_ENTRY, ...shown] : shown;
-  }, [hidden, panel.entries.length, shown, hasParent]);
+    return shown.length > 0 && hasParent ? [UP_ENTRY, ...shown] : shown;
+  }, [hidden, shown, hasParent]);
+  /** Not empty: every entry is a dot file and those are not shown. */
+  const onlyHidden = !hidden && shown.length === 0 && panel.entries.length > 0;
 
   const removeEntries = async (paths: string[]) => {
     if (paths.length === 0) return;
@@ -663,7 +676,6 @@ export function FilePanel({
         }}
       >
         <Input
-          size="sm"
           aria-label={`Путь: ${title}`}
           title={panel.path}
           disabled={disabled}
@@ -709,6 +721,9 @@ export function FilePanel({
           : (rs) => (rs.length === 0 || rs.every(isUp) ? folderMenu() : selectionMenu())
       }
       rowProps={rowProps}
+      // First load (or the channel opening): the table's own skeleton under its
+      // header; a refresh keeps the rows and runs a thin bar along the header.
+      loading={loading || (!disabled && !panel.error && panel.loading)}
       empty={
         disabled ? (
           (placeholder ?? (
@@ -724,8 +739,17 @@ export function FilePanel({
             message={panel.error}
             onRetry={() => void files.refresh(tabId, side)}
           />
-        ) : panel.loading ? (
-          <LoadingState variant="block" />
+        ) : onlyHidden ? (
+          <EmptyState
+            icon={<EyeOff />}
+            title={t('ui4.files.onlyHidden')}
+            description={t('ui4.files.onlyHiddenHint', { n: panel.entries.length })}
+            action={
+              <Button icon={<Eye size={16} />} onClick={() => files.setShowHidden(true)}>
+                {t('ui4.files.showHidden')}
+              </Button>
+            }
+          />
         ) : (
           <EmptyState
             icon={<FolderOpen />}
@@ -738,7 +762,12 @@ export function FilePanel({
   );
 
   const counts = (
-    <span className="truncate tabular-nums">
+    <span
+      className={cn(
+        'min-w-0 truncate tabular-nums',
+        footerExtra !== undefined && 'shrink-0 max-w-1/2',
+      )}
+    >
       {shown.length} объектов
       {shown.length < panel.entries.length
         ? ` (+${panel.entries.length - shown.length} скрытых)`
@@ -834,8 +863,10 @@ export function FilePanel({
       >
         {navBar}
         {table}
-        <footer className="flex h-(--h-xs) shrink-0 items-center border-t border-border px-(--pad-x) text-caption text-muted-foreground">
+        {/* The status line of a `Panel` footer: the same height and type. */}
+        <footer className="flex h-(--h-md) shrink-0 items-center gap-3 border-t border-border px-3 text-caption text-muted-foreground">
           {counts}
+          {footerExtra}
         </footer>
         {dialogs}
       </section>
@@ -867,7 +898,12 @@ export function FilePanel({
         </Toolbar>
       }
       toolbar={navBar}
-      footer={counts}
+      footer={
+        <>
+          {counts}
+          {footerExtra}
+        </>
+      }
       {...dropProps}
     >
       {table}

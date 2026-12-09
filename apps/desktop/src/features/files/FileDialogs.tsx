@@ -145,11 +145,11 @@ function ChmodForm({
           />
         )}
       </Field>
-      <table className="text-sm">
+      <table className="text-body">
         <tbody>
           {WHO.map((who, wi) => (
             <tr key={who}>
-              <td className="pr-3 text-muted-foreground">{who}</td>
+              <td className="h-(--h-control) pr-3 text-muted-foreground">{who}</td>
               {WHAT.map((what, i) => {
                 const bit = 1 << (8 - (wi * 3 + i));
                 return (
@@ -169,11 +169,11 @@ function ChmodForm({
           ))}
         </tbody>
       </table>
-      <p className="font-mono text-xs text-muted-foreground">
+      <p className="font-mono text-caption text-muted-foreground">
         {mode !== null ? formatMode(mode) : '—'}
       </p>
       {isDir && (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-body">
           <label className="flex items-center gap-2">
             <Checkbox
               aria-label="Применить ко вложенным"
@@ -185,14 +185,13 @@ function ChmodForm({
           {recursive && (
             <Choice<ChmodScope>
               label="Что менять внутри папки"
-              size="sm"
               value={scope}
               onChange={setScope}
               options={SCOPES}
             />
           )}
           {recursive && (
-            <p className="w-full text-xs text-muted-foreground">
+            <p className="w-full text-caption text-muted-foreground">
               Символьные ссылки не затрагиваются. Режим 755 для файлов делает их исполняемыми.
             </p>
           )}

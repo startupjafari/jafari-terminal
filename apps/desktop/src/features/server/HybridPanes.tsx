@@ -241,7 +241,7 @@ export function HybridColumn({
           />
         }
       >
-        <div className="min-h-0 flex-1">{children}</div>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
         <HybridStatus sessionId={sessionId} />
       </Panel>
     </aside>
@@ -321,7 +321,7 @@ export function HybridFiles({ tab, children }: { tab: TerminalTab; children: Rea
           />
         }
       >
-        {!closed && <div className="min-h-0 flex-1">{children}</div>}
+        {!closed && <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>}
       </Panel>
     </section>
   );
@@ -342,7 +342,9 @@ export function HybridStatus({ sessionId }: { sessionId: string }) {
     <div
       role="status"
       aria-label={t('perf.hybrid.status')}
-      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 border-t border-border px-2 py-1 text-xs tabular-nums"
+      // The card's status line (as a `Panel` footer): its height, type and insets;
+      // a narrow column wraps the chips onto a second line instead of clipping them.
+      className="flex min-h-(--h-md) shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 border-t border-border px-3 py-1 text-caption tabular-nums"
     >
       {sample === null ? (
         <span className="text-muted-foreground">{t('perf.hybrid.noData')}</span>

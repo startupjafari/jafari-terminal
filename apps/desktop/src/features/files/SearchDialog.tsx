@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FileEntry, SearchResult } from '@jafari-terminal/shared-types';
-import { File, Folder, Link2, Loader2, Search, X } from 'lucide-react';
+import { File, Folder, Link2, Search, SearchX, X } from 'lucide-react';
 
 import { Button } from '../../components/Button';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
@@ -8,7 +8,9 @@ import { Dialog } from '../../components/Dialog';
 import { Field, TextInput } from '../../components/Field';
 import { api } from '../../ipc/api';
 import { describeError, toIpcError } from '../../ipc/errors';
+import { t } from '../../shared/i18n';
 import { Checkbox } from '../../shared/ui/checkbox';
+import { EmptyState } from '../../shared/ui/empty-state';
 import { newRequestId, parentPath, useFiles, type Side } from '../../stores/files';
 import { formatSize, formatTime } from './format';
 
@@ -109,6 +111,7 @@ export function SearchDialog({
       header: 'Имя',
       width: 220,
       grow: true,
+      maxWidth: 400,
       selectable: true,
       sortValue: (e) => e.name,
       cell: (e) => (
@@ -121,8 +124,10 @@ export function SearchDialog({
     {
       id: 'dir',
       header: 'Папка',
-      width: 260,
-      className: 'font-mono text-xs text-muted-foreground',
+      width: 200,
+      grow: 1,
+      maxWidth: 480,
+      className: 'font-mono text-caption text-muted-foreground',
       sortValue: (e) => relativeDir(side, root, e.path),
       cellTitle: (e) => e.path,
       cell: (e) => relativeDir(side, root, e.path),
@@ -132,23 +137,42 @@ export function SearchDialog({
       header: 'Размер',
       width: 84,
       align: 'end',
-      className: 'text-xs text-muted-foreground tabular-nums',
+      className: 'text-caption text-muted-foreground tabular-nums',
       sortValue: (e) => (e.kind === 'file' ? e.size : null),
       cell: (e) => (e.kind === 'file' ? formatSize(e.size) : ''),
     },
     {
       id: 'modified',
       header: 'Изменён',
-      width: 128,
-      className: 'text-xs text-muted-foreground tabular-nums',
+      width: 136,
+      align: 'end',
+      descFirst: true,
+      className: 'text-caption text-muted-foreground tabular-nums',
       sortValue: (e) => e.modified,
-      cell: (e) => formatTime(e.modified),
+      cell: (e) => formatTime(e.modified) || '—',
     },
   ];
 
   const matches = result?.matches ?? [];
   return (
-    <Dialog open={open} title="Поиск файлов" description={root} onClose={onClose} width={860}>
+    <Dialog
+      open={open}
+      title="Поиск файлов"
+      description={root}
+      onClose={onClose}
+      width={860}
+      footer={
+        // The summary of the last search; the dialog closes with ✕ / Esc.
+        <p
+          className="mr-auto min-h-(--h-control) min-w-0 truncate text-caption leading-(--h-control) text-muted-foreground"
+          aria-live="polite"
+        >
+          {result
+            ? `Найдено: ${matches.length}${result.truncated ? ' (достигнут предел — уточните маску)' : ''} · просмотрено папок: ${result.scannedDirs}${result.skipped.length ? ` · без доступа: ${result.skipped.length}` : ''}`
+            : ''}
+        </p>
+      }
+    >
       <form
         noValidate
         className="flex flex-col gap-3"
@@ -157,40 +181,35 @@ export function SearchDialog({
           void start();
         }}
       >
-        <div className="flex items-end gap-2">
-          <div className="min-w-0 flex-1">
-            <Field
-              label="Имя или маска"
-              hint="*.conf, access?.log или часть имени; регистр не важен"
-            >
-              {(id) => (
-                <TextInput
-                  id={id}
-                  value={pattern}
-                  maxLength={255}
-                  onChange={(e) => setPattern(e.target.value)}
-                  className="font-mono"
-                />
+        <Field label="Имя или маска" hint="*.conf, access?.log или часть имени; регистр не важен">
+          {(id) => (
+            // The field and its button on one row, one height; the hint below both.
+            <div className="flex items-center gap-2">
+              <TextInput
+                id={id}
+                value={pattern}
+                maxLength={255}
+                onChange={(e) => setPattern(e.target.value)}
+                className="min-w-0 flex-1 font-mono"
+              />
+              {running ? (
+                <Button icon={<X size={16} />} onClick={stop}>
+                  Остановить
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  variant="primary"
+                  icon={<Search size={16} />}
+                  disabled={!pattern.trim()}
+                >
+                  Найти
+                </Button>
               )}
-            </Field>
-          </div>
-          {running ? (
-            <Button icon={<X size={16} />} onClick={stop} className="mb-5">
-              Остановить
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              variant="primary"
-              icon={<Search size={16} />}
-              disabled={!pattern.trim()}
-              className="mb-5"
-            >
-              Найти
-            </Button>
+            </div>
           )}
-        </div>
-        <label className="flex items-center gap-2 text-sm">
+        </Field>
+        <label className="flex items-center gap-2 text-body">
           <Checkbox
             aria-label="Искать в скрытых"
             checked={hidden}
@@ -199,11 +218,12 @@ export function SearchDialog({
           Искать и в скрытых (имена с точкой)
         </label>
       </form>
-      <div className="mt-3 flex h-80 flex-col overflow-hidden rounded-lg border border-border">
+      {/* The results: a fixed share of the dialog (it fits 1024×700), scrolling inside. */}
+      <div className="mt-3 flex h-[min(20rem,40vh)] min-h-40 flex-col overflow-hidden rounded-lg border border-border">
         <DataTable
           label="Найденные файлы"
           tableId="files-search"
-          className="flex-1"
+          className="min-h-0 flex-1"
           rows={matches}
           columns={columns}
           getRowId={(e) => e.path}
@@ -222,29 +242,22 @@ export function SearchDialog({
               e.kind === 'file' && { label: 'Редактировать…', action: () => onEdit(e) },
             ];
           }}
+          loading={!!running}
+          error={error}
+          onRetry={() => void start()}
           empty={
-            <div className="flex h-full items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
-              {running ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" /> Поиск…
-                </>
-              ) : error ? (
-                <span role="alert" className="text-destructive">
-                  {error}
-                </span>
-              ) : result ? (
-                'Ничего не найдено'
-              ) : (
-                'Введите имя или маску и нажмите «Найти»'
-              )}
-            </div>
+            result ? (
+              <EmptyState
+                icon={<SearchX />}
+                title={t('ui4.files.search.none')}
+                description={t('ui4.files.search.noneHint')}
+              />
+            ) : (
+              <EmptyState icon={<Search />} title={t('ui4.files.search.prompt')} />
+            )
           }
         />
       </div>
-      <p className="mt-2 text-xs text-muted-foreground" aria-live="polite">
-        {result &&
-          `Найдено: ${matches.length}${result.truncated ? ' (достигнут предел — уточните маску)' : ''} · просмотрено папок: ${result.scannedDirs}${result.skipped.length ? ` · без доступа: ${result.skipped.length}` : ''}`}
-      </p>
     </Dialog>
   );
 }

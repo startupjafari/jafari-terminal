@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -23,7 +23,9 @@ import { useFiles } from '../../stores/files';
 import { toast } from '../../stores/toasts';
 import { formatEta, formatSize } from './format';
 import { Badge } from '../../shared/ui/badge';
-import { Panel } from '../../shared/ui/panel';
+import { ControlSizeProvider } from '../../shared/ui/control-size-context';
+import { DetailsSplit } from '../../shared/ui/details-split';
+import { Panel, PanelLayout } from '../../shared/ui/panel';
 import { ProgressBar } from '../../shared/ui/usage-bar';
 import { Choice } from '../../components/Choice';
 
@@ -66,44 +68,49 @@ function progressOf(x: TransferInfo): number | null {
 /** What can be done with a transfer now: decide a conflict, retry, cancel. */
 function Actions({ x }: { x: TransferInfo }) {
   const name = transferName(x);
+  // Row controls (`--h-control-row`), whatever the table around provides.
   return (
-    <span className="flex items-center gap-0.5">
-      {x.state === 'conflict' && (
-        <>
+    <ControlSizeProvider size="sm">
+      <span className="flex items-center gap-0.5">
+        {x.state === 'conflict' && (
+          <>
+            <IconButton
+              label={t('ui3.terminal.transfers.overwrite', { name })}
+              icon={<Replace size={16} />}
+              onClick={() => run(() => api.transferResolve(x.id, 'overwrite'))}
+            />
+            <IconButton
+              label={t('ui3.terminal.transfers.keepBoth')}
+              icon={<CopyPlus size={16} />}
+              onClick={() => run(() => api.transferResolve(x.id, 'rename'))}
+            />
+            <IconButton
+              label={t('ui3.terminal.transfers.skip')}
+              icon={<SkipForward size={16} />}
+              onClick={() => run(() => api.transferResolve(x.id, 'skip'))}
+            />
+          </>
+        )}
+        {(x.state === 'failed' || x.state === 'cancelled') && (
           <IconButton
-            label={t('ui3.terminal.transfers.overwrite', { name })}
-            icon={<Replace size={16} />}
-            onClick={() => run(() => api.transferResolve(x.id, 'overwrite'))}
+            label={
+              resumable(x)
+                ? `Продолжить ${name} с ${formatSize(x.resumedFrom)}`
+                : `Повторить ${name}`
+            }
+            icon={resumable(x) ? <Play size={16} /> : <RotateCw size={16} />}
+            onClick={() => run(() => api.transferRetry(x.id))}
           />
+        )}
+        {!finished(x) && (
           <IconButton
-            label={t('ui3.terminal.transfers.keepBoth')}
-            icon={<CopyPlus size={16} />}
-            onClick={() => run(() => api.transferResolve(x.id, 'rename'))}
+            label={`Отменить ${name}`}
+            icon={<X size={16} />}
+            onClick={() => run(() => api.transferCancel(x.id))}
           />
-          <IconButton
-            label={t('ui3.terminal.transfers.skip')}
-            icon={<SkipForward size={16} />}
-            onClick={() => run(() => api.transferResolve(x.id, 'skip'))}
-          />
-        </>
-      )}
-      {(x.state === 'failed' || x.state === 'cancelled') && (
-        <IconButton
-          label={
-            resumable(x) ? `Продолжить ${name} с ${formatSize(x.resumedFrom)}` : `Повторить ${name}`
-          }
-          icon={resumable(x) ? <Play size={16} /> : <RotateCw size={16} />}
-          onClick={() => run(() => api.transferRetry(x.id))}
-        />
-      )}
-      {!finished(x) && (
-        <IconButton
-          label={`Отменить ${name}`}
-          icon={<X size={16} />}
-          onClick={() => run(() => api.transferCancel(x.id))}
-        />
-      )}
-    </span>
+        )}
+      </span>
+    </ControlSizeProvider>
   );
 }
 
@@ -205,21 +212,25 @@ const COLUMNS: DataTableColumn<TransferInfo>[] = [
 
 const idOf = (x: TransferInfo) => x.id;
 
+/** This browser's transfers, newest first (stable while the store is unchanged). */
+export function useBrowserTransfers(browserId: string | undefined): TransferInfo[] {
+  const all = useFiles((s) => s.transfers);
+  return useMemo(
+    () => (browserId ? Object.values(all).filter((x) => x.browserId === browserId) : []).reverse(),
+    [all, browserId],
+  );
+}
+
 /**
  * The transfer queue of a file manager: its own card under the panels
  * (ADR-0035 §8), there only while this browser has transfers. It folds to its
  * one-line header («Передачи (N)») and remembers whether it was open; open — a
  * table: file, direction, progress, done/total, speed, state and what can be
  * done (decide a name conflict, retry, cancel). The conflict policy defaults to
- * «спрашивать»: nothing is replaced without a choice made here.
+ * «спрашивать»: nothing is replaced without a choice made here. Its height is
+ * the work area's (`FilesWorkArea`: a resizable split under the panels).
  */
-export function TransferList({ browserId }: { browserId: string | undefined }) {
-  const all = useFiles((s) => s.transfers);
-  // Newest first.
-  const transfers = useMemo(
-    () => (browserId ? Object.values(all).filter((x) => x.browserId === browserId) : []).reverse(),
-    [all, browserId],
-  );
+export function TransferList({ transfers }: { transfers: readonly TransferInfo[] }) {
   const policy = useFiles((s) => s.policy);
   const open = useFiles((s) => s.transfersOpen);
   const { setPolicy, setTransfersOpen: setOpen } = useFiles.getState();
@@ -230,13 +241,13 @@ export function TransferList({ browserId }: { browserId: string | undefined }) {
   return (
     <Panel
       aria-label="Очередь передач"
-      className={cn('shrink-0', open && 'h-48')}
+      className={open ? 'flex-1' : 'shrink-0'}
       title={
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="-ml-1 flex h-(--control-sm) items-center gap-1 rounded-md px-1 hover:bg-accent"
+          className="-ml-1 flex h-(--h-control) items-center gap-1 rounded-lg px-1 hover:bg-accent"
         >
           <ChevronRight
             size={16}
@@ -268,15 +279,13 @@ export function TransferList({ browserId }: { browserId: string | undefined }) {
               При совпадении имён
               <Choice<ConflictPolicy>
                 label="Политика конфликтов"
-                size="sm"
-                className="min-w-36 text-caption"
+                className="min-w-36"
                 value={policy}
                 onChange={setPolicy}
                 options={POLICIES}
               />
             </label>
             <Button
-              size="sm"
               disabled={!transfers.some(finished)}
               onClick={() =>
                 run(async () => {
@@ -302,5 +311,47 @@ export function TransferList({ browserId }: { browserId: string | undefined }) {
         />
       )}
     </Panel>
+  );
+}
+
+/** Default height of the open transfer queue: its header, the table's and four rows. */
+const TRANSFERS_DEFAULT = 208;
+
+/**
+ * A file manager's work area (ADR-0035 §8): the two panels on top, the
+ * transfer queue under them while there is one, as the second pane of a
+ * vertical split. Open, its height is the split's (remembered, the gutter has
+ * the splitter keys); folded, the pane shrinks to the card's one-line header
+ * and the gutter hides. The queue card is never remounted by folding (its
+ * toggle keeps the keyboard focus) and the panels' split stays mounted.
+ */
+export function FilesWorkArea({
+  browserId,
+  children,
+}: {
+  browserId: string | undefined;
+  /** The panels (`FilesPanels`). */
+  children: ReactNode;
+}) {
+  const transfers = useBrowserTransfers(browserId);
+  const open = useFiles((s) => s.transfersOpen);
+  const any = transfers.length > 0;
+  return (
+    <PanelLayout>
+      <DetailsSplit
+        direction="vertical"
+        id="files.transfers"
+        defaultSize={TRANSFERS_DEFAULT}
+        minSize={120}
+        minOtherSize={200}
+        label={t('ui4.files.transfersResize')}
+        // Folded: the header's own height (`!` beats the split's inline basis), no gutter.
+        className={cn(!open && '[&>[data-slot=split-pane-divider]]:invisible')}
+        secondClassName={cn(!open && 'flex-[0_0_auto]!')}
+        details={any ? <TransferList transfers={transfers} /> : null}
+      >
+        {children}
+      </DetailsSplit>
+    </PanelLayout>
   );
 }
