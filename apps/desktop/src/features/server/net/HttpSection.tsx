@@ -26,6 +26,7 @@ import { Field, TextInput } from '../../../components/Field';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { Checkbox } from '../../../shared/ui/checkbox';
+import { ControlSizeProvider } from '../../../shared/ui/control-size-context';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { Input } from '../../../shared/ui/input';
@@ -33,6 +34,8 @@ import { LoadingState } from '../../../shared/ui/loading-state';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
+import { Skeleton } from '../../../shared/ui/skeleton';
+import { TextSkeleton } from '../../../shared/ui/skeletons';
 import { SplitPane } from '../../../shared/ui/split-pane';
 import { Textarea } from '../../../shared/ui/textarea';
 import { ToolbarActions, type ToolbarAction } from '../../../shared/ui/toolbar';
@@ -40,6 +43,7 @@ import { toast } from '../../../stores/toasts';
 import { useCapabilities } from '../capabilities';
 import type { SectionViewProps } from '../sections';
 import { netApi } from './api';
+import { HalfSplit } from './HalfSplit';
 import { HttpRequestEditor } from './HttpRequestEditor';
 import { HttpResponseView } from './HttpResponseView';
 import { TONE_TEXT, emptySpec, statusTone } from './model';
@@ -201,43 +205,58 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
     );
   };
 
+  const savedFirstLoad = savedLoader.data === null && !savedLoader.error;
+  const historyFirstLoad = historyLoader.data === null && !historyLoader.error;
+  const resetQuery = (
+    <Button variant="secondary" onClick={() => setQuery('')}>
+      {t('ui4.net.resetFilter')}
+    </Button>
+  );
+
   const sidebar = (
     <Panel
       aria-label={t('http.sidebar')}
       className={compact ? 'max-h-64 shrink-0' : 'flex-1'}
-      bodyClassName="gap-2 p-2"
+      toolbar={
+        // One control height in the bar (UI v4): search and the switch are --h-control.
+        <div className="flex flex-col gap-2 p-2">
+          <SearchInput
+            value={query}
+            onValueChange={setQuery}
+            placeholder={t('ui3.net.http.search')}
+          />
+          <SegmentedTabs<SideTab>
+            compact
+            stretch
+            aria-label={t('http.sidebar')}
+            value={side}
+            onChange={setSide}
+            items={[
+              { value: 'saved', label: t('http.saved'), icon: Library, count: saved.length },
+              { value: 'history', label: t('http.history'), icon: History, count: history.length },
+            ]}
+          />
+        </div>
+      }
       footer={
         side === 'history' && history.length > 0 ? (
-          <Button
-            size="sm"
-            variant="danger"
-            className="ml-auto"
-            icon={<Trash2 className="size-(--icon-sm)" />}
-            onClick={() => void clearHistory()}
-          >
-            {t('http.historyClear')}
-          </Button>
+          <ControlSizeProvider size="sm">
+            <span className="min-w-0 flex-1 truncate" title={t('http.historyNoSecrets')}>
+              {t('http.historyNoSecrets')}
+            </span>
+            <Button
+              variant="danger"
+              className="shrink-0"
+              icon={<Trash2 className="size-(--icon-sm)" />}
+              onClick={() => void clearHistory()}
+            >
+              {t('http.historyClear')}
+            </Button>
+          </ControlSizeProvider>
         ) : undefined
       }
     >
-      <SearchInput
-        size="sm"
-        value={query}
-        onValueChange={setQuery}
-        placeholder={t('ui3.net.http.search')}
-      />
-      <SegmentedTabs<SideTab>
-        compact
-        stretch
-        aria-label={t('http.sidebar')}
-        value={side}
-        onChange={setSide}
-        items={[
-          { value: 'saved', label: t('http.saved'), icon: Library, count: saved.length },
-          { value: 'history', label: t('http.history'), icon: History, count: history.length },
-        ]}
-      />
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         {listError ? (
           <ErrorState
             variant="inline"
@@ -250,19 +269,16 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
           />
         ) : null}
         {side === 'saved' &&
-          (saved.length === 0 ? (
-            <p className="p-2 text-caption text-muted-foreground">{t('http.savedEmpty')}</p>
+          (savedFirstLoad ? (
+            <TwoLineSkeleton />
+          ) : saved.length === 0 ? (
+            !savedLoader.error && <EmptyState icon={<Library />} title={t('http.savedEmpty')} />
           ) : shownCollections.length === 0 ? (
-            <p className="p-2 text-caption text-muted-foreground">{t('ui3.net.http.noMatch')}</p>
+            <EmptyState title={t('ui3.net.http.noMatch')} action={resetQuery} />
           ) : (
             shownCollections.map(([name, items]) => (
-              <div
-                key={name || '-'}
-                className="mb-2"
-                role="group"
-                aria-label={name || t('http.noCollection')}
-              >
-                <p className="flex items-center gap-2 px-2 py-1 text-caption font-medium text-muted-foreground">
+              <div key={name || '-'} role="group" aria-label={name || t('http.noCollection')}>
+                <p className="flex h-(--h-xs) items-center gap-2 px-(--pad-x) text-caption font-medium text-muted-foreground">
                   <span className="min-w-0 flex-1 truncate">{name || t('http.noCollection')}</span>
                   <span className="tabular-nums">{items.length}</span>
                 </p>
@@ -287,52 +303,52 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
             ))
           ))}
         {side === 'history' &&
-          (history.length === 0 ? (
-            <p className="p-2 text-caption text-muted-foreground">{t('http.historyEmpty')}</p>
+          (historyFirstLoad ? (
+            <TwoLineSkeleton />
+          ) : history.length === 0 ? (
+            !historyLoader.error && (
+              <EmptyState
+                icon={<History />}
+                title={t('http.historyEmpty')}
+                description={t('http.historyNoSecrets')}
+              />
+            )
+          ) : shownHistory.length === 0 ? (
+            <EmptyState title={t('ui3.net.http.noMatch')} action={resetQuery} />
           ) : (
-            <>
-              <p className="px-2 pb-1 text-caption text-muted-foreground">
-                {t('http.historyNoSecrets')}
-              </p>
-              {shownHistory.length === 0 && (
-                <p className="p-2 text-caption text-muted-foreground">
-                  {t('ui3.net.http.noMatch')}
-                </p>
-              )}
-              {shownHistory.map((h) => (
-                <SideRow
-                  key={h.id}
-                  method={h.spec.method}
-                  title={h.spec.url}
-                  subtitle={
-                    <>
-                      <span className={TONE_TEXT[statusTone(h.status)]}>
-                        {h.status ?? h.failure ?? '—'}
-                      </span>
-                      {' · '}
-                      {h.source === 'local'
-                        ? t('net.source.local')
-                        : (h.server ?? t('net.source.server'))}
-                      {' · '}
-                      {shortWhen(h.at)}
-                    </>
-                  }
-                  onOpen={() => open(h.spec, null)}
-                  action={
-                    <IconButton
-                      label={t('http.deleteHistory')}
-                      icon={<X className="size-(--icon-sm)" />}
-                      onClick={() =>
-                        void netApi.historyDelete(h.id).then(
-                          () => historyLoader.reload(),
-                          (e: unknown) => toast.error(errorText(e)),
-                        )
-                      }
-                    />
-                  }
-                />
-              ))}
-            </>
+            shownHistory.map((h) => (
+              <SideRow
+                key={h.id}
+                method={h.spec.method}
+                title={h.spec.url}
+                subtitle={
+                  <>
+                    <span className={TONE_TEXT[statusTone(h.status)]}>
+                      {h.status ?? h.failure ?? '—'}
+                    </span>
+                    {' · '}
+                    {h.source === 'local'
+                      ? t('net.source.local')
+                      : (h.server ?? t('net.source.server'))}
+                    {' · '}
+                    {shortWhen(h.at)}
+                  </>
+                }
+                onOpen={() => open(h.spec, null)}
+                action={
+                  <IconButton
+                    label={t('http.deleteHistory')}
+                    icon={<X className="size-(--icon-sm)" />}
+                    onClick={() =>
+                      void netApi.historyDelete(h.id).then(
+                        () => historyLoader.reload(),
+                        (e: unknown) => toast.error(errorText(e)),
+                      )
+                    }
+                  />
+                }
+              />
+            ))
           ))}
       </div>
     </Panel>
@@ -392,20 +408,24 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
       aria-label={t('http.response')}
       title={t('http.response')}
       className={compact ? 'min-h-80 shrink-0' : 'flex-1'}
+      // The body, headers and log scroll inside the view, the header stays.
       padded
-      scroll
       bodyClassName="gap-2"
     >
       {sending ? (
-        <LoadingState
-          variant="block"
-          label={t('ui3.net.http.sending', {
-            where:
-              draft.source === 'local'
-                ? t('net.source.local')
-                : serverName || t('net.source.server'),
-          })}
-        />
+        // The shape of the answer while it comes: a status line and the body.
+        <>
+          <LoadingState
+            variant="inline"
+            label={t('ui3.net.http.sending', {
+              where:
+                draft.source === 'local'
+                  ? t('net.source.local')
+                  : serverName || t('net.source.server'),
+            })}
+          />
+          <TextSkeleton lines={16} className="rounded-lg ring-1 ring-border" />
+        </>
       ) : (
         <>
           {error && (
@@ -432,20 +452,20 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
   );
 
   const urlBar = (
-    <form className="flex flex-col gap-1.5 px-(--pad-x) py-2" onSubmit={(e) => void send(e)}>
+    <form className="flex flex-col gap-2 px-(--pad-x) py-2" onSubmit={(e) => void send(e)}>
+      {/* Method, URL, source and Send: one row, one height (--h-control). */}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Choice<HttpMethod>
           label={t('http.method')}
-          size="md"
-          className="w-28 font-mono"
+          className="w-28 shrink-0 font-mono"
           value={spec.method}
           onChange={(method) => setSpec({ ...spec, method })}
           options={METHODS.map((m) => ({ value: m, label: m }))}
         />
         <Input
-          size="md"
           className="min-w-48 flex-1 basis-64 font-mono"
           value={spec.url}
+          title={spec.url || undefined}
           placeholder="https://api.example.com/v1/items"
           aria-label={t('http.url')}
           spellCheck={false}
@@ -453,7 +473,7 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
           onChange={(e) => setSpec({ ...spec, url: e.target.value })}
         />
         <SourcePicker
-          className="w-48"
+          className="w-48 shrink-0"
           value={draft.source}
           serverName={serverName}
           onChange={(source) => patch(tabId, { source })}
@@ -461,6 +481,7 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
         <Button
           type="submit"
           variant="primary"
+          className="shrink-0"
           icon={<Send className="size-(--icon)" />}
           busy={sending}
           disabled={sending || !spec.url.trim() || !!serverBlocked}
@@ -496,7 +517,6 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
       actions={<ToolbarActions align="end" actions={actions} />}
       toolbar={urlBar}
       padded
-      scroll={!compact}
     >
       <HttpRequestEditor
         spec={spec}
@@ -507,27 +527,23 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
     </Panel>
   );
 
+  // Request and response: two equal cards (UI v4, 50/50), still resizable.
   const main = compact ? (
     <>
       {request}
       {response}
     </>
   ) : (
-    <SplitPane
+    <HalfSplit
       direction="vertical"
-      gap
-      id="net.http.request"
-      defaultSize={360}
+      id="net.http.request.v4"
       minSize={200}
       minOtherSize={160}
       label={t('ui3.net.http.splitLabel')}
-      className="min-h-0 flex-1"
-      firstClassName="flex flex-col"
-      secondClassName="flex flex-col"
     >
       {request}
       {response}
-    </SplitPane>
+    </HalfSplit>
   );
 
   return (
@@ -588,7 +604,11 @@ export default function HttpSection({ sessionId, tabId, compact }: SectionViewPr
   );
 }
 
-/** One saved request or history entry: method, title, a second line, an action on hover. */
+/**
+ * One saved request or history entry: method, title, a second line, an action on
+ * hover. A full-width list row (the DataTable look: no gaps, no rounding, the
+ * selection across the whole row); its action is row-sized.
+ */
 function SideRow({
   method,
   title,
@@ -607,16 +627,16 @@ function SideRow({
   return (
     <div
       className={cn(
-        'group flex items-center gap-1 rounded-md pr-1 hover:bg-accent',
-        active && 'bg-selection',
+        'group flex shrink-0 items-center gap-1 pr-(--pad-x) hover:bg-accent',
+        active && 'bg-selection hover:bg-selection',
       )}
     >
       <button
         type="button"
         aria-current={active ? 'true' : undefined}
-        className="flex min-w-0 flex-1 flex-col px-2 py-1 text-left"
+        className="flex min-w-0 flex-1 flex-col py-1 pl-(--pad-x) text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         onClick={onOpen}
-        title={typeof subtitle === 'string' ? subtitle : title}
+        title={typeof subtitle === 'string' ? `${title}\n${subtitle}` : title}
       >
         <span className="flex w-full min-w-0 items-center gap-2 text-body">
           <span className="w-14 shrink-0 font-mono text-mono text-muted-foreground">{method}</span>
@@ -624,9 +644,29 @@ function SideRow({
         </span>
         <span className="truncate text-caption text-muted-foreground">{subtitle}</span>
       </button>
-      <span className="shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-        {action}
-      </span>
+      <ControlSizeProvider size="sm">
+        <span className="shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+          {action}
+        </span>
+      </ControlSizeProvider>
+    </div>
+  );
+}
+
+/** First load of the saved requests / history: rows of the same two-line shape. */
+function TwoLineSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="flex flex-col py-1">
+      <span className="sr-only">{t('ui.loading')}</span>
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="flex shrink-0 flex-col gap-1.5 px-(--pad-x) py-2">
+          <span className="flex items-center gap-2">
+            <Skeleton className="h-3 w-10" />
+            <Skeleton className={cn('h-3', i % 2 ? 'w-1/2' : 'w-2/3')} />
+          </span>
+          <Skeleton className="h-2.5 w-3/4 opacity-70" />
+        </div>
+      ))}
     </div>
   );
 }

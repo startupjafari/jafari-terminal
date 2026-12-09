@@ -63,7 +63,7 @@ export default function NetworkSection({ sessionId, tabId, compact }: SectionVie
       </Toolbar>
       {/* Each view scrolls its own area (tables keep their header in view). */}
       <div className="flex min-h-0 flex-1 flex-col">
-        {tab === 'overview' && <NetOverviewView sessionId={sessionId} compact={compact} />}
+        {tab === 'overview' && <NetOverviewView sessionId={sessionId} />}
         {tab === 'ports' && (
           <NetPortsView
             key={portSeed.n}

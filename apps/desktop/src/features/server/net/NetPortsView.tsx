@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { CircleSlash, Lock, RefreshCw } from 'lucide-react';
 import type { NetPorts, NetSocket, PortScope } from '@jafari-terminal/shared-types';
 
-import { IconButton } from '../../../components/Button';
+import { Button, IconButton } from '../../../components/Button';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
@@ -274,7 +274,6 @@ export function NetPortsView({
               ]}
             />
             <SearchInput
-              size="sm"
               value={query}
               onValueChange={setQuery}
               placeholder={t('net.ports.filter')}
@@ -380,10 +379,18 @@ export function NetPortsView({
               ];
             }}
             empty={
-              <EmptyState
-                fill={false}
-                title={query ? t('ui3.net.ports.noMatch') : t('net.ports.empty')}
-              />
+              query ? (
+                <EmptyState
+                  title={t('ui3.net.ports.noMatch')}
+                  action={
+                    <Button variant="secondary" onClick={() => setQuery('')}>
+                      {t('ui4.net.resetFilter')}
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState title={t('net.ports.empty')} />
+              )
             }
           />
         )}

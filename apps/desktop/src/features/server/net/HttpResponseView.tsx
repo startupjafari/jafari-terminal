@@ -138,7 +138,7 @@ export function HttpResponseView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2" aria-live="polite">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-body">
         <span className={cn('text-heading tabular-nums', TONE_TEXT[statusTone(r.status)])}>
           {r.status !== null ? `${r.status} ${r.reason ?? ''}`.trim() : t('http.noAnswer')}
         </span>
@@ -152,7 +152,12 @@ export function HttpResponseView({
         </span>
         {r.httpVersion && <span className="text-muted-foreground">{r.httpVersion}</span>}
         {r.remoteAddress && (
-          <span className="font-mono text-mono text-muted-foreground">{r.remoteAddress}</span>
+          <span
+            className="max-w-full truncate font-mono text-mono text-muted-foreground"
+            title={r.remoteAddress}
+          >
+            {r.remoteAddress}
+          </span>
         )}
         {sentFrom && <SourceBadge source={sentFrom} server={server} />}
         <span className="text-caption text-muted-foreground">
@@ -161,12 +166,13 @@ export function HttpResponseView({
       </div>
       {r.failure && <FailureBox failure={r.failure} />}
       {r.redirects.length > 0 && (
-        <p className="text-caption break-all text-muted-foreground">
+        <p className="max-h-16 shrink-0 overflow-y-auto text-caption break-all text-muted-foreground">
           {t('http.redirects', { n: r.redirects.length })}: {r.redirects.join(' → ')}
         </p>
       )}
       <SegmentedTabs<RespTab>
         compact
+        className="shrink-0 self-start"
         aria-label={t('http.response')}
         value={current}
         onChange={setTab}
@@ -183,9 +189,9 @@ export function HttpResponseView({
       />
       {current === 'body' && (
         <div className="flex min-h-0 flex-1 flex-col gap-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-2 text-caption text-muted-foreground">
+          <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 text-caption text-muted-foreground">
             {!r.bodyBinary && r.body && <Badge variant="outline">{formatLabel(format)}</Badge>}
-            <span className="min-w-0 flex-1 truncate">
+            <span className="min-w-0 flex-1 truncate" title={r.contentType ?? undefined}>
               {r.contentType ?? DASH}
               {r.bodyTruncated && ` · ${t('http.bodyCut', { size: bytes(r.body.length) })}`}
             </span>
@@ -243,7 +249,7 @@ export function HttpResponseView({
         />
       )}
       {current === 'timing' && (
-        <div className="flex max-w-xl flex-col gap-1.5">
+        <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
           {STAGES.map((s) => {
             const v = r.timings[s.key];
             return (
@@ -275,7 +281,11 @@ export function HttpResponseView({
           )}
         </div>
       )}
-      {current === 'tls' && r.tls && <TlsView report={r.tls} />}
+      {current === 'tls' && r.tls && (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <TlsView report={r.tls} />
+        </div>
+      )}
       {current === 'log' && (
         <div className="flex min-h-0 flex-1 flex-col gap-2">
           <Facts
