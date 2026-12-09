@@ -11,6 +11,9 @@ use sqlx::{Postgres, Row, Transaction};
 use super::{Store, StoreError, StoreResult, Tx};
 use crate::model::*;
 
+#[path = "pg_gateway.rs"]
+mod gateway;
+
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 fn e(err: sqlx::Error) -> StoreError {

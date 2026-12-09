@@ -884,6 +884,13 @@ async fn check_server(
                     "`break-glass` is reserved: enable it with breakGlassUsers",
                 ));
             }
+            // Gateway principals are written by the server for its gateway
+            // mode only (phase 3).
+            if crate::gateway::is_reserved_principal(p) {
+                return Err(ApiErr::invalid(
+                    "principals starting with `gw-` are reserved for the gateway",
+                ));
+            }
             if !principals.iter().any(|x| x == p) {
                 principals.push(p.to_owned());
             }
