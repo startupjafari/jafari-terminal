@@ -200,10 +200,16 @@ describe('ServerWorkspace', () => {
       'aria-valuenow',
       '93',
     );
-    expect(within(live).getByText('backup.service')).toBeInTheDocument();
-    expect(within(live).getByText('4 работают из 5')).toBeInTheDocument();
-    expect(within(live).getByText('nginx: worker process')).toBeInTheDocument();
     expect(within(live).getAllByRole('meter', { name: /^Ядро \d$/ })).toHaveLength(4);
+    // v4: services sit in the Inventory card and the top processes in their own panel,
+    // both below the load band.
+    const inventory = await screen.findByRole('region', {
+      name: 'Пользователи, службы, контейнеры',
+    });
+    expect(await within(inventory).findByText('backup.service')).toBeInTheDocument();
+    expect(within(inventory).getByText('4 работают из 5')).toBeInTheDocument();
+    const top = screen.getByRole('region', { name: 'Самые занятые процессы' });
+    expect(await within(top).findByText('nginx: worker process')).toBeInTheDocument();
   });
 
   it('hybrid mode keeps the terminal and puts a section beside it', async () => {

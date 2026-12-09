@@ -602,6 +602,7 @@ export function ContainersTab({
       typeahead={(r) => r.name}
       defaultSort={{ column: 'name', direction: 'asc' }}
       filterText={filter}
+      onClearFilter={() => setFilter('')}
       groupBy={grouped ? byProject : undefined}
       loading={list.loading}
       error={list.error ? describeServerError(list.error) : null}

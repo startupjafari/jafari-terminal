@@ -328,6 +328,7 @@ export function NetworksTab({
       typeahead={(n) => n.name}
       defaultSort={{ column: 'name', direction: 'asc' }}
       filterText={filter}
+      onClearFilter={() => setFilter('')}
       loading={list.loading}
       error={list.error ? describeServerError(list.error) : null}
       onRetry={list.reload}

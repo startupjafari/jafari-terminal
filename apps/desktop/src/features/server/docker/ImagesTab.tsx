@@ -397,6 +397,10 @@ export function ImagesTab({
             typeahead={(i) => i.repository}
             defaultSort={{ column: 'repo', direction: 'asc' }}
             filterText={filter}
+            onClearFilter={() => {
+              setFilter('');
+              setOnlyUnused(false);
+            }}
             groupBy={grouped ? byRepository : undefined}
             loading={list.loading}
             error={list.error ? describeServerError(list.error) : null}

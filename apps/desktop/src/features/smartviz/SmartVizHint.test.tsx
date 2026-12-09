@@ -227,11 +227,13 @@ describe('Smart Command Visualization chip', () => {
     };
     render(<Host />);
     run('free -h');
-    const hint = screen.getByRole('status', { name: 'Подсказка визуализации команды' });
+    const HINT = 'Подсказка визуализации команды';
+    const hint = screen.getByRole('status', { name: HINT });
     expect(hint.parentElement).toBe(screen.getByTestId('terminal').parentElement);
     act(() => useLayout.getState().setServerView('t1', { mode: 'hybrid' }));
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    // By name: the hybrid layout's files pane also shows a loading skeleton (role=status).
+    expect(screen.getByRole('status', { name: HINT })).toBeInTheDocument();
     act(() => useLayout.getState().setServerView('t1', { mode: 'classic' }));
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('status', { name: HINT })).toBeNull();
   });
 });
