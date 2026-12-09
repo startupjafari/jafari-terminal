@@ -335,7 +335,9 @@ export function LiveStatus({ sessionId }: { sessionId: string }) {
  */
 export function OverviewSkeleton() {
   return (
-    <section aria-label={t('ui3.monitoring.title')} className={OVERVIEW_BAND}>
+    // Not a «Нагрузка» region: the skeletons announce loading themselves, and the live band
+    // that replaces this one is the only region with that name.
+    <div className={OVERVIEW_BAND}>
       {/* The KPI grid's three shapes (8×1, 4×2, 2×4) follow the same container widths. */}
       <MetricGridSkeleton count={8} cols={8} className="hidden shrink-0 @5xl/overview:flex" />
       <MetricGridSkeleton
@@ -354,7 +356,7 @@ export function OverviewSkeleton() {
           <ChartSkeleton />
         </div>
       </PanelGrid>
-    </section>
+    </div>
   );
 }
 
