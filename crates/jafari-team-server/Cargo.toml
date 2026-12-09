@@ -47,6 +47,8 @@ getrandom = "0.4"
 base64 = "0.23"
 hex = "0.4"
 url = "2.5"
+# Streamed download of session recordings.
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 toml = "1.2"
 
 [dev-dependencies]

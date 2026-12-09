@@ -11,6 +11,9 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 use super::{Store, StoreResult, Tx};
 use crate::model::*;
 
+#[path = "mem_gateway.rs"]
+mod gateway;
+
 #[derive(Clone, Debug, Default)]
 pub struct MemState {
     pub space: Option<SpaceRow>,
@@ -34,6 +37,9 @@ pub struct MemState {
     pub presence: Vec<PresenceRow>,
     /// (kind, id, data, sort_at)
     pub records: Vec<(String, String, String, i64)>,
+    pub gw_sessions: Vec<super::gateway::GwSessionRow>,
+    /// (session id, chunk)
+    pub gw_chunks: Vec<(String, super::gateway::ChunkRow)>,
 }
 
 #[derive(Clone, Debug, Default)]

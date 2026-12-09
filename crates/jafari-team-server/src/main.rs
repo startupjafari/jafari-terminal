@@ -166,6 +166,7 @@ async fn serve(config: Config, migrate: bool) -> Result<(), String> {
 
     tokio::spawn(siem::run(state.clone()));
     tokio::spawn(notify::run(state.clone()));
+    tokio::spawn(jafari_team_server::gateway::run(state.clone()));
     let housekeeper = state.clone();
     tokio::spawn(async move {
         loop {

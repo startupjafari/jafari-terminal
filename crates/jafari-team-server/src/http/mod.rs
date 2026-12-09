@@ -7,6 +7,7 @@ pub mod admin;
 pub mod agent;
 pub mod auth;
 pub mod changes;
+pub mod gateway;
 pub mod handoff;
 pub mod member;
 pub mod oidc;
@@ -234,6 +235,7 @@ pub fn router(state: AppState) -> Router {
         .route(r::AGENT_ENROLL, post(agent::enroll))
         .route(r::AGENT_BUNDLE, get(agent::bundle))
         .route(r::AGENT_EVENTS, post(agent::events))
+        .merge(gateway::routes())
         .fallback(pages::static_or_not_found)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(middleware::from_fn_with_state(state.clone(), common_layer))

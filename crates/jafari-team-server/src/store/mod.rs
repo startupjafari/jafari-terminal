@@ -6,6 +6,7 @@
 //! record appended in the transaction commits or disappears together with the
 //! action it describes. Dropping a `Tx` without `commit` rolls it back.
 
+pub mod gateway;
 #[cfg(test)]
 pub mod mem;
 pub mod pg;
@@ -36,7 +37,7 @@ pub trait Store: Send + Sync + 'static {
 }
 
 #[async_trait]
-pub trait Tx: Send {
+pub trait Tx: Send + gateway::GatewayTx {
     async fn commit(self: Box<Self>) -> StoreResult<()>;
 
     // ── space ──

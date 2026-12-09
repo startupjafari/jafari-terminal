@@ -232,11 +232,12 @@ pub async fn bundle(
     }
     let cas = tx.cas().await?;
     let krl = ca::build_krl(tx.as_mut(), &space, &cas, now).await?;
+    let os_users = crate::gateway::bundle_os_users(tx.as_mut(), &server).await?;
     tx.commit().await?;
     Ok(Json(AgentBundle {
         config_version,
         user_cas: ca::public_keys(&cas, ca::KIND_USER),
-        os_users: bundle_os_users(&server),
+        os_users,
         host_certificate: server.host_certificate,
         krl_version,
         krl: ca::krl_base64(&krl),
