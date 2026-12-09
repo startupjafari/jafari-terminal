@@ -405,56 +405,56 @@ export function NetOverviewView({ sessionId }: { sessionId: string }) {
     // routes and DNS share the bottom one; in a narrow window the cells stack.
     <PanelLayout>
       <PanelGrid cols={2}>
-      <Panel
-        className="col-span-full"
-        aria-label={t('ui3.net.interfacesTable')}
-        title={t('net.interfaces', { n: ifRows.length })}
-        description={t('net.interfacesHint')}
-        actions={
-          <>
-            {virtualCount > 0 && (
-              <label className="flex shrink-0 items-center gap-2 text-caption text-muted-foreground">
-                {t('net.showVirtual', { n: virtualCount })}
-                <ToggleSwitch checked={showVirtual} onChange={setShowVirtual} />
-              </label>
-            )}
-            <IconButton
-              label={t('net.refresh')}
-              icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
-              onClick={() => reload()}
-              disabled={loading}
-            />
-          </>
-        }
-        footer={
-          <>
-            <span
-              className={cn('min-w-0 truncate', trafficError && 'text-destructive')}
-              title={trafficError ?? undefined}
-            >
-              {trafficError
-                ? t('net.trafficFailed', { error: trafficError })
-                : t('net.trafficEvery', { s: every / 1000 })}
-            </span>
-            {error && data && (
-              <span role="alert" className="ml-auto min-w-0 truncate text-destructive">
-                {t('net.refreshFailed')}
+        <Panel
+          className="col-span-full"
+          aria-label={t('ui3.net.interfacesTable')}
+          title={t('net.interfaces', { n: ifRows.length })}
+          description={t('net.interfacesHint')}
+          actions={
+            <>
+              {virtualCount > 0 && (
+                <label className="flex shrink-0 items-center gap-2 text-caption text-muted-foreground">
+                  {t('net.showVirtual', { n: virtualCount })}
+                  <ToggleSwitch checked={showVirtual} onChange={setShowVirtual} />
+                </label>
+              )}
+              <IconButton
+                label={t('net.refresh')}
+                icon={<RefreshCw className={cn('size-(--icon)', loading && 'animate-spin')} />}
+                onClick={() => reload()}
+                disabled={loading}
+              />
+            </>
+          }
+          footer={
+            <>
+              <span
+                className={cn('min-w-0 truncate', trafficError && 'text-destructive')}
+                title={trafficError ?? undefined}
+              >
+                {trafficError
+                  ? t('net.trafficFailed', { error: trafficError })
+                  : t('net.trafficEvery', { s: every / 1000 })}
               </span>
-            )}
-          </>
-        }
-      >
-        <DataTable<IfRow>
-          label={t('ui3.net.interfacesTable')}
-          tableId="net-interfaces"
-          rows={ifRows}
-          columns={ifCols}
-          getRowId={ifRowId}
-          loading={!data}
-          empty={<EmptyState title={t('net.noInterfaces')} />}
-          className="min-h-0 flex-1"
-        />
-      </Panel>
+              {error && data && (
+                <span role="alert" className="ml-auto min-w-0 truncate text-destructive">
+                  {t('net.refreshFailed')}
+                </span>
+              )}
+            </>
+          }
+        >
+          <DataTable<IfRow>
+            label={t('ui3.net.interfacesTable')}
+            tableId="net-interfaces"
+            rows={ifRows}
+            columns={ifCols}
+            getRowId={ifRowId}
+            loading={!data}
+            empty={<EmptyState title={t('net.noInterfaces')} />}
+            className="min-h-0 flex-1"
+          />
+        </Panel>
 
         <Panel
           aria-label={t('ui3.net.routesTable')}

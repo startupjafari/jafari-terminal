@@ -73,16 +73,16 @@ export function ValidityTimeline({ cert, now }: { cert: CertInfo; now?: number }
 function CopyButton({ value, label }: { value: string; label: string }) {
   return (
     <ControlSizeProvider size="sm">
-    <IconButton
-      label={label}
-      icon={<Copy />}
-      onClick={() => {
-        void navigator.clipboard.writeText(value).then(
-          () => toast.success(t('ui3.security.certs.copied')),
-          () => toast.error(t('ui3.security.certs.copyFailed')),
-        );
-      }}
-    />
+      <IconButton
+        label={label}
+        icon={<Copy />}
+        onClick={() => {
+          void navigator.clipboard.writeText(value).then(
+            () => toast.success(t('ui3.security.certs.copied')),
+            () => toast.error(t('ui3.security.certs.copyFailed')),
+          );
+        }}
+      />
     </ControlSizeProvider>
   );
 }

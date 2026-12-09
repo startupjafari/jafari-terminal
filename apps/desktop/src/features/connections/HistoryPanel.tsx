@@ -12,7 +12,6 @@ import { useProfiles } from '../../stores/profiles';
 import { toast } from '../../stores/toasts';
 import { connectProfile } from '../palette/CommandPalette';
 import { EmptyState } from '../../shared/ui/empty-state';
-import { LoadingState } from '../../shared/ui/loading-state';
 import { Panel, PanelLayout } from '../../shared/ui/panel';
 import { StatusIndicator, type Status } from '../../shared/ui/status-indicator';
 
@@ -34,6 +33,7 @@ const STATUS: Record<HistoryEntry['status'], { label: string; status: Status }> 
 };
 
 const historyId = (h: HistoryEntry) => h.id;
+const NO_ROWS: HistoryEntry[] = [];
 const BY_START = { column: 'started', direction: 'desc' } as const;
 const address = (h: HistoryEntry) => `${h.username}@${h.host}:${h.port}`;
 const duration = (h: HistoryEntry, now: number) =>
@@ -128,8 +128,7 @@ function historyColumns(now: number, known: ReadonlySet<string>): DataTableColum
         const exists = !!h.profileId && known.has(h.profileId);
         return (
           <Button
-            size="sm"
-            // Enter and double-click do the same; the grid stays one Tab stop.
+            // Row-sized by the table (UI v4). Enter and double-click do the same; the grid stays one Tab stop.
             tabIndex={-1}
             disabled={!exists}
             title={exists ? undefined : 'Профиль удалён'}
@@ -194,37 +193,36 @@ export function HistoryPanel() {
       />
       <PanelLayout>
         <Panel aria-label="История подключений" className="min-h-0 flex-1">
-          {rows === null ? (
-            <LoadingState variant="rows" />
-          ) : rows.length === 0 ? (
-            <EmptyState
-              icon={<History />}
-              title="История пуста"
-              description="Здесь появятся подключения: к чему, когда и чем закончилось."
-            />
-          ) : (
-            <DataTable
-              className="min-h-0 flex-1"
-              label="История подключений"
-              tableId="history"
-              rows={rows}
-              columns={columns}
-              getRowId={historyId}
-              defaultSort={BY_START}
-              typeahead={(h) => h.profileName}
-              onActivate={connect}
-              // The core keeps no per-entry delete, so the menu only reconnects.
-              contextMenu={(picked) => {
-                const ids = connectable(picked, known);
-                return [
-                  ids.length > 0 && {
-                    label: ids.length > 1 ? `Подключиться (${ids.length})` : 'Подключиться',
-                    action: () => ids.forEach(connectProfile),
-                  },
-                ];
-              }}
-            />
-          )}
+          {/* First load: the table's own skeleton (its columns), then rows or empty. */}
+          <DataTable
+            className="min-h-0 flex-1"
+            label="История подключений"
+            tableId="history"
+            rows={rows ?? NO_ROWS}
+            loading={rows === null}
+            empty={
+              <EmptyState
+                icon={<History />}
+                title="История пуста"
+                description="Здесь появятся подключения: к чему, когда и чем закончилось."
+              />
+            }
+            columns={columns}
+            getRowId={historyId}
+            defaultSort={BY_START}
+            typeahead={(h) => h.profileName}
+            onActivate={connect}
+            // The core keeps no per-entry delete, so the menu only reconnects.
+            contextMenu={(picked) => {
+              const ids = connectable(picked, known);
+              return [
+                ids.length > 0 && {
+                  label: ids.length > 1 ? `Подключиться (${ids.length})` : 'Подключиться',
+                  action: () => ids.forEach(connectProfile),
+                },
+              ];
+            }}
+          />
         </Panel>
       </PanelLayout>
     </>

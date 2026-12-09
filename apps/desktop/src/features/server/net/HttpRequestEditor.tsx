@@ -68,21 +68,21 @@ export function HttpRequestEditor({
       />
       {/* -m-1 p-1: focus rings of the fields at the edges are not clipped. */}
       <div className="-m-1 flex min-h-0 flex-1 flex-col overflow-y-auto p-1">
-      {tab === 'query' && <QueryEditor url={spec.url} onChange={(url) => set({ url })} />}
-      {tab === 'headers' && (
-        <HeadersEditor
-          headers={spec.headers}
-          onChange={(headers) => set({ headers })}
-          stored={hasStoredSecrets}
-        />
-      )}
-      {tab === 'body' && (
-        <BodyEditor spec={spec} onChange={set} source={source} stored={hasStoredSecrets} />
-      )}
-      {tab === 'auth' && <AuthEditor spec={spec} onChange={set} stored={hasStoredSecrets} />}
-      {tab === 'settings' && (
-        <SettingsEditor spec={spec} onChange={set} source={source} stored={hasStoredSecrets} />
-      )}
+        {tab === 'query' && <QueryEditor url={spec.url} onChange={(url) => set({ url })} />}
+        {tab === 'headers' && (
+          <HeadersEditor
+            headers={spec.headers}
+            onChange={(headers) => set({ headers })}
+            stored={hasStoredSecrets}
+          />
+        )}
+        {tab === 'body' && (
+          <BodyEditor spec={spec} onChange={set} source={source} stored={hasStoredSecrets} />
+        )}
+        {tab === 'auth' && <AuthEditor spec={spec} onChange={set} stored={hasStoredSecrets} />}
+        {tab === 'settings' && (
+          <SettingsEditor spec={spec} onChange={set} source={source} stored={hasStoredSecrets} />
+        )}
       </div>
     </div>
   );

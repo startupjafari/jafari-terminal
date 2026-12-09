@@ -358,12 +358,7 @@ function RuleDetails({
             {t('fw.edit')}
           </Button>
         )}
-        <Button
-          variant="danger"
-          icon={<Trash2 size={16} />}
-          disabled={!canEdit}
-          onClick={onDelete}
-        >
+        <Button variant="danger" icon={<Trash2 size={16} />} disabled={!canEdit} onClick={onDelete}>
           {t('fw.delete')}
         </Button>
       </div>
