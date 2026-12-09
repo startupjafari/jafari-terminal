@@ -1950,8 +1950,11 @@ impl TeamService {
                 };
                 let service = TeamService { inner };
                 service.tick().await;
+                // A shorter access poll (tests, the end-to-end run) is not
+                // held back by the regular round.
+                let every = TICK.min(*lock(&service.inner.access_poll));
                 tokio::select! {
-                    () = tokio::time::sleep(TICK) => {}
+                    () = tokio::time::sleep(every) => {}
                     () = service.inner.wake.notified() => {
                         // Let a burst of events gather into one request.
                         tokio::time::sleep(Duration::from_millis(300)).await;

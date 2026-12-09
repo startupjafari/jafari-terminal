@@ -8,7 +8,10 @@
 #   -> the Terminal's own team client and SSH engine (jafari-core example
 #      `team_e2e`): browser login, device, certificate, a real SSH session
 #   -> the audit log, the policy-less member, access on request approved by
-#      a second person, revocation, a login that bypasses team certificates.
+#      a second person and followed by the Terminal on its own, a login that
+#      bypasses team certificates and then certificates-only enforcement,
+#      revocation that ends an open SSH session, and «Управление командой»
+#      (a one-time pass from the owner's Terminal into the web admin).
 #
 # Debug builds only. Two containers, both reachable on 127.0.0.1 only, both
 # removed on exit together with every file and process this script creates.
@@ -120,6 +123,18 @@ client_stop() {
   client_send quit || true
   wait "$CLIENT_PID" 2>/dev/null || true
 }
+# client_watch <timeout secs> <jq condition>: waits for a `watch` line — what
+# the client's own background work reports — that satisfies the condition.
+client_watch() {
+  local deadline=$((SECONDS + $1)) left
+  while left=$((deadline - SECONDS)) && [ "$left" -gt 0 ]; do
+    client_read watch "$left" || return 1
+    if jq -e "$2" <<<"$ANSWER" >/dev/null 2>&1; then return 0; fi
+  done
+  return 1
+}
+# The headers of a GET, without following a redirect (CR removed).
+headers_of() { curl -sS -o /dev/null -D - "$@" | tr -d '\r'; }
 
 echo "# toolchain: $(rustc --version) | $(docker --version)"
 echo "# building debug binaries (server, agent, client example)…"
@@ -307,36 +322,50 @@ eq "bob cannot open a session" "$(jq -r '"\(.ok) \(.code)"' <<<"$ANSWER")" "fals
 eq "audit: the refusal is on record (certificate.refused, no_policy)" \
   "$(audit "kind=certificate.refused&memberId=$BOB_ID" | jq -r '.items[0].details.reason')" "no_policy"
 
-# ── 6a. access on request: bob asks, a second person approves, bob logs in ──
+# ── 6a. access on request: bob asks from his Terminal, a second person
+#        approves, and bob's Terminal follows on its own ──
 api POST /api/v1/admin/policies "$(jq -nc --arg b "$BOB_ID" \
   '{name:"Testing on request",subjects:{memberIds:[$b],roles:[],idpGroups:[]},environments:["testing"],
     groupIds:[],ttlSecs:900,permitPortForwarding:false,permitAgentForwarding:false,
     sourceAddresses:[],enabled:true,requiresApproval:true,maxRequestSecs:1800}')" >/dev/null
 client_ask 60 renew
 eq "a policy that needs approval grants nothing by itself" "$(jq -r '"\(.ok) \(.code)"' <<<"$ANSWER")" "false team.no_access"
+client_ask 30 status
+eq "bob's status: may ask for access, may not open the admin console" \
+  "$(jq -r '.status.capabilities | "\(.requestAccess) \(.openAdmin) \(.approveAccess)"' <<<"$ANSWER")" "true false false"
+client_ask 30 admin
+eq "«Управление командой» for a member: the console's sign-in page, no pass" \
+  "$(jq -r '"\(.ok) \(.signedIn) \(.reason)"' <<<"$ANSWER")" "true false team.forbidden"
 # bob's own browser (its own cookie jar; the authenticator enrolled above).
 bob() { TEAMCTL_STATE="$WORK/browser-bob.json" python3 "$HERE/teamctl.py" "$@"; }
 cp "$TEAMCTL_STATE" "$WORK/browser-bob.json"
 bob again bob@e2e.test "$MEMBER_PASSWORD" >/dev/null || die "bob: browser sign-in"
 eq "bob sees what he may ask for" \
   "$(bob api GET /api/v1/access/requestable | jq -r 'map("\(.environments | join(",")) \(.maxDurationSecs)") | join(";")')" "testing 1800"
-REQUEST="$(bob api POST /api/v1/access/requests \
-  '{"environment":"testing","groupId":null,"durationSecs":600,"reason":"e2e: look at web-e2e"}')"
-REQUEST_ID="$(jq -r '.id' <<<"$REQUEST")"
-eq "bob files an access request: pending" "$(jq -r '.status' <<<"$REQUEST")" "pending"
+# From here on bob's Terminal does its own background work (access requests
+# looked at every second instead of every 30 s); the script sends it nothing
+# until the approval has been followed.
+client_ask 10 background 1000
+client_ask 30 request testing 600 e2e: look at web-e2e
+REQUEST_ID="$(jq -r '.request.id' <<<"$ANSWER")"
+eq "bob files an access request from Terminal: pending" "$(jq -r '"\(.ok) \(.request.status)"' <<<"$ANSWER")" "true pending"
 eq "nobody approves their own request (403)" \
   "$(bob raw POST "/api/v1/access/requests/$REQUEST_ID/decide" '{"approve":true,"comment":""}' \
     --cookie --header 'x-csrf-token:@csrf' | head -1)" "403"
 eq "the owner (a second person) approves it" \
   "$(api POST "/api/v1/access/requests/$REQUEST_ID/decide" '{"approve":true,"comment":"ok"}' | jq -r '.status')" "approved"
-client_ask 60 renew
+APPROVED_AT=$SECONDS
+if client_watch 60 '.status.certificate.principals // [] | index("env-test")'; then
+  pass "bob's Terminal follows the approval by itself ($((SECONDS - APPROVED_AT)) s, no command sent): certificate with the requested principal"
+else
+  fail "bob's Terminal did not follow the approval by itself within 60 s"
+fi
 GRANTED=$ANSWER
-eq "bob's client now gets a certificate with the requested principal" \
-  "$(jq -r '"\(.ok) \(.status.certificate.principals | join(","))"' <<<"$GRANTED")" "true env-test"
 check "that certificate does not outlive the grant (10 minutes, not the policy's 15)" \
   jq -e '.status.certificate | (.validBefore - .validAfter) <= 660' <<<"$GRANTED"
-client_ask 30 servers
-eq "the granted server appears in bob's catalog" \
+eq "bob's status counts the active grant" "$(jq -r '"\(.status.access.activeGrants) \(.status.access.pendingMine)"' <<<"$GRANTED")" "1 0"
+client_ask 30 catalog
+eq "the granted server is already in bob's cached catalog (no refresh asked for)" \
   "$(jq -r '.servers | map("\(.name) \(.osUsers|join(","))") | join(";")' <<<"$ANSWER")" "web-e2e deploy"
 client_ask 90 connect "$SERVER_ID" deploy id -un
 if [ "$(jq -r '"\(.ok) \(.output)"' <<<"$ANSWER")" = "true deploy" ]; then
@@ -349,6 +378,17 @@ eq "audit: the request, its approval by the owner and the certificate that used 
       or .kind == "access.request.approved" or (.kind == "certificate.issue" and (.details.accessRequests // [] | index($r))))
     | .kind] | unique | join(",")')" \
   "access.request.approved,access.request.create,certificate.issue"
+# An administrator ends the grant early: bob's Terminal notices on its own,
+# and the certificate that carried the grant is not offered any more.
+api POST "/api/v1/admin/access-requests/$REQUEST_ID/revoke" '{"comment":"e2e: done"}' >/dev/null ||
+  fail "revoking the grant early"
+if client_watch 60 '.status.certificate == null and .status.access.activeGrants == 0'; then
+  pass "a grant ended early is followed by itself too: no grant, the certificate dropped (bob has no other access)"
+else
+  fail "bob's Terminal did not follow the end of the grant within 60 s"
+fi
+client_ask 30 catalog
+eq "…and the server left bob's cached catalog" "$(jq -r '.servers | length' <<<"$ANSWER")" "0"
 client_stop
 
 # ── 7. a member with a policy: device, certificate, a real SSH session ──
@@ -377,7 +417,12 @@ client_ask 30 servers
 eq "alice's catalog: the target as deploy" \
   "$(jq -r '.servers | map("\(.name) \(.host):\(.port) \(.osUsers|join(","))") | join(";")' <<<"$ANSWER")" \
   "web-e2e 127.0.0.1:$SSH_PORT deploy"
-client_ask 90 connect "$SERVER_ID" deploy id -un
+# The target logs through rsyslog to a file that any local user could write,
+# so the agent attributes a login only when it ties the log line to a live
+# sshd process — and it reads the file once a second. This session therefore
+# lasts a little longer than one command (a shorter one is recorded as
+# "unverified": named, not attributed, and no proof for certificates-only).
+client_ask 90 connect "$SERVER_ID" deploy id -un\; sleep 3
 SESSION=$ANSWER
 if [ "$(jq -r '"\(.ok) \(.output)"' <<<"$SESSION")" = "true deploy" ]; then
   pass "a real SSH session through the client's own engine: certificate login, host verified by the host CA, command ran as deploy"
@@ -427,7 +472,71 @@ bypass_recorded() {
 check "audit: that login is recorded as sshd.accepted.bypass (no member, reason 'no certificate: …')" \
   wait_for 20 bypass_recorded
 
-# ── 10. revocation reaches the server within the agent's poll interval ──
+# ── 9a. certificates only: the agent closes the way around the team ──
+SERVER_PUT="$(api GET "/api/v1/admin/servers/$SERVER_ID" | jq -c \
+  '{name,host,port,environment,groupId,osUsers,notes,breakGlassUsers:(.breakGlassUsers // []),enforceCertificatesOnly:true}')"
+eq "the owner switches the server to certificates only" \
+  "$(api PUT "/api/v1/admin/servers/$SERVER_ID" "$SERVER_PUT" | jq -r '.enforceCertificatesOnly')" "true"
+certificates_only() {
+  docker exec "$SSHD_NAME" sshd -T | grep -qi '^authorizedkeysfile none$' &&
+    docker exec "$SSHD_NAME" sshd -T | grep -qi '^passwordauthentication no$' &&
+    { docker exec "$SSHD_NAME" jafari-team-agent status || true; } | grep -Eq '^Certificates only: +on$'
+}
+if wait_for $((POLL_SECS * 4 + 10)) certificates_only; then
+  pass "the agent enforces certificates only (sshd -T: AuthorizedKeysFile none, no passwords; status 'on')"
+else
+  { docker exec "$SSHD_NAME" jafari-team-agent status || true; } | grep -i 'certificates only' || true
+  fail "the agent did not switch the server to certificates only"
+fi
+check "the plain key in authorized_keys is refused now" \
+  sh -c '! docker exec "$1" ssh -i /root/legacy_key -p "$2" -o BatchMode=yes -o IdentitiesOnly=yes \
+    -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null legacy@127.0.0.1 true' _ "$SSHD_NAME" "$SSH_PORT"
+client_ask 90 connect "$SERVER_ID" deploy id -un
+eq "a team certificate still logs in" "$(jq -r '"\(.ok) \(.output)"' <<<"$ANSWER")" "true deploy"
+enforcement_recorded() {
+  audit "kind=agent.enforcement&serverId=$SERVER_ID" | jq -e \
+    '[.items[] | select(.source == "agent" and .details.state == "on" and .details.wanted == true)] | length >= 1'
+}
+check "audit: the agent's word that certificates only is in effect (agent.enforcement, state on)" \
+  wait_for 30 enforcement_recorded
+
+# ── 10. revoking a certificate ends the SSH session it opened ──
+accepted_logins() {
+  audit "kind=sshd.accepted&serverId=$SERVER_ID" | jq --arg k "$KEY_ID" '[.items[] | select(.details.keyId == $k)] | length'
+}
+ACCEPTED_BEFORE="$(accepted_logins)"
+client_ask 90 hold "$SERVER_ID" deploy id -un
+HELD_ID="$(jq -r '.session' <<<"$ANSWER")"
+eq "an SSH session as deploy is open and stays open" "$(jq -r '"\(.ok) \(.output)"' <<<"$ANSWER")" "true deploy"
+held_seen() { [ "$(accepted_logins)" -gt "$ACCEPTED_BEFORE" ]; }
+check "the agent has seen that login (sshd.accepted)" wait_for 20 held_seen
+CERT_KRL="$(api POST /api/v1/admin/revocations "$(jq -nc --arg s "$SERIAL" \
+  '{kind:"certificate",target:$s,reason:"e2e: certificate copied"}')" | jq -r '.krlVersion')"
+cert_krl_applied() {
+  [ "$(api GET "/api/v1/admin/servers/$SERVER_ID" | jq -r '.agent.krlVersion')" = "$CERT_KRL" ]
+}
+check "revocation list v$CERT_KRL (one certificate) applied by the agent" wait_for $((POLL_SECS * 2 + 5)) cert_krl_applied
+client_ask 60 held "$HELD_ID" $((POLL_SECS * 3 + 15))
+check "the session that certificate opened is ended by the agent (the client sees it drop)" \
+  jq -e '.state != "Connected"' <<<"$ANSWER"
+sshd_terminated() {
+  audit "kind=sshd.terminated&serverId=$SERVER_ID" | jq -e --arg d "$DEVICE_ID" --argjson s "$SERIAL" \
+    '[.items[] | select(.source == "agent" and .deviceId == $d and .memberLogin == "alice"
+      and .details.serial == $s)] | length >= 1'
+}
+check "audit: sshd.terminated from the agent, attributed to alice's device and that certificate" \
+  wait_for 30 sshd_terminated
+# The client tries to reconnect with the revoked certificate (sshd refuses
+# it); closing the tab ends that.
+client_ask 10 close "$HELD_ID"
+client_ask 60 renew
+eq "a new certificate replaces the revoked one" \
+  "$(jq -r --argjson s "$SERIAL" '"\(.ok) \(.status.certificate.serial != $s)"' <<<"$ANSWER")" "true true"
+client_ask 90 connect "$SERVER_ID" deploy id -un
+eq "…and logs in again" "$(jq -r '"\(.ok) \(.output)"' <<<"$ANSWER")" "true deploy"
+
+# ── 10b. revoking the device: within the agent's poll interval ──
+REVOKED_TS="$(date +%s)"
 REVOCATION="$(api POST /api/v1/admin/revocations "$(jq -nc --arg d "$DEVICE_ID" \
   '{kind:"device",target:$d,reason:"e2e: lost laptop"}')")"
 REVOKED_AT=$SECONDS
@@ -446,8 +555,8 @@ eq "after the revocation the next login with the still-unexpired certificate fai
 # sshd (at its default LogLevel) names a revoked certificate by the
 # fingerprint of its key; the Team Server maps that to the device.
 sshd_rejected() {
-  audit "kind=sshd.rejected&serverId=$SERVER_ID" | jq -e --arg d "$DEVICE_ID" \
-    '[.items[] | select(.deviceId == $d and .memberLogin == "alice"
+  audit "kind=sshd.rejected&serverId=$SERVER_ID" | jq -e --arg d "$DEVICE_ID" --argjson t "$REVOKED_TS" \
+    '[.items[] | select(.deviceId == $d and .memberLogin == "alice" and .details.reportedAt >= $t
       and (.details.reason | startswith("revoked: ")))] | length >= 1'
 }
 check "audit: sshd refused the revoked certificate (sshd.rejected, attributed to alice's device)" \
@@ -463,15 +572,80 @@ ctl approve alice@e2e.test "$MEMBER_INITIAL" "$MEMBER_PASSWORD" \
   die "alice: approving the second login in the browser"
 client_read signedIn 60 || die "alice: the second sign-in did not finish"
 client_ask 60 refresh
-eq "after a new sign-in the client learns the device is disabled" "$(jq -r '.status.device.status' <<<"$ANSWER")" "disabled"
+eq "after a new sign-in the client learns the device is disabled and offers no certificate" \
+  "$(jq -r '"\(.status.device.status) \(.status.certificate) \(.status.lastError.code)"' <<<"$ANSWER")" "disabled null team.device_disabled"
 client_ask 60 renew
 eq "a disabled device gets no new certificate" "$(jq -r '"\(.ok) \(.code)"' <<<"$ANSWER")" "false team.device_disabled"
 eq "audit: the chain still verifies at the end" \
   "$(api GET /api/v1/admin/audit/verify | jq -r '.ok')" "true"
 client_stop
 
+# ── 10c. «Управление командой»: a one-time pass from the owner's Terminal ──
+OWNER_ID="$(api GET /api/v1/me | jq -r '.member.id')"
+client_start owner
+client_send login
+client_read login 30 || die "owner: login start"
+LOGIN=$ANSWER
+ctl approve "$OWNER_EMAIL" "$OWNER_INITIAL" "$OWNER_PASSWORD" \
+  "$(jq -r '.verificationUrl' <<<"$LOGIN")" "$(jq -r '.userCode' <<<"$LOGIN")" >/dev/null ||
+  die "owner: approving the Terminal login in the browser"
+client_read signedIn 60 || die "owner: the Terminal sign-in did not finish"
+eq "the owner signs in with the real client; it offers the admin console" \
+  "$(jq -r '"\(.ok) \(.status.member.role) \(.status.capabilities.openAdmin) \(.status.capabilities.approveAccess)"' <<<"$ANSWER")" \
+  "true owner true true"
+OWNER_DEVICE="$(jq -r '.status.device.id' <<<"$ANSWER")"
+client_ask 30 admin
+HANDOFF_URL="$(jq -r '.url' <<<"$ANSWER")"
+eq "the owner's Terminal gets a one-time pass" "$(jq -r '"\(.ok) \(.signedIn)"' <<<"$ANSWER")" "true true"
+check "…for this Team Server's /auth/handoff" \
+  sh -c 'case "$1" in "$2/auth/handoff?ticket=jth_"*) exit 0 ;; *) exit 1 ;; esac' _ "$HANDOFF_URL" "$URL"
+FIRST="$(headers_of "$HANDOFF_URL")"
+WEB_COOKIE="$(sed -nE 's/^[Ss]et-[Cc]ookie: (jts_session=[^;]+).*/\1/p' <<<"$FIRST" | head -1)"
+eq "the pass redeemed once: 303 with a console session cookie" \
+  "$(head -1 <<<"$FIRST" | cut -d' ' -f2) ${WEB_COOKIE:+cookie}" "303 cookie"
+check "the redeem answer is not cacheable" grep -Eqi '^cache-control:.*no-store' <<<"$FIRST"
+check "the redeem answer sends no Referer onwards" grep -Eqi '^referrer-policy: *no-referrer$' <<<"$FIRST"
+eq "the console session works in the browser: it is the owner" \
+  "$(curl -fsS -H "Cookie: $WEB_COOKIE" "$URL/api/v1/me" | jq -r '.member.role')" "owner"
+WEB_CSRF="$(curl -fsS -H "Cookie: $WEB_COOKIE" "$URL/api/v1/auth/csrf" | jq -r '.csrfToken')"
+eq "…but it cannot approve Terminal sign-ins (403)" \
+  "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $WEB_COOKIE" -H "x-csrf-token: $WEB_CSRF" \
+    -H 'Content-Type: application/json' -d '{"login":"x","approve":true,"userCode":"AAAA-BBBB"}' \
+    "$URL/api/v1/auth/login/approve")" "403"
+eq "…nor mint passes (403)" \
+  "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $WEB_COOKIE" -H "x-csrf-token: $WEB_CSRF" \
+    "$URL/api/v1/auth/handoff")" "403"
+SECOND="$(headers_of "$HANDOFF_URL")"
+eq "the same pass a second time: refused (303 to sign-in, no cookie)" \
+  "$(head -1 <<<"$SECOND" | cut -d' ' -f2) $(grep -ci '^set-cookie: jts_session=' <<<"$SECOND" || true)" "303 0"
+eq "audit: the pass, the console sign-in it opened (from the Terminal session, on its device), the refused second use" \
+  "$(audit "kind=session.handoff&memberId=$OWNER_ID" | jq -r '.items | length > 0') \
+$(audit "kind=member.login&memberId=$OWNER_ID" | jq -r --arg d "$OWNER_DEVICE" \
+    '[.items[] | select(.details.method == "handoff" and .details.fromSessionId != null and .details.deviceId == $d)] | length') \
+$(audit "kind=member.login.failed" | jq -r '[.items[] | select(.details.method == "handoff" and .details.reason == "unknown_or_used")] | length')" \
+  "true 1 1"
+eq "a browser (cookie) session gets no pass (403)" \
+  "$(ctl raw POST /api/v1/auth/handoff --cookie --header 'x-csrf-token:@csrf' | head -1)" "403"
+# A member's Terminal session asks the server directly (the client would not
+# even ask): a CLI session of bob's, approved in bob's browser.
+STARTED="$(ctl raw POST /api/v1/auth/login/start '{"client":"cli","clientVersion":"e2e"}' | tail -n +2)"
+bob api POST /api/v1/auth/login/approve "$(jq -nc --arg l "$(jq -r '.verificationUrl' <<<"$STARTED" | sed 's/.*login=//')" \
+  --arg c "$(jq -r '.userCode' <<<"$STARTED")" '{login:$l,approve:true,userCode:$c}')" >/dev/null ||
+  fail "bob: approving a CLI login in his browser"
+BOB_TOKEN="$(ctl raw POST /api/v1/auth/login/poll "$(jq -c '{pollToken}' <<<"$STARTED")" | tail -n +2 | jq -r '.session.token')"
+eq "a member's Terminal session gets no pass from the server (403)" \
+  "$(ctl raw POST /api/v1/auth/handoff --header "Authorization:Bearer $BOB_TOKEN" | head -1)" "403"
+# The owner switches the pass off: the button then opens the sign-in page.
+SECURITY_PUT="$(api GET /api/v1/admin/settings/security | jq -c '.adminHandoff = false')"
+eq "the owner switches the pass off" \
+  "$(api PUT /api/v1/admin/settings/security "$SECURITY_PUT" | jq -r '.adminHandoff')" "false"
+client_ask 30 admin
+eq "…then «Управление командой» opens the console's sign-in page" \
+  "$(jq -r --arg u "$URL" '"\(.ok) \(.signedIn) \(.reason) \(.url == $u + "/")"' <<<"$ANSWER")" "true false team.handoff_disabled true"
+client_stop
+
 # ── 11. nothing secret in the logs ──
 eq "healthz and readyz answer without authentication" \
   "$(curl -fsS "$URL/healthz") $(curl -fsS "$URL/readyz" | jq -r '.status')" "ok ok"
 check "the server log has no token, password or TOTP secret" \
-  sh -c "! grep -Eq 'jt[seapnc]_[A-Za-z0-9_-]{16,}|jtscim_[A-Za-z0-9_-]{16,}|$OWNER_PASSWORD|$MEMBER_PASSWORD|$OWNER_INITIAL|$MEMBER_INITIAL' '$WORK/server.log'"
+  sh -c "! grep -Eq 'jt[seapnch]_[A-Za-z0-9_-]{16,}|jtscim_[A-Za-z0-9_-]{16,}|$OWNER_PASSWORD|$MEMBER_PASSWORD|$OWNER_INITIAL|$MEMBER_INITIAL' '$WORK/server.log'"
