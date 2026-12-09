@@ -174,6 +174,8 @@ async fn run(cli: Cli) -> Result<u8, CliError> {
                 TeamCmd::Servers { refresh, json } => team::servers(&core, refresh, json).await,
                 TeamCmd::Connect { server, user } => team::connect(core, &server, user).await,
                 TeamCmd::Logout => team::logout(&core).await,
+                TeamCmd::Admin => team::admin(&core).await,
+                TeamCmd::Access(cmd) => team::access(&core, cmd).await,
             }
         }
     }

@@ -20,6 +20,9 @@ tracing.workspace = true
 clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
 crossterm = { version = "0.29.0", default-features = false, features = ["windows"] }
 rpassword = "7.5.5"
+# Opens the team console in the system browser (`jafari team admin`); already
+# in the tree through tauri-plugin-opener.
+open = "5.3"
 
 [dev-dependencies]
 jafari-ssh = { workspace = true, features = ["test-server"] }

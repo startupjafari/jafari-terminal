@@ -2823,6 +2823,7 @@ dependencies = [
  "crossterm",
  "jafari-core",
  "jafari-ssh",
+ "open",
  "rpassword",
  "serde",
  "serde_json",

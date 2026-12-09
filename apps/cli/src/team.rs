@@ -1,14 +1,21 @@
 //! `jafari team …`: the team space from the terminal. Sign-in happens in
-//! the browser (the CLI prints the page and the code, then waits); nothing
-//! secret is ever typed here or passed as an argument. The session, the
-//! device key and the certificate are the same ones the Desktop uses.
+//! the browser (the CLI prints the page and a code the person enters there,
+//! then waits); nothing secret is ever typed here or passed as an argument.
+//! The session, the device key and the certificate are the same ones the
+//! Desktop uses. Since phase 2 also access on request (`team access …`) and
+//! the team console (`team admin`).
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jafari_core::Core;
+use jafari_core::team::proto::Environment;
+use jafari_core::team::proto::phase2::{
+    AccessRequest, AccessRequestInput, AccessRequestStatus, RequestableAccess,
+};
 use jafari_core::team::{TeamCertificateState, TeamMode, TeamState, TeamStatus};
 
+use crate::cli::{AccessCmd, EnvArg};
 use crate::connect;
 use crate::exit::{AUTH, CliError, INTERRUPTED, OK, USAGE};
 use crate::{lookup, output};
@@ -44,7 +51,9 @@ pub async fn login(core: &Core, url: &str) -> Result<u8, CliError> {
     eprintln!("Signing in to {} ({})", info.space_name, info.server_url);
     eprintln!();
     eprintln!("  Open this page in a browser:  {}", info.verification_url);
-    eprintln!("  and check that it shows code: {}", info.user_code);
+    eprintln!("  sign in there and enter this code: {}", info.user_code);
+    eprintln!();
+    eprintln!("  The page never shows the code: only enter it if you started this sign-in.");
     eprintln!();
     eprintln!(
         "Waiting for approval (up to {}, Ctrl+C cancels)…",
@@ -138,6 +147,23 @@ fn print_status(s: &TeamStatus) {
     println!("Team Server: {reach}, {sync}");
     if s.pending_events > 0 {
         println!("Events:      {} waiting to be delivered", s.pending_events);
+    }
+    if s.access.pending_mine > 0 || s.access.active_grants > 0 {
+        let ends = s
+            .access
+            .next_grant_end
+            .map(|at| format!(", the first ends in {}", span(at - now)))
+            .unwrap_or_default();
+        println!(
+            "Access:      {} request(s) pending, {} grant(s) in force{ends}",
+            s.access.pending_mine, s.access.active_grants
+        );
+    }
+    if s.access.awaiting_my_decision > 0 {
+        println!(
+            "Approvals:   {} request(s) await your decision (jafari team access inbox)",
+            s.access.awaiting_my_decision
+        );
     }
     if !s.personal_servers_allowed {
         println!("Policy:      the space does not allow personal servers");
@@ -246,6 +272,238 @@ pub async fn logout(core: &Core) -> Result<u8, CliError> {
             .unwrap_or_default()
     );
     Ok(OK)
+}
+
+// ---- «Управление командой» ------------------------------------------------------
+
+pub async fn admin(core: &Core) -> Result<u8, CliError> {
+    let link = core.team().admin_link().await?;
+    let plain = core
+        .team()
+        .status()
+        .await?
+        .space
+        .map(|s| s.server_url)
+        .unwrap_or_default();
+    if let Err(e) = open::that_detached(link.url.expose()) {
+        // Never the one-time address: it would stay in the scrollback.
+        return Err(CliError::new(
+            crate::exit::FAILURE,
+            format!("could not open a browser ({e}); open {plain} and sign in there"),
+        ));
+    }
+    if link.opened.signed_in {
+        eprintln!("The team console is opening in your browser, already signed in.");
+    } else {
+        let why = match link.opened.reason.as_deref() {
+            Some("team.handoff_disabled") => "opening it signed in is switched off in this space",
+            Some("team.forbidden") => "your role has no console",
+            Some("team.signed_out") => "this computer's team session has ended",
+            Some("team.handoff_unsupported") => "the Team Server is older than this feature",
+            _ => "a one-time pass was not available",
+        };
+        eprintln!("The team console's sign-in page is opening in your browser ({why}).");
+    }
+    Ok(OK)
+}
+
+// ---- access on request ----------------------------------------------------------
+
+fn env_of(e: EnvArg) -> Environment {
+    match e {
+        EnvArg::Production => Environment::Production,
+        EnvArg::Staging => Environment::Staging,
+        EnvArg::Development => Environment::Development,
+        EnvArg::Testing => Environment::Testing,
+    }
+}
+
+fn target(r: &AccessRequest) -> String {
+    match (&r.environment, &r.group_id) {
+        (Some(e), _) => wire(e),
+        (None, Some(g)) => format!("group {g}"),
+        (None, None) => r.principal.clone(),
+    }
+}
+
+fn state(r: &AccessRequest, now: i64) -> String {
+    match (r.status, r.grant_expires_at) {
+        (AccessRequestStatus::Approved, Some(end)) if end > now => {
+            format!("approved, {} left", span(end - now))
+        }
+        (AccessRequestStatus::Approved, _) => "approved, ended".to_owned(),
+        (AccessRequestStatus::Pending, _) => {
+            format!("pending, expires in {}", span(r.expires_at - now))
+        }
+        (status, _) => wire(&status),
+    }
+}
+
+fn print_requests(list: &[AccessRequest], who: bool) {
+    let now = now();
+    let rows: Vec<Vec<String>> = list
+        .iter()
+        .map(|r| {
+            let mut row = vec![r.id.clone()];
+            if who {
+                row.push(r.member_login.clone());
+            }
+            row.extend([
+                target(r),
+                span(i64::from(r.duration_secs)),
+                state(r, now),
+                r.reason.clone(),
+            ]);
+            row
+        })
+        .collect();
+    if who {
+        output::table(&["ID", "WHO", "ACCESS", "FOR", "STATE", "REASON"], &rows);
+    } else {
+        output::table(&["ID", "ACCESS", "FOR", "STATE", "REASON"], &rows);
+    }
+}
+
+fn print_offer(list: &[RequestableAccess]) {
+    let rows: Vec<Vec<String>> = list
+        .iter()
+        .map(|o| {
+            let mut what: Vec<String> = o.environments.iter().map(wire).collect();
+            what.extend(
+                o.groups
+                    .iter()
+                    .map(|g| format!("group {} ({})", g.name, g.id)),
+            );
+            vec![
+                o.policy_name.clone(),
+                what.join(", "),
+                format!("up to {}", span(i64::from(o.max_duration_secs))),
+            ]
+        })
+        .collect();
+    output::table(&["POLICY", "YOU MAY ASK FOR", "DURATION"], &rows);
+}
+
+pub async fn access(core: &Core, cmd: AccessCmd) -> Result<u8, CliError> {
+    let team = core.team();
+    match cmd {
+        AccessCmd::Offer { json } => {
+            let offer = team.access_requestable().await?;
+            if json {
+                output::json(&offer);
+            } else if offer.is_empty() {
+                eprintln!("Nothing to ask for: no on-request policy covers you.");
+            } else {
+                print_offer(&offer);
+            }
+        }
+        AccessCmd::List { json } => {
+            let mine = team.access_requests().await?;
+            if json {
+                output::json(&mine);
+            } else {
+                print_requests(&mine, false);
+            }
+        }
+        AccessCmd::Request {
+            env,
+            group,
+            duration,
+            reason,
+            wait,
+            json,
+        } => {
+            let mut request = team
+                .access_request(AccessRequestInput {
+                    environment: env.map(env_of),
+                    group_id: group,
+                    duration_secs: duration,
+                    reason,
+                })
+                .await?;
+            if !json {
+                eprintln!(
+                    "Requested {} for {} ({}).",
+                    target(&request),
+                    span(i64::from(duration)),
+                    request.id
+                );
+            }
+            if wait && request.status == AccessRequestStatus::Pending {
+                if !json {
+                    eprintln!("Waiting for a decision (Ctrl+C stops waiting; the request stays)…");
+                }
+                request = tokio::select! {
+                    r = wait_decided(core, &request.id) => r?,
+                    _ = tokio::signal::ctrl_c() => {
+                        return Err(CliError::new(INTERRUPTED, "stopped waiting; the request is still pending"));
+                    }
+                };
+            }
+            if json {
+                output::json(&request);
+            } else if request.status != AccessRequestStatus::Pending {
+                let by = request
+                    .decided_by_login
+                    .as_deref()
+                    .map(|l| format!(" by {l}"))
+                    .unwrap_or_default();
+                eprintln!("{}{by}.", state(&request, now()));
+            }
+            if request.status != AccessRequestStatus::Approved
+                && request.status != AccessRequestStatus::Pending
+            {
+                return Ok(AUTH);
+            }
+        }
+        AccessCmd::Cancel { id } => {
+            let r = team.access_cancel(&id).await?;
+            eprintln!("Request {} is {}.", r.id, wire(&r.status));
+        }
+        AccessCmd::Inbox { json } => {
+            let inbox = team.access_inbox().await?;
+            if json {
+                output::json(&inbox);
+            } else if inbox.is_empty() {
+                eprintln!("No request awaits your decision.");
+            } else {
+                print_requests(&inbox, true);
+            }
+        }
+        AccessCmd::Approve { id, comment } => {
+            let r = team.access_decide(&id, true, comment).await?;
+            eprintln!(
+                "Approved: {} for {} ({}).",
+                r.member_login,
+                target(&r),
+                r.id
+            );
+        }
+        AccessCmd::Deny { id, comment } => {
+            let r = team.access_decide(&id, false, comment).await?;
+            eprintln!("Denied: {} for {} ({}).", r.member_login, target(&r), r.id);
+        }
+    }
+    Ok(OK)
+}
+
+/// Polls the member's requests until `id` is decided. Each look also lets
+/// the core follow a grant that started (new catalog, new certificate).
+async fn wait_decided(core: &Core, id: &str) -> Result<AccessRequest, CliError> {
+    loop {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let mine = core.team().access_requests().await?;
+        match mine.into_iter().find(|r| r.id == id) {
+            Some(r) if r.status != AccessRequestStatus::Pending => return Ok(r),
+            Some(_) => {}
+            None => {
+                return Err(CliError::new(
+                    crate::exit::NOT_FOUND,
+                    format!("the request {id} is gone"),
+                ));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
