@@ -212,9 +212,22 @@ impl TeamSecrets {
         self.delete(SESSION_TOKEN)
     }
 
-    /// The current user certificate (OpenSSH line).
+    /// Stores the current user certificate (OpenSSH line). It must certify
+    /// the stored device key: anything else is refused, not kept.
     pub fn set_certificate(&self, certificate: &str) -> SecurityResult<()> {
-        self.set_long(CERTIFICATE, certificate)
+        let cert = jafari_team_ca::ssh_key::Certificate::from_openssh(certificate.trim())
+            .map_err(|e| SecurityError::Invalid(format!("certificate: {e}")))?;
+        let private = self
+            .device_key()?
+            .ok_or_else(|| SecurityError::Invalid("this device has no team key".into()))?;
+        let key = jafari_team_ca::ssh_key::PrivateKey::from_openssh(private.expose())
+            .map_err(|e| SecurityError::Invalid(format!("device key: {e}")))?;
+        if cert.public_key() != key.public_key().key_data() {
+            return Err(SecurityError::Invalid(
+                "the certificate was issued for another device key".into(),
+            ));
+        }
+        self.set_long(CERTIFICATE, certificate.trim())
     }
 
     pub fn certificate(&self) -> SecurityResult<Option<String>> {
@@ -266,36 +279,81 @@ mod tests {
         assert_eq!(s.device_public_key().unwrap().unwrap(), second);
     }
 
+    /// A user certificate for `public` with `principals` principals.
+    fn certificate(public: &str, principals: usize) -> String {
+        let ca = jafari_team_ca::FileSigner::generate("ca").unwrap();
+        let key = jafari_team_ca::ssh_key::PublicKey::from_openssh(public).unwrap();
+        jafari_team_ca::issue_user_certificate(
+            &ca,
+            &key,
+            &jafari_team_ca::UserCertRequest {
+                serial: 1,
+                key_id: "alice@acme/laptop-1/1".into(),
+                principals: (0..principals)
+                    .map(|n| format!("grp-team-number-{n:04}"))
+                    .collect(),
+                now: 1_800_000_000,
+                ttl_secs: 3600,
+                permit_pty: true,
+                permit_port_forwarding: false,
+                permit_agent_forwarding: false,
+                source_addresses: vec![],
+            },
+        )
+        .unwrap()
+        .to_openssh()
+        .unwrap()
+    }
+
     #[test]
     fn long_certificates_are_split_and_restored() {
         let s = TeamSecrets::in_memory();
         assert!(s.certificate().unwrap().is_none());
-        let long = format!("ssh-ed25519-cert-v01@openssh.com {}", "Aя".repeat(1700));
+        let public = s.generate_device_key("k").unwrap();
+        let long = certificate(&public, 120);
+        assert!(long.len() > 3 * PART_CHARS, "{}", long.len());
         s.set_certificate(&long).unwrap();
         assert_eq!(s.certificate().unwrap().unwrap(), long);
         if let Backend::Memory(m) = &s.backend {
             let m = m.lock().unwrap();
-            assert!(m.len() > 3, "stored in several entries");
+            assert!(m.len() > 4, "stored in several entries");
             assert!(m.values().all(|v| v.expose().chars().count() <= PART_CHARS));
         }
         // A shorter one leaves no parts of the longer behind.
-        s.set_certificate("short").unwrap();
-        assert_eq!(s.certificate().unwrap().unwrap(), "short");
+        let short = certificate(&public, 1);
+        assert!(short.len() < PART_CHARS);
+        s.set_certificate(&short).unwrap();
+        assert_eq!(s.certificate().unwrap().unwrap(), short);
         if let Backend::Memory(m) = &s.backend {
-            assert_eq!(m.lock().unwrap().len(), 2);
+            assert_eq!(m.lock().unwrap().len(), 3, "key, part count, one part");
         }
         assert!(
-            s.set_certificate(&"x".repeat(PART_CHARS * MAX_PARTS + 1))
+            s.set_long(CERTIFICATE, &"x".repeat(PART_CHARS * MAX_PARTS + 1))
                 .is_err()
         );
     }
 
     #[test]
+    fn only_a_certificate_of_this_device_key_is_kept() {
+        let s = TeamSecrets::in_memory();
+        let other = TeamSecrets::in_memory();
+        let foreign = certificate(&other.generate_device_key("other").unwrap(), 1);
+        assert!(s.set_certificate(&foreign).is_err(), "no device key yet");
+        s.generate_device_key("mine").unwrap();
+        assert!(s.set_certificate(&foreign).is_err());
+        assert!(
+            s.set_certificate("ssh-ed25519 AAAA not-a-certificate")
+                .is_err()
+        );
+        assert!(s.certificate().unwrap().is_none());
+    }
+
+    #[test]
     fn wipe_leaves_nothing() {
         let s = TeamSecrets::in_memory();
-        s.generate_device_key("k").unwrap();
+        let public = s.generate_device_key("k").unwrap();
         s.set_session_token(&SecretString::new("tok")).unwrap();
-        s.set_certificate(&"c".repeat(2500)).unwrap();
+        s.set_certificate(&certificate(&public, 100)).unwrap();
         assert_eq!(s.session_token().unwrap().unwrap().expose(), "tok");
         s.wipe().unwrap();
         assert!(s.device_key().unwrap().is_none());
@@ -320,9 +378,9 @@ mod tests {
             eprintln!("SKIP: this machine is signed in to a team space");
             return;
         }
-        s.set_certificate(&"c".repeat(2100)).unwrap();
-        assert_eq!(s.certificate().unwrap().unwrap().len(), 2100);
-        s.clear_certificate().unwrap();
-        assert!(s.certificate().unwrap().is_none());
+        s.set_long("team:test-probe", &"c".repeat(2100)).unwrap();
+        assert_eq!(s.get_long("team:test-probe").unwrap().unwrap().len(), 2100);
+        s.delete_long("team:test-probe").unwrap();
+        assert!(s.get_long("team:test-probe").unwrap().is_none());
     }
 }
