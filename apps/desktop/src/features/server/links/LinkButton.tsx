@@ -54,8 +54,9 @@ export function LinkButton(
         {props.children ?? props.label}
       </button>
     ) : (
+      // Height from the area (ControlSizeProvider): bar-height in a toolbar,
+      // row-height inside a table/list row.
       <Button
-        size="sm"
         icon={props.icon}
         aria-disabled={reason !== null}
         aria-label={reason ? title : undefined}

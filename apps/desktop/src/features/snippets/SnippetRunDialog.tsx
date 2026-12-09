@@ -15,10 +15,15 @@ export function SnippetRunDialog() {
         title={`Сниппет «${snippet?.name ?? ''}»`}
         onClose={cancel}
         width={520}
+        // Actions in the footer: the variables scroll, the buttons stay.
+        footer={
+          <DialogActions
+            primary={{ label: execute ? 'Выполнить' : 'Вставить', submit: true, form: VARS_FORM }}
+            cancel={cancel}
+          />
+        }
       >
-        {stage === 'vars' && snippet && (
-          <VarsForm key={snippet.id} command={snippet.command} execute={execute} />
-        )}
+        {stage === 'vars' && snippet && <VarsForm key={snippet.id} command={snippet.command} />}
       </Dialog>
       <Dialog
         open={stage === 'confirm'}
@@ -38,7 +43,7 @@ export function SnippetRunDialog() {
           />
         }
       >
-        <div className="flex flex-col gap-3 text-sm">
+        <div className="flex flex-col gap-3 text-body">
           <p className="flex items-start gap-2">
             {/* A line-high box centres the icon on the first line of text. */}
             <span className="flex h-5 shrink-0 items-center">
@@ -55,10 +60,10 @@ export function SnippetRunDialog() {
               .
             </span>
           </p>
-          <pre className="max-h-40 overflow-auto rounded-xl bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
+          <pre className="max-h-40 overflow-auto rounded-xl bg-muted p-2 font-mono text-mono whitespace-pre-wrap">
             {command}
           </pre>
-          <ul className="list-disc pl-5 text-xs text-muted-foreground" aria-label="Причины">
+          <ul className="list-disc pl-5 text-caption text-muted-foreground" aria-label="Причины">
             {danger?.reasons.map((r) => (
               <li key={r}>{r}</li>
             ))}
@@ -69,21 +74,23 @@ export function SnippetRunDialog() {
   );
 }
 
-function VarsForm({ command, execute }: { command: string; execute: boolean }) {
+const VARS_FORM = 'snippet-vars';
+
+function VarsForm({ command }: { command: string }) {
   const vars = parseVars(command);
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(vars.map((v) => [v.name, v.default])),
   );
-  const cancel = useSnippetRun((s) => s.cancel);
   return (
     <form
+      id={VARS_FORM}
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
         void withValues(values);
       }}
     >
-      <pre className="overflow-auto rounded-xl bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
+      <pre className="max-h-40 shrink-0 overflow-auto rounded-xl bg-muted p-2 font-mono text-mono whitespace-pre-wrap">
         {command}
       </pre>
       {vars.map((v) => (
@@ -98,10 +105,6 @@ function VarsForm({ command, execute }: { command: string; execute: boolean }) {
           )}
         </Field>
       ))}
-      <DialogActions
-        primary={{ label: execute ? 'Выполнить' : 'Вставить', submit: true }}
-        cancel={cancel}
-      />
     </form>
   );
 }
