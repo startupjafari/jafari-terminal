@@ -108,11 +108,15 @@ export function EditorSection({
 }) {
   return (
     <section aria-label={title} className="flex min-w-0 flex-col gap-2">
+      {/* The heading line of a `Panel` header: title + counter on one baseline, the
+          actions at the right — the same look as the details' «Шаги» / «Параметры». */}
       <div className="flex min-h-(--h-control) items-center gap-2">
-        <h3 className="text-heading">{title}</h3>
-        {count !== undefined && count > 0 && (
-          <span className="text-caption text-muted-foreground tabular-nums">{count}</span>
-        )}
+        <div className="flex min-w-0 flex-1 items-baseline gap-2">
+          <h3 className="truncate text-heading">{title}</h3>
+          {count !== undefined && count > 0 && (
+            <span className="min-w-0 truncate text-caption text-muted-foreground">{count}</span>
+          )}
+        </div>
         {actions !== undefined && (
           <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>
         )}

@@ -3,8 +3,6 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
-  ChevronDown,
-  ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
   Trash2,
@@ -44,9 +42,11 @@ import {
   stepProblems,
   stepSummary,
 } from './editorModel';
-import { codeLabel, commandLabel, dangerLabel, fieldLabel, moduleLabel } from './labels';
+import { codeLabel, commandLabel, fieldLabel, moduleLabel } from './labels';
 import { commandOf, newStep, paramsFor } from './model';
 import { FactCheckEditor, ValueInput, fieldInputKind } from './parts';
+import { DisclosureChevron } from './runParts';
+import { StepBadges } from './stepBadges';
 
 /**
  * The runbook editor (ADR-0032): name, parameters asked at run time, and
@@ -251,8 +251,8 @@ export function RunbookEditor({
           </p>
         ) : (
           problems.length > 0 && (
-            <p className="flex min-w-0 flex-1 items-center gap-1 text-caption text-warning">
-              <AlertTriangle aria-hidden className="size-(--icon) shrink-0" />
+            <p className="flex min-w-0 flex-1 items-center gap-1 text-caption text-warning-foreground dark:text-warning">
+              <AlertTriangle aria-hidden className="size-(--icon) shrink-0 text-warning" />
               <span className="truncate">
                 {t('auto5.editor.problemsCount', { n: problems.length })}
               </span>
@@ -348,39 +348,15 @@ function StepEditor({
                 {t('auto5.editor.problem')}
               </Badge>
             )}
-            {command && command.danger !== 'safe' && (
-              <Badge
-                variant={command.danger === 'destructive' ? 'destructive' : 'warning'}
-                className="shrink-0"
-              >
-                {dangerLabel(command.danger)}
-              </Badge>
-            )}
-            {command?.kind === 'read' && !command.local && (
-              <Badge variant="secondary" className={extra}>
-                {t('auto.read')}
-              </Badge>
-            )}
-            {remote && step.sudo && (
-              <Badge variant="outline" className={extra} title={t('auto.stepSudo')}>
-                {t('auto5.editor.badgeSudo')}
-              </Badge>
-            )}
-            {index > 0 && step.when.type !== 'always' && (
-              <Badge variant="secondary" className={extra} title={t(`auto.when.${step.when.type}`)}>
-                {t('auto5.editor.badgeWhen')}
-              </Badge>
-            )}
-            {hasExpect && step.expect && (
-              <Badge variant="secondary" className={extra} title={t('auto.expect')}>
-                {t('auto5.editor.badgeExpect')}
-              </Badge>
-            )}
-            {step.continueOnFailure && (
-              <Badge variant="secondary" className={extra} title={t('auto.continueOnFailure')}>
-                {t('auto5.editor.badgeContinue')}
-              </Badge>
-            )}
+            <StepBadges
+              danger={command?.danger}
+              readOnly={command?.kind === 'read' && !command.local}
+              sudo={remote && step.sudo}
+              when={index > 0 ? step.when : null}
+              expect={hasExpect ? step.expect : null}
+              continueOnFailure={step.continueOnFailure}
+              optionalClassName={extra}
+            />
             {summary && (
               <span
                 className="hidden min-w-0 flex-1 basis-0 truncate text-caption text-muted-foreground @2xl/step:block"
@@ -410,13 +386,7 @@ function StepEditor({
             />
             <IconButton
               label={open ? t('auto5.editor.collapseStep') : t('auto5.editor.expandStep')}
-              icon={
-                open ? (
-                  <ChevronDown className="size-(--icon)" />
-                ) : (
-                  <ChevronRight className="size-(--icon)" />
-                )
-              }
+              icon={<DisclosureChevron open={open} />}
               aria-expanded={open}
               aria-controls={open ? bodyId : undefined}
               onClick={onToggle}

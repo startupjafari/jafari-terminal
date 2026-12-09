@@ -22,6 +22,7 @@ import { RunsTab } from './pageRuns';
 import { RunDialog } from './RunDialog';
 import { RunbookEditor } from './RunbookEditor';
 import { sortedRuns, useAutomationRuns } from './runs';
+import { useRunsHistory } from './runsHistory';
 import { useAutomation } from './store';
 
 type Tab = 'runbooks' | 'runs';
@@ -41,14 +42,14 @@ interface RunRequest {
  * Layout v5: «Сценарии» — the list on the whole width while nothing is selected
  * (wide columns), beside a picked runbook a narrow list (three columns, no sideways
  * scroll) and its details (`pageDetails`) or the editor; «Запуски» — the history
- * alone, a picked run under it at half the height (`pageRuns`).
+ * alone, a picked run beside it as an equal half (`pageRuns`, as in the server section).
  */
 export default function AutomationView() {
   const { catalog, runbooks, loaded, error, load, save, remove } = useAutomation();
   const runsById = useAutomationRuns((s) => s.byId);
   const runs = useMemo(() => sortedRuns(runsById), [runsById]);
-  const runsLoaded = useAutomationRuns((s) => s.loaded);
-  const [runsFailed, setRunsFailed] = useState(false);
+  // A failed history load stays in place: the runs table and the runbook's runs say it.
+  const history = useRunsHistory();
   const [tab, setTab] = useState<Tab>('runbooks');
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string | null; input: AutoRunbookInput } | null>(
@@ -63,14 +64,6 @@ export default function AutomationView() {
 
   useEffect(() => {
     void load();
-    useAutomationRuns
-      .getState()
-      .load()
-      .catch((e: unknown) => {
-        // The tables stop showing skeletons; the toast says why they are empty.
-        setRunsFailed(true);
-        toast.error(describeError(e));
-      });
   }, [load]);
 
   const current = runbooks.find((r) => r.id === selected) ?? null;
@@ -80,7 +73,6 @@ export default function AutomationView() {
   );
   // The list beside the details or the editor: its narrow column set.
   const compact = editing !== null || current !== null;
-  const runsLoading = !runsLoaded && !runsFailed;
   const openRun = (id: string) => {
     setTab('runs');
     setSelectedRun(id);
@@ -212,7 +204,9 @@ export default function AutomationView() {
                 <RunbookDetails
                   rb={current}
                   runs={currentRuns}
-                  runsLoading={runsLoading}
+                  runsLoading={history.loading}
+                  runsError={history.error}
+                  onRetryRuns={history.retry}
                   onRun={() => setRunning({ runbook: current })}
                   onEdit={() => setEditing({ id: current.id, input: toInput(current) })}
                   onCopy={() =>
@@ -237,7 +231,7 @@ export default function AutomationView() {
           >
             <Panel
               title={t('auto.tab.runbooks')}
-              description={loaded && runbooks.length > 0 ? runbooks.length : undefined}
+              description={loaded && !error && runbooks.length > 0 ? runbooks.length : undefined}
               aria-label={t('auto.tab.runbooks')}
               className="flex-1"
               actions={
@@ -253,6 +247,7 @@ export default function AutomationView() {
                 runbooks={runbooks}
                 runs={runs}
                 loading={!loaded}
+                runsLoading={history.loading}
                 compact={compact}
                 selected={selected}
                 filterText={runbookFilter}
@@ -271,7 +266,9 @@ export default function AutomationView() {
         <PanelLayout>
           <RunsTab
             runs={runs}
-            loading={runsLoading}
+            loading={history.loading}
+            error={history.error}
+            onRetry={history.retry}
             selected={selectedRun}
             onSelect={setSelectedRun}
             filterText={runFilter}

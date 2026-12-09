@@ -1,4 +1,6 @@
+import type { KeyboardEvent, ReactNode } from 'react';
 import {
+  ChevronRight,
   CircleCheck,
   CircleDashed,
   CircleSlash,
@@ -8,15 +10,24 @@ import {
   MinusCircle,
   TriangleAlert,
 } from 'lucide-react';
-import type { AutoRunStatus, AutoStepStatus, AutoValue } from '@jafari-terminal/shared-types';
+import type {
+  AutoRun,
+  AutoRunStatus,
+  AutoStepStatus,
+  AutoTarget,
+  AutoValue,
+} from '@jafari-terminal/shared-types';
 
 import { getLocale, t, type MessageKey } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
 import { Badge } from '../../shared/ui/badge';
+import { ListRow } from '../../shared/ui/list-row';
 import { StatusIndicator, type Status } from '../../shared/ui/status-indicator';
+import { EnvironmentBadge } from '../server/environment';
 import { factLabel, runStatusLabel, stepStatusLabel } from './labels';
-import { formatValue } from './model';
-import type { StepFinding } from './runsDiagnostics';
+import { formatValue, runCounts } from './model';
+import { expectedFacts, runWarnings, targetWarnings, type StepFinding } from './runsDiagnostics';
+import { useAutomation } from './store';
 
 // Pieces of runs and their results: status marks, fact chips, durations.
 
@@ -178,4 +189,145 @@ export function formatShortTime(at: number, now: number = Date.now()): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+// ---- Automation layout v5 (common): the same disclosure, group header and warning count
+// on every screen that shows a run or a plan.
+
+/** The chevron of a row that opens: points right, turns down when open. Always 12 px. */
+export function DisclosureChevron({ open, className }: { open: boolean; className?: string }) {
+  return (
+    <ChevronRight
+      aria-hidden
+      className={cn(
+        'size-(--icon-sm) shrink-0 transition-transform duration-(--motion-micro)',
+        open && 'rotate-90',
+        className,
+      )}
+    />
+  );
+}
+
+/** A whole row that opens and closes (mouse, Enter, Space). */
+export function disclosureProps(open: boolean, onToggle: () => void) {
+  return {
+    role: 'button',
+    tabIndex: 0,
+    'aria-expanded': open,
+    onClick: onToggle,
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.target !== e.currentTarget) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        onToggle();
+      }
+    },
+  } as const;
+}
+
+/**
+ * A server's group in a run's results and in the launch preview: a framed block whose
+ * header row (muted, row height) names the server — name, address, environment, sudo —
+ * with its state and counters at the right, over its steps. Several servers in a run
+ * fold: the whole header toggles and the chevron sits at the right end, as on a step.
+ */
+export function ServerGroup({
+  target,
+  sudo,
+  status,
+  meta,
+  collapsible = false,
+  open = true,
+  onToggle,
+  children,
+}: {
+  target: AutoTarget;
+  sudo: boolean;
+  /** The server's state, after the name (a run). */
+  status?: ReactNode;
+  /** Counters at the right end: steps, time. */
+  meta?: ReactNode;
+  collapsible?: boolean;
+  open?: boolean;
+  onToggle?: () => void;
+  children?: ReactNode;
+}) {
+  const name = target.profileName || target.sessionId;
+  const toggle = collapsible && onToggle ? disclosureProps(open, onToggle) : {};
+  return (
+    <section aria-label={name} className="shrink-0 overflow-hidden rounded-lg border border-border">
+      <ListRow
+        {...toggle}
+        className={cn(
+          'bg-muted/40',
+          open && children !== undefined && 'border-b border-border',
+          !collapsible && 'hover:bg-muted/40',
+        )}
+        trailing={
+          meta !== undefined || collapsible ? (
+            <>
+              {meta !== undefined && (
+                <span className="flex items-center gap-3 text-caption text-muted-foreground tabular-nums">
+                  {meta}
+                </span>
+              )}
+              {collapsible && <DisclosureChevron open={open} className="text-muted-foreground" />}
+            </>
+          ) : undefined
+        }
+      >
+        <span className="shrink-0 font-medium">{name}</span>
+        <span
+          className="min-w-0 truncate font-mono text-mono text-muted-foreground"
+          data-selectable
+        >
+          {target.address}
+        </span>
+        <EnvironmentBadge env={target.environment} />
+        {sudo && <Badge variant="secondary">{t('auto5.common.badge.sudo')}</Badge>}
+        {status !== undefined && <span className="ml-auto flex shrink-0">{status}</span>}
+      </ListRow>
+      {open && children}
+    </section>
+  );
+}
+
+/**
+ * Steps that ran fine but found problems, per run record (a record never changes once
+ * stored; a live run comes as a new object with every event) and per server (`profileId`).
+ * The runbook's «expect» checks are read as they are now.
+ */
+const warnCache = new WeakMap<AutoRun, Map<string, number>>();
+export function warningsOf(r: AutoRun, profileId?: string | null): number {
+  let byServer = warnCache.get(r);
+  if (!byServer) {
+    byServer = new Map();
+    warnCache.set(r, byServer);
+  }
+  const key = profileId ?? '';
+  let n = byServer.get(key);
+  if (n === undefined) {
+    const rb = useAutomation.getState().runbooks.find((x) => x.id === r.runbookId);
+    const expected = expectedFacts(rb);
+    const target = profileId ? r.targets.find((x) => x.target.profileId === profileId) : undefined;
+    n = target ? targetWarnings(target, expected) : runWarnings(r, expected);
+    byServer.set(key, n);
+  }
+  return n;
+}
+
+/** «ok / failed / total» steps of a run, coloured, with the words as the title. */
+export function RunResult({ run, className }: { run: AutoRun; className?: string }) {
+  const c = runCounts(run);
+  return (
+    <span
+      className={cn('tabular-nums', className)}
+      title={t('auto.counts', { ok: c.ok, failed: c.failed, total: c.total })}
+    >
+      <span className="text-success">{c.ok}</span>
+      {' / '}
+      <span className={c.failed > 0 ? 'text-destructive' : undefined}>{c.failed}</span>
+      <span className="text-muted-foreground"> / {c.total}</span>
+    </span>
+  );
 }

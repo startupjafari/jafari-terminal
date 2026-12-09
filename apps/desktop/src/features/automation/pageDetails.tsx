@@ -1,35 +1,22 @@
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Copy, History, Pencil, Play, Trash2 } from 'lucide-react';
-import type {
-  AutoCommand,
-  AutoFactCheck,
-  AutoRun,
-  AutoRunbook,
-  AutoStep,
-} from '@jafari-terminal/shared-types';
+import type { AutoCommand, AutoRun, AutoRunbook, AutoStep } from '@jafari-terminal/shared-types';
 
 import { Button } from '../../components/Button';
 import { t } from '../../shared/i18n';
 import { Badge } from '../../shared/ui/badge';
 import { EmptyState } from '../../shared/ui/empty-state';
+import { ErrorState } from '../../shared/ui/error-state';
 import { ListRow } from '../../shared/ui/list-row';
 import { Panel } from '../../shared/ui/panel';
 import { PanelGrid } from '../../shared/ui/panel-grid';
+import { Skeleton } from '../../shared/ui/skeleton';
 import { ListSkeleton } from '../../shared/ui/skeletons';
-import { StatusIndicator } from '../../shared/ui/status-indicator';
 import { Toolbar, ToolbarActions, type ToolbarAction } from '../../shared/ui/toolbar';
-import {
-  commandLabel,
-  dangerLabel,
-  factLabel,
-  fieldLabel,
-  moduleLabel,
-  opLabel,
-  runStatusLabel,
-} from './labels';
-import { commandOf, formatValue, runCounts } from './model';
-import { formatTime } from './runParts';
-import { RUN_STATUS } from './RunsList';
+import { commandLabel, fieldLabel, moduleLabel } from './labels';
+import { commandOf, formatValue } from './model';
+import { RunResult, RunStatus, formatTime, warningsOf } from './runParts';
+import { StepBadges } from './stepBadges';
 import { useAutomation } from './store';
 
 /**
@@ -42,6 +29,8 @@ export function RunbookDetails({
   rb,
   runs,
   runsLoading,
+  runsError,
+  onRetryRuns,
   onRun,
   onEdit,
   onCopy,
@@ -53,6 +42,9 @@ export function RunbookDetails({
   /** This runbook's runs, newest first. */
   runs: readonly AutoRun[];
   runsLoading: boolean;
+  /** The history failed to load: an error with «Повторить» instead of «never ran». */
+  runsError?: string | null;
+  onRetryRuns?: () => void;
   onRun: () => void;
   onEdit: () => void;
   onCopy: () => void;
@@ -134,14 +126,14 @@ export function RunbookDetails({
                 className="inline-flex items-center gap-2 rounded-sm hover:underline"
                 onClick={() => onOpenRun(last.id)}
               >
-                <StatusIndicator
-                  status={RUN_STATUS[last.status]}
-                  label={runStatusLabel(last.status)}
-                />
+                <RunStatus status={last.status} warnings={warningsOf(last)} />
                 <span className="text-muted-foreground tabular-nums">
                   {formatTime(last.startedAt)}
                 </span>
               </button>
+            ) : runsLoading && !runsError ? (
+              // The history is still coming: the place of the answer, not «never ran».
+              <Skeleton aria-hidden className="h-3 w-32" />
             ) : (
               <span className="text-muted-foreground">{t('ui3.modules.auto.neverRun')}</span>
             )}
@@ -154,7 +146,7 @@ export function RunbookDetails({
       <PanelGrid cols={2}>
         <Panel
           title={t('auto.steps')}
-          description={rb.steps.length}
+          description={rb.steps.length || undefined}
           aria-label={t('auto.steps')}
           scroll
         >
@@ -189,7 +181,13 @@ export function RunbookDetails({
             }
             scroll
           >
-            <RecentRuns runs={runs} loading={runsLoading} onOpen={onOpenRun} />
+            <RecentRuns
+              runs={runs}
+              loading={runsLoading}
+              error={runsError ?? null}
+              onRetry={onRetryRuns}
+              onOpen={onOpenRun}
+            />
           </Panel>
         </div>
       </PanelGrid>
@@ -206,9 +204,6 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
     </div>
   );
 }
-
-const checkText = (c: AutoFactCheck) =>
-  `${factLabel(c.fact)} ${opLabel(c.op)} ${formatValue(c.value) || '—'}`;
 
 /**
  * The steps in their order: number, name (the note, else the action) and module, safety
@@ -264,15 +259,11 @@ function StepList({
                   {s.note ? `${action} · ` : ''}
                   {command ? moduleLabel(command.module) : s.command}
                 </span>
-                {command && command.danger !== 'safe' && (
-                  <Badge variant={command.danger === 'destructive' ? 'destructive' : 'warning'}>
-                    {dangerLabel(command.danger)}
-                  </Badge>
-                )}
-                {command?.kind === 'read' && !command.local && (
-                  <Badge variant="secondary">{t('auto.read')}</Badge>
-                )}
-                {s.sudo && <Badge variant="secondary">sudo</Badge>}
+                <StepBadges
+                  danger={command?.danger}
+                  readOnly={command?.kind === 'read' && !command.local}
+                  sudo={s.sudo}
+                />
               </div>
               {!command && catalog.length > 0 && (
                 <p className="text-caption text-destructive">{t('auto.unknownStep')}</p>
@@ -307,24 +298,13 @@ function StepList({
                 </dl>
               )}
               {flow && (
-                <div className="flex flex-wrap gap-1">
-                  {s.when.type === 'fact' ? (
-                    <Badge variant="info">
-                      {t('auto5.page.whenFact', { check: checkText(s.when.check) })}
-                    </Badge>
-                  ) : (
-                    s.when.type !== 'always' && (
-                      <Badge variant="info">{t(`auto.when.${s.when.type}`)}</Badge>
-                    )
-                  )}
-                  {s.expect && (
-                    <Badge variant="info">
-                      {t('auto5.page.expectCheck', { check: checkText(s.expect) })}
-                    </Badge>
-                  )}
-                  {s.continueOnFailure && (
-                    <Badge variant="outline">{t('auto.continueOnFailure')}</Badge>
-                  )}
+                <div className="flex min-w-0 flex-wrap gap-1">
+                  <StepBadges
+                    when={s.when}
+                    expect={s.expect}
+                    continueOnFailure={s.continueOnFailure}
+                    detailed
+                  />
                 </div>
               )}
             </div>
@@ -375,13 +355,28 @@ function ParamList({ params }: { params: AutoRunbook['params'] }) {
 function RecentRuns({
   runs,
   loading,
+  error,
+  onRetry,
   onOpen,
 }: {
   runs: readonly AutoRun[];
   loading: boolean;
+  error: string | null;
+  onRetry?: () => void;
   onOpen: (id: string) => void;
 }) {
   if (runs.length === 0) {
+    if (error) {
+      return (
+        <ErrorState
+          title={t('auto5.common.runsLoadFailed')}
+          message={error}
+          onRetry={onRetry}
+          retrying={loading}
+          retryLabel={t('auto.retry')}
+        />
+      );
+    }
     if (loading) return <ListSkeleton rows={4} icon={false} trailing />;
     return <EmptyState icon={<History />} title={t('ui3.modules.auto.neverRun')} />;
   }
@@ -392,36 +387,23 @@ function RecentRuns({
   };
   return (
     <ul className="flex flex-col" aria-label={t('auto5.page.runs')}>
-      {runs.map((r) => {
-        const c = runCounts(r);
-        return (
-          <li key={r.id}>
-            <ListRow
-              role="button"
-              tabIndex={0}
-              className="cursor-default"
-              onClick={() => onOpen(r.id)}
-              onKeyDown={open(r.id)}
-              title={t('auto.counts', { ok: c.ok, failed: c.failed, total: c.total })}
-              trailing={
-                <span className="text-caption tabular-nums">
-                  <span className="text-success">{c.ok}</span>
-                  {' / '}
-                  <span className={c.failed > 0 ? 'text-destructive' : undefined}>{c.failed}</span>
-                  <span className="text-muted-foreground"> / {c.total}</span>
-                </span>
-              }
-            >
-              <span className="w-28 shrink-0">
-                <StatusIndicator status={RUN_STATUS[r.status]} label={runStatusLabel(r.status)} />
-              </span>
-              <span className="min-w-0 truncate text-muted-foreground tabular-nums">
-                {formatTime(r.startedAt)}
-              </span>
-            </ListRow>
-          </li>
-        );
-      })}
+      {runs.map((r) => (
+        <li key={r.id}>
+          <ListRow
+            role="button"
+            tabIndex={0}
+            className="cursor-default"
+            onClick={() => onOpen(r.id)}
+            onKeyDown={open(r.id)}
+            trailing={<RunResult run={r} className="text-caption" />}
+          >
+            <RunStatus status={r.status} warnings={warningsOf(r)} compact className="w-36" />
+            <span className="min-w-0 truncate text-muted-foreground tabular-nums">
+              {formatTime(r.startedAt)}
+            </span>
+          </ListRow>
+        </li>
+      ))}
     </ul>
   );
 }

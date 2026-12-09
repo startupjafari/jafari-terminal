@@ -4,5 +4,4 @@
 export const auto5ServerRu = {
   'auto5.server.list': 'Сценарии для запуска на этом сервере',
   'auto5.server.lastRunHere': 'Последний запуск «{name}» на этом сервере: {status}, {time}',
-  'auto5.server.runDetails': 'Результаты запуска «{name}»',
 } as const;

@@ -176,8 +176,8 @@ describe('automation page: runbooks', () => {
 });
 
 describe('automation page: runs', () => {
-  it('shows the history alone, and a picked run under it', async () => {
-    page();
+  it('shows the history alone, and a picked run beside it as an equal half', async () => {
+    const { container } = page();
     fireEvent.click(await screen.findByRole('button', { name: /^Запуски/ }));
     const grid = await screen.findByRole('grid', { name: 'История запусков' });
     expect(screen.queryByRole('region', { name: 'Запуск «Deploy»' })).not.toBeInTheDocument();
@@ -191,8 +191,42 @@ describe('automation page: runs', () => {
     const row = within(grid)
       .getAllByRole('row')
       .find((r) => r.hasAttribute('data-row-id'))!;
+    const split = () => container.querySelector('[data-slot="panel-grid"]')!;
+    // The server section's split: a PanelGrid of two equal columns, the history first.
+    expect(split()).toHaveAttribute('data-cols', '2');
+    expect(split().children).toHaveLength(1);
     fireEvent.mouseDown(row, { button: 0 });
     fireEvent.click(row, { button: 0 });
-    expect(screen.getAllByRole('region', { name: 'Запуск «Deploy»' })).not.toHaveLength(0);
+    const details = screen.getByRole('region', { name: 'Запуск «Deploy»' });
+    expect(split().children).toHaveLength(2);
+    expect(split().lastElementChild).toBe(details);
+    fireEvent.click(within(details).getByRole('button', { name: 'Закрыть результаты запуска' }));
+    expect(screen.queryByRole('region', { name: 'Запуск «Deploy»' })).toBeNull();
+    expect(split().children).toHaveLength(1);
+  });
+
+  it('tells «no runs» from «nothing found» and resets the filter', async () => {
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: /^Запуски/ }));
+    const grid = await screen.findByRole('grid', { name: 'История запусков' });
+    await waitFor(() =>
+      expect(
+        within(grid)
+          .getAllByRole('row')
+          .some((r) => r.hasAttribute('data-row-id')),
+      ).toBe(true),
+    );
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Фильтр запусков' }), {
+      target: { value: 'zzz' },
+    });
+    expect(await screen.findByText('Ничего не найдено')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Сбросить фильтр' }));
+    await waitFor(() =>
+      expect(
+        within(grid)
+          .getAllByRole('row')
+          .some((r) => r.hasAttribute('data-row-id')),
+      ).toBe(true),
+    );
   });
 });

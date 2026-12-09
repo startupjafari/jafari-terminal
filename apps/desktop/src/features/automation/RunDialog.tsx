@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, CircleX, KeyRound, ShieldAlert, TriangleAlert } from 'lucide-react';
+import { CircleX, KeyRound, ShieldAlert, TriangleAlert } from 'lucide-react';
 import type {
   AutoPlan,
   AutoRun,
@@ -16,7 +16,6 @@ import { TextInput } from '../../components/Field';
 import { describeError, toIpcError } from '../../ipc/errors';
 import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
-import { Badge } from '../../shared/ui/badge';
 import { Checkbox } from '../../shared/ui/checkbox';
 import { ListRow } from '../../shared/ui/list-row';
 import { useProfiles } from '../../stores/profiles';
@@ -25,10 +24,12 @@ import { useCapabilities } from '../server/capabilities';
 import { EnvironmentBadge } from '../server/environment';
 import { toChoice, type SudoMode } from '../server/sudo/sudo';
 import { automationApi } from './api';
-import { codeLabel, commandLabel, dangerLabel, fieldLabel } from './labels';
+import { codeLabel, commandLabel, fieldLabel } from './labels';
 import { connectedServers, formatValue, runArgs } from './model';
 import { ValueInput } from './parts';
+import { DisclosureChevron, ServerGroup } from './runParts';
 import { useAutomationRuns } from './runs';
+import { StepBadges } from './stepBadges';
 import { useAutomation } from './store';
 
 interface SudoPick {
@@ -201,13 +202,20 @@ export function RunDialog({
         ) : (
           <>
             {runbook.params.length > 0 && (
-              <section aria-label={t('auto.params')} className="flex flex-col gap-2">
+              <section
+                aria-label={t('auto.params')}
+                className="@container/runparams flex flex-col gap-2"
+              >
                 <h3 className="text-label">{t('auto.params')}</h3>
-                {/* Names in one column, fields in the next: every row lines up. */}
-                <div className="grid grid-cols-[minmax(0,12rem)_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+                {/* The editor's field grid: an 11rem label column, values on the rest of
+                    the line (one width); labels go on top below 32rem. */}
+                <div className="grid min-w-0 gap-x-3 gap-y-2">
                   {runbook.params.map((p) => (
-                    <div key={p.name} className="contents">
-                      <span className="truncate" title={p.label || p.name}>
+                    <div
+                      key={p.name}
+                      className="grid min-w-0 gap-x-3 gap-y-1 @lg/runparams:grid-cols-[11rem_minmax(0,1fr)] @lg/runparams:items-center"
+                    >
+                      <span className="min-w-0 truncate text-label" title={p.label || p.name}>
                         {p.label || p.name}
                       </span>
                       <span className="flex min-h-(--h-control) min-w-0 items-center gap-2">
@@ -224,6 +232,7 @@ export function RunDialog({
                                 : (typed[p.name] ?? '')
                           }
                           onChange={(v) => setTyped((x) => ({ ...x, [p.name]: formatValue(v) }))}
+                          className="w-full"
                         />
                         {p.kind === 'list' && (
                           <span className="shrink-0 text-caption text-muted-foreground">
@@ -416,24 +425,12 @@ function Review({
         </label>
       )}
       {plan.targets.map((x) => (
-        <section
+        <ServerGroup
           key={x.target.sessionId}
-          aria-label={x.target.profileName || x.target.sessionId}
-          className="shrink-0 overflow-hidden rounded-lg border border-border"
+          target={x.target}
+          sudo={x.sudo !== 'none'}
+          meta={t('auto5.runs.stepsN', { n: x.steps.length })}
         >
-          <div className="flex h-(--table-row-height) min-w-0 items-center gap-2 border-b border-border bg-muted/40 px-(--pad-x)">
-            <span className="shrink-0 font-medium">
-              {x.target.profileName || x.target.sessionId}
-            </span>
-            <span className="min-w-0 truncate font-mono text-mono text-muted-foreground">
-              {x.target.address}
-            </span>
-            <EnvironmentBadge env={x.target.environment} />
-            {x.sudo !== 'none' && <Badge variant="secondary">sudo</Badge>}
-            <span className="ml-auto shrink-0 text-caption text-muted-foreground tabular-nums">
-              {t('auto5.runs.stepsN', { n: x.steps.length })}
-            </span>
-          </div>
           {x.error && (
             <p className="flex items-start gap-2 px-(--pad-x) py-1.5 text-destructive">
               <CircleX className="mt-0.5 size-(--icon) shrink-0" aria-hidden />
@@ -445,7 +442,7 @@ function Review({
               <PlanStep key={s.stepId} s={s} label={commandLabel(s.command, catalog)} />
             ))}
           </ol>
-        </section>
+        </ServerGroup>
       ))}
     </>
   );
@@ -458,13 +455,6 @@ function commandOpenByDefault(s: AutoStepPlan): boolean {
 
 function PlanStep({ s, label }: { s: AutoStepPlan; label: string }) {
   const [open, setOpen] = useState(() => commandOpenByDefault(s));
-  const condition =
-    s.when.type === 'always'
-      ? null
-      : t(`auto.when.${s.when.type}`) +
-        (s.when.type === 'fact'
-          ? `: ${s.when.check.fact} ${s.when.check.op} ${formatValue(s.when.check.value)}`
-          : '');
   const hint = 'flex items-start gap-1.5 text-caption';
   return (
     <li className="flex flex-col">
@@ -475,14 +465,7 @@ function PlanStep({ s, label }: { s: AutoStepPlan; label: string }) {
             <IconButton
               label={open ? t('auto5.runs.hideCommand') : t('auto5.runs.showCommand')}
               aria-expanded={open}
-              icon={
-                <ChevronRight
-                  className={cn(
-                    'size-(--icon-sm) transition-transform duration-(--motion-micro)',
-                    open && 'rotate-90',
-                  )}
-                />
-              }
+              icon={<DisclosureChevron open={open} />}
               onClick={() => setOpen((v) => !v)}
             />
           ) : undefined
@@ -494,18 +477,13 @@ function PlanStep({ s, label }: { s: AutoStepPlan; label: string }) {
         <span className="min-w-0 shrink truncate font-medium" title={label}>
           {label}
         </span>
-        {s.danger !== 'safe' && (
-          <Badge variant={s.danger === 'destructive' ? 'destructive' : 'warning'}>
-            {dangerLabel(s.danger)}
-          </Badge>
-        )}
-        {s.kind === 'read' && s.resolved && <Badge variant="secondary">{t('auto.read')}</Badge>}
-        {s.sudo && <Badge variant="secondary">sudo</Badge>}
-        {condition && (
-          <span className="min-w-0 truncate text-caption text-muted-foreground" title={condition}>
-            {condition}
-          </span>
-        )}
+        <StepBadges
+          danger={s.danger}
+          readOnly={s.kind === 'read' && !!s.resolved}
+          sudo={s.sudo}
+          when={s.when}
+          detailed
+        />
       </ListRow>
       {(open || s.warning || s.error) && (
         <div className="flex flex-col gap-1 pr-(--pad-x) pb-2 pl-[calc(var(--pad-x)+var(--s-5)+var(--s-2))]">
