@@ -94,14 +94,20 @@ function SaveStep({ draft, onClose }: { draft: StepDraft; onClose: () => void })
         />
       }
     >
-      <div className="flex flex-col gap-3">
-        <div className="rounded-md border border-border px-3 py-2">
-          <div className="font-medium">{commandLabel(draft.command, catalog)}</div>
-          {fields.length > 0 && (
-            <div className="text-caption text-muted-foreground">
-              {fields.map(([k, v]) => `${fieldLabel(k)}: ${formatValue(v)}`).join(' · ')}
-            </div>
-          )}
+      {/* Layout v5: the action (and what the step keeps) on top, then the form rows at
+          the dialog's control height; header / scrolling body / fixed footer come from
+          Dialog. */}
+      <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-border px-3 py-2">
+            <div className="truncate font-medium">{commandLabel(draft.command, catalog)}</div>
+            {fields.length > 0 && (
+              <div className="text-caption break-words text-muted-foreground">
+                {fields.map(([k, v]) => `${fieldLabel(k)}: ${formatValue(v)}`).join(' · ')}
+              </div>
+            )}
+          </div>
+          <p className="text-caption text-muted-foreground">{t('auto.saveStepHint')}</p>
         </div>
         <Field label={t('auto.saveInto')}>
           {(id) => (
@@ -113,6 +119,7 @@ function SaveStep({ draft, onClose }: { draft: StepDraft; onClose: () => void })
                 { value: NEW, label: t('auto.newRunbook') },
                 ...runbooks.map((r) => ({ value: r.id, label: r.name })),
               ]}
+              className="w-full"
             />
           )}
         </Field>
@@ -129,12 +136,17 @@ function SaveStep({ draft, onClose }: { draft: StepDraft; onClose: () => void })
             )}
           </Field>
         )}
-        {!isNew && error && <p className="text-caption text-destructive">{error}</p>}
-        <div className="flex items-center gap-2">
+        <div className="flex min-h-(--h-control) items-center gap-2">
           <ToggleSwitch checked={sudo} onChange={setSudo} id="auto-save-step-sudo" />
-          <label htmlFor="auto-save-step-sudo">{t('auto.stepSudo')}</label>
+          <label htmlFor="auto-save-step-sudo" className="cursor-pointer text-label">
+            {t('auto.stepSudo')}
+          </label>
         </div>
-        <p className="text-caption text-muted-foreground">{t('auto.saveStepHint')}</p>
+        {!isNew && error && (
+          <p role="alert" className="text-caption text-destructive">
+            {error}
+          </p>
+        )}
       </div>
     </Dialog>
   );

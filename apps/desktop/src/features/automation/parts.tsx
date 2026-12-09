@@ -10,6 +10,7 @@ import type {
 import { Choice } from '../../components/Choice';
 import { TextInput } from '../../components/Field';
 import { t } from '../../shared/i18n';
+import { cn } from '../../shared/lib/utils';
 import { ToggleSwitch } from '../../shared/ui/toggle-switch';
 import { factLabel, opLabel, optionLabel } from './labels';
 import { formatValue, parseList } from './model';
@@ -25,6 +26,8 @@ export function ValueInput({
   label,
   min,
   max,
+  className,
+  invalid,
 }: {
   kind: 'text' | 'number' | 'bool' | 'list' | 'choice';
   options?: readonly string[];
@@ -33,6 +36,14 @@ export function ValueInput({
   label: string;
   min?: number;
   max?: number;
+  /**
+   * Width of the box (layout v5). Without it a choice is `w-48`, a number `w-32` and
+   * text fills its row, as before; the editor passes `w-full` so every value of its
+   * field grid is one width. Not used by the bool switch.
+   */
+  className?: string;
+  /** Marks the box `aria-invalid` (a required value left empty). */
+  invalid?: boolean;
 }) {
   switch (kind) {
     case 'bool':
@@ -44,7 +55,7 @@ export function ValueInput({
           value={typeof value === 'string' ? value : (options?.[0] ?? '')}
           onChange={onChange}
           options={(options ?? []).map((o) => ({ value: o, label: optionLabel(o) }))}
-          className="w-48"
+          className={cn('w-48', className)}
         />
       );
     case 'number':
@@ -54,7 +65,8 @@ export function ValueInput({
           type="number"
           min={min}
           max={max}
-          className="w-32"
+          className={cn('w-32', className)}
+          aria-invalid={invalid || undefined}
           value={typeof value === 'number' ? String(value) : ''}
           onChange={(e) => {
             const n = Number(e.target.value);
@@ -68,6 +80,8 @@ export function ValueInput({
           label={label}
           value={Array.isArray(value) ? value : []}
           onChange={(l) => onChange(l)}
+          className={className}
+          invalid={invalid}
         />
       );
     default:
@@ -76,6 +90,8 @@ export function ValueInput({
           aria-label={label}
           spellCheck={false}
           autoComplete="off"
+          className={className}
+          aria-invalid={invalid || undefined}
           value={typeof value === 'string' ? value : formatValue(value)}
           onChange={(e) => onChange(e.target.value)}
         />
@@ -88,10 +104,14 @@ function ListInput({
   label,
   value,
   onChange,
+  className,
+  invalid,
 }: {
   label: string;
   value: readonly string[];
   onChange: (v: string[]) => void;
+  className?: string;
+  invalid?: boolean;
 }) {
   return (
     <TextInput
@@ -99,6 +119,9 @@ function ListInput({
       spellCheck={false}
       autoComplete="off"
       placeholder={t('auto.listHint')}
+      title={t('auto.listHint')}
+      className={className}
+      aria-invalid={invalid || undefined}
       defaultValue={value.join(', ')}
       onChange={(e) => onChange(parseList(e.target.value))}
     />
@@ -133,7 +156,13 @@ export function FactCheckEditor({
   const spec = facts.find((f) => f.name === check.fact);
   const kind = spec?.kind;
   return (
-    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={label}>
+    // Layout v5: fact · op · value fill the cell in fixed shares, so the condition of
+    // «Выполнять» and the check of «Ожидать результат» line up column for column.
+    <div
+      className="grid min-w-0 grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2"
+      role="group"
+      aria-label={label}
+    >
       <Choice
         label={t('auto.factPick')}
         value={check.fact}
@@ -146,14 +175,14 @@ export function FactCheckEditor({
           });
         }}
         options={facts.map((f) => ({ value: f.name, label: factLabel(f.name) }))}
-        className="w-48"
+        className="w-full"
       />
       <Choice
         label={t('auto.opPick')}
         value={check.op}
         onChange={(op) => onChange({ ...check, op })}
         options={opsFor(kind).map((o) => ({ value: o, label: opLabel(o) }))}
-        className="w-36"
+        className="w-full"
       />
       {kind === 'bool' ? (
         <Choice
@@ -164,7 +193,7 @@ export function FactCheckEditor({
             { value: 'true', label: t('auto.yes') },
             { value: 'false', label: t('auto.no') },
           ]}
-          className="w-28"
+          className="w-full"
         />
       ) : (
         <ValueInput
@@ -172,6 +201,7 @@ export function FactCheckEditor({
           label={t('auto.valuePick')}
           value={check.value}
           onChange={(value) => onChange({ ...check, value })}
+          className="w-full"
         />
       )}
     </div>
