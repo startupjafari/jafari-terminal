@@ -93,6 +93,49 @@ jobs:
       - name: One version everywhere (ADR-0016)
         run: node scripts/version.mjs check
 
+  # Web admin of the Team Server (docs/teams). Once it is listed in
+  # pnpm-workspace.yaml, `Frontend checks` above also formats, lints and tests
+  # it through `pnpm -r`; this job adds the production build the image ships.
+  # The Rust side of Teams (jafari-team-ca, -proto, -server, -agent) needs no
+  # job of its own: workspace members are covered by fmt, clippy, tests and
+  # cargo-deny in `core` and `supply-chain`.
+  # TODO(reconcile): if jafari-team-server's tests need PostgreSQL, `core` needs
+  # a database service on Linux (docs/teams/OPEN_DETAILS.md D-17).
+  team-admin:
+    name: Team admin
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Is apps/team-admin there yet?
+        id: present
+        shell: bash
+        run: |
+          if [ -f apps/team-admin/package.json ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "apps/team-admin is not in this tree yet — nothing to check"
+          fi
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.present.outputs.found == 'true'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.present.outputs.found == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install (the admin and the workspace packages it uses)
+        if: steps.present.outputs.found == 'true'
+        run: pnpm install --frozen-lockfile --filter "./apps/team-admin..."
+      # TODO(reconcile): script names follow apps/desktop (docs/teams/OPEN_DETAILS.md D-12).
+      - name: Typecheck
+        if: steps.present.outputs.found == 'true'
+        run: pnpm --dir apps/team-admin typecheck
+      - name: Test
+        if: steps.present.outputs.found == 'true'
+        run: pnpm --dir apps/team-admin test
+      - name: Build
+        if: steps.present.outputs.found == 'true'
+        run: pnpm --dir apps/team-admin build
+
   supply-chain:
     name: cargo-deny
     runs-on: ubuntu-24.04

@@ -2,7 +2,9 @@
 
 **Infrastructure Management Platform** — локальная платформа для терминалов, SSH, SFTP,
 SSH-туннелей и workspaces. Desktop (Tauri 2 + React) и CLI на одном Rust Core.
-Local-first: без аккаунтов, облака и ИИ.
+Local-first: личный режим работает без аккаунта, облака и ИИ — всё на вашем компьютере.
+Аккаунт есть только в необязательном **командном режиме** ([Teams](docs/teams/README.md)): тогда
+данные команды лежат на Team Server самой компании, а не на серверах Jafari.
 
 > **Статус: Phases 0–10 реализованы, версия 0.1.0 не опубликована.** Локальные терминалы,
 > SSH (host keys, пароль/ключ/agent, jump host, переподключение, vault), вкладки/split/
@@ -16,6 +18,8 @@ Local-first: без аккаунтов, облака и ИИ.
 - [Руководство пользователя](docs/user/USER_GUIDE.md)
 - [Jafari Terminal CLI (`jafari`)](docs/user/CLI.md)
 - [Решение проблем](docs/user/TROUBLESHOOTING.md)
+- Командный режим (в разработке): [сотруднику](docs/teams/USER_GUIDE.md),
+  [администратору](docs/teams/ADMIN_GUIDE.md), [безопасность](docs/teams/SECURITY.md)
 
 ## Разработка
 
@@ -36,6 +40,8 @@ node scripts/version.mjs check   # одна версия во всех мани�
 
 - [Спецификация](JAFARI_TERMINAL_SPEC_AND_CLAUDE_PROMPTS.md)
 - [Архитектурный обзор](docs/architecture/OVERVIEW.md) и [ADR](docs/architecture/ADR/README.md)
+- [Jafari Terminal Teams](docs/teams/README.md) — командный режим: архитектура, API, развёртывание
+  ([`deploy/team-server/`](deploy/team-server/))
 - [Toolchain](docs/development/TOOLCHAIN.md)
 - [Threat model](docs/security/THREAT_MODEL.md) и [аудит безопасности Phase 8](docs/security/SECURITY_AUDIT.md)
 - [Test strategy](docs/testing/TEST_STRATEGY.md)

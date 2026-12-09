@@ -147,6 +147,9 @@ KRL → агенты применяют за ≤ 30 с → активные SSH-
 
 ## 6. Развёртывание у клиента
 
+Файлы — в [`deploy/team-server/`](../../deploy/team-server/), порядок действий — в
+[ADMIN_GUIDE.md](ADMIN_GUIDE.md).
+
 - Docker-образ и Helm-чарт; одиночный бинарник с systemd-юнитом; установка без интернета
   (air-gapped), без «звонков домой» (TD-002).
 - Агент: пакеты deb/rpm, systemd; Windows OpenSSH Server — позже (вопрос в ROADMAP).

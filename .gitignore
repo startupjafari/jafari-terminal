@@ -29,3 +29,6 @@ apps/desktop/src-tauri/binaries/
 
 # Licence files for the installers, generated (scripts/third-party-notices.mjs)
 apps/desktop/src-tauri/licenses/
+
+# Deployment env templates are documentation, not secrets
+!.env.example

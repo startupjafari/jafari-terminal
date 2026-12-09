@@ -1,0 +1,14 @@
+Jafari Team Server {{ .Chart.AppVersion }} is installed as "{{ include "jafari-team-server.fullname" . }}".
+
+Public address: {{ .Values.server.publicUrl }}
+{{- if not .Values.ingress.enabled }}
+
+No Ingress was created. Publish the Service "{{ include "jafari-team-server.fullname" . }}"
+(port {{ .Values.service.port }}) through your own HTTPS load balancer.
+{{- end }}
+
+First install only — create the space, its two certificate authorities and the first owner:
+
+  kubectl -n {{ .Release.Namespace }} exec -it deploy/{{ include "jafari-team-server.fullname" . }} -- jafari-team-server init
+
+Then follow docs/teams/ADMIN_GUIDE.md: back up the CA keys BEFORE adding the first server.
