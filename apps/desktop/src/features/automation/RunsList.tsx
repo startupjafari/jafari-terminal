@@ -1,22 +1,22 @@
-import { useMemo, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { History } from 'lucide-react';
-import type { AutoRun, AutoRunStatus } from '@jafari-terminal/shared-types';
+import type { AutoRun } from '@jafari-terminal/shared-types';
 
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import { t } from '../../shared/i18n';
+import { cn } from '../../shared/lib/utils';
 import { EmptyState } from '../../shared/ui/empty-state';
-import { StatusIndicator, type Status } from '../../shared/ui/status-indicator';
 import { runStatusLabel } from './labels';
 import { runCounts, runDuration } from './model';
-import { formatMs, formatTime } from './parts';
-
-/** A run's state as a status mark: shape + colour + its words. */
-export const RUN_STATUS: Record<AutoRunStatus, Status> = {
-  running: 'connecting',
-  succeeded: 'ok',
-  failed: 'error',
-  cancelled: 'stopped',
-};
+import {
+  RunResult,
+  RunStatus,
+  formatMs,
+  formatShortTime,
+  formatTime,
+  warningsLabel,
+  warningsOf,
+} from './runParts';
 
 const serverNames = (r: AutoRun) => r.targets.map((x) => x.target.profileName).join(', ');
 const runId = (r: AutoRun) => r.id;
@@ -25,39 +25,68 @@ const NEWEST_FIRST = { column: 'started', direction: 'desc' } as const;
 /** A finished run's length; a running one has none yet (its progress view ticks). */
 const finishedMs = (r: AutoRun) => (r.finishedAt === null ? null : runDuration(r, r.finishedAt));
 
+/**
+ * When the table is narrower than its columns, these step aside — in this order — instead
+ * of a sideways scroll: «Серверы», «Итог», «Длительность», and at the very narrowest
+ * «Запущен» (its time stays in the run's title). The run and its state always stay.
+ */
+const GIVE_WAY = ['servers', 'result', 'duration', 'started'] as const;
+/** Room for the body's vertical scrollbar. */
+const SCROLLBAR = 12;
+
+/** The columns that fit `width` (all of them until it is measured). */
+export function fittingColumns<T extends { id: string; width: number }>(
+  all: readonly T[],
+  width: number,
+): T[] {
+  if (width <= 0) return [...all];
+  let shown = [...all];
+  const sum = () => shown.reduce((n, c) => n + c.width, 0) + SCROLLBAR;
+  for (const id of GIVE_WAY) {
+    if (sum() <= width) break;
+    shown = shown.filter((c) => c.id !== id);
+  }
+  return shown;
+}
+
 function runColumns(): DataTableColumn<AutoRun>[] {
   return [
     {
       id: 'runbook',
       header: t('ui3.modules.auto.col.runbook'),
-      width: 180,
+      width: 140,
       grow: true,
       maxWidth: 360,
       pinned: true,
       sortValue: (r) => r.runbookName,
+      cellTitle: (r) => `${r.runbookName} · ${formatTime(r.startedAt)}`,
       cell: (r) => <span className="truncate font-medium">{r.runbookName}</span>,
     },
     {
       id: 'status',
       header: t('ui3.modules.auto.col.status'),
-      width: 132,
+      width: 148,
       sortValue: (r) => r.status,
-      filterValue: (r) => runStatusLabel(r.status),
-      cell: (r) => (
-        <StatusIndicator status={RUN_STATUS[r.status]} label={runStatusLabel(r.status)} />
-      ),
+      filterValue: (r) => {
+        const w = warningsOf(r);
+        return w > 0 ? `${runStatusLabel(r.status)} ${warningsLabel(w)}` : runStatusLabel(r.status);
+      },
+      cell: (r) => <RunStatus status={r.status} warnings={warningsOf(r)} compact />,
     },
     {
       id: 'servers',
       header: t('ui3.modules.auto.col.servers'),
-      width: 180,
+      width: 112,
       grow: 0.5,
-      maxWidth: 360,
+      maxWidth: 280,
       optional: true,
       sortValue: serverNames,
+      cellTitle: serverNames,
       cell: (r) => (
         <span className="truncate">
-          <span className="text-muted-foreground tabular-nums">{r.targets.length} · </span>
+          {r.targets.length > 1 && (
+            <span className="text-muted-foreground tabular-nums">{r.targets.length} · </span>
+          )}
           {serverNames(r)}
         </span>
       ),
@@ -65,17 +94,18 @@ function runColumns(): DataTableColumn<AutoRun>[] {
     {
       id: 'started',
       header: t('ui3.modules.auto.col.started'),
-      width: 160,
+      width: 116,
       descFirst: true,
       className: 'tabular-nums text-muted-foreground',
       sortValue: (r) => r.startedAt,
       filterValue: () => null,
-      cell: (r) => formatTime(r.startedAt),
+      cellTitle: (r) => formatTime(r.startedAt),
+      cell: (r) => formatShortTime(r.startedAt),
     },
     {
       id: 'duration',
       header: t('ui3.modules.auto.col.duration'),
-      width: 88,
+      width: 120,
       align: 'end',
       optional: true,
       descFirst: true,
@@ -88,29 +118,27 @@ function runColumns(): DataTableColumn<AutoRun>[] {
     },
     {
       id: 'result',
-      header: t('ui3.modules.auto.col.result'),
-      width: 96,
+      header: t('auto5.runs.col.result'),
+      width: 84,
       align: 'end',
       optional: true,
       sortValue: (r) => runCounts(r).failed,
       filterValue: () => null,
-      cellTitle: (r) => {
-        const c = runCounts(r);
-        return t('auto.counts', { ok: c.ok, failed: c.failed, total: c.total });
-      },
-      cell: (r) => {
-        const c = runCounts(r);
-        return (
-          <span>
-            <span className="text-success">{c.ok}</span>
-            {' / '}
-            <span className={c.failed > 0 ? 'text-destructive' : undefined}>{c.failed}</span>
-            <span className="text-muted-foreground"> / {c.total}</span>
-          </span>
-        );
-      },
+      cell: (r) => <RunResult run={r} />,
     },
   ];
+}
+
+/** The width of an element, 0 until measured (and in tests without ResizeObserver). */
+function useWidth(): [(node: HTMLDivElement | null) => void, number] {
+  const [width, setWidth] = useState(0);
+  const attach = useCallback((node: HTMLDivElement | null) => {
+    if (!node || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.round(e?.contentRect.width ?? 0)));
+    ro.observe(node);
+    return () => ro.disconnect();
+  }, []);
+  return [attach, width];
 }
 
 /**
@@ -126,6 +154,9 @@ export function RunsList({
   tableId = 'automation.runs',
   className,
   loading = false,
+  error = null,
+  onRetry,
+  onClearFilter,
   empty,
 }: {
   runs: readonly AutoRun[];
@@ -137,29 +168,46 @@ export function RunsList({
   className?: string;
   /** The first load: skeleton rows under the real header. */
   loading?: boolean;
-  /** The empty body (default: «no runs»); e.g. «nothing by filter» with a reset. */
+  /**
+   * The history failed to load (the technical text): with no rows the body says so with
+   * «Повторить» (never «no runs»); with rows a strip over them.
+   */
+  error?: string | null;
+  /** «Повторить» of the error (reload the history). */
+  onRetry?: () => void;
+  /** «Сбросить фильтр» when `filterText` hides every run. */
+  onClearFilter?: () => void;
+  /** The empty body (default: «no runs»). */
   empty?: ReactNode;
 }) {
-  const columns = useMemo(() => runColumns(), []);
+  const all = useMemo(() => runColumns(), []);
+  const [attach, width] = useWidth();
+  const columns = useMemo(() => fittingColumns(all, width), [all, width]);
   const ids = useMemo(() => (selected ? [selected] : []), [selected]);
   return (
-    <DataTable
-      label={t('auto.history')}
-      tableId={tableId}
-      rows={runs}
-      columns={columns}
-      getRowId={runId}
-      defaultSort={NEWEST_FIRST}
-      selected={ids}
-      focused={selected}
-      onSelectionChange={(next, focus) =>
-        onSelect(next.length === 0 ? null : focus && next.includes(focus) ? focus : next[0]!)
-      }
-      typeahead={(r) => r.runbookName}
-      filterText={filterText}
-      loading={loading}
-      empty={empty ?? <EmptyState icon={<History />} title={t('auto.noRuns')} />}
-      className={className ?? 'min-h-0 flex-1'}
-    />
+    <div ref={attach} className={cn('flex min-h-0 min-w-0 flex-col', className ?? 'flex-1')}>
+      <DataTable
+        label={t('auto.history')}
+        tableId={tableId}
+        rows={runs}
+        columns={columns}
+        getRowId={runId}
+        defaultSort={NEWEST_FIRST}
+        selected={ids}
+        focused={selected}
+        onSelectionChange={(next, focus) =>
+          onSelect(next.length === 0 ? null : focus && next.includes(focus) ? focus : next[0]!)
+        }
+        typeahead={(r) => r.runbookName}
+        filterText={filterText}
+        onClearFilter={onClearFilter}
+        loading={loading}
+        error={error ? t('auto5.common.runsLoadFailed') : null}
+        errorDetails={error ?? undefined}
+        onRetry={onRetry}
+        empty={empty ?? <EmptyState icon={<History />} title={t('auto.noRuns')} />}
+        className="min-h-0 flex-1"
+      />
+    </div>
   );
 }

@@ -2,6 +2,12 @@
 
 import type { automationRu } from './automation.ru';
 
+import { auto5ServerEn } from './automation5/server.en';
+import { auto5PageEn } from './automation5/page.en';
+import { auto5EditorEn } from './automation5/editor.en';
+import { auto5RunsEn } from './automation5/runs.en';
+import { auto5CommonEn } from './automation5/common.en';
+
 export const automationEn: Record<keyof typeof automationRu, string> = {
   'section.automation': 'Automation',
   'nav.automation': 'Automation',
@@ -261,4 +267,10 @@ export const automationEn: Record<keyof typeof automationRu, string> = {
   'auto.op.lt': '<',
   'auto.op.le': '≤',
   'auto.op.contains': 'contains',
+  // layout v5 (ui/automation-v5): each part owns its file
+  ...auto5ServerEn,
+  ...auto5PageEn,
+  ...auto5EditorEn,
+  ...auto5RunsEn,
+  ...auto5CommonEn,
 };
