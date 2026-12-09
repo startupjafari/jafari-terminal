@@ -11,6 +11,7 @@ import { inTeam, teamHealth, useTeam, useTeamSync } from '../../stores/team';
 import { toast } from '../../stores/toasts';
 import { GroupBlock, Row, Section } from '../settings/SettingsView';
 import { formatTeamTime } from './format';
+import { TeamAdminButton } from './AdminButton';
 import { HEALTH_STATUS } from './health';
 import { forgetOsUsers } from './ids';
 import { TeamSignInDialog } from './TeamSignInDialog';
@@ -77,12 +78,27 @@ export function AccountPane() {
             <div role="alert" className="min-w-0 flex-1 basis-60">
               <p className="text-label text-foreground">{t('team.account.needsSignIn.title')}</p>
               <p className="mt-0.5 text-caption text-muted-foreground">
-                {t('team.account.needsSignIn.hint')}
+                {/* Bound to another key of this device (TD-025): said as it is; any other
+                    401 — including a device disabled meanwhile — stays neutral, as the
+                    Team Server does not say why before the next sign-in. */}
+                {status!.lastError?.code === 'team.device_mismatch'
+                  ? t('team.account.mismatch.hint')
+                  : t('team.account.needsSignIn.hint')}
               </p>
             </div>
             <Button variant="primary" icon={<LogIn size={16} />} onClick={openTeamSignIn}>
               {t('team.signIn.again')}
             </Button>
+          </GroupBlock>
+        )}
+        {team && status!.state === 'signedIn' && status!.device?.status === 'disabled' && (
+          <GroupBlock className="bg-destructive/10">
+            <div role="alert" data-testid="team-device-disabled">
+              <p className="text-label text-foreground">{t('team.account.disabled.title')}</p>
+              <p className="mt-0.5 text-caption text-muted-foreground">
+                {t('team.account.disabled.hint')}
+              </p>
+            </div>
           </GroupBlock>
         )}
       </Section>
@@ -124,6 +140,11 @@ function SpaceSection({ status }: { status: TeamStatus }) {
           <Value>{t(`team.role.${member.role}` as MessageKey)}</Value>
         </Row>
       )}
+      {status.capabilities?.openAdmin && (
+        <Row label={t('team.account.admin')} hint={t('team.account.adminHint')}>
+          <TeamAdminButton />
+        </Row>
+      )}
       {device && (
         <Row
           label={t('team.account.device')}
@@ -150,11 +171,20 @@ function AccessSection({ status }: { status: TeamStatus }) {
   const syncing = useTeam((s) => s.syncing);
   const [renewing, setRenewing] = useState(false);
   const cert = status.certificate;
-  const certText = !cert
-    ? t('team.account.certificate.none')
-    : cert.state === 'expired'
-      ? t('team.account.certificate.expired', { time: formatTeamTime(cert.validBefore) })
-      : t('team.account.certificate.valid', { time: formatTeamTime(cert.validBefore) });
+  // A disabled device: no certificate is offered, not even a saved one (CLIENT_IPC.md).
+  const disabled = status.device?.status === 'disabled';
+  const certText = disabled
+    ? t('team.account.certificate.disabled')
+    : !cert
+      ? t('team.account.certificate.none')
+      : cert.state === 'expired'
+        ? t('team.account.certificate.expired', { time: formatTeamTime(cert.validBefore) })
+        : t('team.account.certificate.valid', { time: formatTeamTime(cert.validBefore) });
+  // Said once, in the pane's own words, above (the disabled device block).
+  const lastError =
+    status.lastError && !(disabled && status.lastError.code === 'team.device_disabled')
+      ? status.lastError
+      : null;
   const syncText = [
     status.lastSyncAt
       ? t('team.account.sync.at', { time: formatTeamTime(status.lastSyncAt) })
@@ -169,23 +199,25 @@ function AccessSection({ status }: { status: TeamStatus }) {
   return (
     <Section title={t('team.account.sectionAccess')} subtitle={t('team.account.sectionAccessHint')}>
       <Row label={t('team.account.certificate')} hint={certText}>
-        <Button
-          icon={<RotateCw size={16} />}
-          busy={renewing}
-          onClick={async () => {
-            setRenewing(true);
-            try {
-              await useTeam.getState().renewCertificate();
-              toast.success(t('team.account.renewed'));
-            } catch (e) {
-              fail(e);
-            } finally {
-              setRenewing(false);
-            }
-          }}
-        >
-          {t('team.account.renew')}
-        </Button>
+        {!disabled && (
+          <Button
+            icon={<RotateCw size={16} />}
+            busy={renewing}
+            onClick={async () => {
+              setRenewing(true);
+              try {
+                await useTeam.getState().renewCertificate();
+                toast.success(t('team.account.renewed'));
+              } catch (e) {
+                fail(e);
+              } finally {
+                setRenewing(false);
+              }
+            }}
+          >
+            {t('team.account.renew')}
+          </Button>
+        )}
       </Row>
       <Row label={t('team.account.sync')} hint={syncText}>
         <Button
@@ -201,12 +233,12 @@ function AccessSection({ status }: { status: TeamStatus }) {
           {t('team.account.syncNow')}
         </Button>
       </Row>
-      {status.lastError && (
+      {lastError && (
         <GroupBlock>
           <div role="alert">
             <p className="text-label text-foreground">{t('team.account.lastError')}</p>
             <p className="mt-0.5 text-caption text-destructive" data-selectable>
-              {describeError(status.lastError)}
+              {describeError(lastError)}
             </p>
           </div>
         </GroupBlock>
