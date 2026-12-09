@@ -21,7 +21,7 @@
 | D-05 | `JAFARI_TEAM_LOG_LEVEL` | `.env.example`, чарт | Имя и значения |
 | D-06 | `JAFARI_TEAM_ADMIN_DIR=/usr/share/jafari-team-server/admin`, `JAFARI_TEAM_DATA_DIR=/var/lib/jafari-team-server` | `Dockerfile`, systemd-юнит, чарт (`caKeys`, том `state`), compose (том `team-data`) | Встроена ли админка в бинарник или читается из каталога; **где лежат зашифрованные ключи CA — в PostgreSQL или в файле** (от этого зависят тома, HA и процедура резервной копии) |
 | D-07 | Проверка здоровья — `GET /api/v1/meta`; сервер слушает обычный HTTP, TLS завершает прокси | `Dockerfile` (`HEALTHCHECK`), чарт (`probes.path`), ADMIN_GUIDE §5 | Есть ли отдельные маршруты живости/готовности (готовность должна проверять БД); умеет ли сервер сам завершать TLS; каким заголовкам прокси он доверяет (`X-Forwarded-*`) |
-| D-08 | Подкоманды `init`, `migrate`, `serve` согласованы; **флаги — нет**. В документации `init` показан без флагов | `Dockerfile` (`CMD`), compose, чарт (`migrations.args`, `NOTES.txt`), юнит, ADMIN_GUIDE §4 | Флаги и вопросы `init` (имя пространства, первый владелец); что он печатает (отпечатки CA?); безопасно ли запускать `migrate` перед каждым стартом; можно ли запускать `migrate` при работающих старых узлах |
+| D-08 | Подкоманды `init`, `migrate`, `serve` согласованы; **флаги — нет**. В документации `init` показан без флагов | `Dockerfile` (`CMD`), compose, чарт (`migrations.args`, `NOTES.txt`), юнит, workflow `team-server-image.yml` (`--version`), ADMIN_GUIDE §4 | Флаги и вопросы `init` (имя пространства, первый владелец); что он печатает (отпечатки CA?); безопасно ли запускать `migrate` перед каждым стартом; можно ли запускать `migrate` при работающих старых узлах |
 
 ## B. Контракт API
 
