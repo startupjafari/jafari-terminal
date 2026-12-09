@@ -1,0 +1,58 @@
+# Jafari Terminal Teams agent (docs/teams/ARCHITECTURE.md §2, TD-012).
+#
+# Runs as root: it writes sshd's team files under /etc/ssh, checks them with
+# `sshd -t` (which reads the host keys), reloads sshd and reads sshd's log.
+# Everything else is closed off below. It listens on nothing and only makes
+# outgoing HTTPS requests to the Team Server.
+[Unit]
+Description=Jafari Terminal Teams agent (sshd trust, revocation list, login events)
+Wants=network-online.target
+After=network-online.target ssh.service sshd.service
+# Not enrolled, nothing to do: `jafari-team-agent enroll` creates this file.
+ConditionPathExists=/var/lib/jafari-team-agent/state.json
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/jafari-team-agent run
+# The agent exits 0 after `unenroll`; anything else is restarted.
+Restart=on-failure
+RestartSec=10
+TasksMax=64
+
+# State: enrolment, agent token (0600), event queue.
+StateDirectory=jafari-team-agent
+StateDirectoryMode=0700
+
+# File system: read-only except sshd's configuration directory and the state.
+ProtectSystem=strict
+ReadWritePaths=/etc/ssh
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+
+# Privileges. NoNewPrivileges is compatible with reloading sshd: the agent
+# is already root and asks systemd (`systemctl reload`) or signals sshd.
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_CHOWN CAP_FOWNER CAP_KILL
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+# Network: outgoing TCP to the Team Server; AF_UNIX for systemctl and
+# journalctl, AF_NETLINK for the resolver. No listening socket is opened.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

@@ -11,6 +11,7 @@ members = [
     "crates/jafari-team-ca",
     "crates/jafari-team-proto",
     "crates/jafari-team-server",
+    "crates/jafari-team-agent",
     "apps/desktop/src-tauri",
     "apps/cli",
 ]
