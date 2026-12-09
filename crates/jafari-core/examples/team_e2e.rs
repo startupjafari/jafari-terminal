@@ -14,8 +14,24 @@
 //!                              login is approved elsewhere) `signedIn`
 //!   status | refresh | renew   the team status (after a sync / a forced renewal)
 //!   servers                    the catalog, refreshed
+//!   catalog                    the cached catalog, as it is
 //!   connect <id> <user> <cmd>  open a team session, run one command, close
+//!   hold <id> <user> <cmd>     the same, but the session stays open (`hold`
+//!                              answers with its id)
+//!   held <session id> <secs>   waits up to <secs> for that session to stop
+//!                              being connected; answers its state
+//!   close <session id>         closes it (also ends its reconnect attempts)
 //!   flush                      deliver queued client events and presence
+//!   background <ms>            starts the core's own background work, with
+//!                              access requests looked at every <ms>, and
+//!                              reports every team event as a `watch` line
+//!                              (with the status) from then on
+//!   request <env> <secs> <why> files an access request
+//!   requests                   own access requests
+//!   admin                      «Управление командой»: what Terminal would open.
+//!                              The answer carries the one-time URL — this is a
+//!                              test harness reading its own pipe; the real
+//!                              commands never show it
 //!   logout | quit
 
 use std::sync::Arc;
@@ -23,6 +39,7 @@ use std::time::Duration;
 
 use jafari_core::flow::FrameSink;
 use jafari_core::security::KdfParams;
+use jafari_core::team::proto::{Environment, phase2::AccessRequestInput};
 use jafari_core::{Core, CoreError, CoreEvent, CoreOptions, Paths, SessionState};
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
@@ -51,8 +68,16 @@ fn status_answer(event: &str, result: Result<jafari_core::team::TeamStatus, Core
 }
 
 /// Opens a session on a team server, runs `command` in its shell and returns
-/// what it printed between two markers.
-async fn connect(core: &Arc<Core>, server_id: &str, os_user: &str, command: &str) -> Value {
+/// what it printed between two markers. With `keep`, the session stays open
+/// (its output is drained in the background) and the answer names it.
+async fn connect(
+    core: &Arc<Core>,
+    event: &str,
+    server_id: &str,
+    os_user: &str,
+    command: &str,
+    keep: bool,
+) -> Value {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut events = core.events().subscribe();
     let info = match core
@@ -66,7 +91,7 @@ async fn connect(core: &Arc<Core>, server_id: &str, os_user: &str, command: &str
         .await
     {
         Ok(info) => info,
-        Err(e) => return failure("connect", &e),
+        Err(e) => return failure(event, &e),
     };
     let id = info.id.clone();
     let settled = tokio::time::timeout(Duration::from_secs(30), async {
@@ -95,11 +120,11 @@ async fn connect(core: &Arc<Core>, server_id: &str, os_user: &str, command: &str
     })
     .await;
     let answer = match settled {
-        Err(_) => json!({"event": "connect", "ok": false, "code": "e2e.timeout",
+        Err(_) => json!({"event": event, "ok": false, "code": "e2e.timeout",
             "message": "the session neither connected nor failed in 30 s"}),
         Ok(session) if session.state != SessionState::Connected => {
             let error = session.error;
-            json!({"event": "connect", "ok": false,
+            json!({"event": event, "ok": false,
                 "code": error.as_ref().map_or("e2e.session_error", |e| e.code.as_str()),
                 "message": error.as_ref().map_or("", |e| e.message.as_str())})
         }
@@ -108,7 +133,7 @@ async fn connect(core: &Arc<Core>, server_id: &str, os_user: &str, command: &str
             // the typed line never matches them.
             let line = format!("echo E2E_\"BEGIN\"; {command}; echo E2E_\"END\"\r");
             if let Err(e) = core.sessions().write(&id, line.into_bytes()).await {
-                failure("connect", &e)
+                failure(event, &e)
             } else {
                 let mut text = String::new();
                 let read = tokio::time::timeout(Duration::from_secs(20), async {
@@ -126,16 +151,75 @@ async fn connect(core: &Arc<Core>, server_id: &str, os_user: &str, command: &str
                     .map(|s| s.trim().replace('\r', ""));
                 match (read, output) {
                     (Ok(()), Some(output)) => {
-                        json!({"event": "connect", "ok": true, "output": output})
+                        json!({"event": event, "ok": true, "output": output, "session": id})
                     }
-                    _ => json!({"event": "connect", "ok": false, "code": "e2e.no_output",
+                    _ => json!({"event": event, "ok": false, "code": "e2e.no_output",
                         "message": text.chars().take(400).collect::<String>()}),
                 }
             }
         }
     };
-    let _ = core.sessions().close(&id).await;
+    if keep && answer["ok"] == json!(true) {
+        let drain = Arc::clone(core);
+        let id = id.clone();
+        tokio::spawn(async move {
+            while let Some(frame) = rx.recv().await {
+                drain.ack(&id, frame.len() as u64);
+            }
+        });
+    } else {
+        let _ = core.sessions().close(&id).await;
+    }
     answer
+}
+
+/// Waits up to `secs` for a session to stop being connected.
+async fn held(core: &Arc<Core>, id: &str, secs: u64) -> Value {
+    let mut events = core.events().subscribe();
+    let state = |core: &Arc<Core>| {
+        core.sessions()
+            .get(id)
+            .map_or_else(|_| "closed".to_owned(), |s| format!("{:?}", s.state))
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(secs), async {
+        loop {
+            if state(core) != "Connected" {
+                return;
+            }
+            match events.recv().await {
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+        }
+    })
+    .await;
+    json!({"event": "held", "ok": true, "state": state(core)})
+}
+
+/// Reports team events (and the status they lead to) as `watch` lines.
+fn watch(core: &Arc<Core>) {
+    let mut events = core.events().subscribe();
+    let core = Arc::clone(core);
+    tokio::spawn(async move {
+        loop {
+            let kind = match events.recv().await {
+                Ok(CoreEvent::TeamAccessChanged) => "teamAccessChanged",
+                Ok(CoreEvent::TeamCatalogChanged) => "teamCatalogChanged",
+                Ok(CoreEvent::TeamStatusChanged { .. }) => "teamStatusChanged",
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return,
+            };
+            if let Ok(status) = core.team().status().await {
+                say(&json!({"event": "watch", "ok": true, "kind": kind, "status": status}));
+            }
+        }
+    });
+}
+
+fn environment(word: &str) -> Option<Environment> {
+    serde_json::from_value(json!(word)).ok()
 }
 
 async fn handle(core: &Arc<Core>, server_url: &str, line: &str) -> bool {
@@ -166,6 +250,10 @@ async fn handle(core: &Arc<Core>, server_url: &str, line: &str) -> bool {
             Ok(catalog) => json!({"event": "servers", "ok": true, "servers": catalog.servers}),
             Err(e) => failure("servers", &e),
         }),
+        "catalog" => say(&match team.servers(false).await {
+            Ok(catalog) => json!({"event": "catalog", "ok": true, "servers": catalog.servers}),
+            Err(e) => failure("catalog", &e),
+        }),
         "connect" => {
             let (Some(id), Some(user), Some(command)) = (words.next(), words.next(), words.next())
             else {
@@ -175,8 +263,60 @@ async fn handle(core: &Arc<Core>, server_url: &str, line: &str) -> bool {
                 );
                 return true;
             };
-            say(&connect(core, id, user, command).await);
+            say(&connect(core, "connect", id, user, command, false).await);
         }
+        "hold" => {
+            let (Some(id), Some(user), Some(command)) = (words.next(), words.next(), words.next())
+            else {
+                say(&json!({"event": "hold", "ok": false, "code": "e2e.usage"}));
+                return true;
+            };
+            say(&connect(core, "hold", id, user, command, true).await);
+        }
+        "close" => {
+            let id = words.next().unwrap_or_default();
+            let closed = core.sessions().close(id).await;
+            say(&json!({"event": "close", "ok": closed.is_ok()}));
+        }
+        "held" => {
+            let id = words.next().unwrap_or_default();
+            let secs = words.next().and_then(|w| w.parse().ok()).unwrap_or(30);
+            say(&held(core, id, secs).await);
+        }
+        "background" => {
+            let ms = words.next().and_then(|w| w.parse().ok()).unwrap_or(30_000);
+            team.set_access_poll_interval(Duration::from_millis(ms));
+            watch(core);
+            team.start_background();
+            say(&json!({"event": "background", "ok": true}));
+        }
+        "request" => {
+            let (Some(env), Some(secs), Some(reason)) = (words.next(), words.next(), words.next())
+            else {
+                say(&json!({"event": "request", "ok": false, "code": "e2e.usage"}));
+                return true;
+            };
+            let input = AccessRequestInput {
+                environment: environment(env),
+                group_id: None,
+                duration_secs: secs.parse().unwrap_or(0),
+                reason: reason.to_owned(),
+            };
+            say(&match team.access_request(input).await {
+                Ok(request) => json!({"event": "request", "ok": true, "request": request}),
+                Err(e) => failure("request", &e),
+            });
+        }
+        "requests" => say(&match team.access_requests().await {
+            Ok(list) => json!({"event": "requests", "ok": true, "requests": list}),
+            Err(e) => failure("requests", &e),
+        }),
+        "admin" => say(&match team.admin_link().await {
+            Ok(link) => json!({"event": "admin", "ok": true,
+                "signedIn": link.opened.signed_in, "reason": link.opened.reason,
+                "url": link.url.expose()}),
+            Err(e) => failure("admin", &e),
+        }),
         "flush" => {
             let events = team.flush_outbox().await;
             let presence = team.send_presence().await;

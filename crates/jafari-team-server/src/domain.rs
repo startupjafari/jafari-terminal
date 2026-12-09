@@ -21,6 +21,12 @@ pub const AGENT_PREFIX: &str = "jta_";
 pub const ENROLL_PREFIX: &str = "jte_";
 pub const POLL_PREFIX: &str = "jtp_";
 pub const NONCE_PREFIX: &str = "jtn_";
+pub const HANDOFF_PREFIX: &str = "jth_";
+/// `SessionRow::client` of a browser session of the web admin.
+pub const WEB_CLIENT: &str = "web";
+/// …and of one a Terminal opened with a hand-off ticket: it is a web session
+/// that can neither approve pending logins nor ask for tickets.
+pub const HANDOFF_CLIENT: &str = "web-handoff";
 
 /// How long a Terminal/CLI login waits for the browser.
 pub const LOGIN_TTL_SECS: i64 = 600;

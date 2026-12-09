@@ -1,8 +1,13 @@
 import { create } from 'zustand';
 import type { AccessibleServer } from '@jafari-terminal/shared-types/team';
 
+/** The parts of the «Команда» page. */
+export type TeamTab = 'servers' | 'access' | 'approvals';
+
 /** The team dialogs of a window: one of each, opened from anywhere. */
 interface TeamUi {
+  /** The part of the «Команда» page on screen. */
+  tab: TeamTab;
   /** The sign-in dialog. */
   signIn: boolean;
   /** Counts its openings: each one starts the flow over. */
@@ -14,6 +19,7 @@ interface TeamUi {
 }
 
 export const useTeamUi = create<TeamUi>(() => ({
+  tab: 'servers',
   signIn: false,
   signInSeq: 0,
   pickUser: null,
@@ -34,4 +40,8 @@ export function showTeamServerDetails(server: AccessibleServer | null) {
 
 export function pickTeamOsUser(server: AccessibleServer | null) {
   useTeamUi.setState({ pickUser: server });
+}
+
+export function setTeamTab(tab: TeamTab) {
+  useTeamUi.setState({ tab });
 }

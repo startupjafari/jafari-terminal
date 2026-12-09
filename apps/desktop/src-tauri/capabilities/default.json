@@ -315,6 +315,13 @@
     "allow-team-servers",
     "allow-team-refresh",
     "allow-team-renew-certificate",
-    "allow-team-connect"
+    "allow-team-connect",
+    "allow-team-access-requestable",
+    "allow-team-access-requests",
+    "allow-team-access-request",
+    "allow-team-access-cancel",
+    "allow-team-access-inbox",
+    "allow-team-access-decide",
+    "allow-team-open-admin"
   ]
 }

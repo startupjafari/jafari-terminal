@@ -60,8 +60,8 @@ async fn agent_enrols_fetches_bundles_and_reports() {
     assert_eq!(
         token.install_command,
         format!(
-            "sudo jafari-team-agent enroll --server https://team.acme.test --token-file \
-             /dev/stdin <<'JAFARI_TEAM_ENROLL_TOKEN' && sudo systemctl enable --now \
+            "sudo jafari-team-agent enroll --server https://team.acme.test --token-stdin \
+             <<'JAFARI_TEAM_ENROLL_TOKEN' && sudo systemctl enable --now \
              jafari-team-agent\n{}\nJAFARI_TEAM_ENROLL_TOKEN",
             token.token
         )

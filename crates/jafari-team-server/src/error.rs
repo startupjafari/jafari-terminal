@@ -87,6 +87,14 @@ impl ApiErr {
             "this session belongs to another device; sign in again on this one",
         )
     }
+    /// The space switched the Terminal → web admin hand-off off.
+    pub fn handoff_disabled() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "handoff_disabled",
+            "opening the console from the app is switched off in this space; sign in to it in the browser",
+        )
+    }
     pub fn not_ready() -> Self {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,

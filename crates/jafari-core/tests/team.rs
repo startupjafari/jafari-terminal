@@ -15,6 +15,7 @@ use jafari_core::storage::SshProfileInput;
 use jafari_core::team::{TeamCertificateState, TeamMode, TeamState, TeamStatus};
 use jafari_core::{Core, CoreEvent, CoreOptions, Paths, SessionInfo, SessionKind, SessionState};
 use jafari_team_proto as proto;
+use jafari_team_proto::phase2 as p2;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -67,6 +68,18 @@ struct State {
     user_agents: Vec<String>,
     /// Protected routes called without the right bearer token.
     unauthenticated: Vec<String>,
+    /// The device the session is bound to (`Me.deviceId`, phase 2).
+    bound_device: Option<String>,
+    role: proto::Role,
+    /// Phase 2 routes answer 404 (a phase 1 Team Server).
+    phase1: bool,
+    requestable: Vec<p2::RequestableAccess>,
+    /// The member's own requests (newest first) and those awaiting them.
+    requests: Vec<p2::AccessRequest>,
+    inbox: Vec<p2::AccessRequest>,
+    decisions: Vec<(String, bool, String)>,
+    handoff_disabled: bool,
+    tickets: u32,
 }
 
 struct Fake {
@@ -114,7 +127,33 @@ impl State {
             log: Vec::new(),
             user_agents: Vec::new(),
             unauthenticated: Vec::new(),
+            bound_device: None,
+            role: proto::Role::Admin,
+            phase1: false,
+            requestable: Vec::new(),
+            requests: Vec::new(),
+            inbox: Vec::new(),
+            decisions: Vec::new(),
+            handoff_disabled: false,
+            tickets: 0,
         }
+    }
+
+    /// Labels of the grants in force and when the first of them ends.
+    fn grants(&self) -> (Vec<String>, Option<i64>) {
+        let t = now();
+        let live: Vec<&p2::AccessRequest> = self
+            .requests
+            .iter()
+            .filter(|r| {
+                r.status == p2::AccessRequestStatus::Approved
+                    && r.grant_expires_at.is_some_and(|e| e > t)
+            })
+            .collect();
+        (
+            live.iter().map(|r| r.principal.clone()).collect(),
+            live.iter().filter_map(|r| r.grant_expires_at).min(),
+        )
     }
 
     fn member(&self) -> proto::Member {
@@ -123,7 +162,7 @@ impl State {
             login: "alice".into(),
             email: "alice@acme.test".into(),
             display_name: "Alice A.".into(),
-            role: proto::Role::Admin,
+            role: self.role,
             active: true,
             idp_groups: vec![],
             created_at: 0,
@@ -201,6 +240,7 @@ impl State {
                 session_id: format!("sess-{}", self.logins_started),
                 session_expires_at: now() + 86_400,
                 personal_servers_allowed: self.personal_servers_allowed,
+                device_id: self.bound_device.clone(),
             }),
             ("POST", r::DEVICES) => {
                 if self.register_conflicts > 0 {
@@ -270,12 +310,17 @@ impl State {
                 {
                     return api_error(400, "proof_rejected");
                 }
-                if self.principals.is_empty() {
+                let (granted, grant_end) = self.grants();
+                let all: Vec<String> = self.principals.iter().cloned().chain(granted).collect();
+                if all.is_empty() {
                     return api_error(403, "no_access");
                 }
                 self.serial += 1;
-                let principals: Vec<&str> = self.principals.iter().map(String::as_str).collect();
+                let principals: Vec<&str> = all.iter().map(String::as_str).collect();
                 let t = now();
+                // Clamped to the grant, as the Team Server does.
+                let valid_before =
+                    grant_end.map_or(t + self.valid_for, |e| e.min(t + self.valid_for));
                 ok(&proto::IssuedCertificate {
                     certificate: self.pki.user_certificate_at(
                         &device.public_key,
@@ -286,10 +331,10 @@ impl State {
                     ),
                     serial: self.serial,
                     key_id: format!("alice@acme/{}/{}", device.name, self.serial),
-                    principals: self.principals.clone(),
+                    principals: all.clone(),
                     valid_after: t - 60,
-                    valid_before: t + self.valid_for,
-                    renew_after: t + self.renew_in,
+                    valid_before,
+                    renew_after: (t + self.renew_in).min(valid_before),
                 })
             }
             ("GET", r::SERVERS) => {
@@ -321,6 +366,86 @@ impl State {
             ("POST", r::PRESENCE) => {
                 self.presence.push(serde_json::from_value(body).unwrap());
                 (200, "{}".into())
+            }
+            _ if self.phase1 => api_error(404, "not_found"),
+            ("GET", p2::routes::ACCESS_REQUESTABLE) => ok(&self.requestable),
+            ("GET", p2::routes::ACCESS_REQUESTS) => {
+                if req.path.ends_with("scope=approve") {
+                    ok(&self.inbox)
+                } else {
+                    assert!(req.path.ends_with("scope=mine"), "{}", req.path);
+                    ok(&self.requests)
+                }
+            }
+            ("POST", p2::routes::ACCESS_REQUESTS) => {
+                let input: p2::AccessRequestInput = serde_json::from_value(body).unwrap();
+                let t = now();
+                let request = p2::AccessRequest {
+                    id: format!("req-{}", self.requests.len() + 1),
+                    member_id: "m-alice".into(),
+                    member_login: "alice".into(),
+                    policy_id: "pol-jit".into(),
+                    policy_name: "Staging on request".into(),
+                    principal: "env-staging".into(),
+                    environment: input.environment,
+                    group_id: input.group_id,
+                    duration_secs: input.duration_secs,
+                    reason: input.reason,
+                    status: p2::AccessRequestStatus::Pending,
+                    created_at: t,
+                    expires_at: t + 86_400,
+                    decided_by_member_id: None,
+                    decided_by_login: None,
+                    decided_at: None,
+                    comment: String::new(),
+                    grant_expires_at: None,
+                };
+                self.requests.insert(0, request.clone());
+                ok(&request)
+            }
+            ("POST", p) if p.starts_with("/api/v1/access/requests/") && p.ends_with("/cancel") => {
+                let id = p.split('/').nth(5).unwrap();
+                let Some(r) = self.requests.iter_mut().find(|r| r.id == id) else {
+                    return api_error(404, "not_found");
+                };
+                if r.status != p2::AccessRequestStatus::Pending {
+                    return api_error(409, "conflict");
+                }
+                r.status = p2::AccessRequestStatus::Cancelled;
+                ok(&r.clone())
+            }
+            ("POST", p) if p.starts_with("/api/v1/access/requests/") && p.ends_with("/decide") => {
+                let id = p.split('/').nth(5).unwrap().to_owned();
+                let decision: p2::AccessDecision = serde_json::from_value(body).unwrap();
+                let Some(i) = self.inbox.iter().position(|r| r.id == id) else {
+                    return api_error(404, "not_found");
+                };
+                let mut r = self.inbox.remove(i);
+                r.status = if decision.approve {
+                    p2::AccessRequestStatus::Approved
+                } else {
+                    p2::AccessRequestStatus::Denied
+                };
+                r.comment = decision.comment.clone();
+                self.decisions
+                    .push((id, decision.approve, decision.comment));
+                ok(&r)
+            }
+            ("POST", proto::handoff::routes::HANDOFF_TICKET) => {
+                if self.handoff_disabled {
+                    return api_error(403, "handoff_disabled");
+                }
+                if self.role == proto::Role::Member {
+                    return api_error(403, "forbidden");
+                }
+                self.tickets += 1;
+                ok(&proto::handoff::HandoffTicket {
+                    url: format!(
+                        "http://127.0.0.1:{port}/auth/handoff?ticket=jth_secret{}",
+                        self.tickets
+                    ),
+                    expires_in_secs: 30,
+                })
             }
             _ => api_error(404, "not_found"),
         }
@@ -843,6 +968,9 @@ async fn a_device_waits_for_approval_and_can_be_disabled() {
     fake.st().principals.clear();
     let e = core.team().renew_certificate().await.unwrap_err();
     assert_eq!(code(&e), "team.no_access");
+    // …and the certificate in hand is not offered any more.
+    let status = core.team().status().await.unwrap();
+    assert!(status.certificate.is_none());
 }
 
 #[tokio::test]
@@ -1371,4 +1499,492 @@ async fn connecting_to_a_team_server_and_reporting_only_team_activity() {
         "only the personal connection"
     );
     core.sessions().close(&second.id).await.unwrap();
+}
+
+// ───────────────────────── phase 2 ─────────────────────────
+
+/// Drains the events seen so far: (access changed, catalog changed).
+fn heard(events: &mut broadcast::Receiver<CoreEvent>) -> (bool, bool) {
+    let mut told = (false, false);
+    while let Ok(ev) = events.try_recv() {
+        match ev {
+            CoreEvent::TeamAccessChanged => told.0 = true,
+            CoreEvent::TeamCatalogChanged => told.1 = true,
+            _ => {}
+        }
+    }
+    told
+}
+
+fn staging_input(reason: &str) -> p2::AccessRequestInput {
+    p2::AccessRequestInput {
+        environment: Some(proto::Environment::Staging),
+        group_id: None,
+        duration_secs: 3600,
+        reason: reason.into(),
+    }
+}
+
+#[tokio::test]
+async fn an_approved_request_is_followed_without_a_manual_step() {
+    let fake = Fake::start().await;
+    {
+        let mut st = fake.st();
+        st.role = proto::Role::Member;
+        st.servers = vec![server("srv-web", "web-01", 22, &["deploy"])];
+        st.requestable = vec![p2::RequestableAccess {
+            policy_id: "pol-jit".into(),
+            policy_name: "Staging on request".into(),
+            environments: vec![proto::Environment::Staging],
+            groups: vec![],
+            max_duration_secs: 4 * 3600,
+        }];
+    }
+    let (_dir, core) = core();
+    core.team()
+        .set_access_poll_interval(Duration::from_millis(100));
+    let status = sign_in(&core, &fake).await;
+    assert!(status.capabilities.request_access);
+    assert!(!status.capabilities.open_admin && !status.capabilities.approve_access);
+    assert!(
+        status.access.checked_at.is_some(),
+        "looked at during sign-in"
+    );
+    assert_eq!(status.access.pending_mine, 0);
+    assert_eq!(fake.count("GET /api/v1/access/requests?scope=approve"), 1);
+
+    let offer = core.team().access_requestable().await.unwrap();
+    assert_eq!(offer[0].environments, vec![proto::Environment::Staging]);
+
+    // Checked here before anything is sent.
+    let before = fake.requests();
+    for bad in [
+        p2::AccessRequestInput {
+            group_id: Some("grp-1".into()),
+            ..staging_input("both")
+        },
+        p2::AccessRequestInput {
+            environment: None,
+            ..staging_input("neither")
+        },
+        staging_input("   "),
+        staging_input(&"x".repeat(501)),
+    ] {
+        let e = core.team().access_request(bad).await.unwrap_err();
+        assert_eq!(code(&e), "validation.invalid");
+    }
+    assert_eq!(fake.requests(), before);
+
+    let mut events = core.events().subscribe();
+    let asked = core
+        .team()
+        .access_request(staging_input("  INC-42: deploy fix  "))
+        .await
+        .unwrap();
+    assert_eq!(asked.status, p2::AccessRequestStatus::Pending);
+    assert_eq!(fake.st().requests[0].reason, "INC-42: deploy fix");
+    assert!(heard(&mut events).0);
+    assert_eq!(core.team().status().await.unwrap().access.pending_mine, 1);
+
+    // Nothing changes on the server: the background asks, hears nothing new.
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    core.team().tick().await;
+    assert_eq!(fake.count("GET /api/v1/access/requests?scope=mine"), 2);
+    assert_eq!(heard(&mut events), (false, false));
+    let serial = core
+        .team()
+        .status()
+        .await
+        .unwrap()
+        .certificate
+        .unwrap()
+        .serial;
+
+    // An approver says yes. The next round of background work brings the
+    // new server and a certificate with the granted label — no refresh.
+    let grant_end = now() + 3600;
+    {
+        let mut st = fake.st();
+        let r = &mut st.requests[0];
+        r.status = p2::AccessRequestStatus::Approved;
+        r.decided_at = Some(now());
+        r.grant_expires_at = Some(grant_end);
+        let mut staging = server("srv-stg", "stg-01", 22, &["deploy"]);
+        staging.environment = proto::Environment::Staging;
+        st.servers.push(staging);
+    }
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    core.team().tick().await;
+    let status = core.team().status().await.unwrap();
+    let cert = status.certificate.unwrap();
+    assert!(cert.serial > serial, "a new certificate");
+    assert!(cert.principals.contains(&"env-staging".to_owned()));
+    assert!(cert.valid_before <= grant_end, "not beyond the grant");
+    assert_eq!(status.access.active_grants, 1);
+    assert_eq!(status.access.pending_mine, 0);
+    assert_eq!(status.access.next_grant_end, Some(grant_end));
+    assert_eq!(core.team().servers(false).await.unwrap().servers.len(), 2);
+    assert_eq!(heard(&mut events), (true, true));
+
+    // While the grant runs the requests keep being looked at; when it ends
+    // (here: revoked early) the label and the server go again.
+    {
+        let mut st = fake.st();
+        st.requests[0].status = p2::AccessRequestStatus::Revoked;
+        st.servers.pop();
+    }
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    core.team().tick().await;
+    let status = core.team().status().await.unwrap();
+    assert!(
+        !status
+            .certificate
+            .unwrap()
+            .principals
+            .contains(&"env-staging".to_owned())
+    );
+    assert_eq!(status.access.active_grants, 0);
+    assert_eq!(core.team().servers(false).await.unwrap().servers.len(), 1);
+    assert_eq!(heard(&mut events), (true, true));
+
+    // Nothing pending, nothing granted: the background stops asking.
+    let asked_before = fake.count("GET /api/v1/access/requests?scope=mine");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    core.team().tick().await;
+    assert_eq!(
+        fake.count("GET /api/v1/access/requests?scope=mine"),
+        asked_before
+    );
+
+    // A pending request can be withdrawn.
+    let second = core
+        .team()
+        .access_request(staging_input("again"))
+        .await
+        .unwrap();
+    let cancelled = core.team().access_cancel(&second.id).await.unwrap();
+    assert_eq!(cancelled.status, p2::AccessRequestStatus::Cancelled);
+    assert_eq!(core.team().status().await.unwrap().access.pending_mine, 0);
+    let mine = core.team().access_requests().await.unwrap();
+    assert_eq!(mine.len(), 2);
+    assert_eq!(
+        code(&core.team().access_cancel("../admin").await.unwrap_err()),
+        "team.invalid"
+    );
+}
+
+#[tokio::test]
+async fn a_grant_that_runs_out_is_noticed_without_the_server() {
+    let fake = Fake::start().await;
+    let (_dir, core) = core();
+    core.team()
+        .set_access_poll_interval(Duration::from_secs(3600));
+    {
+        let mut st = fake.st();
+        st.requests = vec![p2::AccessRequest {
+            id: "req-1".into(),
+            member_id: "m-alice".into(),
+            member_login: "alice".into(),
+            policy_id: "pol-jit".into(),
+            policy_name: "Staging on request".into(),
+            environment: Some(proto::Environment::Staging),
+            group_id: None,
+            principal: "env-staging".into(),
+            duration_secs: 3,
+            reason: "short".into(),
+            status: p2::AccessRequestStatus::Approved,
+            created_at: now(),
+            expires_at: now() + 600,
+            decided_by_member_id: Some("m-bob".into()),
+            decided_by_login: Some("bob".into()),
+            decided_at: Some(now()),
+            comment: String::new(),
+            grant_expires_at: Some(now() + 2),
+        }];
+    }
+    let status = sign_in(&core, &fake).await;
+    assert_eq!(status.access.active_grants, 1);
+    let cert = status.certificate.unwrap();
+    assert!(cert.principals.contains(&"env-staging".to_owned()));
+    assert!(cert.valid_before <= now() + 2);
+
+    // The grant's end is due even though the next look is an hour away.
+    tokio::time::sleep(Duration::from_millis(2300)).await;
+    core.team().tick().await;
+    let status = core.team().status().await.unwrap();
+    assert_eq!(status.access.active_grants, 0);
+    let cert = status.certificate.unwrap();
+    assert!(!cert.principals.contains(&"env-staging".to_owned()));
+    assert_eq!(cert.state, TeamCertificateState::Valid);
+}
+
+#[tokio::test]
+async fn a_grant_revoked_early_takes_the_certificate_with_it() {
+    let fake = Fake::start().await;
+    let (_dir, core) = core();
+    core.team()
+        .set_access_poll_interval(Duration::from_millis(100));
+    {
+        let mut st = fake.st();
+        // Nothing but the grant gives this member access.
+        st.principals.clear();
+        st.requests = vec![p2::AccessRequest {
+            id: "req-1".into(),
+            member_id: "m-alice".into(),
+            member_login: "alice".into(),
+            policy_id: "pol-jit".into(),
+            policy_name: "Staging on request".into(),
+            environment: Some(proto::Environment::Staging),
+            group_id: None,
+            principal: "env-staging".into(),
+            duration_secs: 3600,
+            reason: "incident".into(),
+            status: p2::AccessRequestStatus::Approved,
+            created_at: now(),
+            expires_at: now() + 600,
+            decided_by_member_id: Some("m-bob".into()),
+            decided_by_login: Some("bob".into()),
+            decided_at: Some(now()),
+            comment: String::new(),
+            grant_expires_at: Some(now() + 3600),
+        }];
+    }
+    let status = sign_in(&core, &fake).await;
+    assert_eq!(status.access.active_grants, 1);
+    assert_eq!(status.certificate.unwrap().principals, ["env-staging"]);
+
+    // An administrator ends the grant early: the next look at the requests
+    // notices, the renewal is refused, and the certificate is gone.
+    fake.st().requests[0].status = p2::AccessRequestStatus::Revoked;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    core.team().tick().await;
+    let status = core.team().status().await.unwrap();
+    assert_eq!(status.access.active_grants, 0);
+    assert!(status.certificate.is_none(), "{:?}", status.certificate);
+    assert_eq!(status.last_error.unwrap().code, "team.no_access");
+}
+
+#[tokio::test]
+async fn an_approver_sees_and_decides_requests() {
+    let fake = Fake::start().await;
+    let pending = p2::AccessRequest {
+        id: "req-bob".into(),
+        member_id: "m-bob".into(),
+        member_login: "bob".into(),
+        policy_id: "pol-jit".into(),
+        policy_name: "Prod on request".into(),
+        environment: Some(proto::Environment::Production),
+        group_id: None,
+        principal: "env-prod".into(),
+        duration_secs: 1800,
+        reason: "INC-7".into(),
+        status: p2::AccessRequestStatus::Pending,
+        created_at: now(),
+        expires_at: now() + 86_400,
+        decided_by_member_id: None,
+        decided_by_login: None,
+        decided_at: None,
+        comment: String::new(),
+        grant_expires_at: None,
+    };
+    fake.st().inbox = vec![pending];
+    let (_dir, core) = core();
+    let status = sign_in(&core, &fake).await;
+    assert!(status.capabilities.approve_access && status.capabilities.open_admin);
+    assert_eq!(status.access.awaiting_my_decision, 1);
+
+    let inbox = core.team().access_inbox().await.unwrap();
+    assert_eq!(inbox[0].member_login, "bob");
+    assert_eq!(
+        code(
+            &core
+                .team()
+                .access_decide("req-bob", true, "x".repeat(501))
+                .await
+                .unwrap_err()
+        ),
+        "validation.invalid"
+    );
+    let mut events = core.events().subscribe();
+    let decided = core
+        .team()
+        .access_decide("req-bob", true, " ok for 30 min ".into())
+        .await
+        .unwrap();
+    assert_eq!(decided.status, p2::AccessRequestStatus::Approved);
+    assert_eq!(
+        fake.st().decisions,
+        vec![("req-bob".to_owned(), true, "ok for 30 min".to_owned())]
+    );
+    assert!(heard(&mut events).0);
+    assert_eq!(
+        core.team()
+            .status()
+            .await
+            .unwrap()
+            .access
+            .awaiting_my_decision,
+        0
+    );
+
+    // A member a policy names as approver is recognised by their inbox.
+    let fake2 = Fake::start().await;
+    {
+        let mut st = fake2.st();
+        st.role = proto::Role::Member;
+        st.inbox = vec![decided.clone()];
+        st.inbox[0].status = p2::AccessRequestStatus::Pending;
+    }
+    let dir2 = tempfile::tempdir().unwrap();
+    let member = open_core(dir2.path());
+    let status = sign_in(&member, &fake2).await;
+    assert!(status.capabilities.approve_access);
+    assert!(!status.capabilities.open_admin);
+}
+
+#[tokio::test]
+async fn a_phase_1_team_server_offers_no_access_requests() {
+    let fake = Fake::start().await;
+    fake.st().phase1 = true;
+    let (_dir, core) = core();
+    let status = sign_in(&core, &fake).await;
+    assert!(status.last_error.is_none(), "{:?}", status.last_error);
+    assert!(!status.capabilities.request_access);
+    assert_eq!(status.certificate.unwrap().serial, 1001);
+    for e in [
+        core.team().access_requests().await.unwrap_err(),
+        core.team().access_requestable().await.unwrap_err(),
+        core.team().access_inbox().await.unwrap_err(),
+    ] {
+        assert_eq!(code(&e), "team.access_unsupported");
+    }
+    // The background does not keep asking.
+    let before = fake.requests();
+    core.team().tick().await;
+    assert_eq!(fake.requests(), before);
+    // Nor is there a console pass: the plain address opens instead.
+    let link = core.team().admin_link().await.unwrap();
+    assert!(!link.opened.signed_in);
+    assert_eq!(
+        link.opened.reason.as_deref(),
+        Some("team.handoff_unsupported")
+    );
+}
+
+#[tokio::test]
+async fn the_team_console_opens_with_a_one_time_pass_or_its_sign_in_page() {
+    let fake = Fake::start().await;
+    let (_dir, core) = core();
+    assert_eq!(
+        code(&core.team().admin_link().await.unwrap_err()),
+        "team.not_signed_in"
+    );
+    sign_in(&core, &fake).await;
+
+    let link = core.team().admin_link().await.unwrap();
+    assert!(link.opened.signed_in && link.opened.reason.is_none());
+    assert!(
+        link.url
+            .expose()
+            .contains("/auth/handoff?ticket=jth_secret1")
+    );
+    // What reaches the UI holds no address at all.
+    let shown = serde_json::to_string(&link.opened).unwrap();
+    assert!(
+        !shown.contains("ticket") && !shown.contains("http"),
+        "{shown}"
+    );
+    assert!(!format!("{link:?}").contains("jth_"));
+
+    fake.st().handoff_disabled = true;
+    let link = core.team().admin_link().await.unwrap();
+    assert!(!link.opened.signed_in);
+    assert_eq!(link.opened.reason.as_deref(), Some("team.handoff_disabled"));
+    assert_eq!(link.url.expose(), format!("{}/", fake.url()));
+
+    // A member has no console: nothing is asked of the server.
+    fake.st().role = proto::Role::Member;
+    core.team().refresh().await.unwrap();
+    assert!(!core.team().status().await.unwrap().capabilities.open_admin);
+    let asked = fake.count("POST /auth/handoff");
+    let tickets = fake.count("POST /api/v1/auth/handoff");
+    let link = core.team().admin_link().await.unwrap();
+    assert_eq!(link.opened.reason.as_deref(), Some("team.forbidden"));
+    assert_eq!(fake.count("POST /api/v1/auth/handoff"), tickets);
+    assert_eq!(asked, 0);
+
+    // After the session ended: the sign-in page.
+    fake.st().role = proto::Role::Owner;
+    fake.st().session_valid = false;
+    core.team().refresh().await.unwrap_err();
+    let link = core.team().admin_link().await.unwrap();
+    assert_eq!(link.opened.reason.as_deref(), Some("team.signed_out"));
+}
+
+#[tokio::test]
+async fn a_session_of_another_device_means_sign_in_again() {
+    let fake = Fake::start().await;
+    let (_dir, core) = core();
+    let status = sign_in(&core, &fake).await;
+    assert!(status.certificate.is_some());
+    fake.st().bound_device = Some("dev-somewhere-else".into());
+    let e = core.team().refresh().await.unwrap_err();
+    assert_eq!(code(&e), "team.device_mismatch");
+    let status = core.team().status().await.unwrap();
+    assert_eq!(status.state, TeamState::NeedsSignIn);
+    assert!(status.certificate.is_none());
+    assert_eq!(status.last_error.unwrap().code, "team.device_mismatch");
+    assert!(!status.capabilities.open_admin);
+}
+
+#[tokio::test]
+async fn a_disabled_device_loses_its_certificate_and_is_told_after_signing_in_again() {
+    let mut fake = Fake::start().await;
+    fake.st().servers = vec![server("srv-web", "web-01", 22, &["deploy"])];
+    let (_dir, core) = core();
+    let status = sign_in(&core, &fake).await;
+    assert!(status.certificate.is_some());
+
+    // Disabled while the session still works: the certificate in hand goes,
+    // and is not served from the cache even with the server gone.
+    fake.st().devices[0].status = proto::DeviceStatus::Disabled;
+    let e = core.team().refresh().await.unwrap_err();
+    assert_eq!(code(&e), "team.device_disabled");
+    let status = core.team().status().await.unwrap();
+    assert!(status.certificate.is_none());
+    assert_eq!(status.device.unwrap().status, proto::DeviceStatus::Disabled);
+    assert_eq!(status.last_error.unwrap().code, "team.device_disabled");
+    fake.stop().await;
+    let e = core.team().renew_certificate().await.unwrap_err();
+    assert_eq!(code(&e), "team.device_disabled");
+    fake.restart().await;
+
+    // The Team Server also ends the device's sessions: first a plain 401 …
+    fake.st().session_valid = false;
+    let e = core.team().refresh().await.unwrap_err();
+    assert_eq!(code(&e), "team.signed_out");
+    assert_eq!(
+        core.team().status().await.unwrap().state,
+        TeamState::NeedsSignIn
+    );
+    // … and the reason shows after signing in again.
+    fake.st().session_valid = true;
+    let status = sign_in(&core, &fake).await;
+    assert_eq!(status.state, TeamState::SignedIn);
+    assert_eq!(status.device.unwrap().status, proto::DeviceStatus::Disabled);
+    assert!(status.certificate.is_none());
+    assert_eq!(status.last_error.unwrap().code, "team.device_disabled");
+    assert_eq!(
+        fake.st().registrations,
+        1,
+        "no new device behind the admin's back"
+    );
+    let e = core.team().renew_certificate().await.unwrap_err();
+    assert_eq!(code(&e), "team.device_disabled");
+
+    // Enabled again: the next sync brings a certificate.
+    fake.st().devices[0].status = proto::DeviceStatus::Active;
+    let status = core.team().refresh().await.unwrap();
+    assert!(status.certificate.is_some());
+    assert!(status.last_error.is_none());
 }

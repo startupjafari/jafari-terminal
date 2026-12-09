@@ -92,7 +92,7 @@
 SAML, ограничения выдачи на уровне HSM.
 
 **Часть 1 — шлюз и запись: написано (2026-12-10), ветка `teams/gateway`, не слита.**
-Контракт — `crates/jafari-team-proto/src/gateway.rs`, API.md §7; решения TD-029…TD-034;
+Контракт — `crates/jafari-team-proto/src/gateway.rs`, API.md §7; решения TD-030…TD-035;
 руководство — ADMIN_GUIDE §25.
 
 - `jafari-team-gateway`: вход только по сертификатам CA команды, цель в имени пользователя,

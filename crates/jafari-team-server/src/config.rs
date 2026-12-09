@@ -83,9 +83,9 @@ impl fmt::Debug for Config {
 /// server is enrolled).
 ///
 /// The one-time token is not an argument of any program: the shell feeds it
-/// to the agent on standard input (a here-document), so it never shows up in
-/// `ps`, `/proc/<pid>/cmdline` or process accounting.
-pub const DEFAULT_INSTALL_COMMAND: &str = "sudo jafari-team-agent enroll --server {server} --token-file /dev/stdin <<'JAFARI_TEAM_ENROLL_TOKEN' \
+/// to the agent on standard input (a here-document read by `--token-stdin`),
+/// so it never shows up in `ps`, `/proc/<pid>/cmdline` or process accounting.
+pub const DEFAULT_INSTALL_COMMAND: &str = "sudo jafari-team-agent enroll --server {server} --token-stdin <<'JAFARI_TEAM_ENROLL_TOKEN' \
      && sudo systemctl enable --now jafari-team-agent\n{token}\nJAFARI_TEAM_ENROLL_TOKEN";
 
 /// Environment variable (or `dangerously_allow_plain_http_public_url` in the
@@ -413,7 +413,7 @@ mod tests {
         let mut lines = command.lines();
         let first = lines.next().unwrap();
         assert!(!first.contains(token), "{first}");
-        assert!(first.contains("--token-file /dev/stdin <<'JAFARI_TEAM_ENROLL_TOKEN'"));
+        assert!(first.contains("--token-stdin <<'JAFARI_TEAM_ENROLL_TOKEN'"));
         assert!(!command.contains("--token "));
         assert_eq!(lines.next(), Some(token));
         assert_eq!(lines.next(), Some("JAFARI_TEAM_ENROLL_TOKEN"));

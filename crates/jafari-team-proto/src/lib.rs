@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 pub mod gateway;
+pub mod handoff;
 pub mod phase2;
 pub mod server_ext;
 
@@ -162,7 +163,7 @@ pub struct ApiError {
     /// `invalid`, `conflict`, `device_pending`, `device_disabled`,
     /// `no_access`, `proof_rejected`, `rate_limited`, `internal`; since
     /// phase 2 also `device_mismatch` (the session is bound to another device)
-    /// and `not_ready`.
+    /// and `not_ready`; with the hand-off (`handoff`) `handoff_disabled`.
     pub code: String,
     /// Human text in English; clients show their own translation by `code`.
     pub message: String,

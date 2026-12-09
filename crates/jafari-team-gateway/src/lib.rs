@@ -1,5 +1,5 @@
 //! Jafari Terminal Teams SSH gateway (phase 3, docs/teams/ARCHITECTURE.md,
-//! TD-029…TD-033).
+//! TD-030…TD-035).
 //!
 //! ```text
 //! Terminal / ssh ──SSH (team user certificate)──▶ gateway ──SSH (session certificate)──▶ target

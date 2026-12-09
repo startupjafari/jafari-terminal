@@ -54,7 +54,7 @@ const ACCOUNT_MEMORY_SECS: i64 = 15 * 60;
 /// only refuses sign-ins of accounts that have not signed in from this
 /// address lately (`known_key`). A password-spraying client is stopped; the
 /// people who work there carry on.
-const IP_WINDOW_SECS: i64 = 10 * 60;
+pub(super) const IP_WINDOW_SECS: i64 = 10 * 60;
 const IP_FAILURES_PER_WINDOW: i64 = 50;
 /// How long an (address, account) pair stays known after a sign-in.
 const KNOWN_PAIR_SECS: i64 = 30 * 86_400;
@@ -116,7 +116,7 @@ async fn remember_pair(tx: &mut dyn Tx, ip: &str, email: &str, now: i64) -> ApiR
     Ok(())
 }
 
-async fn throttle_check(tx: &mut dyn Tx, key: &str, now: i64) -> ApiResult<()> {
+pub(super) async fn throttle_check(tx: &mut dyn Tx, key: &str, now: i64) -> ApiResult<()> {
     match tx.throttle_get(key).await? {
         Some(t) if t.locked_until > now => Err(ApiErr::rate_limited(t.locked_until - now)),
         _ => Ok(()),
@@ -152,7 +152,7 @@ async fn account_failure(tx: &mut dyn Tx, key: &str, now: i64) -> ApiResult<bool
 
 /// Counts one event in a fixed window (`last_failure_at` is the window
 /// start); past `limit` the key is locked until the window ends.
-async fn window_hit(
+pub(super) async fn window_hit(
     tx: &mut dyn Tx,
     key: &str,
     now: i64,
@@ -339,6 +339,15 @@ pub async fn login_approve(
                 ));
             }
             check_csrf(&auth, &headers)?;
+            // A browser session that a Terminal session opened for itself
+            // (the hand-off) must not hand out Terminal sessions in turn:
+            // a stolen session token could otherwise renew itself for ever.
+            if auth.session.client == domain::HANDOFF_CLIENT {
+                return Err(ApiErr::forbidden(
+                    "a console session opened from the app cannot approve sign-ins; \
+                     sign in to the console with your password",
+                ));
+            }
             Some(auth.member)
         }
     };

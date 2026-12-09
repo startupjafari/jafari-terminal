@@ -61,7 +61,11 @@ export function TeamServersPanel({ className }: { className?: string }) {
       <EmptyState
         icon={<LogIn />}
         title={t('team.account.needsSignIn.title')}
-        description={t('team.account.needsSignIn.hint')}
+        description={
+          status.lastError?.code === 'team.device_mismatch'
+            ? t('team.account.mismatch.hint')
+            : t('team.account.needsSignIn.hint')
+        }
         action={<Button onClick={openTeamSignIn}>{t('team.signIn.again')}</Button>}
       />
     );
@@ -78,8 +82,8 @@ export function TeamServersPanel({ className }: { className?: string }) {
     body = (
       <EmptyState
         icon={<ShieldOff />}
-        title={t('team.signIn.disabled.title')}
-        description={t('team.signIn.disabled.hint')}
+        title={t('team.account.disabled.title')}
+        description={t('team.account.disabled.hint')}
       />
     );
   } else if (!catalog && phase === 'error') {
