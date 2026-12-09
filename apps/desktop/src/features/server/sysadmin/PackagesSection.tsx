@@ -29,11 +29,11 @@ import { Dialog, DialogActions } from '../../../components/Dialog';
 import { t } from '../../../shared/i18n';
 import { Badge } from '../../../shared/ui/badge';
 import { EmptyState } from '../../../shared/ui/empty-state';
-import { LoadingState } from '../../../shared/ui/loading-state';
+import { DetailsSplit } from '../../../shared/ui/details-split';
+import { DetailsSkeleton, TextSkeleton } from '../../../shared/ui/skeletons';
 import { Panel, PanelLayout, PanelSection } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
-import { SplitPane } from '../../../shared/ui/split-pane';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { StatusIndicator } from '../../../shared/ui/status-indicator';
 import { ToolbarSpacer } from '../../../shared/ui/toolbar';
@@ -60,6 +60,21 @@ import { offerRunbookStep } from '../../automation/offer';
 
 type Tab = 'installed' | 'updates' | 'search' | 'repos' | 'history';
 
+/**
+ * Before the first answer the tabs draw their real toolbars and table headers over an
+ * empty overview; the tables show skeleton rows (`loading`). `manager` is never shown
+ * from it (the badge waits for the real answer).
+ */
+const NO_PACKAGES: PackageOverview = {
+  manager: 'apt',
+  installed: [],
+  updates: [],
+  updatesError: null,
+  canRefresh: false,
+  canUpgradeSelected: false,
+  truncated: false,
+};
+
 interface Change {
   kind: PlanKind;
   packages: string[];
@@ -77,6 +92,7 @@ export default function PackagesSection({ sessionId, tabId }: SectionViewProps) 
     sysadminApi.packages(sessionId, sudo),
   );
   const ov = data.data;
+  const view = ov ?? NO_PACKAGES;
   const [change, setChange] = useState<Change | null>(null);
   const [details, setDetails] = useState<string | null>(null);
   // ── s7a: links ── a package (`apt install nginx` in the terminal …): its details
@@ -92,7 +108,7 @@ export default function PackagesSection({ sessionId, tabId }: SectionViewProps) 
     if (r) reload();
   };
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <Toolbar label={t('section.packages')}>
         <SegmentedTabs<Tab>
           compact
@@ -112,7 +128,6 @@ export default function PackagesSection({ sessionId, tabId }: SectionViewProps) 
         <SudoControl sessionId={sessionId} />
         {ov?.canRefresh && (
           <Button
-            size="sm"
             icon={<Download size={16} />}
             onClick={() => void refresh()}
             title={t('pkg.refreshHint')}
@@ -132,71 +147,57 @@ export default function PackagesSection({ sessionId, tabId }: SectionViewProps) 
           <Panel className="flex-1">
             <ErrorPanel error={data.error} onRetry={reload} />
           </Panel>
-        ) : !ov ? (
-          <Panel className="flex-1">
-            <LoadingState variant="inline" label={t('pkg.loading')} className="px-(--pad-x) py-2" />
-            <LoadingState variant="rows" rows={8} />
-          </Panel>
         ) : (
           <>
-            {data.status === 'error' && (
+            {ov && data.status === 'error' && (
               <ErrorPanel variant="inline" error={data.error} onRetry={reload} />
             )}
-            {ov.truncated && (
+            {ov?.truncated && (
               <Notice tone="warn" className="shrink-0">
                 {t('sa.truncated')}
               </Notice>
             )}
-            {(() => {
-              const main = (
-                <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-(--panel-gap)">
-                  {tab === 'installed' && (
-                    <InstalledTab ov={ov} picked={details} onPick={setDetails} />
-                  )}
-                  {tab === 'updates' && (
-                    <UpdatesTab ov={ov} onChange={setChange} onPick={setDetails} />
-                  )}
-                  {tab === 'search' && (
-                    <SearchTab
-                      sessionId={sessionId}
-                      ov={ov}
-                      picked={details}
-                      onPick={setDetails}
-                      onChange={setChange}
-                    />
-                  )}
-                  {tab === 'repos' && <ReposTab sessionId={sessionId} />}
-                  {tab === 'history' && <HistoryTab sessionId={sessionId} />}
-                </div>
-              );
-              // The details follow the picked package: none picked — no pane.
-              if (!details) return main;
-              return (
-                <SplitPane
-                  gap
-                  direction="horizontal"
-                  primary="second"
-                  id="sysadmin-pkg-details"
-                  defaultSize={384}
-                  minSize={280}
-                  maxSize={560}
-                  minOtherSize={420}
-                  className="min-h-0 flex-1"
-                  firstClassName="flex flex-col"
-                  secondClassName="flex flex-col"
-                >
-                  {main}
+            {/* The details follow the picked package: none picked — no pane. */}
+            <DetailsSplit
+              direction="horizontal"
+              id="sysadmin-pkg-details"
+              defaultSize={384}
+              minSize={280}
+              maxSize={560}
+              minOtherSize={420}
+              details={
+                details && (
                   <DetailsPanel
                     key={details}
                     sessionId={sessionId}
                     name={details}
-                    installed={ov.installed.some((p) => p.name === details)}
+                    installed={view.installed.some((p) => p.name === details)}
                     onClose={() => setDetails(null)}
                     onChange={setChange}
                   />
-                </SplitPane>
-              );
-            })()}
+                )
+              }
+            >
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-(--panel-gap)">
+                {tab === 'installed' && (
+                  <InstalledTab ov={view} loading={!ov} picked={details} onPick={setDetails} />
+                )}
+                {tab === 'updates' && (
+                  <UpdatesTab ov={view} loading={!ov} onChange={setChange} onPick={setDetails} />
+                )}
+                {tab === 'search' && (
+                  <SearchTab
+                    sessionId={sessionId}
+                    ov={view}
+                    picked={details}
+                    onPick={setDetails}
+                    onChange={setChange}
+                  />
+                )}
+                {tab === 'repos' && <ReposTab sessionId={sessionId} />}
+                {tab === 'history' && <HistoryTab sessionId={sessionId} />}
+              </div>
+            </DetailsSplit>
           </>
         )}
       </PanelLayout>
@@ -228,10 +229,13 @@ function Filter({ value, onChange }: { value: string; onChange: (v: string) => v
 
 function InstalledTab({
   ov,
+  loading,
   picked,
   onPick,
 }: {
   ov: PackageOverview;
+  /** The first load: skeleton rows under the real header. */
+  loading: boolean;
   /** The package whose details are open (its rows show selected). */
   picked: string | null;
   onPick: (name: string | null) => void;
@@ -320,7 +324,22 @@ function InstalledTab({
           onPick(sel.length === 0 ? null : (focused ?? sel[0]!).split('|')[0]!)
         }
         typeahead={(p) => p.name}
-        empty={<EmptyState icon={<Package />} title={t('sa.nothing')} />}
+        loading={loading}
+        empty={
+          filter ? (
+            <EmptyState
+              icon={<Package />}
+              title={t('ui4.admin.noMatch')}
+              action={
+                <Button variant="secondary" onClick={() => setFilter('')}>
+                  {t('ui4.admin.resetFilter')}
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState icon={<Package />} title={t('ui4.admin.noData')} />
+          )
+        }
       />
     </Panel>
   );
@@ -328,10 +347,12 @@ function InstalledTab({
 
 function UpdatesTab({
   ov,
+  loading,
   onChange,
   onPick,
 }: {
   ov: PackageOverview;
+  loading: boolean;
   onChange: (c: Change) => void;
   onPick: (name: string | null) => void;
 }) {
@@ -390,7 +411,7 @@ function UpdatesTab({
         className="flex-1"
         toolbar={
           <Toolbar label={t('pkg.tab.updates')} bordered={false}>
-            {!ov.updatesError && (
+            {!ov.updatesError && !loading && (
               <span className="truncate text-body text-muted-foreground">
                 {ov.updates.length === 0
                   ? t('pkg.upToDate')
@@ -399,9 +420,8 @@ function UpdatesTab({
             )}
             <ToolbarSpacer />
             <Button
-              size="sm"
               variant="primary"
-              disabled={ov.updates.length === 0 && !ov.updatesError}
+              disabled={loading || (ov.updates.length === 0 && !ov.updatesError)}
               icon={<ArrowUpCircle size={16} />}
               onClick={() => onChange({ kind: 'upgrade', packages: [] })}
             >
@@ -409,7 +429,6 @@ function UpdatesTab({
             </Button>
             {ov.canUpgradeSelected && (
               <Button
-                size="sm"
                 disabled={selected.length === 0}
                 icon={<ArrowUpCircle size={16} />}
                 onClick={() =>
@@ -436,6 +455,7 @@ function UpdatesTab({
             else if (focused && s.includes(focused)) onPick(focused.split('|')[0]!);
           }}
           typeahead={(u) => u.name}
+          loading={loading}
           empty={<EmptyState icon={<PackageCheck />} title={t('pkg.upToDate')} />}
         />
       </Panel>
@@ -542,7 +562,6 @@ function SearchTab({
               onValueChange={setInput}
             />
             <Button
-              size="sm"
               type="submit"
               icon={<Search size={16} />}
               disabled={!input.trim() || input.trim().startsWith('-')}
@@ -771,7 +790,6 @@ function DetailsPanel({
       <div className="flex gap-2">
         {installed ? (
           <Button
-            size="sm"
             variant="danger"
             icon={<Trash2 size={16} />}
             onClick={() => onChange({ kind: 'remove', packages: [name] })}
@@ -780,7 +798,6 @@ function DetailsPanel({
           </Button>
         ) : (
           <Button
-            size="sm"
             variant="primary"
             icon={<Download size={16} />}
             onClick={() => onChange({ kind: 'install', packages: [name] })}
@@ -792,7 +809,7 @@ function DetailsPanel({
       {d.status === 'error' ? (
         <ErrorPanel variant="inline" error={d.error} onRetry={() => void d.reload()} />
       ) : !d.data ? (
-        <LoadingState variant="inline" />
+        <DetailsSkeleton rows={8} className="p-0" />
       ) : (
         <>
           <dl className="flex flex-col gap-1">
@@ -816,7 +833,7 @@ function DepList({ title, items }: { title: string; items: string[] }) {
       {items.length === 0 ? (
         <p className="text-body text-subtle-foreground">—</p>
       ) : (
-        <ul className="max-h-60 overflow-auto font-mono text-mono">
+        <ul className="font-mono text-mono">
           {items.map((x) => (
             <li key={x} className="truncate" title={x}>
               {x}
@@ -899,7 +916,10 @@ function PlanDialog({
       {plan.status === 'error' ? (
         <ErrorPanel variant="inline" error={plan.error} onRetry={() => void plan.reload()} />
       ) : !p ? (
-        <LoadingState variant="inline" label={t('pkg.plan.running')} />
+        <div className="flex flex-col gap-2">
+          <p className="text-body text-muted-foreground">{t('pkg.plan.running')}</p>
+          <TextSkeleton lines={6} className="flex-none p-0" />
+        </div>
       ) : (
         <div className="flex flex-col gap-3">
           {p.error && <ErrorState variant="inline" title={t('sa.loadFailed')} details={p.error} />}
@@ -909,7 +929,7 @@ function PlanDialog({
               <h4 className="mb-1 text-label">
                 {t(`pkg.action.${g.a}`)} ({g.items.length})
               </h4>
-              <ul className="max-h-40 overflow-auto font-mono text-mono">
+              <ul className="font-mono text-mono">
                 {g.items.map((i) => (
                   <li key={`${i.name}|${i.version ?? ''}`}>
                     {i.name}
@@ -923,7 +943,6 @@ function PlanDialog({
             <Notice tone="warn">{t('pkg.plan.removeWarn')}</Notice>
           )}
           <Button
-            size="sm"
             variant="ghost"
             className="self-start"
             aria-expanded={raw}
@@ -932,7 +951,7 @@ function PlanDialog({
             {raw ? t('pkg.plan.hideOutput') : t('pkg.plan.showOutput')}
           </Button>
           {raw && (
-            <pre className="max-h-60 overflow-auto rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap select-text">
+            <pre className="rounded-lg bg-muted p-2 font-mono text-mono break-all whitespace-pre-wrap select-text">
               {p.output}
             </pre>
           )}

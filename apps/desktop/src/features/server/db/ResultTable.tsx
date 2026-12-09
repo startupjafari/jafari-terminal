@@ -7,6 +7,7 @@ import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { api } from '../../../ipc/api';
 import { saveFile } from '../../../ipc/dialog';
 import { describeError } from '../../../ipc/errors';
+import { ControlSizeProvider } from '../../../shared/ui/control-size-context';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { t } from '../../../shared/i18n';
 import { toast } from '../../../stores/toasts';
@@ -105,33 +106,36 @@ export function ResultTable({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-(--h-md) shrink-0 items-center gap-2 px-2 text-caption text-muted-foreground">
-        <span>
-          {rs.truncated
-            ? t('db.rowsShownOf', { shown: rs.rows.length, total: rs.rowCount })
-            : t('db.rows', { n: rs.rowCount })}
-        </span>
-        <span className="ml-auto flex items-center gap-0.5">
-          <IconButton
-            label={t('db.copyTsv')}
-            icon={<Copy className="size-(--icon)" />}
-            onClick={copy}
-            disabled={rs.rows.length === 0}
-          />
-          <IconButton
-            label={t('db.exportCsv')}
-            icon={<Download className="size-(--icon)" />}
-            onClick={() => void exportTo(rs, 'csv', exportName)}
-            disabled={rs.rows.length === 0}
-          />
-          <IconButton
-            label={t('db.exportJson')}
-            icon={<span className="text-caption font-semibold">JSON</span>}
-            onClick={() => void exportTo(rs, 'json', exportName)}
-            disabled={rs.rows.length === 0}
-          />
-        </span>
-      </div>
+      {/* A row-height strip: its buttons are row-sized. */}
+      <ControlSizeProvider size="sm">
+        <div className="flex h-(--h-md) shrink-0 items-center gap-2 px-(--pad-x) text-caption text-muted-foreground">
+          <span>
+            {rs.truncated
+              ? t('db.rowsShownOf', { shown: rs.rows.length, total: rs.rowCount })
+              : t('db.rows', { n: rs.rowCount })}
+          </span>
+          <span className="ml-auto flex items-center gap-0.5">
+            <IconButton
+              label={t('db.copyTsv')}
+              icon={<Copy className="size-(--icon)" />}
+              onClick={copy}
+              disabled={rs.rows.length === 0}
+            />
+            <IconButton
+              label={t('db.exportCsv')}
+              icon={<Download className="size-(--icon)" />}
+              onClick={() => void exportTo(rs, 'csv', exportName)}
+              disabled={rs.rows.length === 0}
+            />
+            <IconButton
+              label={t('db.exportJson')}
+              icon={<span className="text-caption font-semibold">JSON</span>}
+              onClick={() => void exportTo(rs, 'json', exportName)}
+              disabled={rs.rows.length === 0}
+            />
+          </span>
+        </div>
+      </ControlSizeProvider>
       <div className="min-h-0 flex-1">
         {rs.columns.length === 0 ? (
           <EmptyState title={t('db.noRows')} />

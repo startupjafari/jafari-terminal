@@ -6,6 +6,7 @@ import type { ActionPreview } from '@jafari-terminal/shared-types';
 import { Dialog, DialogActions } from '../../components/Dialog';
 import { toIpcError } from '../../ipc/errors';
 import { t } from '../../shared/i18n';
+import { Input } from '../../shared/ui/input';
 import { EnvironmentBadge } from './environment';
 
 interface Pending {
@@ -97,7 +98,7 @@ function ConfirmDialog({ pending }: { pending: Pending }) {
         />
       }
     >
-      <div className="flex flex-col gap-3 text-sm">
+      <div className="flex flex-col gap-3 text-body">
         {production && (
           <p className="flex items-start gap-2 rounded-md bg-destructive/10 p-2 text-destructive">
             <ShieldAlert size={16} className="mt-0.5 shrink-0" aria-hidden />
@@ -105,25 +106,29 @@ function ConfirmDialog({ pending }: { pending: Pending }) {
           </p>
         )}
         <div>
-          <div className="mb-1 text-xs font-medium text-muted-foreground">
+          <div className="mb-1 text-caption font-medium text-muted-foreground">
             {t('confirm.targets')}
           </div>
           <ul className="flex flex-col gap-1" aria-label={t('confirm.targets')}>
             {preview.targets.map((x) => (
-              <li key={x.sessionId} className="flex items-center gap-2">
-                <span className="font-medium">{x.profileName}</span>
-                <span className="text-muted-foreground">{x.address}</span>
+              <li key={x.sessionId} className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 truncate font-medium" title={x.profileName}>
+                  {x.profileName}
+                </span>
+                <span className="min-w-0 truncate text-muted-foreground" title={x.address}>
+                  {x.address}
+                </span>
                 <EnvironmentBadge env={x.environment} />
               </li>
             ))}
           </ul>
         </div>
         <div>
-          <div className="mb-1 text-xs font-medium text-muted-foreground">
+          <div className="mb-1 text-caption font-medium text-muted-foreground">
             {t('confirm.command')}
             {preview.sudo && ` · ${t('confirm.sudo')}`}
           </div>
-          <pre className="max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-xs break-all whitespace-pre-wrap">
+          <pre className="max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-mono break-all whitespace-pre-wrap">
             {preview.preview}
           </pre>
         </div>
@@ -145,14 +150,13 @@ function ConfirmDialog({ pending }: { pending: Pending }) {
         )}
         {mustType !== null && (
           <label className="flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">
+            <span className="text-caption text-muted-foreground">
               {t('confirm.typeName', { name: mustType })}
             </span>
-            <input
+            <Input
               data-autofocus
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
-              className="h-(--h-md) rounded-md border border-input bg-background px-2 text-sm"
               spellCheck={false}
               autoComplete="off"
             />

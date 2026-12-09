@@ -64,7 +64,7 @@ export function SmartVizHint({ tabId, sessionId }: { tabId: string; sessionId: s
       role="status"
       aria-label={t('smartviz.region')}
       data-testid="smartviz-hint"
-      className="absolute right-3 bottom-3 z-20 flex max-w-[min(36rem,calc(100%-1.5rem))] items-center gap-1 rounded-xl border border-border bg-card/95 py-1 pr-1 pl-1 shadow-lg backdrop-blur-sm"
+      className="absolute right-3 bottom-3 z-20 flex max-w-[min(36rem,calc(100%-1.5rem))] items-center gap-1 rounded-xl border border-border bg-card/95 p-1 shadow-lg backdrop-blur-sm"
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => {
         setHover(false);
@@ -76,7 +76,7 @@ export function SmartVizHint({ tabId, sessionId }: { tabId: string; sessionId: s
         onMouseDown={keepFocus}
         onClick={open}
         title={t('smartviz.openHint')}
-        className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left text-body transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+        className="flex h-(--h-control) min-w-0 items-center gap-2 rounded-lg px-2 text-left text-body transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
       >
         <Icon className="size-(--icon) shrink-0 text-primary" aria-hidden />
         <span className="shrink-0 font-medium">{t('smartviz.open', { target })}</span>

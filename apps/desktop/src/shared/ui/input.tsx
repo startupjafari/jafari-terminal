@@ -2,13 +2,15 @@ import * as React from 'react';
 
 import { cn } from '../lib/utils';
 import { FIELD_SIZE, type ControlSize } from './control-size';
+import { useControlSize } from './control-size-context';
 
 function Input({
   className,
   type,
-  size = 'lg',
+  size: sizeProp,
   ...props
 }: Omit<React.ComponentProps<'input'>, 'size'> & { size?: ControlSize }) {
+  const size = useControlSize(sizeProp, 'lg');
   return (
     <input
       type={type}

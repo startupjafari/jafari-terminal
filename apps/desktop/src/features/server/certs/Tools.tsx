@@ -85,7 +85,6 @@ function VerifyTool({
     <Tool title={t('certs.verify.title')}>
       <div className="flex gap-2">
         <Input
-          size="sm"
           aria-label={t('certs.verify.caFile')}
           placeholder={t('certs.verify.caFile')}
           className="font-mono"
@@ -93,7 +92,6 @@ function VerifyTool({
           onChange={(e) => setCa(e.target.value)}
         />
         <Button
-          size="sm"
           variant="primary"
           busy={busy}
           disabled={!!ca.trim() && !isAbsPath(ca.trim())}
@@ -160,7 +158,6 @@ function HostnameTool({ cert }: { cert: CertInfo }) {
         }}
       >
         <Input
-          size="sm"
           aria-label={t('certs.hostname.host')}
           placeholder="www.example.com"
           className="font-mono"
@@ -170,7 +167,7 @@ function HostnameTool({ cert }: { cert: CertInfo }) {
             setRes(null);
           }}
         />
-        <Button size="sm" type="submit" disabled={!host.trim()}>
+        <Button type="submit" disabled={!host.trim()}>
           {t('certs.hostname.run')}
         </Button>
       </form>
@@ -227,7 +224,6 @@ function KeyMatchTool({ ctx, path }: { ctx: CertsCtx; path: string }) {
     <Tool title={t('certs.key.title')}>
       <div className="flex flex-wrap gap-2">
         <Input
-          size="sm"
           aria-label={t('certs.key.path')}
           placeholder={t('certs.key.path')}
           className="min-w-48 flex-1 font-mono"
@@ -235,7 +231,6 @@ function KeyMatchTool({ ctx, path }: { ctx: CertsCtx; path: string }) {
           onChange={(e) => setKey(e.target.value)}
         />
         <Input
-          size="sm"
           type="password"
           autoComplete="off"
           aria-label={t('certs.key.password')}
@@ -244,7 +239,7 @@ function KeyMatchTool({ ctx, path }: { ctx: CertsCtx; path: string }) {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        <Button size="sm" busy={busy} disabled={!isAbsPath(key.trim())} onClick={() => void run()}>
+        <Button busy={busy} disabled={!isAbsPath(key.trim())} onClick={() => void run()}>
           {t('certs.key.run')}
         </Button>
       </div>
@@ -458,7 +453,6 @@ export function CertTools({
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2 border-t border-border pt-3">
         <Button
-          size="sm"
           icon={<Download size={16} />}
           disabled={certs.length === 0}
           onClick={() => void exportCerts(certs, false, baseName(file.path))}
@@ -466,7 +460,6 @@ export function CertTools({
           {t('certs.export.pem')}
         </Button>
         <Button
-          size="sm"
           icon={<Download size={16} />}
           disabled={!cert}
           onClick={() => cert && void exportCerts([cert], true, baseName(file.path))}
@@ -474,7 +467,7 @@ export function CertTools({
           {t('certs.export.der')}
         </Button>
         {kinds.length > 0 && (
-          <Button size="sm" icon={<Repeat size={16} />} onClick={() => setConverting(true)}>
+          <Button icon={<Repeat size={16} />} onClick={() => setConverting(true)}>
             {t('certs.convert.open')}
           </Button>
         )}

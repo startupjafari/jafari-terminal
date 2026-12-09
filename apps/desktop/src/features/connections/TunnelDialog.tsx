@@ -101,6 +101,7 @@ function TunnelForm({ initial, onDone }: { initial: TunnelProfile | null; onDone
         },
   );
   const [error, setError] = useState<{ field?: string; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
   const [portFree, setPortFree] = useState<boolean | null>(null);
   const set = <K extends keyof TunnelInput>(k: K, val: TunnelInput[K]) => {
     setV((o) => ({ ...o, [k]: val }));
@@ -110,6 +111,10 @@ function TunnelForm({ initial, onDone }: { initial: TunnelProfile | null; onDone
   };
   const fieldError = (f: string) => (error?.field === f ? error.text : null);
   const localListen = v.kind !== 'remote';
+  // Fields drawn with their own error line; any other error goes under the form.
+  const shown = ['name', 'profileId', 'bindHost', 'bindPort'].concat(
+    v.kind !== 'dynamic' ? ['targetHost', 'targetPort'] : [],
+  );
   // ── st4b: another saved tunnel on the same port ──
   const tunnels = useTunnels((s) => s.tunnels);
   const clash = portConflict(v, tunnels, initial?.id ?? null);
@@ -118,7 +123,7 @@ function TunnelForm({ initial, onDone }: { initial: TunnelProfile | null; onDone
   return (
     <form
       noValidate
-      className="grid grid-cols-6 gap-x-3 gap-y-3"
+      className="grid grid-cols-6 gap-x-3 gap-y-4"
       onSubmit={async (e) => {
         e.preventDefault();
         const invalid = validateTunnel(v);
@@ -127,6 +132,7 @@ function TunnelForm({ initial, onDone }: { initial: TunnelProfile | null; onDone
           return;
         }
         setError(null);
+        setBusy(true);
         try {
           if (initial) await api.tunnelUpdate(initial.id, v);
           else await api.tunnelCreate(v);
@@ -137,6 +143,8 @@ function TunnelForm({ initial, onDone }: { initial: TunnelProfile | null; onDone
             field: typeof ipc.details?.field === 'string' ? ipc.details.field : undefined,
             text: describeError(err),
           });
+        } finally {
+          setBusy(false);
         }
       }}
     >
@@ -214,16 +222,17 @@ function TunnelForm({ initial, onDone }: { initial: TunnelProfile | null; onDone
           error={fieldError('bindPort')}
         >
           {(id) => (
-            <div className="flex gap-1">
+            <div className="flex gap-2">
               <TextInput
                 id={id}
                 type="number"
-                className="w-full"
+                className="w-full min-w-0"
                 value={v.bindPort}
                 onChange={(e) => set('bindPort', Number(e.target.value))}
               />
               {localListen && (
                 <Button
+                  className="shrink-0"
                   onClick={async () => {
                     // Shown for local listeners only: port 0 is refused here too.
                     const invalid = bindError(v);
@@ -304,19 +313,23 @@ function TunnelForm({ initial, onDone }: { initial: TunnelProfile | null; onDone
         </p>
       )}
       {/* ── end st4b ── */}
-      <label className="col-span-6 flex items-center gap-2 text-body">
-        <Checkbox checked={v.autoStart} onCheckedChange={(c) => set('autoStart', c === true)} />
+      <label className="col-span-6 flex items-start gap-2 text-body">
+        <Checkbox
+          className="mt-0.5"
+          checked={v.autoStart}
+          onCheckedChange={(c) => set('autoStart', c === true)}
+        />
         Запускать вместе с приложением (нужен сохранённый пароль, агент или ключ без парольной
         фразы)
       </label>
-      {error && !error.field && (
+      {error && !shown.includes(error.field ?? '') && (
         <p role="alert" className="col-span-6 text-caption text-destructive">
           {error.text}
         </p>
       )}
       <DialogActions
-        className="col-span-6"
-        primary={{ label: initial ? 'Сохранить' : 'Создать', submit: true }}
+        className="col-span-6 pt-1"
+        primary={{ label: initial ? 'Сохранить' : 'Создать', submit: true, busy }}
         cancel={onDone}
       />
     </form>

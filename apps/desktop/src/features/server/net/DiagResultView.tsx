@@ -26,7 +26,8 @@ const PORT_STATE: Record<PortState, { key: MessageKey; status: Status }> = {
   error: { key: 'net.port.error', status: 'error' },
 };
 
-const METRICS = 'grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2';
+// auto-fit: the cards of a result share the row equally (UI v4), no empty tail.
+const METRICS = 'grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2';
 
 const pingCols = (): DataTableColumn<PingReply & { i: number }>[] => [
   {

@@ -27,12 +27,13 @@ import { Badge } from '../../../shared/ui/badge';
 import { Checkbox } from '../../../shared/ui/checkbox';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
-import { LoadingState } from '../../../shared/ui/loading-state';
 import { Input } from '../../../shared/ui/input';
+import { ListRow } from '../../../shared/ui/list-row';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { Toolbar, ToolbarActions, type ToolbarAction } from '../../../shared/ui/toolbar';
 import { Textarea } from '../../../shared/ui/textarea';
+import { TableSkeleton, TextSkeleton } from '../../../shared/ui/skeletons';
 import { cn } from '../../../shared/lib/utils';
 import { useLayout } from '../../../stores/layout';
 import { toast } from '../../../stores/toasts';
@@ -195,11 +196,10 @@ export default function GitSection({ sessionId, tabId, compact }: SectionViewPro
   // ── end s7a ──
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
+    <div className="flex min-h-0 flex-1 flex-col bg-background">
       <Toolbar label={t('ui3.modules.git.repoToolbar')}>
         <GitBranchIcon aria-hidden className="size-(--icon) shrink-0 text-muted-foreground" />
         <Choice
-          size="md"
           className="w-128 max-w-full min-w-40 shrink"
           label={t('git.repository')}
           placeholder={t('git.chooseRepo')}
@@ -233,7 +233,6 @@ export default function GitSection({ sessionId, tabId, compact }: SectionViewPro
             className="ml-auto flex min-w-0 shrink items-center gap-1"
           >
             <Input
-              size="sm"
               value={addPath}
               onChange={(e) => setAddPath(e.target.value)}
               placeholder={t('git.addPlaceholder')}
@@ -242,7 +241,6 @@ export default function GitSection({ sessionId, tabId, compact }: SectionViewPro
               spellCheck={false}
             />
             <Button
-              size="sm"
               type="submit"
               icon={<Plus className="size-(--icon)" />}
               disabled={!addPath.trim()}
@@ -278,17 +276,37 @@ export default function GitSection({ sessionId, tabId, compact }: SectionViewPro
           compact={!!compact}
           initial={seed}
         />
+      ) : searching ? (
+        <RepoSkeleton />
       ) : (
         <PanelLayout>
           <Panel className="flex-1">
             <EmptyState
               icon={<GitBranchIcon />}
-              title={searching ? t('git.searching') : t('git.noRepos')}
-              description={searching ? undefined : t('git.noReposHint')}
+              title={t('git.noRepos')}
+              description={t('git.noReposHint')}
             />
           </Panel>
         </PanelLayout>
       )}
+    </div>
+  );
+}
+
+/**
+ * A repository's first load: the shape it opens with — the branch bar, the tab strip,
+ * the changes table (status | path) on its card. Nothing moves when it arrives.
+ */
+function RepoSkeleton() {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col" role="status" aria-label={t('git.loading')}>
+      <div className="h-(--h-toolbar) shrink-0 border-b border-border" />
+      <div className="h-(--h-toolbar) shrink-0 border-b border-border" />
+      <PanelLayout>
+        <Panel className="flex-1">
+          <TableSkeleton columns={[{ width: 64 }, { grow: 1 }]} />
+        </Panel>
+      </PanelLayout>
     </div>
   );
 }
@@ -380,15 +398,7 @@ function RepoView({
       </PanelLayout>
     );
   }
-  if (!ov) {
-    return (
-      <PanelLayout>
-        <Panel className="flex-1">
-          <LoadingState variant="block" label={t('git.loading')} />
-        </Panel>
-      </PanelLayout>
-    );
-  }
+  if (!ov) return <RepoSkeleton />;
 
   const syncActions: ToolbarAction[] = [
     {
@@ -467,7 +477,7 @@ function RepoView({
           className="m-2"
         />
       )}
-      <div className="flex h-(--h-toolbar) shrink-0 items-center border-b border-border px-2">
+      <div className="flex h-(--h-toolbar) shrink-0 items-center border-b border-border px-(--pad-x)">
         <SegmentedTabs
           compact
           items={tabs}
@@ -711,6 +721,7 @@ function ChangesTab({
           className="m-2"
         />
       )}
+      {!diff && !error && <TextSkeleton lines={20} />}
       {diff && !error && <DiffView diff={diff} />}
     </Panel>
   );
@@ -781,7 +792,7 @@ function ChangesTab({
               empty={<EmptyState title={t('git.clean.none')} />}
             />
           </div>
-          <div className="flex shrink-0 flex-col gap-1.5 border-t border-border p-2">
+          <div className="flex shrink-0 flex-col gap-2 border-t border-border p-(--panel-gap)">
             <Textarea
               value={message}
               onChange={(e) => setMessage(e.target.value)}
@@ -799,7 +810,6 @@ function ChangesTab({
                 {t('git.stagedCount', { n: stagedCount })}
               </span>
               <Button
-                size="sm"
                 variant="primary"
                 className="ml-auto shrink-0"
                 disabled={busy || !message.trim() || (stagedCount === 0 && !amend)}
@@ -924,6 +934,7 @@ function HistoryTab({
           className="m-2"
         />
       )}
+      {!diff && !diffError && <TextSkeleton lines={20} />}
       {diff && !diffError && <DiffView diff={diff} />}
     </Panel>
   );
@@ -1128,7 +1139,6 @@ function BranchesTab({
               className="ml-auto flex min-w-0 shrink items-center gap-1"
             >
               <Input
-                size="sm"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={t('git.newBranch')}
@@ -1141,7 +1151,6 @@ function BranchesTab({
                 {t('git.switchToIt')}
               </label>
               <Button
-                size="sm"
                 type="submit"
                 icon={<Plus className="size-(--icon)" />}
                 disabled={busy || !name.trim()}
@@ -1238,10 +1247,10 @@ function StashTab({
       resizable: false,
       cell: (st) => (
         <span className="flex items-center gap-1">
-          <Button size="sm" tabIndex={-1} disabled={busy} onClick={() => stashAct('apply', st)}>
+          <Button tabIndex={-1} disabled={busy} onClick={() => stashAct('apply', st)}>
             {t('git.stashApply')}
           </Button>
-          <Button size="sm" tabIndex={-1} disabled={busy} onClick={() => stashAct('pop', st)}>
+          <Button tabIndex={-1} disabled={busy} onClick={() => stashAct('pop', st)}>
             {t('git.stashPop')}
           </Button>
           <IconButton
@@ -1265,7 +1274,6 @@ function StashTab({
           <form onSubmit={(e) => void push(e)}>
             <Toolbar label={t('ui3.modules.git.stashToolbar')} bordered={false}>
               <Input
-                size="sm"
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder={t('git.stashMessage')}
@@ -1276,13 +1284,7 @@ function StashTab({
                 <Checkbox checked={untracked} onCheckedChange={(v) => setUntracked(v === true)} />
                 {t('git.stashUntracked')}
               </label>
-              <Button
-                size="sm"
-                variant="primary"
-                type="submit"
-                disabled={busy}
-                className="shrink-0"
-              >
+              <Button variant="primary" type="submit" disabled={busy} className="shrink-0">
                 {t('git.stashPush')}
               </Button>
             </Toolbar>
@@ -1400,22 +1402,37 @@ function CiTab({
     });
   };
   return (
-    <PanelLayout className="overflow-y-auto">
-      <Panel title={t('git.ciFiles')} padded className="shrink-0">
+    // The CI files on top (their own height, at most a third — then they scroll), the
+    // pipelines fill the rest.
+    <PanelLayout>
+      <Panel
+        title={t('git.ciFiles')}
+        description={ov.ci.length > 0 ? String(ov.ci.length) : undefined}
+        padded={ov.ci.length === 0}
+        scroll
+        className="max-h-[33%] shrink-0"
+      >
         {ov.ci.length === 0 ? (
           <p className="text-body text-muted-foreground">{t('git.noCiFiles')}</p>
         ) : (
-          <ul className="flex flex-col gap-1">
+          <div role="list" className="flex flex-col py-1">
             {ov.ci.map((f) => (
-              <li key={f.path} className="flex items-center gap-2 text-body">
-                <Badge variant="secondary">{t(`git.ci.${f.system}` as MessageKey)}</Badge>
+              <ListRow
+                role="listitem"
+                key={f.path}
+                trailing={
+                  <Button disabled={!browserId} onClick={() => open(f.path)}>
+                    {t('git.openInEditor')}
+                  </Button>
+                }
+              >
+                <Badge variant="secondary" className="shrink-0">
+                  {t(`git.ci.${f.system}` as MessageKey)}
+                </Badge>
                 <span className="min-w-0 flex-1 truncate font-mono">{f.path}</span>
-                <Button size="sm" disabled={!browserId} onClick={() => open(f.path)}>
-                  {t('git.openInEditor')}
-                </Button>
-              </li>
+              </ListRow>
             ))}
-          </ul>
+          </div>
         )}
       </Panel>
       <CiPanel sessionId={sessionId} repo={repo} ov={ov} />

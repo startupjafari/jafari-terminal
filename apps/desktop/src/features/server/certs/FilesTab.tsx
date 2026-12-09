@@ -10,7 +10,8 @@ import { ErrorState } from '../../../shared/ui/error-state';
 import { Input } from '../../../shared/ui/input';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
-import { SplitPane } from '../../../shared/ui/split-pane';
+import { ControlSizeProvider } from '../../../shared/ui/control-size-context';
+import { DetailsSplit } from '../../../shared/ui/details-split';
 import { Toolbar } from '../../../shared/ui/toolbar';
 import { formatSize } from '../../files/format';
 import type { CertsCtx } from './context';
@@ -145,7 +146,6 @@ export function FilesTab({
               }}
             >
               <Input
-                size="sm"
                 aria-label={t('certs.openPath')}
                 placeholder={t('certs.openPathPlaceholder')}
                 className="min-w-0 flex-1 font-mono"
@@ -153,7 +153,6 @@ export function FilesTab({
                 onChange={(e) => setTyped(e.target.value)}
               />
               <Button
-                size="sm"
                 type="submit"
                 icon={<FolderOpen size={16} />}
                 disabled={!isAbsPath(typed.trim())}
@@ -163,20 +162,23 @@ export function FilesTab({
             </form>
           </Toolbar>
           {current?.bundles.length ? (
-            <div className="flex flex-wrap items-center gap-1 border-t border-border px-(--pad-x) py-1 text-caption">
-              <span className="text-muted-foreground">{t('certs.bundles')}</span>
-              {current.bundles.map((b) => (
-                <Button
-                  key={b}
-                  size="sm"
-                  variant="ghost"
-                  className="font-mono text-primary"
-                  onClick={() => open(b)}
-                >
-                  {b}
-                </Button>
-              ))}
-            </div>
+            // A strip of row-sized links (UI v4: controls in a list strip are --h-control-row).
+            <ControlSizeProvider size="sm">
+              <div className="flex flex-wrap items-center gap-1 border-t border-border px-(--pad-x) py-1 text-caption">
+                <span className="text-muted-foreground">{t('certs.bundles')}</span>
+                {current.bundles.map((b) => (
+                  <Button
+                    key={b}
+                    variant="ghost"
+                    className="max-w-full min-w-0 font-mono text-primary"
+                    title={b}
+                    onClick={() => open(b)}
+                  >
+                    <span className="truncate">{b}</span>
+                  </Button>
+                ))}
+              </div>
+            </ControlSizeProvider>
           ) : null}
         </>
       }
@@ -213,10 +215,19 @@ export function FilesTab({
           }}
           typeahead={(f) => f.path.slice(f.path.lastIndexOf('/') + 1)}
           empty={
-            <EmptyState
-              icon={<FileSearch />}
-              title={query ? t('certs.noMatch') : t('certs.noFiles')}
-            />
+            query ? (
+              <EmptyState
+                icon={<FileSearch />}
+                title={t('certs.noMatch')}
+                action={
+                  <Button variant="secondary" onClick={() => setQuery('')}>
+                    {t('ui4.net.resetFilter')}
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState icon={<FileSearch />} title={t('certs.noFiles')} />
+            )
           }
         />
       )}
@@ -233,7 +244,11 @@ export function FilesTab({
           {baseName(path)}
         </span>
       }
-      description={<span className="font-mono">{dirOf(path)}</span>}
+      description={
+        <span className="font-mono" title={dirOf(path)}>
+          {dirOf(path)}
+        </span>
+      }
       actions={
         <>
           {/* ── s7a: links ── the file in «Файлы» */}
@@ -256,26 +271,21 @@ export function FilesTab({
     </Panel>
   ) : null;
 
+  // The split stays mounted (the list keeps its scroll and focus); the viewer
+  // and its divider appear only while a file is chosen (ADR-0035 §8).
   return (
     <PanelLayout>
-      {viewer ? (
-        <SplitPane
-          gap
-          direction={compact ? 'vertical' : 'horizontal'}
-          id={compact ? 'certs-files-v' : 'certs-files'}
-          defaultSize={compact ? 288 : 440}
-          minSize={compact ? 160 : 320}
-          minOtherSize={compact ? 160 : 360}
-          className="min-h-0 flex-1"
-          firstClassName="flex flex-col"
-          secondClassName="flex flex-col"
-        >
-          {list}
-          {viewer}
-        </SplitPane>
-      ) : (
-        list
-      )}
+      <DetailsSplit
+        primary="first"
+        details={viewer}
+        direction={compact ? 'vertical' : 'horizontal'}
+        id={compact ? 'certs-files-v' : 'certs-files'}
+        defaultSize={compact ? 288 : 440}
+        minSize={compact ? 160 : 320}
+        minOtherSize={compact ? 160 : 360}
+      >
+        {list}
+      </DetailsSplit>
     </PanelLayout>
   );
 }

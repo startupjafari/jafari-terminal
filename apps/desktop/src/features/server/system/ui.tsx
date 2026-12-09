@@ -34,10 +34,15 @@ export function NotConnected() {
 export function ErrorLine({
   text,
   action,
+  onRetry,
+  retrying,
   className,
 }: {
   text: string;
   action?: ReactNode;
+  /** Shows «Повторить» (a failed load the user can try again). */
+  onRetry?: () => void;
+  retrying?: boolean;
   className?: string;
 }) {
   return (
@@ -45,6 +50,8 @@ export function ErrorLine({
       variant="inline"
       title={text}
       actions={action}
+      onRetry={onRetry}
+      retrying={retrying}
       className={cn('shrink-0 rounded-none border-x-0 border-t-0', className)}
     />
   );
@@ -64,7 +71,7 @@ export function Note({
   return (
     <p
       className={cn(
-        'flex items-start gap-2 rounded-lg px-3 py-2 text-caption',
+        'flex items-start gap-2 rounded-lg px-(--pad-x) py-2 text-caption',
         tone === 'warn' ? 'bg-warning/15' : 'bg-muted text-muted-foreground',
       )}
     >

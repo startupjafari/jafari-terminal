@@ -4,6 +4,7 @@ import { ArrowDownToLine, X } from 'lucide-react';
 import { Button, IconButton } from '../../../components/Button';
 import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
+import { ControlSizeProvider } from '../../../shared/ui/control-size-context';
 import { splitMatches, type UiLine } from './buffer';
 import {
   clockTime,
@@ -201,13 +202,15 @@ export function LogView({
         aria-label={t('logs.lines')}
         tabIndex={0}
         onScroll={onScroll}
-        className={cn(
-          'absolute inset-0 font-mono text-mono leading-5 focus-visible:outline-none',
-          wrap ? 'overflow-x-hidden overflow-y-auto' : 'overflow-auto',
-        )}
+        // One scroll bar, vertical: a long line is cut with «…» or wrapped, never scrolled
+        // sideways (rows span the viewport, so nothing is wider than it).
+        className="absolute inset-0 overflow-x-hidden overflow-y-auto font-mono text-mono leading-5 focus-visible:outline-none"
       >
         {/* Measuring: a row's text column (for wrapping) and the width of 10 characters. */}
-        <div aria-hidden className="invisible absolute top-0 right-0 left-0 flex h-0 gap-2 px-3">
+        <div
+          aria-hidden
+          className="invisible absolute top-0 right-0 left-0 flex h-0 gap-2 px-(--pad-x)"
+        >
           <span className="w-[12ch] shrink-0" />
           <span className="w-11 shrink-0" />
           {sourceTitles && <span className="w-40 shrink-0" />}
@@ -222,7 +225,6 @@ export function LogView({
       </div>
       {!stick && lines.length > 0 && (
         <Button
-          size="sm"
           variant="primary"
           className="absolute right-4 bottom-3 shadow-md"
           icon={<ArrowDownToLine size={16} />}
@@ -261,7 +263,7 @@ const Row = memo(function Row({
       onClick={() => onSelect(l.key)}
       style={{ top: y, height: h }}
       className={cn(
-        'absolute right-0 left-0 flex cursor-default gap-2 overflow-hidden px-3 hover:bg-accent',
+        'absolute right-0 left-0 flex cursor-default gap-2 overflow-hidden px-(--pad-x) hover:bg-accent',
         wrap ? 'items-start' : 'items-center whitespace-pre',
         l.level && LEVEL_ROW[l.level],
         selected && 'bg-selection hover:bg-selection',
@@ -356,7 +358,7 @@ export function LineDetails({
       aria-label={t('logs.details')}
       className="flex max-h-[40%] min-h-24 shrink-0 flex-col border-t border-border bg-card"
     >
-      <div className="flex h-(--h-xs) shrink-0 items-center gap-3 border-b border-border pr-1 pl-3 text-caption text-muted-foreground">
+      <div className="flex h-(--h-md) shrink-0 items-center gap-3 border-b border-border pr-1 pl-(--pad-x) text-caption text-muted-foreground">
         <span>{line.ts !== null ? new Date(line.ts).toLocaleString() : t('logs.noTime')}</span>
         {line.level && <span className={LEVEL_CLASS[line.level]}>{LEVEL_LABEL[line.level]}</span>}
         {(source || line.source) && (
@@ -364,14 +366,16 @@ export function LineDetails({
         )}
         {line.err && <span>stderr</span>}
         {line.truncated && <span>{t('logs.truncated')}</span>}
-        <IconButton
-          className="ml-auto"
-          label={t('editor.close')}
-          icon={<X className="size-(--icon-sm)" />}
-          onClick={onClose}
-        />
+        <ControlSizeProvider size="sm">
+          <IconButton
+            className="ml-auto"
+            label={t('editor.close')}
+            icon={<X className="size-(--icon-sm)" />}
+            onClick={onClose}
+          />
+        </ControlSizeProvider>
       </div>
-      <pre className="min-h-0 flex-1 overflow-auto px-3 py-2 font-mono text-mono whitespace-pre-wrap select-text">
+      <pre className="min-h-0 flex-1 overflow-auto px-(--pad-x) py-2 font-mono text-mono whitespace-pre-wrap select-text">
         {json && json.prefix.trim() && <div>{json.prefix}</div>}
         {pretty ? (
           tokenizeJson(pretty).map((tk, i) => (

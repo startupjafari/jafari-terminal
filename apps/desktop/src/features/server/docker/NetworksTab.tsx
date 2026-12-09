@@ -20,7 +20,6 @@ import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { Badge } from '../../../shared/ui/badge';
 import { Checkbox } from '../../../shared/ui/checkbox';
-import { EmptyState } from '../../../shared/ui/empty-state';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { StatusIndicator } from '../../../shared/ui/status-indicator';
@@ -49,6 +48,7 @@ import {
   DetailsSplit,
   Fact,
   Facts,
+  ListEmpty,
   nameList,
   PromptDialog,
   runAction,
@@ -332,9 +332,11 @@ export function NetworksTab({
       error={list.error ? describeServerError(list.error) : null}
       onRetry={list.reload}
       empty={
-        <EmptyState
+        <ListEmpty
           icon={<NetworkIcon />}
-          title={filter ? t('ui3.docker.noMatch') : t('docker.n.none')}
+          title={t('docker.n.none')}
+          filtered={!!filter && rows.length > 0}
+          onReset={() => setFilter('')}
         />
       }
     />
@@ -343,7 +345,6 @@ export function NetworksTab({
   const toolbar = (
     <Toolbar label={t('ui3.docker.n.toolbar')} bordered={false}>
       <SearchInput
-        size="sm"
         className="w-56 min-w-32 shrink"
         aria-label={t('docker.filter')}
         placeholder={t('ui3.docker.n.filter')}
@@ -577,8 +578,8 @@ function CreateNetworkDialog({
     <PromptDialog
       title={t('docker.n.create')}
       submit={t('docker.n.createRun')}
-      description={
-        <label className="mt-1 flex items-center gap-2">
+      extra={
+        <label className="flex items-center gap-2 text-body">
           <Checkbox checked={internal} onCheckedChange={(v) => setInternal(v === true)} />
           {t('docker.n.internalHint')}
         </label>

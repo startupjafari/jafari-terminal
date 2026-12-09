@@ -254,6 +254,31 @@ describe('DockerSection', () => {
     expect(last.args.sudo).toEqual({ mode: 'nonInteractive' });
   });
 
+  it('says which Docker problem it is: the daemon down is not «could not load»', async () => {
+    mock((cmd) => {
+      if (cmd === 'docker_info' || cmd === 'docker_containers')
+        throw { code: 'docker.daemon_down', message: 'Cannot connect to the Docker daemon' };
+      return undefined;
+    });
+    setup();
+    expect(await screen.findByText('Демон Docker не запущен')).toBeInTheDocument();
+    expect(screen.getByText(/systemctl start docker/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Повторить' })).toBeInTheDocument();
+  });
+
+  it('tells «nothing matches» from «no containers» and resets the filter', async () => {
+    mock();
+    setup();
+    const grid = await screen.findByRole('grid', { name: 'Контейнеры' });
+    expect(await within(grid).findByText('web')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('searchbox', { name: /Фильтр/ }), {
+      target: { value: 'no-such-container' },
+    });
+    expect(await screen.findByText('Ничего не найдено')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Сбросить фильтр' }));
+    expect(await within(grid).findByText('web')).toBeInTheDocument();
+  });
+
   it('hides secret environment values until shown', async () => {
     mock();
     setup();

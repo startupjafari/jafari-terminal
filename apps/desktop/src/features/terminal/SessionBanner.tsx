@@ -85,7 +85,7 @@ export function SessionBanner({ session: info }: { session: SessionInfo }) {
     icon = <Unplug size={16} className="text-muted-foreground" />;
     text = `Сессия завершена${info.exit ? ` (код ${info.exit.code})` : ''}.`;
     actions = (
-      <Button size="sm" icon={<RotateCw size={16} />} onClick={() => void reconnect(info.id)}>
+      <Button icon={<RotateCw size={16} />} onClick={() => void reconnect(info.id)}>
         Переподключить
       </Button>
     );
@@ -101,12 +101,11 @@ export function SessionBanner({ session: info }: { session: SessionInfo }) {
     text = `${viaJump ? 'Jump host: ' : ''}${describeError(error)}`;
     actions = changed ? (
       <>
-        <span className="flex flex-col font-mono text-xs" data-selectable>
+        <span className="flex min-w-0 flex-col font-mono text-caption" data-selectable>
           {expectedFingerprint(error) && <span>сохранён {expectedFingerprint(error)}</span>}
           <span>получен {String(error.details?.fingerprint)}</span>
         </span>
         <Button
-          size="sm"
           icon={<ShieldAlert size={16} />}
           onClick={() => void openAuxWindow('settings', 'security')}
         >
@@ -114,16 +113,11 @@ export function SessionBanner({ session: info }: { session: SessionInfo }) {
         </Button>
       </>
     ) : p ? (
-      <Button
-        size="sm"
-        variant="primary"
-        icon={<KeyRound size={16} />}
-        onClick={() => setPrompt(p)}
-      >
+      <Button variant="primary" icon={<KeyRound size={16} />} onClick={() => setPrompt(p)}>
         {p === 'hostkey' ? 'Проверить ключ' : p === 'vault' ? 'Разблокировать' : 'Ввести'}
       </Button>
     ) : (
-      <Button size="sm" icon={<RotateCw size={16} />} onClick={() => void reconnect(info.id)}>
+      <Button icon={<RotateCw size={16} />} onClick={() => void reconnect(info.id)}>
         Повторить
       </Button>
     );
@@ -133,10 +127,10 @@ export function SessionBanner({ session: info }: { session: SessionInfo }) {
     <>
       <div
         role="status"
-        className={`flex min-h-(--h-toolbar) items-center gap-2 border-b px-(--pad-x) py-1 text-body ${tone}`}
+        className={`flex min-h-(--h-toolbar) shrink-0 items-center gap-2 border-b px-(--pad-x) py-1 text-body ${tone}`}
       >
         {icon}
-        <span className="flex-1">{text}</span>
+        <span className="min-w-0 flex-1">{text}</span>
         {actions}
       </div>
       {error && (
@@ -231,7 +225,7 @@ export function HostKeyDialog({
         />
       }
     >
-      <div className="flex flex-col gap-4 text-sm">
+      <div className="flex flex-col gap-4 text-body">
         <p className="flex gap-3">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-warning/15 text-warning">
             <ShieldAlert size={16} />
@@ -242,24 +236,24 @@ export function HostKeyDialog({
               {String(d.host)}:{String(d.port)}
             </b>
             {d.viaJump === true && ' (jump host)'} ещё не подтверждена. Сверьте отпечаток с выводом
-            <code className="mx-1 rounded-lg bg-muted px-1 font-mono text-xs">
+            <code className="mx-1 rounded-sm bg-muted px-1 font-mono text-caption">
               ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub
             </code>
             на сервере.
           </span>
         </p>
         {otherAlgo && (
-          <p className="rounded-xl bg-warning/10 p-3 text-warning-foreground dark:text-foreground text-xs">
+          <p className="rounded-lg bg-warning/10 p-3 text-caption text-warning-foreground dark:text-foreground">
             Для этого хоста уже сохранён ключ другого типа (
             {verification?.knownFingerprints?.join(', ')}). Сервер предъявил новый алгоритм —
             убедитесь, что это ожидаемо.
           </p>
         )}
         <dl className="grid grid-cols-[--spacing(24)_1fr] items-baseline gap-x-3 gap-y-2 rounded-xl bg-muted px-4 py-3">
-          <dt className="text-xs text-muted-foreground">Алгоритм</dt>
-          <dd className="font-mono text-sm">{String(d.algorithm)}</dd>
-          <dt className="text-xs text-muted-foreground">Отпечаток</dt>
-          <dd className="font-mono text-sm font-medium break-all" data-selectable>
+          <dt className="text-caption text-muted-foreground">Алгоритм</dt>
+          <dd className="font-mono text-body">{String(d.algorithm)}</dd>
+          <dt className="text-caption text-muted-foreground">Отпечаток</dt>
+          <dd className="font-mono text-body font-medium break-all" data-selectable>
             {String(d.fingerprint)}
           </dd>
         </dl>
@@ -311,7 +305,7 @@ export function CredentialDialog({
         }}
       >
         {failed && (
-          <p role="alert" className="text-xs text-destructive">
+          <p role="alert" className="text-caption text-destructive">
             {kind === 'password'
               ? 'Неверный пароль — попробуйте снова.'
               : 'Неверная парольная фраза.'}
@@ -331,7 +325,7 @@ export function CredentialDialog({
         </Field>
         {kind === 'password' && (
           <label
-            className={`flex items-center gap-2 text-sm ${canSave ? '' : 'text-muted-foreground/70'}`}
+            className={`flex items-center gap-2 text-body ${canSave ? '' : 'text-muted-foreground/70'}`}
           >
             <Checkbox
               disabled={!canSave}
@@ -340,7 +334,7 @@ export function CredentialDialog({
             />
             Сохранить пароль
             {!canSave && (
-              <span className="text-xs">
+              <span className="text-caption">
                 — нет доступного хранилища (Настройки → Хранилище паролей)
               </span>
             )}

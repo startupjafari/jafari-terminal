@@ -346,7 +346,6 @@ function PaneBody() {
           actions={
             <>
               <Button
-                size="sm"
                 variant="primary"
                 icon={<Plus size={16} />}
                 aria-label={t('ui3.terminal.snippets.newHint')}
@@ -372,8 +371,9 @@ function PaneBody() {
             </>
           }
           toolbar={
-            <div className="px-(--pad-x) py-2">
+            <div className="flex h-(--h-toolbar) items-center px-(--pad-x)">
               <SearchInput
+                className="min-w-0 flex-1"
                 inputRef={searchRef}
                 aria-label="Поиск сниппетов"
                 placeholder="Имя, команда, #тег…"
@@ -393,7 +393,6 @@ function PaneBody() {
             {rows.length === 0 ? (
               snippets.length > 0 && (searching || onlyFavorites) ? (
                 <EmptyState
-                  className="m-3 p-6"
                   icon={<SearchX size={20} />}
                   title="Ничего не найдено"
                   description={
@@ -401,10 +400,19 @@ function PaneBody() {
                       ? 'В избранном пока пусто.'
                       : 'Попробуйте другое слово или #тег.'
                   }
+                  action={
+                    <Button
+                      onClick={() => {
+                        setQuery('');
+                        useSnippetsPane.getState().setOnlyFavorites(false);
+                      }}
+                    >
+                      {t('ui4.admin.resetFilter')}
+                    </Button>
+                  }
                 />
               ) : (
                 <EmptyState
-                  className="m-3 p-6"
                   icon={<TextCursorInput size={20} />}
                   title="Сниппетов пока нет"
                   description="Сохраняйте частые команды с переменными {{имя}} и вставляйте их в терминал."
@@ -421,7 +429,7 @@ function PaneBody() {
                 role="tree"
                 aria-label="Сниппеты"
                 onKeyDown={onTreeKey}
-                className="flex flex-col px-2"
+                className="flex flex-col"
               >
                 {rows.map((row) =>
                   row.kind === 'group' ? (
@@ -437,7 +445,7 @@ function PaneBody() {
                       tabIndex={row.key === current ? 0 : -1}
                       onFocus={() => setActive(row.key)}
                       onClick={() => useSnippetsPane.getState().toggleCategory(row.group.key)}
-                      className="mt-1 flex h-(--control-md) items-center gap-1 rounded-md px-1 text-sm font-medium text-muted-foreground select-none -outline-offset-2 hover:bg-muted hover:text-foreground"
+                      className="flex h-(--table-row-height) shrink-0 items-center gap-1 px-(--pad-x) text-body font-medium text-muted-foreground select-none -outline-offset-2 hover:bg-accent hover:text-foreground focus:bg-selection"
                     >
                       <ChevronRight
                         size={16}
@@ -448,7 +456,7 @@ function PaneBody() {
                         )}
                       />
                       <span className="min-w-0 flex-1 truncate">{row.group.label}</span>
-                      <span className="text-xs tabular-nums">{row.group.items.length}</span>
+                      <span className="text-caption tabular-nums">{row.group.items.length}</span>
                     </div>
                   ) : (
                     <SnippetRow
@@ -521,18 +529,19 @@ function SnippetRow({
       onDoubleClick={() => insertSnippet(s, false)}
       {...contextMenuHandlers(menu)}
       className={cn(
-        'flex flex-col rounded-md py-2 pr-1 select-none -outline-offset-2 hover:bg-muted focus:bg-accent',
-        // Level 2 lines up with the group's name, level 1 with the search field.
-        row.parent ? 'pl-6' : 'pl-1',
+        'flex shrink-0 flex-col justify-center py-1.5 pr-(--pad-x) select-none -outline-offset-2 hover:bg-accent focus:bg-selection',
+        // Full-width rows like a table's; level 2 lines up with the group's name
+        // (chevron 16 px + gap 4 px), level 1 with the search field.
+        row.parent ? 'pl-[calc(var(--pad-x)+1.25rem)]' : 'pl-(--pad-x)',
       )}
     >
       <span className="flex min-w-0 items-center gap-2">
-        <span className="min-w-0 truncate text-sm font-medium">{s.name}</span>
+        <span className="min-w-0 truncate text-body font-medium">{s.name}</span>
         {s.favorite && (
           <Star size={12} aria-label="В избранном" className="shrink-0 fill-warning text-warning" />
         )}
       </span>
-      <code id={previewId} className="truncate font-mono text-xs text-muted-foreground">
+      <code id={previewId} className="truncate font-mono text-caption text-muted-foreground">
         {preview}
       </code>
     </div>

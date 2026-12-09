@@ -1,3 +1,27 @@
+// ── ui4-ds ──
+import { ui4DsEn } from './ui4.ds.en';
+// ── end ui4-ds ──
+// ── ui4-overview ──
+import { ui4OverviewEn } from './ui4.overview.en';
+// ── end ui4-overview ──
+// ── ui4-files ──
+import { ui4FilesEn } from './ui4.files.en';
+// ── end ui4-files ──
+// ── ui4-docker ──
+import { ui4DockerEn } from './ui4.docker.en';
+// ── end ui4-docker ──
+// ── ui4-logs ──
+import { ui4LogsEn } from './ui4.logs.en';
+// ── end ui4-logs ──
+// ── ui4-net ──
+import { ui4NetEn } from './ui4.net.en';
+// ── end ui4-net ──
+// ── ui4-admin ──
+import { ui4AdminEn } from './ui4.admin.en';
+// ── end ui4-admin ──
+// ── ui4-states ──
+import { ui4StatesEn } from './ui4.states.en';
+// ── end ui4-states ──
 // ── ui3-ds ──
 import { ui3DsEn } from './ui3.ds.en';
 // ── end ui3-ds ──
@@ -639,6 +663,30 @@ export const en: Record<MessageKey, string> = {
   // ── ui3-modules ──
   ...ui3ModulesEn,
   // ── end ui3-modules ──
+  // ── ui4-ds ──
+  ...ui4DsEn,
+  // ── end ui4-ds ──
+  // ── ui4-overview ──
+  ...ui4OverviewEn,
+  // ── end ui4-overview ──
+  // ── ui4-files ──
+  ...ui4FilesEn,
+  // ── end ui4-files ──
+  // ── ui4-docker ──
+  ...ui4DockerEn,
+  // ── end ui4-docker ──
+  // ── ui4-logs ──
+  ...ui4LogsEn,
+  // ── end ui4-logs ──
+  // ── ui4-net ──
+  ...ui4NetEn,
+  // ── end ui4-net ──
+  // ── ui4-admin ──
+  ...ui4AdminEn,
+  // ── end ui4-admin ──
+  // ── ui4-states ──
+  ...ui4StatesEn,
+  // ── end ui4-states ──
   // ── ui3-ds ──
   ...ui3DsEn,
   // ── end ui3-ds ──

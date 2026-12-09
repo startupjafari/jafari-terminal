@@ -467,7 +467,7 @@ export function SidebarTree({
                 }}
                 onDoubleClick={(e) => e.stopPropagation()}
                 className={cn(
-                  'grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 transition-[opacity,color,background-color] hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100',
+                  'grid size-(--h-control-row) shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 transition-[opacity,color,background-color] hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100',
                   'group-focus-within/row:opacity-100 group-hover/row:opacity-100',
                   isActive && 'opacity-100',
                 )}

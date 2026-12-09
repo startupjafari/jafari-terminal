@@ -5,7 +5,16 @@ import type {
   SyncDirection,
   SyncItem,
 } from '@jafari-terminal/shared-types';
-import { AlertTriangle, ArrowDown, ArrowUp, Loader2, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  CheckCheck,
+  CircleStop,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react';
 
 import { confirmDestructive } from '../../app/confirm';
 import { Button } from '../../components/Button';
@@ -13,7 +22,13 @@ import { Choice } from '../../components/Choice';
 import { Dialog } from '../../components/Dialog';
 import { api } from '../../ipc/api';
 import { describeError, toIpcError } from '../../ipc/errors';
+import { t } from '../../shared/i18n';
+import { cn } from '../../shared/lib/utils';
 import { Checkbox } from '../../shared/ui/checkbox';
+import { EmptyState } from '../../shared/ui/empty-state';
+import { ErrorState } from '../../shared/ui/error-state';
+import { ListRow } from '../../shared/ui/list-row';
+import { TableSkeleton } from '../../shared/ui/skeletons';
 import { newRequestId, useFiles } from '../../stores/files';
 import { toast } from '../../stores/toasts';
 import { formatSize } from './format';
@@ -92,6 +107,8 @@ export function CompareDialog({
   const [deleteExtra, setDeleteExtra] = useState(false);
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
   const [applying, setApplying] = useState(false);
+  // Stopped by the person before a result: say so instead of a skeleton.
+  const [stopped, setStopped] = useState(false);
   // The request a result belongs to (set with `running`, read in callbacks).
   const runningRef = useRef<string | null>(null);
 
@@ -100,6 +117,7 @@ export function CompareDialog({
     const id = newRequestId();
     runningRef.current = id;
     setRunning(id);
+    setStopped(false);
     setError(null);
     setDiff(null);
     setUnchecked(new Set());
@@ -175,8 +193,8 @@ export function CompareDialog({
         useFiles.getState().policy,
         deletes.length > 0,
       );
-      for (const t of report.queued)
-        if (!useFiles.getState().transfers[t.id]) useFiles.getState().applyTransfer(t);
+      for (const x of report.queued)
+        if (!useFiles.getState().transfers[x.id]) useFiles.getState().applyTransfer(x);
       const side = direction === 'upload' ? 'remote' : 'local';
       if (report.deleted > 0) void useFiles.getState().refresh(tabId, side);
       if (report.errors.length > 0)
@@ -203,6 +221,13 @@ export function CompareDialog({
       return next;
     });
 
+  const stop = () => {
+    if (running) void api.filesCancel(running).catch(() => {});
+    runningRef.current = null;
+    setRunning(null);
+    setStopped(true);
+  };
+
   return (
     <Dialog
       open={open}
@@ -210,12 +235,29 @@ export function CompareDialog({
       description={`${localRoot}  ⇄  ${remoteRoot}`}
       onClose={onClose}
       width={900}
+      footer={
+        <>
+          <span className="mr-auto min-w-0 truncate text-caption text-muted-foreground">
+            {chosen.length > 0 &&
+              `Выбрано: ${chosen.length}${bytes ? ` · ${formatSize(bytes)}` : ''}${deletes.length ? ` · удалений: ${deletes.length}` : ''}`}
+          </span>
+          <Button onClick={onClose}>Закрыть</Button>
+          <Button
+            variant={deletes.length > 0 ? 'danger' : 'primary'}
+            busy={applying}
+            disabled={!diff || chosen.length === 0 || !!running}
+            onClick={() => void apply()}
+          >
+            Синхронизировать
+          </Button>
+        </>
+      }
     >
       <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-3 text-sm">
+        {/* One row, one control height: direction, the deletion switch, compare/stop. */}
+        <div className="flex flex-wrap items-center gap-3 text-body">
           <Choice<SyncDirection>
             label="Направление"
-            size="sm"
             value={direction}
             onChange={setDirection}
             options={[
@@ -231,85 +273,112 @@ export function CompareDialog({
             />
             Удалять лишнее в папке назначения
           </label>
-          <Button
-            size="sm"
-            className="ml-auto"
-            icon={<RefreshCw size={16} />}
-            disabled={!!running || !browserId}
-            onClick={() => void compare()}
-          >
-            Сравнить заново
-          </Button>
+          {running ? (
+            <Button className="ml-auto" icon={<X size={16} />} onClick={stop}>
+              Остановить
+            </Button>
+          ) : (
+            <Button
+              className="ml-auto"
+              icon={<RefreshCw size={16} />}
+              disabled={!browserId}
+              onClick={() => void compare()}
+            >
+              Сравнить заново
+            </Button>
+          )}
         </div>
 
-        <div className="h-80 overflow-auto rounded-lg border border-border">
-          {running ? (
-            <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-              <Loader2 size={16} className="animate-spin" /> Сравнение…
-              <Button
-                size="sm"
-                onClick={() => {
-                  void api.filesCancel(running).catch(() => {});
-                  setRunning(null);
-                }}
-              >
-                Остановить
-              </Button>
-            </div>
-          ) : error ? (
-            <p role="alert" className="p-4 text-sm text-destructive">
-              {error}
-            </p>
-          ) : !diff ? null : plan.length === 0 ? (
-            <p className="p-4 text-sm text-muted-foreground">
-              {diff.entries.length === 0
-                ? 'Папки совпадают.'
-                : 'В этом направлении копировать нечего.'}
-            </p>
+        {/* The plan: a fixed share of the dialog (it fits 1024×700), scrolling inside. */}
+        <div className="flex h-[min(20rem,40vh)] min-h-40 flex-col overflow-hidden rounded-lg border border-border">
+          {error ? (
+            <ErrorState message={error} onRetry={() => void compare()} />
+          ) : !diff && stopped ? (
+            <EmptyState
+              icon={<CircleStop />}
+              title={t('ui4.files.compare.stopped')}
+              description={t('ui4.files.compare.stoppedHint')}
+            />
+          ) : !diff ? (
+            // Comparing (it starts as the dialog opens): the plan's own rows.
+            <TableSkeleton
+              header={false}
+              rows={10}
+              columns={[{ width: 40 }, { grow: 1 }, { width: 96 }, { width: 80 }]}
+            />
+          ) : plan.length === 0 ? (
+            <EmptyState
+              icon={<CheckCheck />}
+              title={
+                diff.entries.length === 0
+                  ? 'Папки совпадают.'
+                  : 'В этом направлении копировать нечего.'
+              }
+            />
           ) : (
-            <ul aria-label="План синхронизации" className="divide-y divide-border/60 text-sm">
+            <div
+              role="list"
+              aria-label="План синхронизации"
+              className="min-h-0 flex-1 overflow-y-auto"
+            >
               {plan.map((i) => {
                 const key = `${i.op}:${i.rel}`;
                 return (
-                  <li key={key} className="flex h-(--control-md) items-center gap-2 px-3">
+                  <ListRow
+                    key={key}
+                    role="listitem"
+                    className="border-b border-border/60"
+                    icon={
+                      i.op === 'delete' ? (
+                        <Trash2 className="text-destructive" />
+                      ) : direction === 'upload' ? (
+                        <ArrowUp className="text-primary" />
+                      ) : (
+                        <ArrowDown className="text-success" />
+                      )
+                    }
+                    trailing={
+                      <>
+                        {i.targetNewer && (
+                          <span className="flex items-center gap-1 text-caption text-warning">
+                            <AlertTriangle size={12} aria-hidden /> в назначении новее
+                          </span>
+                        )}
+                        <span
+                          className={cn(
+                            'w-24 text-caption',
+                            i.op === 'delete' ? 'text-destructive' : 'text-muted-foreground',
+                          )}
+                        >
+                          {OP_LABEL[i.op]}
+                        </span>
+                        <span className="w-20 text-right text-caption text-muted-foreground tabular-nums">
+                          {i.kind === 'file' ? formatSize(i.size) : ''}
+                        </span>
+                      </>
+                    }
+                  >
                     <Checkbox
                       aria-label={`${OP_LABEL[i.op]} ${i.rel}`}
                       checked={!unchecked.has(key)}
                       onCheckedChange={(c) => toggle(key, c === true)}
                     />
-                    {i.op === 'delete' ? (
-                      <Trash2 size={16} className="shrink-0 text-destructive" />
-                    ) : direction === 'upload' ? (
-                      <ArrowUp size={16} className="shrink-0 text-primary" />
-                    ) : (
-                      <ArrowDown size={16} className="shrink-0 text-success" />
-                    )}
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs" title={i.rel}>
+                    <span className="min-w-0 flex-1 truncate font-mono text-caption" title={i.rel}>
                       {i.rel}
                       {i.kind === 'dir' ? '/' : ''}
                     </span>
-                    {i.targetNewer && (
-                      <span className="flex items-center gap-1 text-xs text-warning">
-                        <AlertTriangle size={12} /> в назначении новее
-                      </span>
-                    )}
-                    <span
-                      className={`w-24 text-xs ${i.op === 'delete' ? 'text-destructive' : 'text-muted-foreground'}`}
-                    >
-                      {OP_LABEL[i.op]}
-                    </span>
-                    <span className="w-20 text-right text-xs text-muted-foreground tabular-nums">
-                      {i.kind === 'file' ? formatSize(i.size) : ''}
-                    </span>
-                  </li>
+                  </ListRow>
                 );
               })}
-            </ul>
+            </div>
           )}
         </div>
 
         {diff && (
-          <div className="flex flex-col gap-1 text-xs text-muted-foreground" aria-live="polite">
+          <div
+            className="flex flex-col gap-1 text-caption text-muted-foreground"
+            aria-live="polite"
+          >
             <span>
               Различий: {diff.entries.length} · совпадает: {diff.same}
               {diff.truncated && ' · сравнение прервано на пределе — сузьте папки'}
@@ -333,22 +402,6 @@ export function CompareDialog({
             )}
           </div>
         )}
-
-        <div className="flex items-center justify-end gap-2">
-          <span className="mr-auto text-xs text-muted-foreground">
-            {chosen.length > 0 &&
-              `Выбрано: ${chosen.length}${bytes ? ` · ${formatSize(bytes)}` : ''}${deletes.length ? ` · удалений: ${deletes.length}` : ''}`}
-          </span>
-          <Button onClick={onClose}>Закрыть</Button>
-          <Button
-            variant={deletes.length > 0 ? 'danger' : 'primary'}
-            busy={applying}
-            disabled={!diff || chosen.length === 0 || !!running}
-            onClick={() => void apply()}
-          >
-            Синхронизировать
-          </Button>
-        </div>
       </div>
     </Dialog>
   );

@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, CaseSensitive, Regex, WholeWord, X } from 'lucide-r
 import type { ISearchOptions } from '@xterm/addon-search';
 
 import { IconButton } from '../../components/Button';
+import { ControlSizeProvider } from '../../shared/ui/control-size-context';
 import { useUi } from '../../stores/ui';
 import { getTerm } from './registry';
 import { regexProblem } from './safeRegex';
@@ -16,7 +17,9 @@ const DECORATIONS: ISearchOptions['decorations'] = {
 
 /**
  * Find in the scrollback of one terminal (Ctrl+F). Sits in the terminal's top-right
- * corner on the content padding; one 32 px row of 24 px controls, 16 px icons.
+ * corner on the content padding; one 32 px row of row-sized controls
+ * (`--h-control-row`, ControlSizeProvider), 16 px icons — a compact overlay that
+ * hides as little output as it can.
  */
 export function SearchBar({ sessionId }: { sessionId: string }) {
   const close = () => {
@@ -86,65 +89,67 @@ export function SearchBar({ sessionId }: { sessionId: string }) {
       // the neighbouring pane.
       className="absolute top-(--s-2) right-(--pad-x) z-10 flex max-w-[calc(100%-var(--pad-x)*2)] flex-col rounded-(--radius-surface) bg-popover shadow-float ring-1 ring-border ring-inset"
     >
-      <div className="flex h-(--h-md) min-w-0 items-center gap-1 px-1">
-        <input
-          ref={input}
-          aria-label="Найти"
-          placeholder="Найти"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            find('next', true, e.target.value);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              find(e.shiftKey ? 'prev' : 'next');
-            } else if (e.key === 'Escape') {
-              e.preventDefault();
-              e.stopPropagation();
-              close();
-            }
-          }}
-          className={`h-(--control-sm) w-60 min-w-0 shrink rounded-sm border bg-background px-2 text-sm transition-[border-color] dark:bg-input/30 ${problem ? 'border-destructive [--focus-ring-color:var(--destructive)]' : 'border-input focus:border-ring'}`}
-        />
-        {toggle('caseSensitive', 'Учитывать регистр', <CaseSensitive size={16} />)}
-        {toggle('wholeWord', 'Слово целиком', <WholeWord size={16} />)}
-        {toggle('regex', 'Регулярное выражение', <Regex size={16} />)}
-        <span
-          className="w-16 text-center text-xs text-muted-foreground tabular-nums"
-          aria-live="polite"
-        >
-          {result === null
-            ? ''
-            : result.count === 0
-              ? 'нет'
-              : `${result.index + 1} из ${result.count}`}
-        </span>
-        <IconButton
-          label="Предыдущее"
-          shortcut="Shift+Enter"
-          className="rounded-sm"
-          icon={<ArrowUp size={16} />}
-          onClick={() => find('prev')}
-        />
-        <IconButton
-          label="Следующее"
-          shortcut="Enter"
-          className="rounded-sm"
-          icon={<ArrowDown size={16} />}
-          onClick={() => find('next')}
-        />
-        <IconButton
-          label="Закрыть поиск"
-          shortcut="Esc"
-          className="rounded-sm"
-          icon={<X size={16} />}
-          onClick={close}
-        />
-      </div>
+      <ControlSizeProvider size="sm">
+        <div className="flex h-(--h-md) min-w-0 items-center gap-1 px-1">
+          <input
+            ref={input}
+            aria-label="Найти"
+            placeholder="Найти"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              find('next', true, e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                find(e.shiftKey ? 'prev' : 'next');
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                close();
+              }
+            }}
+            className={`h-(--h-control-row) w-60 min-w-0 shrink rounded-sm border bg-background px-2 text-body transition-[border-color] dark:bg-input/30 ${problem ? 'border-destructive [--focus-ring-color:var(--destructive)]' : 'border-input focus:border-ring'}`}
+          />
+          {toggle('caseSensitive', 'Учитывать регистр', <CaseSensitive size={16} />)}
+          {toggle('wholeWord', 'Слово целиком', <WholeWord size={16} />)}
+          {toggle('regex', 'Регулярное выражение', <Regex size={16} />)}
+          <span
+            className="w-16 text-center text-caption text-muted-foreground tabular-nums"
+            aria-live="polite"
+          >
+            {result === null
+              ? ''
+              : result.count === 0
+                ? 'нет'
+                : `${result.index + 1} из ${result.count}`}
+          </span>
+          <IconButton
+            label="Предыдущее"
+            shortcut="Shift+Enter"
+            className="rounded-sm"
+            icon={<ArrowUp size={16} />}
+            onClick={() => find('prev')}
+          />
+          <IconButton
+            label="Следующее"
+            shortcut="Enter"
+            className="rounded-sm"
+            icon={<ArrowDown size={16} />}
+            onClick={() => find('next')}
+          />
+          <IconButton
+            label="Закрыть поиск"
+            shortcut="Esc"
+            className="rounded-sm"
+            icon={<X size={16} />}
+            onClick={close}
+          />
+        </div>
+      </ControlSizeProvider>
       {problem && (
-        <p role="alert" className="px-2 pb-1 text-xs text-destructive">
+        <p role="alert" className="px-2 pb-1 text-caption text-destructive">
           {problem}
         </p>
       )}

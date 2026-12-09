@@ -150,7 +150,7 @@ describe('LogsSection', () => {
     expect(await screen.findByText('syslog')).toBeInTheDocument();
     // Binary logs are not offered; unreadable ones say they need sudo.
     expect(screen.queryByText('btmp')).toBeNull();
-    expect(screen.getByText('auth.log').closest('button')).toHaveAttribute(
+    expect(screen.getByText('auth.log').closest('[role="button"]')).toHaveAttribute(
       'title',
       expect.stringContaining('нужен sudo'),
     );
@@ -184,8 +184,12 @@ describe('LogsSection', () => {
     fireEvent.change(search, { target: { value: '^GET|timeout' } });
     expect(await screen.findByText('Показано 2 из 3')).toBeInTheDocument();
     fireEvent.change(search, { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'ERROR' }));
+    // Levels are a menu of check items in the one toolbar.
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Уровни' }), { button: 0 });
+    fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'ERROR' }));
     expect(await screen.findByText('Показано 2 из 3')).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(await screen.findByRole('button', { name: 'Уровни: 6/7' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Экспорт в файл' }));
     await waitFor(() => expect(exported).toHaveLength(1));
     expect(exported[0]!.path).toBe('/home/me/web.log');

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { t } from '../i18n';
 import { cn } from '../lib/utils';
+import { ControlSizeProvider } from './control-size-context';
 
 export type MetricTone = 'default' | 'success' | 'warning' | 'danger';
 
@@ -78,7 +79,9 @@ export function MetricCard({
       data-slot="metric-card"
       data-missing={missing || undefined}
       className={cn(
-        'flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-card p-3 text-left',
+        // The surface of every card (Panel, Card, ChartCard): `bg-card`, a 1 px ring (no
+        // room taken), `--r-lg`; 12 px padding (`--panel-pad`).
+        'flex min-w-0 flex-col gap-1 rounded-xl bg-card p-(--panel-pad) text-left ring-1 ring-border',
         onClick && 'hover:bg-accent',
         className,
       )}
@@ -86,7 +89,7 @@ export function MetricCard({
       <div className="flex min-h-(--h-xs) min-w-0 items-center gap-2 text-caption text-muted-foreground">
         {icon && <span className="flex shrink-0 [&_svg]:size-(--icon)">{icon}</span>}
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        {action}
+        {action !== undefined && <ControlSizeProvider size="sm">{action}</ControlSizeProvider>}
       </div>
       <div className="flex min-w-0 items-baseline gap-1">
         <span

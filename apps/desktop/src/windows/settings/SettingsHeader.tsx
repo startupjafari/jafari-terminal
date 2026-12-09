@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, CircleAlert, Copy, RotateCcw } from 'lucide-react';
+import { Check, CircleAlert, Copy, Loader2, RotateCcw } from 'lucide-react';
 
 import { OS } from '../../app/platform';
 import { Button } from '../../components/Button';
@@ -99,10 +99,8 @@ function SaveIndicator() {
     >
       {state === 'saving' && (
         <>
-          <span
-            aria-hidden
-            className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent"
-          />
+          {/* The kit's spinner (the same as `LoadingState` and busy buttons). */}
+          <Loader2 aria-hidden className="size-(--icon) shrink-0 animate-spin" />
           {t('settings.save.saving')}
         </>
       )}

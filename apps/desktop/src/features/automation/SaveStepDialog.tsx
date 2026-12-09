@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AutoValue } from '@jafari-terminal/shared-types';
 
+import { Button } from '../../components/Button';
 import { Choice } from '../../components/Choice';
 import { Dialog, DialogActions } from '../../components/Dialog';
 import { Field, TextInput } from '../../components/Field';
@@ -64,7 +65,35 @@ function SaveStep({ draft, onClose }: { draft: StepDraft; onClose: () => void })
   };
 
   return (
-    <Dialog open width={520} title={t('auto.saveStepTitle')} onClose={onClose}>
+    <Dialog
+      open
+      width={520}
+      title={t('auto.saveStepTitle')}
+      onClose={onClose}
+      // Actions in the footer, the same height and order as every dialog.
+      footer={
+        <DialogActions
+          primary={{
+            label: t('auto.save'),
+            disabled: !canSave,
+            busy,
+            onClick: () => void submit(),
+          }}
+          cancel={onClose}
+          extra={
+            <Button
+              variant="ghost"
+              onClick={() => {
+                onClose();
+                useUi.getState().setView('automation');
+              }}
+            >
+              {t('auto.openPage')}
+            </Button>
+          }
+        />
+      }
+    >
       <div className="flex flex-col gap-3">
         <div className="rounded-md border border-border px-3 py-2">
           <div className="font-medium">{commandLabel(draft.command, catalog)}</div>
@@ -106,27 +135,6 @@ function SaveStep({ draft, onClose }: { draft: StepDraft; onClose: () => void })
           <label htmlFor="auto-save-step-sudo">{t('auto.stepSudo')}</label>
         </div>
         <p className="text-caption text-muted-foreground">{t('auto.saveStepHint')}</p>
-        <DialogActions
-          primary={{
-            label: t('auto.save'),
-            disabled: !canSave,
-            busy,
-            onClick: () => void submit(),
-          }}
-          cancel={onClose}
-          extra={
-            <button
-              type="button"
-              className="text-caption text-muted-foreground hover:underline"
-              onClick={() => {
-                onClose();
-                useUi.getState().setView('automation');
-              }}
-            >
-              {t('auto.openPage')}
-            </button>
-          }
-        />
       </div>
     </Dialog>
   );

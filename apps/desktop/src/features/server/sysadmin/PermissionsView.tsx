@@ -9,8 +9,10 @@ import { t } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
 import { Checkbox } from '../../../shared/ui/checkbox';
 import { EmptyState } from '../../../shared/ui/empty-state';
-import { LoadingState } from '../../../shared/ui/loading-state';
+import { Input } from '../../../shared/ui/input';
+import { ControlSizeProvider } from '../../../shared/ui/control-size-context';
 import { Panel, PanelSection } from '../../../shared/ui/panel';
+import { DetailsSkeleton } from '../../../shared/ui/skeletons';
 import { sysadminApi } from './api';
 import { Detail, ErrorPanel, Notice, Toolbar, runAction, useRemote, useServer } from './common';
 
@@ -46,7 +48,7 @@ function GridRow({ children, header }: { children: ReactNode; header?: boolean }
   );
 }
 
-const cell = 'flex h-(--h-md) min-w-0 items-center px-2';
+const cell = 'flex h-(--table-row-height) min-w-0 items-center px-2';
 
 /**
  * Permissions of one path (ТЗ §16): the Read/Write/Execute × Owner/Group/
@@ -87,7 +89,6 @@ export function PermissionsView({
               onChange={(e) => setInput(e.target.value)}
             />
             <Button
-              size="sm"
               type="submit"
               icon={<Search size={16} />}
               disabled={!input.trim().startsWith('/')}
@@ -105,7 +106,7 @@ export function PermissionsView({
       ) : data.status === 'error' ? (
         <ErrorPanel error={data.error} onRetry={() => void data.reload()} />
       ) : !data.data ? (
-        <LoadingState variant="block" />
+        <DetailsSkeleton rows={6} />
       ) : (
         <Editor
           key={`${data.data.path}|${data.data.mode}|${data.data.owner}|${data.data.group}|${data.data.acl.length}`}
@@ -146,8 +147,9 @@ function Editor({
     setText(octal(next));
   };
   return (
-    <div className="flex flex-col gap-4">
-      <dl className="flex flex-col gap-1">
+    // Two columns in a wide window (mode | ownership), the ACL table under them.
+    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+      <dl className="flex flex-col gap-1 xl:col-span-2">
         <Detail k={t('perms.kind')}>{p.kind}</Detail>
         <Detail k={t('perms.mode')}>
           <span className="font-mono">{`${p.modeText} (${octal(p.mode)})`}</span>
@@ -289,7 +291,9 @@ function Editor({
         </div>
       </PanelSection>
 
-      <AclEditor p={p} onApply={onApply} sessionId={sessionId} sudo={sudo} />
+      <div className="min-w-0 xl:col-span-2">
+        <AclEditor p={p} onApply={onApply} sessionId={sessionId} sudo={sudo} />
+      </div>
     </div>
   );
 }
@@ -317,105 +321,107 @@ function AclEditor({
   const changed = JSON.stringify(rows) !== JSON.stringify(p.acl);
   return (
     <PanelSection title={t('perms.acl')}>
-      <div
-        role="table"
-        aria-label={t('perms.acl')}
-        className="grid w-fit grid-cols-[repeat(3,auto)_repeat(3,minmax(5rem,auto))_auto_auto] rounded-lg border border-border text-body"
-      >
-        <GridRow header>
-          <span role="columnheader" className={cell}>
-            {t('perms.aclDefault')}
-          </span>
-          <span role="columnheader" className={cell}>
-            {t('perms.aclTag')}
-          </span>
-          <span role="columnheader" className={cell}>
-            {t('perms.aclWho')}
-          </span>
-          {BITS.map((b) => (
-            <span key={b} role="columnheader" className={cn(cell, 'justify-center')}>
-              {t(`perms.${b}`)}
+      {/* Controls inside the table rows are row-sized. */}
+      <ControlSizeProvider size="sm">
+        <div
+          role="table"
+          aria-label={t('perms.acl')}
+          className="grid w-fit grid-cols-[repeat(3,auto)_repeat(3,minmax(5rem,auto))_auto_auto] rounded-lg border border-border text-body"
+        >
+          <GridRow header>
+            <span role="columnheader" className={cell}>
+              {t('perms.aclDefault')}
             </span>
-          ))}
-          <span role="columnheader" className={cell}>
-            {t('perms.aclEffective')}
-          </span>
-          <span role="columnheader" className={cell}>
-            <span className="sr-only">{t('perms.aclRemove')}</span>
-          </span>
-        </GridRow>
-        {rows.map((e, i) => {
-          const c = cn(cell, 'border-t border-border');
-          return (
-            <GridRow key={i}>
-              <span role="cell" className={c}>
-                <Checkbox
-                  aria-label={t('perms.aclDefault')}
-                  checked={e.default}
-                  disabled={base(e)}
-                  onCheckedChange={(v) => set(i, { default: v === true })}
-                />
+            <span role="columnheader" className={cell}>
+              {t('perms.aclTag')}
+            </span>
+            <span role="columnheader" className={cell}>
+              {t('perms.aclWho')}
+            </span>
+            {BITS.map((b) => (
+              <span key={b} role="columnheader" className={cn(cell, 'justify-center')}>
+                {t(`perms.${b}`)}
               </span>
-              <span role="cell" className={c}>
-                {base(e) ? (
-                  t(`perms.tag.${e.tag}`)
-                ) : (
-                  <Choice
-                    size="sm"
-                    label={t('perms.aclTag')}
-                    value={e.tag}
-                    onChange={(v) =>
-                      set(i, {
-                        tag: v,
-                        qualifier: v === 'mask' || v === 'other' ? null : (e.qualifier ?? ''),
-                      })
-                    }
-                    options={TAGS.map((tag) => ({ value: tag, label: t(`perms.tag.${tag}`) }))}
-                  />
-                )}
-              </span>
-              <span role="cell" className={c}>
-                {e.tag === 'user' || e.tag === 'group' ? (
-                  <TextInput
-                    className="w-32"
-                    aria-label={t('perms.aclWho')}
-                    placeholder={e.tag === 'user' ? p.owner : p.group}
-                    disabled={base(e)}
-                    value={e.qualifier ?? ''}
-                    onChange={(ev) => set(i, { qualifier: ev.target.value })}
-                  />
-                ) : (
-                  <span className="text-subtle-foreground">—</span>
-                )}
-              </span>
-              {BITS.map((b) => (
-                <span key={b} role="cell" className={cn(c, 'justify-center')}>
+            ))}
+            <span role="columnheader" className={cell}>
+              {t('perms.aclEffective')}
+            </span>
+            <span role="columnheader" className={cell}>
+              <span className="sr-only">{t('perms.aclRemove')}</span>
+            </span>
+          </GridRow>
+          {rows.map((e, i) => {
+            const c = cn(cell, 'border-t border-border');
+            return (
+              <GridRow key={i}>
+                <span role="cell" className={c}>
                   <Checkbox
-                    aria-label={t(`perms.${b}`)}
-                    checked={e[b]}
-                    onCheckedChange={(v) => set(i, { [b]: v === true })}
+                    aria-label={t('perms.aclDefault')}
+                    checked={e.default}
+                    disabled={base(e)}
+                    onCheckedChange={(v) => set(i, { default: v === true })}
                   />
                 </span>
-              ))}
-              <span role="cell" className={cn(c, 'font-mono text-mono text-muted-foreground')}>
-                {e.effective ?? '—'}
-              </span>
-              <span role="cell" className={c}>
-                {!base(e) && (
-                  <IconButton
-                    label={t('perms.aclRemove')}
-                    icon={<Trash2 />}
-                    onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
-                  />
-                )}
-              </span>
-            </GridRow>
-          );
-        })}
-      </div>
+                <span role="cell" className={c}>
+                  {base(e) ? (
+                    t(`perms.tag.${e.tag}`)
+                  ) : (
+                    <Choice
+                      size="sm"
+                      label={t('perms.aclTag')}
+                      value={e.tag}
+                      onChange={(v) =>
+                        set(i, {
+                          tag: v,
+                          qualifier: v === 'mask' || v === 'other' ? null : (e.qualifier ?? ''),
+                        })
+                      }
+                      options={TAGS.map((tag) => ({ value: tag, label: t(`perms.tag.${tag}`) }))}
+                    />
+                  )}
+                </span>
+                <span role="cell" className={c}>
+                  {e.tag === 'user' || e.tag === 'group' ? (
+                    <Input
+                      className="w-32"
+                      aria-label={t('perms.aclWho')}
+                      placeholder={e.tag === 'user' ? p.owner : p.group}
+                      disabled={base(e)}
+                      value={e.qualifier ?? ''}
+                      onChange={(ev) => set(i, { qualifier: ev.target.value })}
+                    />
+                  ) : (
+                    <span className="text-subtle-foreground">—</span>
+                  )}
+                </span>
+                {BITS.map((b) => (
+                  <span key={b} role="cell" className={cn(c, 'justify-center')}>
+                    <Checkbox
+                      aria-label={t(`perms.${b}`)}
+                      checked={e[b]}
+                      onCheckedChange={(v) => set(i, { [b]: v === true })}
+                    />
+                  </span>
+                ))}
+                <span role="cell" className={cn(c, 'font-mono text-mono text-muted-foreground')}>
+                  {e.effective ?? '—'}
+                </span>
+                <span role="cell" className={c}>
+                  {!base(e) && (
+                    <IconButton
+                      label={t('perms.aclRemove')}
+                      icon={<Trash2 />}
+                      onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
+                    />
+                  )}
+                </span>
+              </GridRow>
+            );
+          })}
+        </div>
+      </ControlSizeProvider>
       <div className="flex gap-2">
         <Button
-          size="sm"
           icon={<Plus size={16} />}
           onClick={() =>
             setRows((rs) => [
@@ -436,12 +442,11 @@ function AclEditor({
         >
           {t('perms.aclAdd')}
         </Button>
-        <Button size="sm" disabled={!changed} onClick={() => setRows(p.acl)}>
+        <Button disabled={!changed} onClick={() => setRows(p.acl)}>
           {t('perms.aclReset')}
         </Button>
         {/* Secondary: the panel's one primary action is «apply mode» above. */}
         <Button
-          size="sm"
           disabled={
             !changed ||
             rows.some((r) => (r.tag === 'user' || r.tag === 'group') && !base(r) && !r.qualifier)

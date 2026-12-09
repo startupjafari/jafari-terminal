@@ -5,8 +5,6 @@ import { Button } from '../../components/Button';
 import { t } from '../../shared/i18n';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { ErrorState } from '../../shared/ui/error-state';
-import { LoadingState } from '../../shared/ui/loading-state';
-import { PanelLayout } from '../../shared/ui/panel';
 import { useFiles, viewOf } from '../../stores/files';
 import { useLayout } from '../../stores/layout';
 import { useSessions } from '../../stores/sessions';
@@ -17,7 +15,7 @@ import { FilePanel } from './FilePanel';
 import { FilesPanels } from './FilesPanels';
 import { connectSftp, hostPaneOf, liveSessionsOf } from './openSftp';
 import { useOsDropUpload } from './osDrop';
-import { TransferList } from './TransferList';
+import { FilesWorkArea } from './TransferList';
 
 /**
  * An SFTP tab: the local and the remote panel side by side, the transfer queue
@@ -85,9 +83,9 @@ export function SftpTabView({ tab }: { tab: SftpTab }) {
   const sshDown = !!view.browser && !!session && !connected;
   const showTerminal = () => hostId && useLayout.getState().focusPane(hostId);
 
-  const placeholder = view.opening ? (
-    <LoadingState variant="block" label="Открытие SFTP…" />
-  ) : view.error ? (
+  // The channel on its way: the remote table's own skeleton (FilePanel `loading`).
+  const opening = !view.browser && (view.opening || (connected && !view.error));
+  const placeholder = view.error ? (
     <ErrorState
       title="Не удалось открыть SFTP"
       message={view.error}
@@ -113,8 +111,6 @@ export function SftpTabView({ tab }: { tab: SftpTab }) {
         )
       }
     />
-  ) : session ? (
-    <LoadingState variant="block" label="Открытие SFTP…" />
   ) : (
     <EmptyState
       icon={<Unplug />}
@@ -146,7 +142,6 @@ export function SftpTabView({ tab }: { tab: SftpTab }) {
               : 'SFTP потеряно: SSH-сессия отключилась. После переподключения откройте SFTP заново.'}
           </span>
           <Button
-            size="sm"
             icon={<FolderSync size={16} />}
             disabled={!connected}
             onClick={() => void useFiles.getState().reopen(tab.id)}
@@ -155,8 +150,8 @@ export function SftpTabView({ tab }: { tab: SftpTab }) {
           </Button>
         </div>
       )}
-      {/* Cards with insets (ADR-0035 §8): the two panels, the queue under them. */}
-      <PanelLayout>
+      {/* Cards with insets (ADR-0035 §8): the two panels 50/50, the queue under them. */}
+      <FilesWorkArea browserId={view.browser?.id}>
         <FilesPanels id="sftp-panels">
           <FilePanel tabId={tab.id} side="local" title={t('ui3.terminal.files.local')} />
           <FilePanel
@@ -164,6 +159,7 @@ export function SftpTabView({ tab }: { tab: SftpTab }) {
             side="remote"
             title={t('ui3.terminal.files.server', { name: server })}
             disabled={!view.browser}
+            loading={opening}
             placeholder={placeholder}
             extraActions={[
               {
@@ -177,8 +173,7 @@ export function SftpTabView({ tab }: { tab: SftpTab }) {
             ]}
           />
         </FilesPanels>
-        <TransferList browserId={view.browser?.id} />
-      </PanelLayout>
+      </FilesWorkArea>
       <CompareDialog open={comparing} tabId={tab.id} onClose={() => setComparing(false)} />
     </div>
   );

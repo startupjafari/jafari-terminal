@@ -34,7 +34,8 @@ import { LoadingState } from '../../../shared/ui/loading-state';
 import { Panel, PanelLayout, PanelSection } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
-import { SplitPane } from '../../../shared/ui/split-pane';
+import { DetailsSplit } from '../../../shared/ui/details-split';
+import { TableSkeleton } from '../../../shared/ui/skeletons';
 import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
 import {
   Toolbar,
@@ -332,7 +333,7 @@ function RuleDetails({
           tone
         />
       }
-      actions={<IconButton size="sm" label={t('sa.close')} icon={<X />} onClick={onClose} />}
+      actions={<IconButton label={t('sa.close')} icon={<X />} onClick={onClose} />}
       padded
       scroll
       bodyClassName="gap-3"
@@ -353,17 +354,11 @@ function RuleDetails({
       )}
       <div className="flex flex-wrap gap-2">
         {onEdit && (
-          <Button size="sm" icon={<Pencil size={16} />} disabled={!canEdit} onClick={onEdit}>
+          <Button icon={<Pencil size={16} />} disabled={!canEdit} onClick={onEdit}>
             {t('fw.edit')}
           </Button>
         )}
-        <Button
-          size="sm"
-          variant="danger"
-          icon={<Trash2 size={16} />}
-          disabled={!canEdit}
-          onClick={onDelete}
-        >
+        <Button variant="danger" icon={<Trash2 size={16} />} disabled={!canEdit} onClick={onDelete}>
           {t('fw.delete')}
         </Button>
       </div>
@@ -595,9 +590,10 @@ export default function FirewallSection({ sessionId, tabId }: SectionViewProps) 
   if (!overview) {
     return (
       <PanelLayout>
-        <Panel className="flex-1">
+        {/* The shape of the rules card while the tools are detected (UI v4). */}
+        <Panel className="flex-1" title={t('ui3.security.fw.rulesBar')}>
           <LoadingState variant="inline" label={t('fw.detecting')} className="px-(--pad-x) py-2" />
-          <LoadingState variant="rows" rows={8} />
+          <TableSkeleton columns={RULE_SKELETON} />
         </Panel>
       </PanelLayout>
     );
@@ -651,6 +647,7 @@ export default function FirewallSection({ sessionId, tabId }: SectionViewProps) 
     },
   ];
 
+  const filtered = query.trim() !== '' || effect !== 'all';
   const rulesPanel = (
     <Panel
       className="flex-1"
@@ -716,11 +713,28 @@ export default function FirewallSection({ sessionId, tabId }: SectionViewProps) 
           }}
           contextMenu={menu}
           empty={
-            <EmptyState
-              icon={<BrickWallShield />}
-              title={t('fw.noRules')}
-              description={t('fw.noRulesHint')}
-            />
+            filtered ? (
+              <EmptyState
+                title={t('ui4.net.fw.noMatch')}
+                action={
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setQuery('');
+                      setEffect('all');
+                    }}
+                  >
+                    {t('ui4.net.resetFilter')}
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                icon={<BrickWallShield />}
+                title={t('fw.noRules')}
+                description={t('fw.noRulesHint')}
+              />
+            )
           }
         />
       )}
@@ -789,37 +803,34 @@ export default function FirewallSection({ sessionId, tabId }: SectionViewProps) 
         )}
         {rules?.truncated && <Notice tone="warn">{t('fw.truncated')}</Notice>}
 
-        {current ? (
-          <SplitPane
-            gap
-            direction="horizontal"
-            primary="second"
-            id="firewall-rule-details"
-            defaultSize={320}
-            minSize={260}
-            maxSize={560}
-            minOtherSize={420}
-            className="min-h-0 flex-1"
-            firstClassName="flex flex-col"
-            secondClassName="flex flex-col"
-          >
-            {rulesPanel}
-            <RuleDetails
-              key={current.id}
-              rule={current}
-              ssh={overview.ssh}
-              canEdit={canEdit}
-              onEdit={editTarget(current) ? () => setEditor(editTarget(current)) : null}
-              onDelete={() => setEditor(deleteTarget(current))}
-              onClose={() => {
-                setSelected([]);
-                setFocused(null);
-              }}
-            />
-          </SplitPane>
-        ) : (
-          rulesPanel
-        )}
+        {/* The split stays mounted (the table keeps its scroll and focus); the
+            details appear only while a rule is selected (ADR-0035 §8). */}
+        <DetailsSplit
+          direction="horizontal"
+          id="firewall-rule-details"
+          defaultSize={320}
+          minSize={260}
+          maxSize={560}
+          minOtherSize={420}
+          details={
+            current ? (
+              <RuleDetails
+                key={current.id}
+                rule={current}
+                ssh={overview.ssh}
+                canEdit={canEdit}
+                onEdit={editTarget(current) ? () => setEditor(editTarget(current)) : null}
+                onDelete={() => setEditor(deleteTarget(current))}
+                onClose={() => {
+                  setSelected([]);
+                  setFocused(null);
+                }}
+              />
+            ) : null
+          }
+        >
+          {rulesPanel}
+        </DetailsSplit>
       </PanelLayout>
 
       {editor && rules && (
@@ -839,6 +850,18 @@ export default function FirewallSection({ sessionId, tabId }: SectionViewProps) 
 }
 
 const NO_SSH: SshContext = { clientIp: null, serverIp: null, serverPort: null };
+
+/** The visible columns of the rules table (first load), as in `columns()`. */
+const RULE_SKELETON = [
+  { width: 48 },
+  { width: 120 },
+  { width: 72 },
+  { grow: 1 },
+  { width: 100 },
+  { width: 80 },
+  { width: 110 },
+  { width: 150 },
+];
 
 /** A one-line note over the rules (why something differs, a warning). */
 function Notice({ children, tone }: { children: ReactNode; tone?: 'warn' }) {

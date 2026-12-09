@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FileArchive, FolderInput, ListTree, PackagePlus } from 'lucide-react';
 import type {
   ArchiveEntry,
@@ -11,9 +11,15 @@ import { Choice } from '../../../components/Choice';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { Dialog, DialogActions } from '../../../components/Dialog';
 import { Field, TextInput } from '../../../components/Field';
-import { MenuButton, type MenuEntry } from '../../../components/Menu';
+import { IconButton } from '../../../components/Button';
 import { t } from '../../../shared/i18n';
 import { Checkbox } from '../../../shared/ui/checkbox';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../../shared/ui/dropdown-menu';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { LoadingState } from '../../../shared/ui/loading-state';
 import { useFiles, viewOf } from '../../../stores/files';
@@ -41,7 +47,13 @@ export function ArchiveMenu({ sessionId, viewId }: { sessionId: string; viewId: 
   const formats = caps ? formatsOf(caps) : [];
   if (!hasBrowser || !caps?.posix) return null;
 
-  const items = (): MenuEntry[] => [
+  const items: {
+    label: string;
+    icon: ReactNode;
+    disabled: boolean;
+    hint?: string;
+    onSelect: () => void;
+  }[] = [
     {
       label: t('arc.create'),
       icon: <PackagePlus size={16} />,
@@ -67,14 +79,26 @@ export function ArchiveMenu({ sessionId, viewId }: { sessionId: string; viewId: 
 
   return (
     <>
-      <MenuButton
-        label={t('arc.menu')}
-        items={items}
-        align="right"
-        className="grid size-(--h-sm) place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-      >
-        <FileArchive size={16} aria-hidden />
-      </MenuButton>
+      {/* A default-size IconButton: as high as the files toolbar's other controls
+          (`--h-control`), no size of its own. */}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <IconButton
+            label={t('arc.menu')}
+            icon={<FileArchive size={16} aria-hidden />}
+            className="shrink-0"
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent aria-label={t('arc.menu')} align="end" className="min-w-60">
+          {items.map((it) => (
+            <DropdownMenuItem key={it.label} disabled={it.disabled} onSelect={it.onSelect}>
+              {it.icon}
+              <span className="flex-1 truncate">{it.label}</span>
+              {it.hint && <span className="text-caption text-muted-foreground">{it.hint}</span>}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
       {dialog === 'create' && (
         <CreateDialog
           sessionId={sessionId}
@@ -292,26 +316,24 @@ function ListDialog({
   );
   return (
     <Dialog open width={760} title={t('arc.listTitle')} description={path} onClose={onClose}>
-      <div className="flex h-[min(60vh,26rem)] flex-col gap-2">
-        {error && <ErrorLine text={error} className="rounded-lg border" />}
-        {!listing && !error && <LoadingState variant="rows" rows={8} />}
-        {listing && (
-          <>
-            <ListingNotes listing={listing} />
-            {/* The listing as a framed area of the dialog (no card in a card). */}
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg ring-1 ring-border">
-              <DataTable
-                label={t('arc.listTitle')}
-                tableId="server.archive.list"
-                rows={listing.entries}
-                columns={columns}
-                getRowId={(e) => e.path}
-                className="min-h-0 flex-1"
-                empty={<EmptyState title={t('arc.empty')} fill={false} />}
-              />
-            </div>
-          </>
-        )}
+      {/* A fixed share of the window so the table has a height to scroll in; the table is
+          there from the start (its own column skeleton while the listing loads). */}
+      <div className="flex h-[min(60vh,26rem)] min-h-0 flex-col gap-2">
+        {listing && <ListingNotes listing={listing} />}
+        {/* The listing as a framed area of the dialog (no card in a card). */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg ring-1 ring-border">
+          <DataTable
+            label={t('arc.listTitle')}
+            tableId="server.archive.list"
+            rows={listing?.entries ?? []}
+            columns={columns}
+            getRowId={(e) => e.path}
+            loading={!listing && !error}
+            error={error}
+            className="min-h-0 flex-1"
+            empty={<EmptyState title={t('arc.empty')} fill={false} />}
+          />
+        </div>
       </div>
     </Dialog>
   );

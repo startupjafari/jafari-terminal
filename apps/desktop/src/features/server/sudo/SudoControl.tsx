@@ -44,8 +44,8 @@ export function SudoControl({ sudo, disabled }: { sudo: SudoState; disabled?: bo
       title={unavailable ? t('sudo.ctl.unavailable') : undefined}
     >
       <KeyRound size={16} className="shrink-0 text-muted-foreground" aria-hidden />
+      {/* Bar-height (default) controls: it sits in panel headers and toolbars. */}
       <Choice
-        size="sm"
         label={t('sudo.label')}
         value={modes.includes(sudo.mode) ? sudo.mode : 'none'}
         onChange={sudo.setMode}
@@ -55,7 +55,6 @@ export function SudoControl({ sudo, disabled }: { sudo: SudoState; disabled?: bo
       />
       {sudo.mode === 'password' && !unavailable && (
         <Input
-          size="sm"
           type="password"
           autoComplete="off"
           aria-label={t('sudo.passwordField')}

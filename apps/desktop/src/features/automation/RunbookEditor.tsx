@@ -10,12 +10,13 @@ import type {
   AutoWhen,
 } from '@jafari-terminal/shared-types';
 
-import { Button } from '../../components/Button';
+import { Button, IconButton } from '../../components/Button';
 import { Choice } from '../../components/Choice';
 import { Field, TextInput } from '../../components/Field';
 import { describeError, toIpcError } from '../../ipc/errors';
 import { t } from '../../shared/i18n';
 import { Badge } from '../../shared/ui/badge';
+import { ControlSizeProvider } from '../../shared/ui/control-size-context';
 import { Textarea } from '../../shared/ui/textarea';
 import { ToggleSwitch } from '../../shared/ui/toggle-switch';
 import { codeLabel, commandLabel, dangerLabel, fieldLabel, moduleLabel } from './labels';
@@ -86,7 +87,7 @@ export function RunbookEditor({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-(--panel-gap)">
         <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-4">
           <Field label={t('auto.name')}>
             {(id) => (
@@ -170,7 +171,7 @@ export function RunbookEditor({
           </div>
         </section>
       </div>
-      <footer className="flex items-center gap-2 border-t border-border px-4 py-2">
+      <footer className="flex min-h-(--h-toolbar) shrink-0 items-center gap-2 border-t border-border px-3 py-1">
         {error && (
           <p
             role="alert"
@@ -246,11 +247,8 @@ function ParamsEditor({
               onChange={(v) => patch(i, { default: v })}
             />
           )}
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={t('auto.remove')}
-            title={t('auto.remove')}
+          <IconButton
+            label={t('auto.remove')}
             icon={<Trash2 className="size-(--icon)" />}
             onClick={() => onChange(params.filter((_, j) => j !== i))}
           />
@@ -259,7 +257,6 @@ function ParamsEditor({
       <div>
         <Button
           variant="ghost"
-          size="sm"
           icon={<Plus className="size-(--icon)" />}
           onClick={() =>
             onChange([
@@ -310,44 +307,37 @@ function StepEditor({
       aria-label={t('auto.stepN', { n: index + 1, name: title })}
       className="flex flex-col gap-2 rounded-md border border-border bg-card p-3"
     >
-      <div className="flex items-center gap-2">
-        <span className="w-6 text-caption text-muted-foreground">{index + 1}</span>
-        <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-        {command && command.danger !== 'safe' && (
-          <Badge variant={command.danger === 'destructive' ? 'destructive' : 'warning'}>
-            {dangerLabel(command.danger)}
-          </Badge>
-        )}
-        {command?.kind === 'read' && !command.local && (
-          <Badge variant="secondary">{t('auto.read')}</Badge>
-        )}
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={t('auto.moveUp')}
-          title={t('auto.moveUp')}
-          icon={<ArrowUp className="size-(--icon)" />}
-          disabled={index === 0}
-          onClick={() => onMove(-1)}
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={t('auto.moveDown')}
-          title={t('auto.moveDown')}
-          icon={<ArrowDown className="size-(--icon)" />}
-          disabled={last}
-          onClick={() => onMove(1)}
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={t('auto.remove')}
-          title={t('auto.remove')}
-          icon={<Trash2 className="size-(--icon)" />}
-          onClick={onRemove}
-        />
-      </div>
+      <ControlSizeProvider size="sm">
+        <div className="flex items-center gap-2">
+          <span className="w-6 text-caption text-muted-foreground">{index + 1}</span>
+          <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+          {command && command.danger !== 'safe' && (
+            <Badge variant={command.danger === 'destructive' ? 'destructive' : 'warning'}>
+              {dangerLabel(command.danger)}
+            </Badge>
+          )}
+          {command?.kind === 'read' && !command.local && (
+            <Badge variant="secondary">{t('auto.read')}</Badge>
+          )}
+          <IconButton
+            label={t('auto.moveUp')}
+            icon={<ArrowUp className="size-(--icon)" />}
+            disabled={index === 0}
+            onClick={() => onMove(-1)}
+          />
+          <IconButton
+            label={t('auto.moveDown')}
+            icon={<ArrowDown className="size-(--icon)" />}
+            disabled={last}
+            onClick={() => onMove(1)}
+          />
+          <IconButton
+            label={t('auto.remove')}
+            icon={<Trash2 className="size-(--icon)" />}
+            onClick={onRemove}
+          />
+        </div>
+      </ControlSizeProvider>
       {!command && <p className="text-caption text-destructive">{t('auto.unknownStep')}</p>}
       {command?.fields.map((f) => {
         const b = step.fields[f.name];

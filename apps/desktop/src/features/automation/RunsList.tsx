@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { History } from 'lucide-react';
 import type { AutoRun, AutoRunStatus } from '@jafari-terminal/shared-types';
 
@@ -125,6 +125,8 @@ export function RunsList({
   filterText,
   tableId = 'automation.runs',
   className,
+  loading = false,
+  empty,
 }: {
   runs: readonly AutoRun[];
   selected: string | null;
@@ -133,6 +135,10 @@ export function RunsList({
   filterText?: string;
   tableId?: string;
   className?: string;
+  /** The first load: skeleton rows under the real header. */
+  loading?: boolean;
+  /** The empty body (default: «no runs»); e.g. «nothing by filter» with a reset. */
+  empty?: ReactNode;
 }) {
   const columns = useMemo(() => runColumns(), []);
   const ids = useMemo(() => (selected ? [selected] : []), [selected]);
@@ -151,7 +157,8 @@ export function RunsList({
       }
       typeahead={(r) => r.runbookName}
       filterText={filterText}
-      empty={<EmptyState icon={<History />} title={t('auto.noRuns')} />}
+      loading={loading}
+      empty={empty ?? <EmptyState icon={<History />} title={t('auto.noRuns')} />}
       className={className ?? 'min-h-0 flex-1'}
     />
   );

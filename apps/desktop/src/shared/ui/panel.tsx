@@ -1,6 +1,7 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 
 import { cn } from '../lib/utils';
+import { ControlSizeProvider } from './control-size-context';
 
 /**
  * Плашка (ADR-0035 §8): рабочая область раздела — таблица, панель подробностей,
@@ -61,7 +62,9 @@ export function Panel({
       {head && (
         <header
           data-slot="panel-header"
-          className="flex min-h-(--h-toolbar) shrink-0 items-center gap-2 border-b border-border px-3 py-1"
+          // `--h-toolbar` = `--h-control` + 4 px above and below: the actions (no `size`)
+          // sit centred, as in a Toolbar.
+          className="flex min-h-(--h-toolbar) shrink-0 items-center gap-2 border-b border-border px-(--pad-x) py-1"
         >
           <div className="flex min-w-0 flex-1 items-baseline gap-2">
             {title !== undefined && <h3 className="truncate text-heading">{title}</h3>}
@@ -95,7 +98,9 @@ export function Panel({
       {footer !== undefined && (
         <footer
           data-slot="panel-footer"
-          className="flex min-h-(--h-md) shrink-0 items-center gap-3 border-t border-border px-3 text-caption text-muted-foreground"
+          // The same bar height as the header and a Toolbar: a footer with a button and
+          // one with counters only are one height.
+          className="flex min-h-(--h-toolbar) shrink-0 items-center gap-3 border-t border-border px-(--pad-x) py-1 text-caption text-muted-foreground"
         >
           {footer}
         </footer>
@@ -140,11 +145,12 @@ export function PanelSection({
 }) {
   return (
     <div data-slot="panel-section" className={cn('flex flex-col gap-2', className)}>
-      <div className="flex items-center gap-2">
+      <div className="flex min-h-(--h-control-row) items-center gap-2">
         <h4 className="min-w-0 flex-1 truncate text-caption font-medium text-muted-foreground">
           {title}
         </h4>
-        {actions}
+        {/* A sub-heading line: its controls are row-sized, as in a table row. */}
+        {actions !== undefined && <ControlSizeProvider size="sm">{actions}</ControlSizeProvider>}
       </div>
       {children}
     </div>

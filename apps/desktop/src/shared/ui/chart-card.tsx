@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { cn } from '../lib/utils';
+import { ControlSizeProvider } from './control-size-context';
 
 export interface ChartCardProps {
   title: ReactNode;
@@ -36,7 +37,7 @@ export function ChartCard({
     <section
       data-slot="chart-card"
       className={cn(
-        'flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card p-3',
+        'flex min-w-0 flex-col gap-2 rounded-xl bg-card p-(--panel-pad) ring-1 ring-border',
         className,
       )}
     >
@@ -46,7 +47,12 @@ export function ChartCard({
         <div className="ml-auto flex min-w-0 shrink items-center gap-3 overflow-hidden">
           {legend}
         </div>
-        {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
+        {/* A 24 px title row: its controls are row-sized (period switch, «открыть»). */}
+        {actions && (
+          <div className="flex shrink-0 items-center gap-1">
+            <ControlSizeProvider size="sm">{actions}</ControlSizeProvider>
+          </div>
+        )}
       </header>
       <div className={cn('relative min-h-30 min-w-0 flex-1', bodyClassName)}>{children}</div>
     </section>

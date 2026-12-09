@@ -246,7 +246,7 @@ function SudoDialog({
             )}
           </Field>
         ) : (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <p className="flex items-center gap-2 text-body text-muted-foreground">
             <KeyRound size={16} aria-hidden />
             {t('sys.sudoPasswordless')}
           </p>

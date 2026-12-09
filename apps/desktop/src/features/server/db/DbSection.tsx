@@ -11,6 +11,8 @@ import { ErrorState } from '../../../shared/ui/error-state';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
 import { SplitPane } from '../../../shared/ui/split-pane';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
+import { ListRow } from '../../../shared/ui/list-row';
+import { ListSkeleton, TableSkeleton } from '../../../shared/ui/skeletons';
 import { cn } from '../../../shared/lib/utils';
 import { toast } from '../../../stores/toasts';
 import { useCapabilities } from '../capabilities';
@@ -126,40 +128,44 @@ export default function DbSection({ sessionId, tabId, compact }: SectionViewProp
           className="m-2"
         />
       )}
-      <ul className="min-h-0 flex-1 overflow-auto py-1">
+      {!list && !error && <ListSkeleton rows={6} />}
+      <ul className="min-h-0 flex-1 overflow-auto">
         {list?.connections.map((c) => (
           <li key={c.id}>
-            <div
-              className={cn(
-                'group flex min-h-(--h-md) items-center gap-1 px-2 py-1 text-body',
-                c.id === selected ? 'bg-selection' : 'hover:bg-accent',
-              )}
+            <ListRow
+              selected={c.id === selected}
+              className="group"
+              trailing={
+                <>
+                  <IconButton
+                    label={t('db.editConnection')}
+                    icon={<Pencil className="size-(--icon)" />}
+                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    onClick={() => setForm({ existing: c })}
+                  />
+                  <IconButton
+                    label={t('db.delete')}
+                    icon={<Trash2 className="size-(--icon)" />}
+                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    onClick={() => void remove(c)}
+                  />
+                </>
+              }
             >
               <button
                 type="button"
-                className="flex min-w-0 flex-1 flex-col text-left"
+                className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none"
                 aria-current={c.id === selected}
+                title={`${c.name} · ${engineLabel(c.engine)}`}
                 onClick={() => pick(c.id)}
               >
-                <span className="truncate font-medium">{c.name}</span>
-                <span className="truncate text-caption text-muted-foreground">
+                <span className="min-w-0 truncate font-medium">{c.name}</span>
+                <span className="shrink-0 text-caption text-muted-foreground">
                   {engineLabel(c.engine)}
                   {c.readOnly && ` · ${t('db.ro')}`}
                 </span>
               </button>
-              <IconButton
-                label={t('db.editConnection')}
-                icon={<Pencil className="size-(--icon)" />}
-                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                onClick={() => setForm({ existing: c })}
-              />
-              <IconButton
-                label={t('db.delete')}
-                icon={<Trash2 className="size-(--icon)" />}
-                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                onClick={() => void remove(c)}
-              />
-            </div>
+            </ListRow>
           </li>
         ))}
       </ul>
@@ -169,23 +175,29 @@ export default function DbSection({ sessionId, tabId, compact }: SectionViewProp
     <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-(--panel-gap)">
       {conn ? (
         <ConnectionView key={conn.id} sessionId={sessionId} conn={conn} />
+      ) : !list && error ? (
+        <Panel className="flex-1">
+          <EmptyState icon={<Database />} title={t('ui3.modules.db.listFailed')} />
+        </Panel>
+      ) : !list ? (
+        // First load: the connection card's shape (header + tabs + table).
+        <Panel className="flex-1" aria-busy="true">
+          <TableSkeleton columns={5} />
+        </Panel>
       ) : (
         <Panel className="flex-1">
           <EmptyState
             icon={<Database />}
-            title={list ? t('db.noConnections') : t('git.loading')}
-            description={list ? t('db.noConnectionsHint') : undefined}
+            title={t('db.noConnections')}
+            description={t('db.noConnectionsHint')}
             action={
-              list ? (
-                <Button
-                  size="sm"
-                  variant="primary"
-                  icon={<Plus className="size-(--icon)" />}
-                  onClick={() => setForm({ existing: null })}
-                >
-                  {t('db.newConnection')}
-                </Button>
-              ) : undefined
+              <Button
+                variant="primary"
+                icon={<Plus className="size-(--icon)" />}
+                onClick={() => setForm({ existing: null })}
+              >
+                {t('db.newConnection')}
+              </Button>
             }
           />
         </Panel>
@@ -344,14 +356,8 @@ function ConnectionView({ sessionId, conn }: { sessionId: string; conn: DbConnec
           </>
         }
         toolbar={
-          <div className="flex h-(--h-toolbar) items-center px-2">
-            <SegmentedTabs
-              compact
-              items={tabs}
-              value={tab}
-              onChange={setTab}
-              aria-label={t('db.tabs')}
-            />
+          <div className="flex h-(--h-toolbar) items-center px-(--pad-x)">
+            <SegmentedTabs items={tabs} value={tab} onChange={setTab} aria-label={t('db.tabs')} />
           </div>
         }
       >

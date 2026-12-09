@@ -1,5 +1,4 @@
 import { forwardRef, useMemo, type KeyboardEvent } from 'react';
-import { SearchX } from 'lucide-react';
 
 import { useAppVersion } from '../../app/version';
 import { SearchField } from '../../features/settings/controls';
@@ -15,6 +14,7 @@ import {
 } from '../../features/settings/registry';
 import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
+import { EmptyState } from '../../shared/ui/empty-state';
 
 /**
  * The Settings window's navigation, 220 px: a search over every setting
@@ -62,7 +62,7 @@ export const SettingsSidebar = forwardRef<
       </div>
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-3">
         {query.trim() ? (
-          <SearchHits hits={hits} query={query} onFound={onFound} />
+          <SearchHits hits={hits} query={query} onFound={onFound} onReset={() => onQuery('')} />
         ) : (
           <PaneList pane={pane} onSelect={onSelect} />
         )}
@@ -175,19 +175,26 @@ function SearchHits({
   hits,
   query,
   onFound,
+  onReset,
 }: {
   hits: SettingHit[];
   query: string;
   onFound: (entry: SettingEntry) => void;
+  onReset: () => void;
 }) {
+  // A search that hides everything is «nothing found» (not «no data»): the kit's
+  // filtered empty state, with a reset back to the list of sections.
   if (hits.length === 0)
     return (
-      <div role="status" className="flex flex-col items-center gap-2 px-2.5 py-6 text-center">
-        <SearchX aria-hidden className="size-(--icon-lg) text-muted-foreground" />
-        <p className="text-body break-words text-foreground">
-          {t('settings.search.empty', { q: query.trim() })}
-        </p>
-        <p className="text-caption text-muted-foreground">{t('settings.search.emptyHint')}</p>
+      <div role="status">
+        <EmptyState
+          kind="filtered"
+          fill={false}
+          className="px-2.5"
+          title={t('settings.search.empty', { q: query.trim() })}
+          description={t('settings.search.emptyHint')}
+          onResetFilter={onReset}
+        />
       </div>
     );
   const move = (e: KeyboardEvent<HTMLElement>, dir: 1 | -1) => {

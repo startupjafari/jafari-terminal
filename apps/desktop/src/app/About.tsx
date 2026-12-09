@@ -79,7 +79,7 @@ export function AboutDialog() {
           )}
         </p>
         <p className="text-xs text-muted-foreground">{LICENCE_NOTE}</p>
-        <Button size="sm" icon={<Copy size={16} />} disabled={!info} onClick={() => void copy()}>
+        <Button icon={<Copy size={16} />} disabled={!info} onClick={() => void copy()}>
           Скопировать сведения
         </Button>
       </div>

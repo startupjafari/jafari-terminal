@@ -5,6 +5,7 @@ import type { CertInfo } from '@jafari-terminal/shared-types';
 import { IconButton } from '../../../components/Button';
 import { t } from '../../../shared/i18n';
 import { Badge } from '../../../shared/ui/badge';
+import { ControlSizeProvider } from '../../../shared/ui/control-size-context';
 import { ProgressBar } from '../../../shared/ui/usage-bar';
 import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
 import { toast } from '../../../stores/toasts';
@@ -68,20 +69,21 @@ export function ValidityTimeline({ cert, now }: { cert: CertInfo; now?: number }
   );
 }
 
-/** Copies a public value (a fingerprint) and says so. */
+/** Copies a public value (a fingerprint) and says so. Row-sized: it sits in a line of text. */
 function CopyButton({ value, label }: { value: string; label: string }) {
   return (
-    <IconButton
-      size="sm"
-      label={label}
-      icon={<Copy />}
-      onClick={() => {
-        void navigator.clipboard.writeText(value).then(
-          () => toast.success(t('ui3.security.certs.copied')),
-          () => toast.error(t('ui3.security.certs.copyFailed')),
-        );
-      }}
-    />
+    <ControlSizeProvider size="sm">
+      <IconButton
+        label={label}
+        icon={<Copy />}
+        onClick={() => {
+          void navigator.clipboard.writeText(value).then(
+            () => toast.success(t('ui3.security.certs.copied')),
+            () => toast.error(t('ui3.security.certs.copyFailed')),
+          );
+        }}
+      />
+    </ControlSizeProvider>
   );
 }
 
@@ -147,7 +149,10 @@ export function CertDetails({
           </span>
         </Row>
         <Row label="SHA-1">
-          <span className="font-mono break-all">{cert.sha1}</span>
+          <span className="flex items-start gap-1">
+            <span className="min-w-0 flex-1 font-mono break-all">{cert.sha1}</span>
+            <CopyButton value={cert.sha1} label={t('ui4.net.copySha1')} />
+          </span>
         </Row>
         <Row label={t('ui3.security.certs.verification')}>
           <StatusIndicator

@@ -74,7 +74,6 @@ export function RunProgress({
           {running && (
             <Button
               variant="danger"
-              size="sm"
               icon={<Square className="size-(--icon)" />}
               busy={cancelling}
               onClick={() => void cancel()}
@@ -85,7 +84,6 @@ export function RunProgress({
           {!running && onRerun && (
             <Button
               variant="secondary"
-              size="sm"
               icon={<RotateCw className="size-(--icon)" />}
               onClick={() => onRerun(run)}
             >

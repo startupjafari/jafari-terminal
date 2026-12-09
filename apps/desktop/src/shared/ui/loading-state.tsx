@@ -2,20 +2,24 @@ import { Loader2 } from 'lucide-react';
 
 import { t } from '../i18n';
 import { cn } from '../lib/utils';
-import { Skeleton } from './skeleton';
+import { TableSkeleton, type SkeletonColumn } from './skeletons';
 
 export interface LoadingStateProps {
   /** Text next to the spinner; default «Загрузка…». Also the screen-reader text. */
   label?: string;
   /**
    * `inline` (default) — a 16 px spinner and the label in one line (a toolbar, a cell,
-   * the line above a list);
-   * `block` — the same, centred in the free height of a panel;
-   * `rows` — skeleton rows `--table-row-height` tall (a list / table about to appear).
+   * the line above a list, a refresh of data already shown);
+   * `block` — the same, centred in the free height of a panel — only where the shape of
+   * what loads is truly unknown (prefer a structural skeleton, docs/design/STATES.md);
+   * `rows` — skeleton rows of a table body (`TableSkeleton` without a header):
+   * `--table-row-height`, DataTable's cell paddings.
    */
   variant?: 'inline' | 'block' | 'rows';
   /** Skeleton rows for `rows` (default 6). */
   rows?: number;
+  /** Columns of the `rows` skeleton (default one full-width column). */
+  columns?: number | SkeletonColumn[];
   className?: string;
 }
 
@@ -24,25 +28,18 @@ export function LoadingState({
   label = t('ui.loading'),
   variant = 'inline',
   rows = 6,
+  columns = 1,
   className,
 }: LoadingStateProps) {
   if (variant === 'rows') {
     return (
-      <div
-        role="status"
-        aria-busy="true"
-        data-slot="loading-state"
-        className={cn('flex flex-col gap-1 p-2', className)}
-      >
-        <span className="sr-only">{label}</span>
-        {Array.from({ length: rows }, (_, i) => (
-          <Skeleton
-            key={i}
-            className="h-(--table-row-height) w-full"
-            style={{ opacity: 1 - i / (rows + 2) }}
-          />
-        ))}
-      </div>
+      <TableSkeleton
+        header={false}
+        rows={rows}
+        columns={columns}
+        label={label}
+        className={cn('flex-none', className)}
+      />
     );
   }
   return (
@@ -51,7 +48,7 @@ export function LoadingState({
       aria-busy="true"
       data-slot="loading-state"
       className={cn(
-        'flex items-center gap-2 text-body text-muted-foreground',
+        'flex min-w-0 items-center gap-2 text-body text-muted-foreground',
         variant === 'block' && 'min-h-0 flex-1 justify-center px-4 py-6',
         className,
       )}

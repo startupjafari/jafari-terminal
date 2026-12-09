@@ -28,11 +28,11 @@ export function LogConfirm() {
         />
       }
     >
-      <div className="flex flex-col gap-2 text-sm">
+      <div className="flex flex-col gap-2 text-body">
         <p>
           В файл пишется всё, что сессия <b>выводит</b> на экран.
         </p>
-        <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+        <ul className="list-disc space-y-1 pl-5 text-caption text-muted-foreground">
           <li>
             Ввод с клавиатуры не записывается — пароль, набранный в ответ на запрос (без эха), в лог
             не попадёт.
@@ -46,7 +46,7 @@ export function LogConfirm() {
             ротацией по размеру — см. «Настройки → Логи сессий».
           </li>
         </ul>
-        <label className="mt-1 flex items-center gap-2 text-xs">
+        <label className="mt-1 flex items-center gap-2 text-body">
           <Checkbox checked={dontAsk} onCheckedChange={(c) => setDontAsk(c === true)} />
           Больше не предупреждать
         </label>

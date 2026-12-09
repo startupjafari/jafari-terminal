@@ -19,7 +19,8 @@ import { t, type MessageKey } from '../../../shared/i18n';
 import { Badge } from '../../../shared/ui/badge';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
-import { LoadingState } from '../../../shared/ui/loading-state';
+import { DetailsSplit } from '../../../shared/ui/details-split';
+import { TableSkeleton, TextSkeleton } from '../../../shared/ui/skeletons';
 import { StatusIndicator, type Status } from '../../../shared/ui/status-indicator';
 import { Panel } from '../../../shared/ui/panel';
 import { cn } from '../../../shared/lib/utils';
@@ -110,7 +111,7 @@ export function CiPanel({
 
   if (error)
     return (
-      <Panel padded className="shrink-0">
+      <Panel padded className="min-h-0 flex-1">
         <ErrorState
           variant="inline"
           title={t('ui3.modules.git.ciFailed')}
@@ -121,8 +122,8 @@ export function CiPanel({
     );
   if (!settings)
     return (
-      <Panel padded className="shrink-0">
-        <LoadingState label={t('git.loading')} />
+      <Panel aria-label={t('ci.pipelines')} className="min-h-0 flex-1">
+        <TableSkeleton columns={[{ width: 120 }, { width: 70 }, { grow: 1 }, { width: 140 }]} />
       </Panel>
     );
 
@@ -206,8 +207,18 @@ function CiForm({
   };
 
   return (
-    <Panel title={t('ci.setup')} description={t('ci.setupHint')} padded className="shrink-0">
-      <form onSubmit={(e) => void save(e)} className="flex max-w-xl flex-col gap-3">
+    <Panel
+      title={t('ci.setup')}
+      description={t('ci.setupHint')}
+      padded
+      scroll
+      className="min-h-0 flex-1"
+    >
+      {/* Two columns in a wide window instead of a narrow column with an empty right half. */}
+      <form
+        onSubmit={(e) => void save(e)}
+        className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2"
+      >
         <Field label={t('ci.provider')}>
           {(id) => (
             <Choice id={id} value={provider} onChange={changeProvider} options={PROVIDERS} />
@@ -247,7 +258,7 @@ function CiForm({
             />
           )}
         </Field>
-        <div className="flex gap-2">
+        <div className="flex gap-2 lg:col-span-2">
           <Button
             type="submit"
             variant="primary"
@@ -363,11 +374,29 @@ function Pipelines({
     [],
   );
 
+  // The pipelines fill the area; the selected one's jobs and log beside them.
   return (
-    <>
+    <DetailsSplit
+      direction="horizontal"
+      id="git.ci.jobs"
+      defaultSize={440}
+      minSize={280}
+      minOtherSize={320}
+      details={
+        pipeline && (
+          <Jobs
+            key={pipeline}
+            sessionId={sessionId}
+            repo={repo}
+            pipeline={pipeline}
+            provider={config.provider}
+          />
+        )
+      }
+    >
       <Panel
         aria-label={t('ci.pipelines')}
-        className="h-80 shrink-0"
+        className="min-h-0 flex-1"
         title={PROVIDERS.find((p) => p.value === config.provider)?.label}
         description={
           <>
@@ -418,16 +447,7 @@ function Pipelines({
           className="min-h-0 flex-1"
         />
       </Panel>
-      {pipeline && (
-        <Jobs
-          key={pipeline}
-          sessionId={sessionId}
-          repo={repo}
-          pipeline={pipeline}
-          provider={config.provider}
-        />
-      )}
-    </>
+    </DetailsSplit>
   );
 }
 
@@ -482,7 +502,7 @@ function Jobs({
       aria-label={t('ci.jobs')}
       title={t('ci.jobs')}
       padded
-      className="shrink-0"
+      className="min-h-0 flex-1"
       bodyClassName="gap-2"
     >
       {error && (
@@ -492,15 +512,20 @@ function Jobs({
           message={<span className="whitespace-pre-wrap">{error}</span>}
         />
       )}
+      {!jobs && !error && <TextSkeleton lines={4} className="flex-none p-0" />}
       {jobs && jobs.length === 0 && <EmptyState fill={false} title={t('ci.noJobs')} />}
       {jobs && jobs.length > 0 && (
-        <ul className="flex flex-col gap-1" aria-label={t('ci.jobs')}>
+        // The jobs scroll on their own (at most half the card): the log below gets the rest.
+        <ul
+          className={cn('flex shrink-0 flex-col gap-1 overflow-y-auto', log && 'max-h-[50%]')}
+          aria-label={t('ci.jobs')}
+        >
           {jobs.map((j) => (
             <li
               key={j.id}
               className="flex flex-col gap-0.5 rounded-lg border border-border px-2 py-1 text-body"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex h-(--table-row-height) items-center gap-2">
                 <StatusBadge status={j.status} />
                 {j.stage && !jenkins && <Badge variant="outline">{j.stage}</Badge>}
                 <span className="min-w-0 flex-1 truncate">{j.name}</span>
@@ -510,6 +535,7 @@ function Jobs({
                 {!jenkins && (
                   <Button
                     size="sm"
+                    variant="secondary"
                     busy={logLoading && job === j.id}
                     onClick={() => void openLog(j.id)}
                   >
@@ -531,7 +557,7 @@ function Jobs({
         </ul>
       )}
       {jenkins && (
-        <Button size="sm" className="self-start" busy={logLoading} onClick={() => void openLog('')}>
+        <Button className="self-start" busy={logLoading} onClick={() => void openLog('')}>
           {t('ci.consoleLog')}
         </Button>
       )}
@@ -540,14 +566,15 @@ function Jobs({
           {logError}
         </p>
       )}
+      {logLoading && !log && <TextSkeleton lines={12} className="p-0" />}
       {log && (
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col gap-1">
           {log.truncated && (
             <p className="text-caption text-muted-foreground">{t('ci.logTruncated')}</p>
           )}
           <pre
             aria-label={t('ci.log')}
-            className="min-h-40 flex-1 overflow-auto rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap"
+            className="min-h-0 flex-1 overflow-auto rounded-lg bg-muted p-2 font-mono text-mono whitespace-pre-wrap select-text"
           >
             {log.text}
           </pre>

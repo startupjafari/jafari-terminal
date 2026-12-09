@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { DockerActionResult } from '@jafari-terminal/shared-types';
 
+import { Button } from '../../../components/Button';
 import { Dialog, DialogActions } from '../../../components/Dialog';
 import { Field, TextInput } from '../../../components/Field';
 import { describeError, toIpcError } from '../../../ipc/errors';
 import { t, type MessageKey } from '../../../shared/i18n';
 import { cn } from '../../../shared/lib/utils';
+import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
+import { TextSkeleton } from '../../../shared/ui/skeletons';
 import { DetailsSplit as SharedDetailsSplit } from '../../../shared/ui/details-split';
 import { useSessions } from '../../../stores/sessions';
 import { toast } from '../../../stores/toasts';
@@ -106,26 +109,84 @@ export async function runAction(
   }
 }
 
+/**
+ * What a failed load is, in a heading of its own: Docker missing, the daemon
+ * down and no access are different problems with different fixes (ТЗ §14);
+ * anything else is «could not get Docker data».
+ */
+const ERROR_TITLE: Record<string, MessageKey> = {
+  'docker.missing': 'ui4.docker.err.missing',
+  'docker.daemon_down': 'ui4.docker.err.daemonDown',
+  'docker.compose_missing': 'ui4.docker.err.composeMissing',
+  'docker.permission_denied': 'ui4.docker.err.permission',
+  'remote.permission_denied': 'ui4.docker.err.permission',
+};
+
+/** What to do about it (the server's own words go under «details»). */
+const ERROR_HINT: Record<string, MessageKey> = {
+  'docker.missing': 'ui4.docker.err.missingHint',
+  'docker.daemon_down': 'ui4.docker.err.daemonDownHint',
+  'docker.compose_missing': 'ui4.docker.err.composeMissingHint',
+  'docker.permission_denied': 'docker.err.permission',
+  'remote.permission_denied': 'docker.err.permission',
+};
+
 /** A failed load, with the reason and a retry; sudo is offered for a permission problem. */
 export function LoadError({
   error,
   onRetry,
   sessionId,
+  variant,
 }: {
   error: unknown;
   onRetry: () => void;
   sessionId: string;
+  variant?: 'block' | 'inline';
 }) {
-  const code = toIpcError(error).code;
-  const permission = code === 'docker.permission_denied' || code === 'remote.permission_denied';
+  const err = toIpcError(error);
+  const permission =
+    err.code === 'docker.permission_denied' || err.code === 'remote.permission_denied';
+  const title = ERROR_TITLE[err.code];
+  const hint = ERROR_HINT[err.code];
   return (
     <ErrorState
-      title={t('docker.loadFailed')}
-      message={describeServerError(error)}
+      variant={variant}
+      title={title ? t(title) : t('docker.loadFailed')}
+      message={hint ? t(hint) : describeServerError(error)}
+      details={hint && err.message ? err.message : undefined}
       onRetry={onRetry}
       retryLabel={t('caps.retry')}
       actions={permission ? <SudoPicker sessionId={sessionId} /> : undefined}
     />
+  );
+}
+
+/**
+ * The empty body of a list: «nothing here» and «nothing matches the filter»
+ * are different states — the latter offers to reset the filter.
+ */
+export function ListEmpty({
+  icon,
+  title,
+  filtered,
+  onReset,
+}: {
+  icon: ReactNode;
+  /** «No containers» — the list itself is empty. */
+  title: string;
+  /** A search or a filter hides every row. */
+  filtered: boolean;
+  onReset: () => void;
+}) {
+  return filtered ? (
+    <EmptyState
+      icon={icon}
+      title={t('ui3.docker.noMatch')}
+      description={t('ui4.docker.noMatchHint')}
+      action={<Button onClick={onReset}>{t('ui4.docker.resetFilter')}</Button>}
+    />
+  ) : (
+    <EmptyState icon={icon} title={title} />
   );
 }
 
@@ -251,13 +312,18 @@ export function SudoPicker({ sessionId }: { sessionId: string }) {
   return <SudoControl sudo={useSudo(sessionId)} />;
 }
 
-/** A read-only text (inspect JSON, a file of the container) in a dialog. */
+/**
+ * A read-only text (inspect JSON, a file of the container) in a dialog. The
+ * first load draws lines of text in the same box (no «Загрузка…» in a void);
+ * a failure says why, with a retry.
+ */
 export function TextDialog({
   title,
   description,
   text,
   loading,
   error,
+  onRetry,
   onClose,
 }: {
   title: string;
@@ -265,22 +331,32 @@ export function TextDialog({
   text: string | undefined;
   loading?: boolean;
   error?: unknown;
+  onRetry?: () => void;
   onClose: () => void;
 }) {
+  const first = loading && text === undefined;
   return (
     <Dialog open width={900} title={title} description={description} onClose={onClose}>
-      {error ? (
-        <p role="alert" className="text-body text-destructive">
-          {describeServerError(error)}
-        </p>
-      ) : (
-        <pre
-          aria-busy={loading}
-          className="max-h-[65vh] min-h-32 overflow-auto rounded-md bg-muted p-3 font-mono text-mono whitespace-pre"
-        >
-          {loading && text === undefined ? t('live.loading') : text}
-        </pre>
-      )}
+      {/* One box for every state: the dialog keeps its size from the first frame. */}
+      <div className="flex h-[min(65vh,36rem)] min-h-32 flex-col overflow-hidden rounded-md bg-muted">
+        {error ? (
+          <ErrorState
+            message={describeServerError(error)}
+            onRetry={onRetry}
+            retryLabel={t('caps.retry')}
+          />
+        ) : first ? (
+          <TextSkeleton lines={24} />
+        ) : (
+          <pre
+            aria-busy={loading}
+            data-selectable=""
+            className="min-h-0 flex-1 overflow-auto p-3 font-mono text-mono whitespace-pre"
+          >
+            {text}
+          </pre>
+        )}
+      </div>
     </Dialog>
   );
 }
@@ -291,11 +367,14 @@ export function PromptDialog({
   description,
   fields,
   submit,
+  extra,
   onSubmit,
   onClose,
 }: {
   title: string;
   description?: ReactNode;
+  /** Options under the fields (a checkbox), part of the form, not the description. */
+  extra?: ReactNode;
   fields: {
     id: string;
     label: string;
@@ -366,6 +445,7 @@ export function PromptDialog({
             </Field>
           );
         })}
+        {extra}
       </div>
     </Dialog>
   );

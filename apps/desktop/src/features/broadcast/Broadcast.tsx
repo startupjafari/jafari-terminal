@@ -64,10 +64,14 @@ function Picker() {
           title="Нужно хотя бы две подключённые сессии."
         />
       ) : (
-        <ul className="flex max-h-64 flex-col gap-1 overflow-auto" aria-label="Сессии">
+        // Rows edge to edge in one framed list, like a table's (no gaps, no rounding).
+        <ul
+          className="flex max-h-64 flex-col overflow-auto rounded-lg border border-border"
+          aria-label="Сессии"
+        >
           {live.map((s) => (
             <li key={s.id}>
-              <label className="flex min-h-(--control-md) cursor-pointer items-center gap-2 rounded-lg px-2 py-1 hover:bg-accent">
+              <label className="flex min-h-(--table-row-height) cursor-pointer items-center gap-2 px-(--pad-x) py-1 hover:bg-accent">
                 <Checkbox checked={chosen.includes(s.id)} onCheckedChange={() => toggle(s.id)} />
                 <span className="min-w-0 truncate">
                   {where[s.id]?.label ?? sessionTitle(s.id) ?? s.title}
@@ -129,10 +133,8 @@ export function BroadcastBar() {
         {ids.map((id) => sessionTitle(id) ?? id.slice(0, 6)).join(', ')}
       </span>
       <span className="ml-auto flex shrink-0 gap-1">
-        <Button size="sm" onClick={() => setPicking(true)}>
-          Изменить
-        </Button>
-        <Button size="sm" icon={<X className="size-(--icon)" />} onClick={disable}>
+        <Button onClick={() => setPicking(true)}>Изменить</Button>
+        <Button icon={<X className="size-(--icon)" />} onClick={disable}>
           Выключить
         </Button>
       </span>

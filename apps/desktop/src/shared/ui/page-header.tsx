@@ -70,7 +70,6 @@ export function PageHeader({
       {onBack && (
         <Button
           variant="ghost"
-          size="sm"
           icon
           className="-ml-1 shrink-0"
           onClick={onBack}

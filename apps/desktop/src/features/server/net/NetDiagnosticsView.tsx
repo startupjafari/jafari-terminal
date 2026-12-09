@@ -23,6 +23,7 @@ import { cn } from '../../../shared/lib/utils';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
 import { LoadingState } from '../../../shared/ui/loading-state';
+import { ListSkeleton, TextSkeleton } from '../../../shared/ui/skeletons';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
 import { SplitPane } from '../../../shared/ui/split-pane';
@@ -107,7 +108,11 @@ export function NetDiagnosticsView({
   const [error, setError] = useState<string | null>(null);
   // The history is a convenience: when it cannot be read the checks still work.
   const loadHistory = useCallback(() => netApi.diagHistory(), []);
-  const { data: historyData, reload: reloadHistory } = useLoader<DiagResult[]>(loadHistory);
+  const {
+    data: historyData,
+    error: historyError,
+    reload: reloadHistory,
+  } = useLoader<DiagResult[]>(loadHistory);
   const history = historyData ?? [];
 
   const formId = useId();
@@ -330,7 +335,6 @@ export function NetDiagnosticsView({
     <Button
       type="submit"
       form={formId}
-      size="sm"
       variant="primary"
       icon={<Play className="size-(--icon)" />}
       busy={running}
@@ -387,10 +391,10 @@ export function NetDiagnosticsView({
         ) : undefined
       }
     >
-      {history.length === 0 ? (
-        <p className="px-(--pad-x) py-2 text-caption text-muted-foreground">
-          {t('net.historyEmpty')}
-        </p>
+      {historyData === null && !historyError ? (
+        <ListSkeleton rows={4} />
+      ) : history.length === 0 ? (
+        <EmptyState icon={<History />} title={t('net.historyEmpty')} />
       ) : (
         <ul className={cn('flex flex-col overflow-auto', compact ? 'max-h-64' : 'min-h-0 flex-1')}>
           {history.map((h) => {
@@ -452,16 +456,20 @@ export function NetDiagnosticsView({
       bodyClassName="gap-3"
     >
       {running ? (
-        <LoadingState
-          variant="block"
-          label={t('ui3.net.running', {
-            target: t(tool.label),
-            where:
-              form.source === 'local'
-                ? t('net.source.local')
-                : serverName || t('net.source.server'),
-          })}
-        />
+        // The shape of a result while the check runs: its status line and output.
+        <>
+          <LoadingState
+            variant="inline"
+            label={t('ui3.net.running', {
+              target: t(tool.label),
+              where:
+                form.source === 'local'
+                  ? t('net.source.local')
+                  : serverName || t('net.source.server'),
+            })}
+          />
+          <TextSkeleton lines={12} className="p-0" />
+        </>
       ) : (
         <>
           {error && (
@@ -504,7 +512,6 @@ export function NetDiagnosticsView({
         />
         <ToolbarSpacer />
         <Button
-          size="sm"
           variant="secondary"
           icon={<ArrowUpRight className="size-(--icon)" />}
           onClick={openHttp}

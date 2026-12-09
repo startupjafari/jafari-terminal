@@ -28,7 +28,8 @@ import { Panel } from '../../../shared/ui/panel';
 import { SegmentedTabs } from '../../../shared/ui/segmented-tabs';
 import { EmptyState } from '../../../shared/ui/empty-state';
 import { ErrorState } from '../../../shared/ui/error-state';
-import { LoadingState } from '../../../shared/ui/loading-state';
+import { ControlSizeProvider } from '../../../shared/ui/control-size-context';
+import { ListSkeleton, TextSkeleton } from '../../../shared/ui/skeletons';
 import { ToggleSwitch } from '../../../shared/ui/toggle-switch';
 import { toast } from '../../../stores/toasts';
 import type { CodeEditorHandle } from '../../files/editor/CodeEditor';
@@ -121,8 +122,9 @@ const refOf = (kind: K8sKind, row: Row) =>
 
 // ---- shared pieces ------------------------------------------------------------------
 
-function Loading() {
-  return <LoadingState variant="rows" rows={3} />;
+/** First load of a tab: the shape of what comes — text lines, or a list. */
+function Loading({ list = false }: { list?: boolean }) {
+  return list ? <ListSkeleton rows={6} /> : <TextSkeleton lines={16} />;
 }
 
 function Failed({
@@ -170,7 +172,7 @@ function TextView({
   const own = useRef<CodeEditorHandle | null>(null);
   return (
     <div className="min-h-0 flex-1">
-      <Suspense fallback={<LoadingState variant="block" />}>
+      <Suspense fallback={<TextSkeleton lines={16} />}>
         <CodeEditor
           key={version}
           initial={text}
@@ -291,7 +293,6 @@ function YamlTab({ sessionId, target, kind, row, actions, onChanged }: DetailsPr
         {canEdit && (
           <>
             <Button
-              size="sm"
               icon={<FileDiff className="size-(--icon)" />}
               busy={busy === 'diff'}
               disabled={!dirty || busy !== null}
@@ -300,7 +301,6 @@ function YamlTab({ sessionId, target, kind, row, actions, onChanged }: DetailsPr
               {t('k8s.yaml.diff')}
             </Button>
             <Button
-              size="sm"
               variant="primary"
               icon={<Upload className="size-(--icon)" />}
               busy={busy === 'apply'}
@@ -414,7 +414,6 @@ function LogsTab({ sessionId, target, row }: DetailsProps) {
       <Bar>
         {containers.length > 1 && (
           <Choice
-            size="sm"
             label={t('k8s.logs.container')}
             className="w-44"
             value={container}
@@ -423,7 +422,6 @@ function LogsTab({ sessionId, target, row }: DetailsProps) {
           />
         )}
         <Choice
-          size="sm"
           label={t('k8s.logs.tail')}
           className="w-36"
           value={tail}
@@ -507,37 +505,41 @@ function HistoryTab({ sessionId, target, kind, row, actions, onChanged }: Detail
       {load.status === 'error' && !load.data ? (
         <Failed load={load} onRetry={() => setTick((n) => n + 1)} />
       ) : !load.data ? (
-        <Loading />
+        <Loading list />
       ) : revisions.length === 0 ? (
         <EmptyState title={t('k8s.history.empty')} />
       ) : (
-        <ul className="min-h-0 flex-1 overflow-auto" aria-label={t('k8s.tab.history')}>
-          {revisions.map((r) => (
-            <li
-              key={r.revision}
-              className="flex items-center gap-3 border-b border-border px-3 py-1.5 text-body"
-            >
-              <span className="w-12 shrink-0 text-right font-mono tabular-nums">{r.revision}</span>
-              <span className="min-w-0 flex-1 truncate" title={r.changeCause ?? undefined}>
-                {r.changeCause ?? <span className="text-muted-foreground">—</span>}
-              </span>
-              {r.revision === current ? (
-                <span className="flex items-center gap-1 text-caption text-muted-foreground">
-                  <Check className="size-(--icon)" aria-hidden />
-                  {t('k8s.history.current')}
+        // Rows of the list: the table row's height and row-sized controls.
+        <ControlSizeProvider size="sm">
+          <ul className="min-h-0 flex-1 overflow-auto" aria-label={t('k8s.tab.history')}>
+            {revisions.map((r) => (
+              <li
+                key={r.revision}
+                className="flex h-(--table-row-height) items-center gap-3 border-b border-border px-(--pad-x) text-body hover:bg-accent"
+              >
+                <span className="w-12 shrink-0 text-right font-mono tabular-nums">
+                  {r.revision}
                 </span>
-              ) : (
-                <Button
-                  size="sm"
-                  icon={<Undo2 className="size-(--icon)" />}
-                  onClick={() => void rollback(r.revision)}
-                >
-                  {t('k8s.history.rollback')}
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+                <span className="min-w-0 flex-1 truncate" title={r.changeCause ?? undefined}>
+                  {r.changeCause ?? <span className="text-muted-foreground">—</span>}
+                </span>
+                {r.revision === current ? (
+                  <span className="flex items-center gap-1 text-caption text-muted-foreground">
+                    <Check className="size-(--icon)" aria-hidden />
+                    {t('k8s.history.current')}
+                  </span>
+                ) : (
+                  <Button
+                    icon={<Undo2 className="size-(--icon)" />}
+                    onClick={() => void rollback(r.revision)}
+                  >
+                    {t('k8s.history.rollback')}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </ControlSizeProvider>
       )}
     </>
   );
@@ -577,57 +579,57 @@ function KeysTab({ sessionId, target, row }: DetailsProps) {
       {keys.length === 0 ? (
         <EmptyState title={t('k8s.keys.empty')} />
       ) : (
-        <ul className="min-h-0 flex-1 overflow-auto" aria-label={t('k8s.tab.keys')}>
-          {keys.map((k) => {
-            const v = shown[k.name];
-            return (
-              <li key={k.name} className="flex flex-col gap-1 border-b border-border px-3 py-1.5">
-                <div className="flex items-center gap-3 text-body">
-                  <span className="min-w-0 flex-1 truncate font-mono">{k.name}</span>
-                  <span className="text-caption text-muted-foreground tabular-nums">
-                    {bytes(k.size)}
-                  </span>
-                  {v ? (
-                    <>
-                      {v.text !== null && (
-                        <IconButton
-                          label={t('k8s.keys.copy')}
-                          icon={<Copy className="size-(--icon)" />}
-                          onClick={() =>
-                            void navigator.clipboard
-                              .writeText(v.text ?? '')
-                              .then(() => toast.success(t('k8s.keys.copied')))
-                          }
-                        />
-                      )}
+        <ControlSizeProvider size="sm">
+          <ul className="min-h-0 flex-1 overflow-auto" aria-label={t('k8s.tab.keys')}>
+            {keys.map((k) => {
+              const v = shown[k.name];
+              return (
+                <li key={k.name} className="flex flex-col border-b border-border px-(--pad-x)">
+                  <div className="flex h-(--table-row-height) items-center gap-3 text-body">
+                    <span className="min-w-0 flex-1 truncate font-mono">{k.name}</span>
+                    <span className="text-caption text-muted-foreground tabular-nums">
+                      {bytes(k.size)}
+                    </span>
+                    {v ? (
+                      <>
+                        {v.text !== null && (
+                          <IconButton
+                            label={t('k8s.keys.copy')}
+                            icon={<Copy className="size-(--icon)" />}
+                            onClick={() =>
+                              void navigator.clipboard
+                                .writeText(v.text ?? '')
+                                .then(() => toast.success(t('k8s.keys.copied')))
+                            }
+                          />
+                        )}
+                        <Button
+                          icon={<EyeOff className="size-(--icon)" />}
+                          onClick={() => hide(k.name)}
+                        >
+                          {t('k8s.keys.hide')}
+                        </Button>
+                      </>
+                    ) : (
                       <Button
-                        size="sm"
-                        icon={<EyeOff className="size-(--icon)" />}
-                        onClick={() => hide(k.name)}
+                        icon={<Eye className="size-(--icon)" />}
+                        busy={busy === k.name}
+                        onClick={() => void reveal(k.name)}
                       >
-                        {t('k8s.keys.hide')}
+                        {t('k8s.keys.reveal')}
                       </Button>
-                    </>
-                  ) : (
-                    <Button
-                      size="sm"
-                      icon={<Eye className="size-(--icon)" />}
-                      busy={busy === k.name}
-                      onClick={() => void reveal(k.name)}
-                    >
-                      {t('k8s.keys.reveal')}
-                    </Button>
+                    )}
+                  </div>
+                  {v && (
+                    <pre className="mb-2 rounded-md bg-muted p-2 font-mono text-mono break-all whitespace-pre-wrap select-text">
+                      {v.text ?? t('k8s.keys.binary', { size: bytes(v.size) })}
+                    </pre>
                   )}
-                </div>
-                {v && (
-                  <pre className="max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-mono whitespace-pre-wrap select-text">
-                    {v.text ?? t('k8s.keys.binary', { size: bytes(v.size) })}
-                  </pre>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                </li>
+              );
+            })}
+          </ul>
+        </ControlSizeProvider>
       )}
     </>
   );
