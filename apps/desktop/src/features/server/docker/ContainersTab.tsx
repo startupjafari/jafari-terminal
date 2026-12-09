@@ -27,7 +27,6 @@ import type { CtxItem } from '../../../app/contextMenu';
 import { IconButton } from '../../../components/Button';
 import { DataTable, type DataTableColumn, type RowGroup } from '../../../components/DataTable';
 import { t } from '../../../shared/i18n';
-import { EmptyState } from '../../../shared/ui/empty-state';
 import { Panel, PanelLayout } from '../../../shared/ui/panel';
 import { SearchInput } from '../../../shared/ui/search-input';
 import { StatusIndicator } from '../../../shared/ui/status-indicator';
@@ -64,6 +63,7 @@ import {
   DetailsSplit,
   Fact,
   Facts,
+  ListEmpty,
   nameList,
   runAction,
   TabLoadError,
@@ -607,9 +607,11 @@ export function ContainersTab({
       error={list.error ? describeServerError(list.error) : null}
       onRetry={list.reload}
       empty={
-        <EmptyState
+        <ListEmpty
           icon={<ContainerIcon />}
-          title={filter ? t('ui3.docker.noMatch') : t('docker.c.none')}
+          title={t('docker.c.none')}
+          filtered={!!filter && containers.length > 0}
+          onReset={() => setFilter('')}
         />
       }
     />
@@ -618,7 +620,6 @@ export function ContainersTab({
   const toolbar = (
     <Toolbar label={t('docker.c.actions')} bordered={false}>
       <SearchInput
-        size="sm"
         className="w-56 min-w-32 shrink"
         aria-label={t('docker.filter')}
         placeholder={t('ui3.docker.c.filter')}
@@ -874,6 +875,7 @@ export function InspectDialog({
       text={r.data}
       loading={r.loading}
       error={r.error}
+      onRetry={r.reload}
       onClose={onClose}
     />
   );
