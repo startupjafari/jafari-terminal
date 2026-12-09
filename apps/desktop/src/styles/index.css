@@ -39,6 +39,7 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-control-border: var(--control-border);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
@@ -112,6 +113,9 @@
   --info-foreground: oklch(1 0 0);
   --border: oklch(0.928 0.006 264.5);
   --input: oklch(0.668 0.006 264.5);
+  /* Рамка отмечаемых контролов (чекбокс): квадрат 20 px без текста внутри должен читаться
+     сам по себе — ≥ 4,2:1 к белому и приглушённым подложкам (WCAG 1.4.11 — от 3:1). */
+  --control-border: oklch(0.56 0.018 264.5);
   --ring: oklch(0.546 0.215 262.9);
   --chart-1: oklch(0.546 0.215 262.9);
   --chart-2: oklch(0.623 0.188 259.8);
@@ -164,6 +168,9 @@
   --info-foreground: #ffffff;
   --border: #2b3442;
   --input: #465163; /* рамка полей: заметнее рамки поверхностей */
+  /* Рамка чекбокса: у --input на карточках и в меню только 1,9–2,3:1 — квадрат терялся.
+     Здесь 4,6–5,9:1 к фону, карточке и всплывающему окну. */
+  --control-border: #8794a8;
   --ring: #3b82f6;
   --chart-1: #3b82f6;
   --chart-2: #8b5cf6;
@@ -612,6 +619,72 @@ input[type='number']::-webkit-outer-spin-button {
 input[type='number'] {
   -moz-appearance: textfield;
   appearance: textfield;
+}
+/* Поля поиска без системного «×»: у поля кита (SearchInput) свой, одинаковый на всех ОС,
+   и два крестика рядом не появляются ни в одном поле. */
+input[type='search']::-webkit-search-cancel-button,
+input[type='search']::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+/* ── Свечение окружения сервера (ADR-0039) ─────────────────────────────────────
+   Мягкий рассеянный свет по периметру рабочей области подключённого сервера:
+   приглушённая линия 1 px, внутрь цвет затухает на ~18 px, наружу — на ~4 px.
+   Слой сдвинут внутрь на --env-glow-out: внешний ореол всегда целиком в своей
+   области (не режется соседями и не ложится на боковую панель), а линия не
+   накрывает рамки соседних блоков. Только box-shadow — гауссово размытие без
+   ступеней и с ровными углами; статично, без анимаций. Свой композитный слой
+   (will-change): перерисовка терминала под ним не перерисовывает свечение.
+   Цвета — токены темы, как у значка окружения: прод — красный, стейдж — янтарный,
+   разработка — синий (info, не акцент: акцент настраивается), тест — нейтральный. */
+:root {
+  --env-glow-in: 20px;
+  --env-glow-out: 4px;
+  /* Доли цвета: линия (к фону), ореол наружу, ближний и дальний слой внутрь. У inset-тени
+     у самой кромки — половина доли, к --env-glow-in она гаснет до нуля. */
+  --env-glow-line: 42%;
+  --env-glow-outer: 30%;
+  --env-glow-near: 20%;
+  --env-glow-far: 18%;
+}
+.dark {
+  --env-glow-line: 48%;
+  --env-glow-outer: 40%;
+  --env-glow-near: 26%;
+  --env-glow-far: 24%;
+}
+/* В слое компонентов: утилиты Tailwind (z-[…], inset-…) на месте использования сильнее. */
+@layer components {
+  .env-glow {
+    --env-glow-c: var(--muted-foreground);
+    position: absolute;
+    inset: var(--env-glow-out);
+    z-index: 40;
+    pointer-events: none;
+    border: 1px solid color-mix(in oklab, var(--env-glow-c) var(--env-glow-line), var(--background));
+    box-shadow:
+      0 0 var(--env-glow-out) 0
+        color-mix(in oklab, var(--env-glow-c) var(--env-glow-outer), transparent),
+      inset 0 0 calc(var(--env-glow-in) * 0.35) 0
+        color-mix(in oklab, var(--env-glow-c) var(--env-glow-near), transparent),
+      inset 0 0 var(--env-glow-in) 0
+        color-mix(in oklab, var(--env-glow-c) var(--env-glow-far), transparent);
+    will-change: transform;
+  }
+  .env-glow[data-env='production'] {
+    --env-glow-c: var(--destructive);
+  }
+  .env-glow[data-env='staging'] {
+    --env-glow-c: var(--warning);
+  }
+  .env-glow[data-env='development'] {
+    --env-glow-c: var(--info);
+  }
+  .env-glow[data-env='test'] {
+    --env-glow-c: var(--muted-foreground);
+  }
 }
 
 /* Плашка в плашке (раздел в боковой колонке гибридного режима, ADR-0035 §8): внешняя
