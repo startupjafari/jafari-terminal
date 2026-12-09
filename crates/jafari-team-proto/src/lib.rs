@@ -17,6 +17,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub mod gateway;
 pub mod phase2;
 pub mod server_ext;
 
