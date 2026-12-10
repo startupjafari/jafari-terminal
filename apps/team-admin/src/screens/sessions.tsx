@@ -1,13 +1,5 @@
-import { useCallback, useId, useMemo, useState, type ReactNode } from 'react';
-import {
-  ArrowLeft,
-  Ban,
-  Film,
-  FilterX,
-  MonitorPlay,
-  RefreshCw,
-  TerminalSquare,
-} from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
+import { Ban, Circle, Film, MonitorPlay, RefreshCw, TerminalSquare } from 'lucide-react';
 import type {
   AuditRecord,
   GatewaySession,
@@ -26,14 +18,11 @@ import { EnvBadge } from '../components/badges';
 import { CodeBlock } from '../components/copy';
 import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
+import { FilterField, FilterPanel, FilterToggle } from '../components/filter-panel';
 import { FormDialog } from '../components/form-dialog';
-import {
-  DetailRow,
-  endReasonText,
-  SessionDuration,
-  SessionStatusBadge,
-} from '../components/gateway-bits';
-import { Page, QueryView, Section } from '../components/page';
+import { endReasonText, SessionDuration, SessionStatusBadge } from '../components/gateway-bits';
+import { DetailsList } from '../components/layout';
+import { CARD_SURFACE, Page, QueryView, Section } from '../components/page';
 import { hasMessage, t, type MessageKey } from '../i18n';
 import { detailsPreview } from '../lib/audit';
 import { formatTime, isoTime } from '../lib/format';
@@ -41,14 +30,17 @@ import { formatBytes, recordingPath, sessionPath } from '../lib/gateway';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
 import { useSessionAudit } from '../lib/use-session-audit';
+import { cn } from '../lib/utils';
+import { Alert, AlertDescription } from '../ui/alert';
+import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { ErrorState } from '../ui/error-state';
 import { IconButton } from '../ui/icon-button';
 import { Input } from '../ui/input';
-import { Label } from '../ui/label';
-import { LoadingState } from '../ui/loading-state';
+import { SectionPanel } from '../ui/section-panel';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import { TableSkeleton } from '../ui/skeletons';
 import { Textarea } from '../ui/textarea';
 
 const PAGE_SIZE = 50;
@@ -225,18 +217,6 @@ function usePagedSessions(mode: ListMode, filters: SessionFilters) {
   return { first, items, next, loadMore, loadingMore, moreError };
 }
 
-function FilterField({ label, children }: { label: string; children: (id: string) => ReactNode }) {
-  const id = useId();
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <Label htmlFor={id} className="text-caption text-muted-foreground">
-        {label}
-      </Label>
-      {children(id)}
-    </div>
-  );
-}
-
 function OptionSelect({
   id,
   value,
@@ -290,31 +270,48 @@ export function SessionList({ mode }: { mode: ListMode }) {
   const filtered = JSON.stringify(filters) !== JSON.stringify(EMPTY_SESSION_FILTERS);
   const live = pages.items.filter((s) => s.status === 'live').length;
 
+  // Five two-line columns that fit 1024 px: the state with why it ended, the start
+  // with the duration, who with the device, where with the gateway, the recording.
   const columns: Column<GatewaySession>[] = [
     {
       id: 'status',
       header: t('sessions.col.status'),
-      cell: (s) => <SessionStatusBadge session={s} />,
+      cell: (s) => (
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <SessionStatusBadge session={s} />
+          {s.status !== 'live' && (
+            <span
+              className="text-xs leading-4 whitespace-nowrap text-muted-foreground"
+              title={s.endReason}
+            >
+              {endReasonText(s.endReason)}
+            </span>
+          )}
+        </div>
+      ),
     },
     {
       id: 'started',
       header: t('sessions.col.started'),
-      className: 'whitespace-nowrap',
-      cell: (s) => <time dateTime={isoTime(s.startedAt)}>{formatTime(s.startedAt)}</time>,
-    },
-    {
-      id: 'duration',
-      header: t('sessions.col.duration'),
-      className: 'whitespace-nowrap',
-      cell: (s) => <SessionDuration session={s} />,
+      className: 'w-44 whitespace-nowrap',
+      cell: (s) => (
+        <div className="flex flex-col gap-0.5">
+          <time dateTime={isoTime(s.startedAt)} className="tabular-nums">
+            {formatTime(s.startedAt)}
+          </time>
+          <span className="text-xs leading-4 text-muted-foreground [&_time]:text-xs">
+            <SessionDuration session={s} />
+          </span>
+        </div>
+      ),
     },
     {
       id: 'member',
       header: t('sessions.col.member'),
       cell: (s) => (
-        <div className="min-w-0">
-          <p className="font-medium">{s.memberLogin}</p>
-          <p className="truncate text-caption text-muted-foreground">{s.deviceName}</p>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="font-medium">{s.memberLogin}</span>
+          <span className="text-xs leading-4 text-muted-foreground">{s.deviceName}</span>
         </div>
       ),
     },
@@ -322,38 +319,31 @@ export function SessionList({ mode }: { mode: ListMode }) {
       id: 'target',
       header: t('sessions.col.target'),
       cell: (s) => (
-        <span className="inline-flex items-center gap-2 whitespace-nowrap">
-          <EnvBadge env={s.environment} />
-          <span className="font-mono text-mono">
-            {s.osUser}@{s.serverName}
+        <div className="flex min-w-0 flex-col items-start gap-0.5">
+          <span className="inline-flex items-center gap-2 whitespace-nowrap">
+            <EnvBadge env={s.environment} />
+            <span className="font-mono text-mono">
+              {s.osUser}@{s.serverName}
+            </span>
           </span>
-        </span>
+          <span className="text-xs leading-4 whitespace-nowrap text-muted-foreground">
+            {t('sessions.via', { gateway: s.gatewayName || s.gatewayId })}
+          </span>
+        </div>
       ),
-    },
-    {
-      id: 'gateway',
-      header: t('sessions.col.gateway'),
-      cell: (s) => s.gatewayName || <span className="font-mono text-mono">{s.gatewayId}</span>,
     },
     {
       id: 'recording',
       header: t('sessions.col.recording'),
+      className: 'w-36',
+      numeric: true,
       cell: (s) => <RecordingCell session={s} />,
-    },
-    {
-      id: 'end',
-      header: t('sessions.col.endReason'),
-      cell: (s) =>
-        s.status === 'live' ? (
-          <span className="text-subtle-foreground">—</span>
-        ) : (
-          <span title={s.endReason}>{endReasonText(s.endReason)}</span>
-        ),
     },
   ];
 
   const open = (s: GatewaySession) =>
     navigate(recordings ? recordingPath(s.id) : sessionPath(s.id));
+  const reset = () => setFilters(EMPTY_SESSION_FILTERS);
 
   return (
     <Page
@@ -369,18 +359,25 @@ export function SessionList({ mode }: { mode: ListMode }) {
       }
     >
       {recordings && (
-        <p
-          role="note"
-          className="max-w-3xl rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-caption"
-        >
-          {t('recordings.secrets')}
-        </p>
+        <Alert role="note" variant="warning" className="shrink-0">
+          <AlertDescription className="text-foreground">{t('recordings.secrets')}</AlertDescription>
+        </Alert>
       )}
-      <form
-        role="search"
-        aria-label={t('sessions.filters')}
-        className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] items-end gap-3 rounded-xl border border-border bg-card p-3"
-        onSubmit={(e) => e.preventDefault()}
+      {/* Equal cells: 8 for sessions (4 × 2), 6 for recordings (3 × 2). */}
+      <FilterPanel
+        label={t('sessions.filters')}
+        columns={recordings ? 3 : 4}
+        canReset={filtered}
+        onReset={reset}
+        status={
+          !recordings &&
+          live > 0 && (
+            <Badge variant="success" role="status">
+              <Circle aria-hidden className="size-2 fill-current" />
+              {t('sessions.liveCount', { n: live })}
+            </Badge>
+          )
+        }
       >
         <FilterField label={t('sessions.filter.member')}>
           {(id) => (
@@ -473,38 +470,27 @@ export function SessionList({ mode }: { mode: ListMode }) {
             />
           )}
         </FilterField>
-        <div>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!filtered}
-            onClick={() => setFilters(EMPTY_SESSION_FILTERS)}
+        {!recordings && (
+          <FilterToggle
+            caption={t('filterPanel.quick')}
+            pressed={filters.status === 'live'}
+            icon={<Circle aria-hidden className="size-2 fill-current" />}
+            onToggle={() => set({ status: filters.status === 'live' ? '' : 'live' })}
           >
-            <FilterX aria-hidden />
-            {t('audit.filter.reset')}
-          </Button>
-        </div>
-      </form>
-      {!recordings && live > 0 && (
-        <p role="status" className="text-caption text-success">
-          {t('sessions.liveCount', { n: live })}
-        </p>
-      )}
+            {t('sessions.filter.liveOnly')}
+          </FilterToggle>
+        )}
+      </FilterPanel>
       <QueryView
         query={pages.first}
+        skeletonColumns={5}
         isEmpty={() => pages.items.length === 0}
         empty={
           filtered ? (
-            <EmptyState
-              kind="filtered"
-              bordered
-              fill={false}
-              onResetFilter={() => setFilters(EMPTY_SESSION_FILTERS)}
-            />
+            <EmptyState kind="filtered" bordered onResetFilter={reset} />
           ) : (
             <EmptyState
               bordered
-              fill={false}
               icon={recordings ? <Film /> : <TerminalSquare />}
               title={recordings ? t('recordings.empty.title') : t('sessions.empty.title')}
               description={
@@ -516,7 +502,16 @@ export function SessionList({ mode }: { mode: ListMode }) {
       >
         {() => (
           <>
+            {pages.moreError !== undefined && (
+              <ErrorState
+                variant="inline"
+                message={errorMessage(pages.moreError)}
+                details={errorDetails(pages.moreError)}
+                onRetry={() => void pages.loadMore()}
+              />
+            )}
             <DataTable
+              fill
               caption={recordings ? t('nav.recordings') : t('nav.sessions')}
               columns={columns}
               rows={pages.items}
@@ -534,26 +529,25 @@ export function SessionList({ mode }: { mode: ListMode }) {
                   ? 'bg-success/5 shadow-[inset_3px_0_0_var(--success)]'
                   : undefined
               }
+              footer={
+                <>
+                  <p className="min-w-0 flex-1 tabular-nums">
+                    {pages.next
+                      ? t('sessions.shownMore', { n: pages.items.length })
+                      : t('sessions.shown', { n: pages.items.length })}
+                  </p>
+                  {pages.next && (
+                    <Button
+                      variant="outline"
+                      loading={pages.loadingMore}
+                      onClick={() => void pages.loadMore()}
+                    >
+                      {t('sessions.more')}
+                    </Button>
+                  )}
+                </>
+              }
             />
-            {pages.moreError !== undefined && (
-              <ErrorState
-                variant="inline"
-                message={errorMessage(pages.moreError)}
-                details={errorDetails(pages.moreError)}
-                onRetry={() => void pages.loadMore()}
-              />
-            )}
-            {pages.next && (
-              <div className="flex justify-center">
-                <Button
-                  variant="outline"
-                  loading={pages.loadingMore}
-                  onClick={() => void pages.loadMore()}
-                >
-                  {t('sessions.more')}
-                </Button>
-              </div>
-            )}
           </>
         )}
       </QueryView>
@@ -568,11 +562,11 @@ function RecordingCell({ session: s }: { session: GatewaySession }) {
     return <span className="text-muted-foreground">{t('sessions.recordingPurged')}</span>;
   }
   return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap">
-      {formatBytes(s.recordingBytes)}
+    <span className="flex flex-col items-end gap-0.5">
+      <span>{formatBytes(s.recordingBytes)}</span>
       {s.recordInput && (
         <span
-          className="text-caption font-medium text-destructive"
+          className="text-xs leading-4 font-medium text-destructive"
           title={t('sessions.withInput.hint')}
         >
           {t('sessions.withInput')}
@@ -597,12 +591,10 @@ function SessionDetails({ id }: { id: string }) {
     <Page
       title={t('sessions.details.title')}
       subtitle={s ? `${s.memberLogin} → ${s.osUser}@${s.serverName}` : undefined}
+      onBack={() => navigate('/sessions')}
+      backLabel={t('sessions.back')}
       actions={
         <>
-          <Button variant="outline" onClick={() => navigate('/sessions')}>
-            <ArrowLeft aria-hidden />
-            {t('sessions.back')}
-          </Button>
           {s?.recorded && !s.recordingPurged && (
             <Button variant="outline" onClick={() => navigate(recordingPath(s.id))}>
               <MonitorPlay aria-hidden />
@@ -622,12 +614,11 @@ function SessionDetails({ id }: { id: string }) {
         {(session) => (
           <>
             {session.terminateRequested && (
-              <p
-                role="status"
-                className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-body"
-              >
-                {t('sessions.terminate.pending')}
-              </p>
+              <Alert role="status" variant="warning" className="shrink-0">
+                <AlertDescription className="text-foreground">
+                  {t('sessions.terminate.pending')}
+                </AlertDescription>
+              </Alert>
             )}
             <SessionFacts session={session} />
             <SessionEvents session={session} audit={audit} />
@@ -650,91 +641,133 @@ function SessionDetails({ id }: { id: string }) {
   );
 }
 
+const ID = 'ml-1 font-mono text-xs text-muted-foreground';
+
+/**
+ * Everything the contract says about a session, as an even grid of caption / value
+ * pairs: twelve facts (3 × 4, 2 × 6 on a narrower panel), then the recording and
+ * its SHA-256 at full width.
+ */
 export function SessionFacts({ session: s }: { session: GatewaySession }) {
   return (
-    <Section title={t('sessions.details.facts')}>
-      <dl className="grid grid-cols-[minmax(8rem,12rem)_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-xl border border-border bg-card p-4">
-        <DetailRow label={t('sessions.col.status')}>
-          <span className="inline-flex items-center gap-2">
-            <SessionStatusBadge session={s} />
-            <SessionDuration session={s} />
-          </span>
-        </DetailRow>
-        <DetailRow label={t('sessions.col.member')}>
-          {s.memberLogin}{' '}
-          <span className="font-mono text-mono text-muted-foreground">{s.memberId}</span>
-        </DetailRow>
-        <DetailRow label={t('sessions.device')}>
-          {s.deviceName}{' '}
-          <span className="font-mono text-mono text-muted-foreground">{s.deviceId}</span>
-        </DetailRow>
-        <DetailRow label={t('sessions.col.target')}>
-          <span className="inline-flex items-center gap-2">
-            <EnvBadge env={s.environment} />
-            {s.serverName}
-          </span>
-        </DetailRow>
-        <DetailRow label={t('sessions.osUser')}>
-          <span className="font-mono text-mono">{s.osUser}</span>
-        </DetailRow>
-        <DetailRow label={t('sessions.col.gateway')}>
-          <Link
-            to={`/gateways?id=${encodeURIComponent(s.gatewayId)}`}
-            className="text-primary underline-offset-4 hover:underline"
-          >
-            {s.gatewayName || s.gatewayId}
-          </Link>
-        </DetailRow>
-        <DetailRow label={t('sessions.clientAddress')}>
-          <span className="font-mono text-mono">{s.clientAddress}</span>
-        </DetailRow>
-        <DetailRow label={t('sessions.col.started')}>{formatTime(s.startedAt)}</DetailRow>
-        <DetailRow label={t('sessions.deadline')}>{formatTime(s.deadline)}</DetailRow>
-        <DetailRow label={t('sessions.ended')}>{formatTime(s.endedAt)}</DetailRow>
-        <DetailRow label={t('sessions.col.endReason')}>
-          {s.status === 'live' ? (
-            '—'
-          ) : (
-            <>
-              {endReasonText(s.endReason)}{' '}
-              <span className="font-mono text-mono text-muted-foreground">{s.endReason}</span>
-            </>
-          )}
-        </DetailRow>
-        <DetailRow label={t('sessions.serials')}>
-          <span className="font-mono text-mono">
-            {t('sessions.serials.value', { user: s.userCertSerial, session: s.sessionCertSerial })}
-          </span>
-        </DetailRow>
-        <DetailRow label={t('sessions.col.recording')}>
-          {!s.recorded ? (
-            t('sessions.notRecorded')
-          ) : (
-            <span className="flex flex-col gap-0.5">
-              <span>
-                {s.recordingPurged
-                  ? t('sessions.recordingPurged')
-                  : t('sessions.recordingSize', {
-                      size: formatBytes(s.recordingBytes),
-                      chunks: s.recordingChunks,
-                    })}
-              </span>
-              {s.recordInput && (
-                <span className="text-caption font-medium text-destructive">
-                  {t('sessions.withInput.hint')}
+    <div className="shrink-0">
+      <SectionPanel title={t('sessions.details.facts')}>
+        <DetailsList
+          items={[
+            {
+              label: t('sessions.col.status'),
+              value: (
+                <span className="inline-flex items-center gap-2">
+                  <SessionStatusBadge session={s} />
+                  <SessionDuration session={s} />
                 </span>
-              )}
-            </span>
-          )}
-        </DetailRow>
-      </dl>
-      {s.recorded && s.recordingSha256 && (
-        <div className="flex flex-col gap-1">
-          <p className="text-label">{t('recordings.sha256')}</p>
-          <CodeBlock value={s.recordingSha256} copyLabel={t('recordings.copySha')} />
-        </div>
-      )}
-    </Section>
+              ),
+            },
+            {
+              label: t('sessions.col.member'),
+              value: (
+                <>
+                  {s.memberLogin} <span className={ID}>{s.memberId}</span>
+                </>
+              ),
+            },
+            {
+              label: t('sessions.device'),
+              value: (
+                <>
+                  {s.deviceName} <span className={ID}>{s.deviceId}</span>
+                </>
+              ),
+            },
+            {
+              label: t('sessions.col.target'),
+              value: (
+                <span className="inline-flex items-center gap-2">
+                  <EnvBadge env={s.environment} />
+                  {s.serverName}
+                </span>
+              ),
+            },
+            { label: t('sessions.osUser'), value: s.osUser, mono: true },
+            {
+              label: t('sessions.col.gateway'),
+              value: (
+                <Link
+                  to={`/gateways?id=${encodeURIComponent(s.gatewayId)}`}
+                  className="font-medium text-primary underline-offset-4 hover:underline"
+                >
+                  {s.gatewayName || s.gatewayId}
+                </Link>
+              ),
+            },
+            { label: t('sessions.clientAddress'), value: s.clientAddress, mono: true },
+            {
+              label: t('sessions.col.started'),
+              value: <span className="tabular-nums">{formatTime(s.startedAt)}</span>,
+            },
+            {
+              label: t('sessions.deadline'),
+              value: <span className="tabular-nums">{formatTime(s.deadline)}</span>,
+            },
+            {
+              label: t('sessions.ended'),
+              value: <span className="tabular-nums">{formatTime(s.endedAt)}</span>,
+            },
+            {
+              label: t('sessions.col.endReason'),
+              value:
+                s.status === 'live' ? (
+                  '—'
+                ) : (
+                  <>
+                    {endReasonText(s.endReason)} <span className={ID}>{s.endReason}</span>
+                  </>
+                ),
+            },
+            {
+              label: t('sessions.serials'),
+              value: t('sessions.serials.value', {
+                user: s.userCertSerial,
+                session: s.sessionCertSerial,
+              }),
+              mono: true,
+            },
+            {
+              label: t('sessions.col.recording'),
+              full: true,
+              value: !s.recorded ? (
+                t('sessions.notRecorded')
+              ) : (
+                <span className="flex flex-col gap-0.5">
+                  <span>
+                    {s.recordingPurged
+                      ? t('sessions.recordingPurged')
+                      : t('sessions.recordingSize', {
+                          size: formatBytes(s.recordingBytes),
+                          chunks: s.recordingChunks,
+                        })}
+                  </span>
+                  {s.recordInput && (
+                    <span className="text-xs leading-4 font-medium text-destructive">
+                      {t('sessions.withInput.hint')}
+                    </span>
+                  )}
+                </span>
+              ),
+            },
+            s.recorded && s.recordingSha256
+              ? {
+                  label: t('recordings.sha256'),
+                  full: true,
+                  value: (
+                    <CodeBlock value={s.recordingSha256} copyLabel={t('recordings.copySha')} />
+                  ),
+                }
+              : null,
+          ]}
+        />
+      </SectionPanel>
+    </div>
   );
 }
 
@@ -749,48 +782,62 @@ function SessionEvents({
     {
       id: 'at',
       header: t('audit.col.at'),
-      className: 'whitespace-nowrap',
-      cell: (r) => <time dateTime={isoTime(r.at)}>{formatTime(r.at)}</time>,
+      className: 'w-44 whitespace-nowrap',
+      cell: (r) => (
+        <time dateTime={isoTime(r.at)} className="tabular-nums">
+          {formatTime(r.at)}
+        </time>
+      ),
     },
-    { id: 'kind', header: t('audit.col.kind'), cell: (r) => <AuditKind record={r} /> },
+    {
+      id: 'kind',
+      header: t('audit.col.kind'),
+      className: 'w-[38%]',
+      cell: (r) => <AuditKind record={r} />,
+    },
     {
       id: 'details',
       header: t('audit.col.details'),
-      className: 'max-w-md',
       cell: (r) => <EventDetails record={r} />,
     },
   ];
   return (
     <Section
+      className="flex-[1_0_auto]"
       title={t('sessions.details.events')}
       description={t('sessions.details.eventsHint')}
       actions={
         <Link
           to={`/audit?kind=${encodeURIComponent('gateway.session.*')}&memberId=${encodeURIComponent(session.memberId)}&serverId=${encodeURIComponent(session.serverId)}`}
-          className="text-caption text-primary underline-offset-4 hover:underline"
+          className="text-sm font-medium text-primary underline-offset-4 hover:underline"
         >
           {t('sessions.details.inAudit')}
         </Link>
       }
     >
       {audit.loading ? (
-        <LoadingState variant="rows" rows={3} columns={3} />
+        <div className={cn(CARD_SURFACE, 'flex min-w-0 flex-[1_0_auto] flex-col overflow-hidden')}>
+          <TableSkeleton rows={3} columns={3} className="flex-none" />
+        </div>
       ) : audit.data === undefined ? (
         <ErrorState
-          variant="inline"
           message={errorMessage(audit.error)}
           details={errorDetails(audit.error)}
           onRetry={audit.reload}
+          className={CARD_SURFACE}
         />
       ) : (
         <>
           {audit.data.denied.length > 0 && (
-            <p role="note" className="text-caption font-medium text-warning">
-              {t('sessions.details.denied', { n: audit.data.denied.length })}
-            </p>
+            <Alert role="note" variant="warning" className="shrink-0">
+              <AlertDescription className="font-medium text-foreground">
+                {t('sessions.details.denied', { n: audit.data.denied.length })}
+              </AlertDescription>
+            </Alert>
           )}
           {audit.data.records.length ? (
             <DataTable
+              fill
               caption={t('sessions.details.events')}
               columns={columns}
               rows={audit.data.records}
@@ -800,7 +847,7 @@ function SessionEvents({
               }
             />
           ) : (
-            <EmptyState bordered fill={false} title={t('sessions.details.noEvents')} />
+            <EmptyState bordered title={t('sessions.details.noEvents')} />
           )}
         </>
       )}
@@ -839,7 +886,7 @@ function EventDetails({ record: r }: { record: AuditRecord }) {
     return <span>{endReasonText(str('reason'))}</span>;
   }
   return (
-    <span className="line-clamp-1 text-caption break-all text-muted-foreground">
+    <span className="line-clamp-2 text-xs leading-4 break-all text-muted-foreground">
       {detailsPreview(d)}
     </span>
   );

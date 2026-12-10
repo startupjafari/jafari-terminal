@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Download, FilterX, ScrollText, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
+import { Download, ScrollText, ShieldAlert, ShieldCheck, ShieldX, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type {
   AuditQuery,
@@ -25,11 +25,14 @@ import { AuditGatewayLinks } from '../components/gateway-bits';
 import { AuditSourceBadge, EnvBadge } from '../components/badges';
 import { CodeBlock } from '../components/copy';
 import { DataTable } from '../components/data-table';
-import { Page } from '../components/page';
+import { FilterField, FilterPanel, FilterToggle } from '../components/filter-panel';
+import { DetailsList } from '../components/layout';
+import { CARD_SURFACE, Page } from '../components/page';
 import { t, type MessageKey } from '../i18n';
 import {
   AUDIT_KIND_BYPASS,
   AUDIT_SOURCES,
+  auditFacts,
   isBreakGlass,
   isBypassLogin,
   isUnverified,
@@ -41,21 +44,22 @@ import { ENVIRONMENTS } from '../lib/principals';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
 import { cn } from '../lib/utils';
+import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
 import { Button } from '../ui/button';
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '../ui/dialog';
 import { EmptyState } from '../ui/empty-state';
 import { ErrorState } from '../ui/error-state';
+import { IconButton } from '../ui/icon-button';
 import { Input } from '../ui/input';
-import { Label } from '../ui/label';
-import { LoadingState } from '../ui/loading-state';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '../ui/sheet';
+import { TableSkeleton } from '../ui/skeletons';
 
 const PAGE_SIZE = 50;
 const EXPORT_PAGE_SIZE = 500;
@@ -63,28 +67,12 @@ const EXPORT_PAGE_SIZE = 500;
 const EXPORT_MAX_RECORDS = 50_000;
 const ANY = '__any';
 
-function FilterField({
-  label,
-  children,
-}: {
-  label: string;
-  children: (id: string) => React.ReactNode;
-}) {
-  const id = useId();
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <Label htmlFor={id} className="text-caption text-muted-foreground">
-        {label}
-      </Label>
-      {children(id)}
-    </div>
-  );
-}
-
 /**
- * Every filter of the contract's `AuditQuery`. Member and server are pickers
- * when the lists are available (owner/admin); an auditor may not list members
- * or servers, so for them these are id fields.
+ * Every filter of the contract's `AuditQuery`, as eight equal cells (4 × 2, then
+ * 2 × 4): seven fields and the «bypass logins» preset; «Reset» is in the panel's
+ * header. Member and server are pickers when the lists are available
+ * (owner/admin); an auditor may not list members or servers, so for them these
+ * are id fields.
  */
 export function AuditFilterBar({
   filters,
@@ -101,11 +89,11 @@ export function AuditFilterBar({
   const set = (patch: Partial<AuditFilters>) => onChange({ ...filters, ...patch });
   const pick = (value: string) => (value === ANY ? '' : value);
   return (
-    <form
-      role="search"
-      aria-label={t('audit.filters')}
-      className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] items-end gap-3 rounded-xl border border-border bg-card p-3"
-      onSubmit={(e) => e.preventDefault()}
+    <FilterPanel
+      label={t('audit.filters')}
+      canReset={hasAuditFilters(filters)}
+      onReset={() => onChange(EMPTY_AUDIT_FILTERS)}
+      note={t('audit.sourceLegend')}
     >
       <FilterField label={t('audit.filter.member')}>
         {(id) =>
@@ -247,27 +235,17 @@ export function AuditFilterBar({
           />
         )}
       </FilterField>
-      <Button
-        type="button"
-        variant="outline"
-        aria-pressed={filters.kind === AUDIT_KIND_BYPASS}
-        onClick={() =>
+      <FilterToggle
+        caption={t('filterPanel.quick')}
+        pressed={filters.kind === AUDIT_KIND_BYPASS}
+        icon={<ShieldAlert aria-hidden />}
+        onToggle={() =>
           set({ kind: filters.kind === AUDIT_KIND_BYPASS ? '' : AUDIT_KIND_BYPASS, source: '' })
         }
       >
-        <ShieldAlert aria-hidden />
         {t('audit.filter.bypass')}
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        disabled={!hasAuditFilters(filters)}
-        onClick={() => onChange(EMPTY_AUDIT_FILTERS)}
-      >
-        <FilterX aria-hidden />
-        {t('audit.filter.reset')}
-      </Button>
-    </form>
+      </FilterToggle>
+    </FilterPanel>
   );
 }
 
@@ -448,27 +426,27 @@ export function AuditScreen() {
         servers={lookups.data?.servers}
       />
 
-      <p className="text-caption text-muted-foreground">{t('audit.sourceLegend')}</p>
-
       {focusSeq !== undefined && loaded && !loading && error === undefined && (
-        <p
-          role="status"
-          className="flex flex-wrap items-center gap-2 rounded-lg border border-info/40 bg-info/10 px-3 py-2 text-body"
-        >
-          <span className="min-w-0 flex-1">
-            {focusFound
-              ? t('audit.focus.status', { seq: focusSeq })
-              : t('audit.focus.missing', { seq: focusSeq })}
-          </span>
-          <Button variant="link" className="h-auto p-0" onClick={leaveFocus}>
-            {t('audit.focus.leave')}
-          </Button>
-        </p>
+        <Alert variant="info" role="status" className="shrink-0">
+          <AlertDescription className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 text-foreground">
+            <span className="min-w-0 flex-1">
+              {focusFound
+                ? t('audit.focus.status', { seq: focusSeq })
+                : t('audit.focus.missing', { seq: focusSeq })}
+            </span>
+            <Button variant="link" className="h-auto p-0" onClick={leaveFocus}>
+              {t('audit.focus.leave')}
+            </Button>
+          </AlertDescription>
+        </Alert>
       )}
 
       {loading && !loaded ? (
-        <div className="rounded-xl border border-border bg-card p-3">
-          <LoadingState variant="rows" rows={8} columns={5} />
+        <div
+          data-slot="query-loading"
+          className={cn(CARD_SURFACE, 'flex min-w-0 flex-[1_0_auto] flex-col overflow-hidden')}
+        >
+          <TableSkeleton rows={8} columns={5} className="flex-none" />
         </div>
       ) : error !== undefined ? (
         <ErrorState
@@ -476,52 +454,52 @@ export function AuditScreen() {
           details={errorDetails(error)}
           onRetry={() => loadFirst(filters, focusSeq)}
           retrying={loading}
-          className="rounded-xl border border-border bg-card"
+          className={CARD_SURFACE}
         />
       ) : items.length === 0 ? (
         hasAuditFilters(filters) || focusSeq !== undefined ? (
           <EmptyState
             kind="filtered"
             bordered
-            fill={false}
             onResetFilter={() => {
               setFilters(EMPTY_AUDIT_FILTERS);
               if (focusSeq !== undefined) leaveFocus();
             }}
           />
         ) : (
-          <EmptyState bordered fill={false} icon={<ScrollText />} title={t('audit.empty')} />
+          <EmptyState bordered icon={<ScrollText />} title={t('audit.empty')} />
         )
       ) : (
-        <>
-          <DataTable
-            caption={t('nav.audit')}
-            columns={auditColumns({ seq: true })}
-            rows={items}
-            rowKey={(r) => String(r.seq)}
-            onRowClick={setSelected}
-            rowClassName={(r) =>
-              focusFound && r.seq === focusSeq
-                ? cn(auditRowClass(r), 'bg-selection')
-                : auditRowClass(r)
-            }
-            isCurrent={(r) => focusFound && r.seq === focusSeq}
-            rowLabel={(r) => t('audit.rowLabel', { seq: r.seq, kind: r.kind })}
-            className={loading ? 'opacity-60' : undefined}
-          />
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-caption text-muted-foreground" role="status">
-              {loaded?.next
-                ? t('audit.shown.more', { n: items.length })
-                : t('audit.shown.all', { n: items.length })}
-            </p>
-            {loaded?.next && (
-              <Button variant="outline" loading={loadingMore} onClick={() => void loadMore()}>
-                {t('audit.loadMore')}
-              </Button>
-            )}
-          </div>
-        </>
+        <DataTable
+          fill
+          caption={t('nav.audit')}
+          columns={auditColumns({ seq: true })}
+          rows={items}
+          rowKey={(r) => String(r.seq)}
+          onRowClick={setSelected}
+          rowClassName={(r) =>
+            focusFound && r.seq === focusSeq
+              ? cn(auditRowClass(r), 'bg-selection')
+              : auditRowClass(r)
+          }
+          isCurrent={(r) => focusFound && r.seq === focusSeq}
+          rowLabel={(r) => t('audit.rowLabel', { seq: r.seq, kind: r.kind })}
+          className={loading ? 'opacity-60' : undefined}
+          footer={
+            <>
+              <p role="status" className="min-w-0 flex-1 tabular-nums">
+                {loaded?.next
+                  ? t('audit.shown.more', { n: items.length })
+                  : t('audit.shown.all', { n: items.length })}
+              </p>
+              {loaded?.next && (
+                <Button variant="outline" loading={loadingMore} onClick={() => void loadMore()}>
+                  {t('audit.loadMore')}
+                </Button>
+              )}
+            </>
+          }
+        />
       )}
 
       <RecordDrawer record={selected} onClose={() => setSelected(undefined)} />
@@ -537,51 +515,43 @@ function VerificationBanner({
   onClose: () => void;
 }) {
   return (
-    <div
+    <Alert
       role="status"
       data-ok={result.ok}
-      className={
-        result.ok
-          ? 'flex flex-col gap-2 rounded-xl border border-success/40 bg-success/10 p-3'
-          : 'flex flex-col gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3'
-      }
+      variant={result.ok ? 'success' : 'destructive'}
+      className="shrink-0 pr-14"
     >
-      <div className="flex items-start justify-between gap-3">
-        <p className="flex items-center gap-2 text-heading">
-          {result.ok ? (
-            <ShieldCheck className="size-(--icon-lg) text-success" aria-hidden />
-          ) : (
-            <ShieldX className="size-(--icon-lg) text-destructive" aria-hidden />
-          )}
+      {result.ok ? <ShieldCheck aria-hidden /> : <ShieldX aria-hidden />}
+      <AlertTitle>
+        {result.ok
+          ? t('audit.verify.ok', { n: result.records })
+          : t('audit.verify.broken', { seq: result.brokenAt ?? '?' })}
+      </AlertTitle>
+      <AlertDescription className="w-full justify-items-stretch gap-3 text-foreground">
+        <p className="text-muted-foreground">
           {result.ok
-            ? t('audit.verify.ok', { n: result.records })
-            : t('audit.verify.broken', { seq: result.brokenAt ?? '?' })}
+            ? t('audit.verify.okHint')
+            : t('audit.verify.brokenHint', { n: result.records })}
         </p>
-        <Button variant="ghost" size="sm" onClick={onClose}>
-          {t('common.close')}
-        </Button>
-      </div>
-      <p className="text-caption text-muted-foreground">
-        {result.ok ? t('audit.verify.okHint') : t('audit.verify.brokenHint', { n: result.records })}
-      </p>
-      {result.headHash && (
-        <div className="flex flex-col gap-1">
-          <p className="text-caption text-muted-foreground">{t('audit.verify.head')}</p>
-          <CodeBlock value={result.headHash} copyLabel={t('audit.copyHash')} />
-        </div>
-      )}
-    </div>
+        {result.headHash && (
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <p className="text-xs leading-4 text-muted-foreground">{t('audit.verify.head')}</p>
+            <CodeBlock value={result.headHash} copyLabel={t('audit.copyHash')} />
+          </div>
+        )}
+      </AlertDescription>
+      <IconButton
+        label={t('common.close')}
+        icon={<X />}
+        size="sm"
+        className="absolute top-2 right-2 text-foreground"
+        onClick={onClose}
+      />
+    </Alert>
   );
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <>
-      <dt className="text-caption text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 text-body break-words">{children}</dd>
-    </>
-  );
-}
+const ID = 'ml-2 font-mono text-xs text-muted-foreground break-all';
 
 /** Full record in a side sheet: every field of `AuditRecord`, the details as JSON, the hash. */
 function RecordDrawer({
@@ -592,95 +562,135 @@ function RecordDrawer({
   onClose: () => void;
 }) {
   return (
-    <Dialog open={record !== undefined} onOpenChange={(open) => !open && onClose()}>
+    <Sheet open={record !== undefined} onOpenChange={(open) => !open && onClose()}>
       {record && (
-        <DialogContent className="top-0 right-0 left-auto h-full max-h-none max-w-xl translate-x-0 translate-y-0 rounded-none border-y-0 border-r-0">
-          <DialogHeader>
-            <DialogTitle>{t('audit.record.title', { seq: record.seq })}</DialogTitle>
-            <DialogDescription className="font-mono text-mono">{record.kind}</DialogDescription>
-          </DialogHeader>
-          <DialogBody className="flex flex-col gap-4">
+        <SheetContent
+          className="max-w-xl"
+          // Focus the sheet itself, not its first button (whose tooltip would open).
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            (e.currentTarget as HTMLElement).focus();
+          }}
+        >
+          <SheetHeader>
+            <SheetTitle>{t('audit.record.title', { seq: record.seq })}</SheetTitle>
+            <SheetDescription className="font-mono text-mono break-all">
+              {record.kind}
+            </SheetDescription>
+          </SheetHeader>
+          <SheetBody>
             {isBreakGlass(record) && (
-              <p
-                role="note"
-                className="rounded-lg border border-destructive bg-destructive/15 px-3 py-2 text-caption font-medium"
-              >
-                {t('audit.breakGlass.hint')}
-              </p>
+              <Alert role="note" variant="destructive" className="shrink-0 border-destructive">
+                <AlertDescription className="font-medium text-foreground">
+                  {t('audit.breakGlass.hint')}
+                </AlertDescription>
+              </Alert>
             )}
             {isUnverified(record) && (
-              <p
-                role="note"
-                className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-caption"
-              >
-                <strong>{t('audit.unverified')}.</strong> {t('audit.unverified.hint')}
-              </p>
+              <Alert role="note" variant="warning" className="shrink-0">
+                <AlertDescription className="block text-foreground">
+                  <strong>{t('audit.unverified')}.</strong> {t('audit.unverified.hint')}
+                </AlertDescription>
+              </Alert>
             )}
             {isBypassLogin(record) && (
-              <p
-                role="note"
-                className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-caption"
-              >
-                <strong>{t('audit.kind.bypass')}.</strong> {t('audit.kind.bypass.hint')}
-              </p>
+              <Alert role="note" variant="destructive" className="shrink-0">
+                <AlertDescription className="block text-foreground">
+                  <strong>{t('audit.kind.bypass')}.</strong> {t('audit.kind.bypass.hint')}
+                </AlertDescription>
+              </Alert>
             )}
             {record.source === 'client' && (
-              <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-caption">
-                {t('audit.record.clientNote')}
-              </p>
+              <Alert role="note" variant="warning" className="shrink-0">
+                <AlertDescription className="text-foreground">
+                  {t('audit.record.clientNote')}
+                </AlertDescription>
+              </Alert>
             )}
-            <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-2">
-              <Row label={t('audit.col.at')}>
-                {formatTime(record.at)}
-                <span className="ml-2 font-mono text-mono text-muted-foreground">
-                  {isoTime(record.at)}
-                </span>
-              </Row>
-              <Row label={t('audit.col.source')}>
-                <AuditSourceBadge source={record.source} />
-              </Row>
-              <Row label={t('audit.col.member')}>
-                {record.memberLogin ?? '—'}
-                {record.memberId && (
-                  <span className="ml-2 font-mono text-mono text-muted-foreground">
-                    {record.memberId}
-                  </span>
-                )}
-              </Row>
-              <Row label={t('audit.record.device')}>
-                {record.deviceId ? (
-                  <span className="font-mono text-mono">{record.deviceId}</span>
-                ) : (
-                  '—'
-                )}
-              </Row>
-              <Row label={t('audit.col.server')}>
-                {record.serverName ?? '—'}
-                {record.environment && <EnvBadge env={record.environment} className="ml-2" />}
-                {record.serverId && (
-                  <span className="ml-2 font-mono text-mono text-muted-foreground">
-                    {record.serverId}
-                  </span>
-                )}
-              </Row>
-            </dl>
-            <AuditFacts record={record} />
-            <AuditGatewayLinks record={record} />
-            <div className="flex flex-col gap-1">
-              <p className="text-label">{t('audit.col.details')}</p>
+            <DetailsList
+              layout="rows"
+              className="shrink-0"
+              items={[
+                {
+                  label: t('audit.col.at'),
+                  value: (
+                    <>
+                      {formatTime(record.at)}
+                      <span className={ID}>{isoTime(record.at)}</span>
+                    </>
+                  ),
+                },
+                {
+                  label: t('audit.col.source'),
+                  value: <AuditSourceBadge source={record.source} />,
+                },
+                {
+                  label: t('audit.col.member'),
+                  value: (
+                    <>
+                      {record.memberLogin ?? '—'}
+                      {record.memberId && <span className={ID}>{record.memberId}</span>}
+                    </>
+                  ),
+                },
+                {
+                  label: t('audit.record.device'),
+                  value: record.deviceId ? (
+                    <span className="font-mono text-mono break-all">{record.deviceId}</span>
+                  ) : (
+                    '—'
+                  ),
+                },
+                {
+                  label: t('audit.col.server'),
+                  value: (
+                    <>
+                      {record.serverName ?? '—'}
+                      {record.environment && <EnvBadge env={record.environment} className="ml-2" />}
+                      {record.serverId && <span className={ID}>{record.serverId}</span>}
+                    </>
+                  ),
+                },
+              ]}
+            />
+            <RecordBlock title={t('audit.facts')} hidden={auditFacts(record).length === 0}>
+              <AuditFacts record={record} />
+            </RecordBlock>
+            <AuditGatewayLinks record={record} className="shrink-0" />
+            <RecordBlock title={t('audit.col.details')}>
               <CodeBlock
                 value={JSON.stringify(record.details ?? {}, null, 2)}
                 copyLabel={t('audit.record.copyDetails')}
               />
-            </div>
-            <div className="flex flex-col gap-1">
-              <p className="text-label">{t('audit.record.hash')}</p>
+            </RecordBlock>
+            <RecordBlock title={t('audit.record.hash')}>
               <CodeBlock value={record.hash} copyLabel={t('audit.copyHash')} />
-              <p className="text-caption text-muted-foreground">{t('audit.record.hashHint')}</p>
-            </div>
-          </DialogBody>
-        </DialogContent>
+              <p className="text-xs leading-4 text-muted-foreground">
+                {t('audit.record.hashHint')}
+              </p>
+            </RecordBlock>
+          </SheetBody>
+        </SheetContent>
       )}
-    </Dialog>
+    </Sheet>
+  );
+}
+
+/** A titled block of the record sheet: the same caption line and 8 px under it. */
+function RecordBlock({
+  title,
+  hidden,
+  children,
+}: {
+  title: string;
+  hidden?: boolean;
+  children: React.ReactNode;
+}) {
+  if (hidden) return null;
+  return (
+    <section className="flex min-w-0 shrink-0 flex-col gap-2">
+      <h3 className="text-sm leading-5 font-semibold">{title}</h3>
+      {children}
+    </section>
   );
 }

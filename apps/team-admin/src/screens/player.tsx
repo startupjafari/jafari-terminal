@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
-  ArrowLeft,
+  Bookmark,
   Download,
   Eye,
   EyeOff,
+  Film,
+  Keyboard,
   Pause,
   Play,
+  Search,
   ShieldAlert,
   SkipBack,
   SkipForward,
@@ -19,8 +22,9 @@ import { useApi } from '../app/api-context';
 import { navigate } from '../app/router';
 import { EnvBadge } from '../components/badges';
 import { CodeBlock } from '../components/copy';
-import { DetailRow, endReasonText, SessionStatusBadge } from '../components/gateway-bits';
-import { Page, QueryView, Section } from '../components/page';
+import { endReasonText, SessionStatusBadge } from '../components/gateway-bits';
+import { DetailsList, SplitView } from '../components/layout';
+import { CARD_SURFACE, Page, QueryView } from '../components/page';
 import { t } from '../i18n';
 import {
   CastParser,
@@ -56,18 +60,25 @@ import {
 import { useQuery } from '../lib/use-query';
 import { useSessionAudit } from '../lib/use-session-audit';
 import { cn } from '../lib/utils';
+import { Alert, AlertDescription } from '../ui/alert';
 import { Button, buttonVariants } from '../ui/button';
-import { EmptyState } from '../ui/empty-state';
+import { EmptyState, STATE_BOX, STATE_FILL } from '../ui/empty-state';
 import { ErrorState } from '../ui/error-state';
 import { IconButton } from '../ui/icon-button';
-import { Input } from '../ui/input';
 import { Label } from '../ui/label';
+import { SearchInput } from '../ui/search-input';
+import { SectionPanel } from '../ui/section-panel';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { ToggleSwitch } from '../ui/toggle-switch';
 
 const SEEK_STEP_SECS = 5;
 /** How often the controls re-render while playing (the terminal itself is driven every frame). */
 const CLOCK_MS = 100;
+/** Terminal font, px: the usual size, and the smallest the fit may go down to. */
+const FONT_MAX = 13;
+const FONT_MIN = 9;
+/** Padding of the stage around the terminal, px (`p-4`). */
+const STAGE_PAD = 16;
 
 type Load =
   | { phase: 'notice' }
@@ -147,18 +158,14 @@ export function RecordingPlayerScreen({ id }: { id: string }) {
       subtitle={
         session ? `${session.memberLogin} → ${session.osUser}@${session.serverName}` : undefined
       }
+      onBack={() => navigate('/recordings')}
+      backLabel={t('player.back')}
       actions={
-        <>
-          <Button variant="outline" onClick={() => navigate('/recordings')}>
-            <ArrowLeft aria-hidden />
-            {t('player.back')}
+        session && (
+          <Button variant="outline" onClick={() => navigate(sessionPath(session.id))}>
+            {t('player.sessionDetails')}
           </Button>
-          {session && (
-            <Button variant="outline" onClick={() => navigate(sessionPath(session.id))}>
-              {t('player.sessionDetails')}
-            </Button>
-          )}
-        </>
+        )
       }
     >
       <QueryView query={meta} skeletonRows={4}>
@@ -166,19 +173,18 @@ export function RecordingPlayerScreen({ id }: { id: string }) {
           s.recordingPurged ? (
             <EmptyState
               bordered
-              fill={false}
+              icon={<Film />}
               title={t('player.purged.title')}
               description={t('player.purged.description')}
             />
           ) : (
-            <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
-              <div className="flex min-w-0 flex-col gap-3">
+            // The documented split 2 : 1 — the stage (terminal, controls, search) and
+            // the facts of the recording, equally tall; below 960 px they stack.
+            <SplitView ratio="2:1" collapseBelow={960} fill>
+              <div className="flex min-w-0 flex-col gap-(--panel-gap)">
                 {load.phase === 'notice' && <AuditNotice session={s} onLoad={() => void start()} />}
                 {load.phase === 'loading' && (
-                  <p
-                    role="status"
-                    className="rounded-xl border border-border bg-card px-4 py-6 text-center text-body"
-                  >
+                  <p role="status" className={cn(CARD_SURFACE, STATE_BOX, STATE_FILL, 'text-sm')}>
                     {t('player.loading', { size: formatBytes(load.bytes) })}
                   </p>
                 )}
@@ -192,14 +198,14 @@ export function RecordingPlayerScreen({ id }: { id: string }) {
                     message={errorMessage(load.error)}
                     details={errorDetails(load.error)}
                     onRetry={() => void start()}
-                    className="rounded-xl border border-border bg-card"
+                    className={CARD_SURFACE}
                   />
                 )}
                 {load.phase === 'ready' && (
                   <>
                     <LoadWarnings load={load} />
                     {load.cast.events.length === 0 ? (
-                      <EmptyState bordered fill={false} title={t('player.empty')} />
+                      <EmptyState bordered icon={<Film />} title={t('player.empty')} />
                     ) : (
                       <CastPlayer cast={load.cast} />
                     )}
@@ -213,7 +219,7 @@ export function RecordingPlayerScreen({ id }: { id: string }) {
                 auditLoading={audit.loading}
                 downloadUrl={downloadUrl}
               />
-            </div>
+            </SplitView>
           )
         }
       </QueryView>
@@ -221,28 +227,34 @@ export function RecordingPlayerScreen({ id }: { id: string }) {
   );
 }
 
+/**
+ * What stands in the stage before anything is downloaded: the same centred box as
+ * the empty and error states, in the warning tint, with the one action.
+ */
 function AuditNotice({ session, onLoad }: { session: GatewaySession; onLoad: () => void }) {
   return (
-    <section
-      aria-labelledby="player-notice"
-      className="flex flex-col gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4"
-    >
-      <h2 id="player-notice" className="flex items-center gap-2 text-heading">
-        <ShieldAlert aria-hidden className="size-5 text-warning" />
-        {t('player.notice.title')}
-      </h2>
-      <p className="text-body">{t('player.notice.audited')}</p>
-      <p className="text-body">{t('player.notice.secrets')}</p>
-      {session.recordInput && (
-        <p className="text-body font-medium text-destructive">{t('player.notice.input')}</p>
-      )}
-      {session.status === 'live' && <p className="text-body">{t('player.notice.live')}</p>}
-      <div>
-        <Button onClick={onLoad}>
-          <Play aria-hidden />
-          {t('player.notice.load', { size: formatBytes(session.recordingBytes) })}
-        </Button>
+    <section aria-labelledby="player-notice" className={cn(CARD_SURFACE, STATE_BOX, STATE_FILL)}>
+      <div
+        aria-hidden
+        className="flex size-12 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning"
+      >
+        <ShieldAlert className="size-6" />
       </div>
+      <div className="flex max-w-xl min-w-0 flex-col gap-2 text-sm text-pretty">
+        <h2 id="player-notice" className="text-base leading-6 font-semibold">
+          {t('player.notice.title')}
+        </h2>
+        <p>{t('player.notice.audited')}</p>
+        <p>{t('player.notice.secrets')}</p>
+        {session.recordInput && (
+          <p className="font-medium text-destructive">{t('player.notice.input')}</p>
+        )}
+        {session.status === 'live' && <p>{t('player.notice.live')}</p>}
+      </div>
+      <Button className="mt-1" onClick={onLoad}>
+        <Play aria-hidden />
+        {t('player.notice.load', { size: formatBytes(session.recordingBytes) })}
+      </Button>
     </section>
   );
 }
@@ -252,28 +264,28 @@ function LoadWarnings({ load }: { load: Extract<Load, { phase: 'ready' }> }) {
   return (
     <>
       {cast.problem?.kind === 'too_large' && (
-        <p
-          role="alert"
-          className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-body"
-        >
-          {t('player.tooLarge', { size: formatBytes(cast.problem.maxBytes) })}
-        </p>
+        <Alert variant="warning" className="shrink-0">
+          <AlertDescription className="text-foreground">
+            {t('player.tooLarge', { size: formatBytes(cast.problem.maxBytes) })}
+          </AlertDescription>
+        </Alert>
       )}
       {streamError !== undefined && (
-        <p
-          role="alert"
-          className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-body"
-        >
-          {t('player.cutOff', { size: formatBytes(cast.bytes) })}
-        </p>
+        <Alert variant="destructive" className="shrink-0">
+          <AlertDescription className="text-foreground">
+            {t('player.cutOff', { size: formatBytes(cast.bytes) })}
+          </AlertDescription>
+        </Alert>
       )}
       {cast.malformedCount > 0 && (
-        <p role="note" className="text-caption text-warning">
-          {t('player.malformed', {
-            n: cast.malformedCount,
-            lines: cast.malformedLines.slice(0, 5).join(', '),
-          })}
-        </p>
+        <Alert variant="warning" role="note" className="shrink-0">
+          <AlertDescription className="text-foreground">
+            {t('player.malformed', {
+              n: cast.malformedCount,
+              lines: cast.malformedLines.slice(0, 5).join(', '),
+            })}
+          </AlertDescription>
+        </Alert>
       )}
     </>
   );
@@ -296,6 +308,7 @@ function CastPlayer({ cast }: { cast: ParsedCast }) {
   const header = cast.header!;
   const events = cast.events;
   const dark = useDarkTheme();
+  const stage = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   const rendered = useRef(0);
@@ -356,7 +369,7 @@ function CastPlayer({ cast }: { cast: ParsedCast }) {
       convertEol: false,
       scrollback: 2000,
       fontFamily: TERMINAL_FONT_STACK,
-      fontSize: 13,
+      fontSize: FONT_MAX,
       lineHeight: TERMINAL_LINE_HEIGHT,
       minimumContrastRatio: TERMINAL_MIN_CONTRAST,
       theme:
@@ -375,6 +388,29 @@ function CastPlayer({ cast }: { cast: ParsedCast }) {
   useEffect(() => {
     if (term.current) term.current.options.theme = TERMINAL_THEMES[dark ? 'dark' : 'light'];
   }, [dark]);
+
+  // Fit to the stage: a terminal wider than its box gets a smaller font (down to
+  // FONT_MIN) instead of a sideways scroll; one that fits keeps FONT_MAX and stands
+  // in the middle. Re-measured when the stage or the terminal changes size.
+  useEffect(() => {
+    const box = stage.current;
+    const el = host.current;
+    if (!box || !el || typeof ResizeObserver === 'undefined') return;
+    const fit = () => {
+      const xterm = term.current;
+      if (!xterm) return;
+      const size = xterm.options.fontSize ?? FONT_MAX;
+      const natural = el.offsetWidth;
+      const room = box.clientWidth - STAGE_PAD * 2;
+      if (!natural || room <= 0) return;
+      const next = Math.max(FONT_MIN, Math.min(FONT_MAX, Math.floor((size * room) / natural)));
+      if (next !== size) xterm.options.fontSize = next;
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [header.width, header.height]);
 
   // Switching «skip idle» keeps the same moment of the recording.
   useEffect(() => {
@@ -460,26 +496,31 @@ function CastPlayer({ cast }: { cast: ParsedCast }) {
 
   return (
     <div
-      className="flex min-w-0 flex-col gap-3 outline-none"
+      className="flex min-w-0 flex-[1_0_auto] flex-col gap-(--panel-gap) outline-none"
       onKeyDown={onKeyDown}
       tabIndex={-1}
       aria-label={t('player.region')}
       role="region"
     >
+      {/* The viewport: the terminal keeps its own size and stands in the middle of
+          the stage; a terminal wider than the stage scrolls inside it. */}
       <div
-        className="min-w-0 overflow-auto rounded-xl border border-border p-2"
+        ref={stage}
+        className="min-w-0 shrink-0 overflow-auto rounded-xl p-4 ring-1 ring-foreground/10"
         style={{ background: TERMINAL_THEMES[dark ? 'dark' : 'light'].background }}
       >
         <div
           ref={host}
           tabIndex={0}
           aria-label={t('player.terminal', { cols: header.width, rows: header.height })}
-          className="w-max outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mx-auto w-max outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       </div>
 
-      <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
-        <div className="flex items-center gap-3">
+      {/* The control bar, as wide as the viewport: the seek line between the two
+          clocks, then transport on the left and playback options on the right. */}
+      <div className={cn(CARD_SURFACE, 'flex shrink-0 flex-col gap-3 p-4')}>
+        <div className="grid grid-cols-[4rem_minmax(0,1fr)_4rem] items-center gap-3">
           <span className="font-mono text-mono tabular-nums" aria-hidden>
             {formatClock(clock)}
           </span>
@@ -495,83 +536,97 @@ function CastPlayer({ cast }: { cast: ParsedCast }) {
               total: formatClock(duration),
             })}
             onChange={(e) => jump(Number(e.target.value))}
-            className="h-2 min-w-0 flex-1 cursor-pointer accent-primary"
+            className="h-2 w-full min-w-0 cursor-pointer accent-primary"
           />
-          <span className="font-mono text-mono text-muted-foreground tabular-nums" aria-hidden>
+          <span
+            className="text-right font-mono text-mono text-muted-foreground tabular-nums"
+            aria-hidden
+          >
             {formatClock(duration)}
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <IconButton label={t('player.toStart')} icon={<SkipBack />} onClick={() => jump(0)} />
-          <IconButton
-            label={playing ? t('player.pause') : t('player.play')}
-            icon={playing ? <Pause /> : <Play />}
-            variant="primary"
-            shortcut="Space"
-            onClick={toggle}
-          />
-          <IconButton
-            label={t('player.toEnd')}
-            icon={<SkipForward />}
-            onClick={() => jump(duration)}
-          />
-          <Select value={String(speed)} onValueChange={(v) => setSpeed(Number(v) as Speed)}>
-            <SelectTrigger className="w-24" aria-label={t('player.speed')}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {SPEEDS.map((s) => (
-                <SelectItem key={s} value={String(s)}>
-                  {s}×
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <label className="inline-flex items-center gap-2 text-body" htmlFor="player-skip-idle">
-            <ToggleSwitch id="player-skip-idle" checked={skipIdle} onChange={setSkipIdle} />
-            {t('player.skipIdle')}
-          </label>
-          {wall && (
-            <span
-              className="ml-auto text-caption text-muted-foreground"
-              title={t('player.wallHint')}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex items-center gap-2">
+            <IconButton
+              label={t('player.toStart')}
+              icon={<SkipBack />}
+              variant="secondary"
+              onClick={() => jump(0)}
+            />
+            <IconButton
+              label={playing ? t('player.pause') : t('player.play')}
+              icon={playing ? <Pause /> : <Play />}
+              variant="primary"
+              shortcut="Space"
+              onClick={toggle}
+            />
+            <IconButton
+              label={t('player.toEnd')}
+              icon={<SkipForward />}
+              variant="secondary"
+              onClick={() => jump(duration)}
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+            <label
+              className="inline-flex items-center gap-2 text-sm leading-5"
+              htmlFor="player-skip-idle"
             >
+              <ToggleSwitch id="player-skip-idle" checked={skipIdle} onChange={setSkipIdle} />
+              {t('player.skipIdle')}
+            </label>
+            <Select value={String(speed)} onValueChange={(v) => setSpeed(Number(v) as Speed)}>
+              <SelectTrigger className="w-24" aria-label={t('player.speed')}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SPEEDS.map((s) => (
+                  <SelectItem key={s} value={String(s)}>
+                    {s}×
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-border pt-3 text-xs leading-4 text-muted-foreground">
+          <p className="min-w-0 flex-1 text-pretty">{t('player.keys')}</p>
+          {wall && (
+            <span className="whitespace-nowrap tabular-nums" title={t('player.wallHint')}>
               {wall}
             </span>
           )}
         </div>
-        <p className="text-caption text-muted-foreground">{t('player.keys')}</p>
       </div>
 
-      <Section title={t('player.search.title')}>
-        <div className="flex flex-col gap-2">
+      <div className="shrink-0">
+        <SectionPanel icon={<Search />} title={t('player.search.title')} bodyClassName="gap-3">
           <Label htmlFor="player-search" className="sr-only">
             {t('player.search.title')}
           </Label>
-          <Input
+          <SearchInput
             id="player-search"
             value={query}
             placeholder={t('player.search.placeholder')}
-            className="max-w-md"
-            onChange={(e) => setQuery(e.target.value)}
+            onValueChange={setQuery}
           />
           {query.trim() && (
-            <p role="status" className="text-caption text-muted-foreground">
+            <p role="status" className="text-xs leading-4 text-muted-foreground">
               {hits.length ? t('player.search.hits', { n: hits.length }) : t('player.search.none')}
             </p>
           )}
           {hits.length > 0 && (
-            <ul className="flex max-h-64 flex-col overflow-y-auto rounded-xl border border-border bg-card">
+            <ul className="sh-scroll flex max-h-64 flex-col divide-y divide-border overflow-y-auto rounded-xl border border-border">
               {hits.map((hit) => {
                 const at = timeline.times[hit.eventIndex] ?? 0;
                 return (
-                  <li key={hit.offset} className="border-b border-border last:border-b-0">
+                  <li key={hit.offset}>
                     <button
                       type="button"
-                      className="flex w-full items-baseline gap-3 px-3 py-1.5 text-left hover:bg-muted/60 focus-visible:bg-selection focus-visible:outline-none"
+                      className="flex w-full items-baseline gap-3 px-4 py-2 text-left text-sm hover:bg-muted/50 focus-visible:bg-selection focus-visible:outline-none"
                       onClick={() => jump(at)}
                     >
-                      <span className="font-mono text-mono text-muted-foreground tabular-nums">
+                      <span className="w-12 shrink-0 font-mono text-mono text-muted-foreground tabular-nums">
                         {formatClock(at)}
                       </span>
                       <span className="min-w-0 truncate font-mono text-mono">
@@ -587,63 +642,78 @@ function CastPlayer({ cast }: { cast: ParsedCast }) {
               })}
             </ul>
           )}
-        </div>
-      </Section>
+        </SectionPanel>
+      </div>
 
       {markers.length > 0 && (
-        <Section title={t('player.markers')} description={t('player.markers.hint')}>
-          <ul className="flex flex-col rounded-xl border border-border bg-card">
-            {markers.map((m) => (
-              <li key={m.index} className="border-b border-border last:border-b-0">
-                <button
-                  type="button"
-                  className="flex w-full items-baseline gap-3 px-3 py-1.5 text-left hover:bg-muted/60 focus-visible:bg-selection focus-visible:outline-none"
-                  onClick={() => jump(timeline.times[m.index] ?? 0)}
-                >
-                  <span className="font-mono text-mono text-muted-foreground tabular-nums">
-                    {formatClock(timeline.times[m.index] ?? 0)}
-                  </span>
-                  <span className="font-mono text-mono">{m.data}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-
-      {inputs.length > 0 && (
-        <Section
-          title={t('player.input.title', { n: inputs.length })}
-          description={t('player.input.hint')}
-          actions={
-            <Button variant="outline" onClick={() => setShowInput((v) => !v)}>
-              {showInput ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-              {showInput ? t('player.input.hide') : t('player.input.show')}
-            </Button>
-          }
-        >
-          {showInput && (
-            <ul className="flex max-h-64 flex-col overflow-y-auto rounded-xl border-2 border-destructive/50 bg-destructive/5">
-              {inputs.map((k) => (
-                <li key={k.index} className="border-b border-destructive/20 last:border-b-0">
+        <div className="shrink-0">
+          <SectionPanel
+            flush
+            icon={<Bookmark />}
+            title={t('player.markers')}
+            subtitle={t('player.markers.hint')}
+          >
+            <ul className="sh-scroll flex max-h-64 flex-col divide-y divide-border overflow-y-auto">
+              {markers.map((m) => (
+                <li key={m.index}>
                   <button
                     type="button"
-                    className="flex w-full items-baseline gap-3 px-3 py-1 text-left hover:bg-destructive/10 focus-visible:bg-selection focus-visible:outline-none"
-                    onClick={() => jump(timeline.times[k.index] ?? 0)}
+                    className="flex w-full items-baseline gap-3 px-4 py-2 text-left text-sm hover:bg-muted/50 focus-visible:bg-selection focus-visible:outline-none"
+                    onClick={() => jump(timeline.times[m.index] ?? 0)}
                   >
-                    <span className="font-mono text-mono text-muted-foreground tabular-nums">
-                      {formatClock(timeline.times[k.index] ?? 0)}
+                    <span className="w-12 shrink-0 font-mono text-mono text-muted-foreground tabular-nums">
+                      {formatClock(timeline.times[m.index] ?? 0)}
                     </span>
-                    <span className="rounded-sm bg-destructive/15 px-1 text-caption font-medium text-destructive">
-                      {t('player.input.mark')}
-                    </span>
-                    <span className="font-mono text-mono">{describeInput(k.data)}</span>
+                    <span className="min-w-0 font-mono text-mono break-all">{m.data}</span>
                   </button>
                 </li>
               ))}
             </ul>
-          )}
-        </Section>
+          </SectionPanel>
+        </div>
+      )}
+
+      {inputs.length > 0 && (
+        <div className="shrink-0">
+          <SectionPanel
+            flush
+            icon={<Keyboard />}
+            title={t('player.input.title', { n: inputs.length })}
+            actions={
+              <Button variant="outline" onClick={() => setShowInput((v) => !v)}>
+                {showInput ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+                {showInput ? t('player.input.hide') : t('player.input.show')}
+              </Button>
+            }
+          >
+            <p className="px-4 py-3 text-xs leading-4 text-pretty text-muted-foreground">
+              {t('player.input.hint')}
+            </p>
+            {showInput && (
+              <ul className="sh-scroll flex max-h-64 flex-col divide-y divide-destructive/20 overflow-y-auto border-t border-destructive/30 bg-destructive/5">
+                {inputs.map((k) => (
+                  <li key={k.index}>
+                    <button
+                      type="button"
+                      className="flex w-full items-baseline gap-3 px-4 py-2 text-left text-sm hover:bg-destructive/10 focus-visible:bg-selection focus-visible:outline-none"
+                      onClick={() => jump(timeline.times[k.index] ?? 0)}
+                    >
+                      <span className="w-12 shrink-0 font-mono text-mono text-muted-foreground tabular-nums">
+                        {formatClock(timeline.times[k.index] ?? 0)}
+                      </span>
+                      <span className="shrink-0 rounded-md bg-destructive/15 px-1.5 text-xs font-medium text-destructive">
+                        {t('player.input.mark')}
+                      </span>
+                      <span className="min-w-0 font-mono text-mono break-all">
+                        {describeInput(k.data)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SectionPanel>
+        </div>
       )}
     </div>
   );
@@ -691,96 +761,118 @@ function MetadataPanel({
   const localSha = ready?.sha256 ?? null;
   const match = localSha && s.recordingSha256 ? localSha === s.recordingSha256 : null;
   return (
-    <aside className="flex min-w-0 flex-col gap-3" aria-label={t('player.meta')}>
-      <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-xl border border-border bg-card p-3">
-        <DetailRow label={t('sessions.col.status')}>
-          <SessionStatusBadge session={s} />
-        </DetailRow>
-        <DetailRow label={t('sessions.col.member')}>{s.memberLogin}</DetailRow>
-        <DetailRow label={t('sessions.device')}>{s.deviceName}</DetailRow>
-        <DetailRow label={t('sessions.col.target')}>
-          <span className="inline-flex flex-wrap items-center gap-2">
-            <EnvBadge env={s.environment} />
-            <span className="font-mono text-mono">
-              {s.osUser}@{s.serverName}
-            </span>
-          </span>
-        </DetailRow>
-        <DetailRow label={t('sessions.col.gateway')}>{s.gatewayName || s.gatewayId}</DetailRow>
-        <DetailRow label={t('sessions.col.started')}>{formatTime(s.startedAt)}</DetailRow>
-        <DetailRow label={t('sessions.ended')}>{formatTime(s.endedAt)}</DetailRow>
-        <DetailRow label={t('sessions.col.endReason')}>
-          {s.status === 'live' ? '—' : endReasonText(s.endReason)}
-        </DetailRow>
-        <DetailRow label={t('player.size')}>
-          {t('sessions.recordingSize', {
-            size: formatBytes(s.recordingBytes),
-            chunks: s.recordingChunks,
-          })}
-        </DetailRow>
-        <DetailRow label={t('player.keystrokes')}>
-          {s.recordInput ? (
-            <span className="font-medium text-destructive">{t('player.keystrokes.yes')}</span>
-          ) : (
-            t('player.keystrokes.no')
-          )}
-        </DetailRow>
-        {header && (
-          <>
-            <DetailRow label={t('player.terminalSize')}>
-              <span className="font-mono text-mono">
-                {header.width}×{header.height}
-                {header.env?.TERM ? ` · ${header.env.TERM}` : ''}
-              </span>
-            </DetailRow>
-            {header.title && <DetailRow label={t('player.castTitle')}>{header.title}</DetailRow>}
-          </>
+    <aside className="min-w-0" aria-label={t('player.meta')}>
+      <SectionPanel
+        icon={<Film />}
+        title={t('player.meta')}
+        bodyClassName="gap-4"
+        footer={
+          downloadUrl && (
+            <>
+              <p className="min-w-0 flex-1 text-xs leading-4 text-pretty text-muted-foreground">
+                {t('player.downloadHint')}
+              </p>
+              <a
+                href={downloadUrl}
+                download={`session-${s.id}.cast`}
+                className={buttonVariants({ variant: 'outline', size: 'lg' })}
+              >
+                <Download aria-hidden />
+                {t('player.download')}
+              </a>
+            </>
+          )
+        }
+      >
+        <DetailsList
+          layout="rows"
+          className="-my-2 shrink-0"
+          items={[
+            { label: t('sessions.col.status'), value: <SessionStatusBadge session={s} /> },
+            { label: t('sessions.col.member'), value: s.memberLogin },
+            { label: t('sessions.device'), value: s.deviceName },
+            {
+              label: t('sessions.col.target'),
+              value: (
+                <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <EnvBadge env={s.environment} />
+                  <span className="font-mono text-mono break-all">
+                    {s.osUser}@{s.serverName}
+                  </span>
+                </span>
+              ),
+            },
+            { label: t('sessions.col.gateway'), value: s.gatewayName || s.gatewayId },
+            {
+              label: t('sessions.col.started'),
+              value: <span className="tabular-nums">{formatTime(s.startedAt)}</span>,
+            },
+            {
+              label: t('sessions.ended'),
+              value: <span className="tabular-nums">{formatTime(s.endedAt)}</span>,
+            },
+            {
+              label: t('sessions.col.endReason'),
+              value: s.status === 'live' ? '—' : endReasonText(s.endReason),
+            },
+            {
+              label: t('player.size'),
+              value: t('sessions.recordingSize', {
+                size: formatBytes(s.recordingBytes),
+                chunks: s.recordingChunks,
+              }),
+            },
+            {
+              label: t('player.keystrokes'),
+              value: s.recordInput ? (
+                <span className="font-medium text-destructive">{t('player.keystrokes.yes')}</span>
+              ) : (
+                t('player.keystrokes.no')
+              ),
+            },
+            header && {
+              label: t('player.terminalSize'),
+              value: `${header.width}×${header.height}${header.env?.TERM ? ` · ${header.env.TERM}` : ''}`,
+              mono: true,
+            },
+            header?.title ? { label: t('player.castTitle'), value: header.title } : null,
+            {
+              label: t('player.chain'),
+              value: <IntegrityLine integrity={integrity} loading={auditLoading} />,
+            },
+            ready && {
+              label: t('player.localSha'),
+              value:
+                localSha === null ? (
+                  <span className="text-muted-foreground">{t('player.localSha.partial')}</span>
+                ) : match === null ? (
+                  <span className="text-muted-foreground">{t('player.localSha.noReference')}</span>
+                ) : match ? (
+                  <span className="text-success">{t('player.localSha.match')}</span>
+                ) : (
+                  <span className="font-medium text-destructive">
+                    {t('player.localSha.mismatch')}
+                  </span>
+                ),
+            },
+          ]}
+        />
+        {s.recordingSha256 ? (
+          <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
+            <p className="text-sm leading-5 font-medium">{t('recordings.sha256')}</p>
+            <CodeBlock value={s.recordingSha256} copyLabel={t('recordings.copySha')} />
+            <p className="text-xs leading-4 text-muted-foreground">{t('player.shaHint')}</p>
+          </div>
+        ) : (
+          <p className="text-xs leading-4 text-muted-foreground">{t('player.noSha')}</p>
         )}
-        <DetailRow label={t('player.chain')}>
-          <IntegrityLine integrity={integrity} loading={auditLoading} />
-        </DetailRow>
-        {ready && (
-          <DetailRow label={t('player.localSha')}>
-            {localSha === null ? (
-              <span className="text-muted-foreground">{t('player.localSha.partial')}</span>
-            ) : match === null ? (
-              <span className="text-muted-foreground">{t('player.localSha.noReference')}</span>
-            ) : match ? (
-              <span className="text-success">{t('player.localSha.match')}</span>
-            ) : (
-              <span className="font-medium text-destructive">{t('player.localSha.mismatch')}</span>
-            )}
-          </DetailRow>
+        {localSha && localSha !== s.recordingSha256 && (
+          <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
+            <p className="text-sm leading-5 font-medium">{t('player.localSha')}</p>
+            <CodeBlock value={localSha} copyLabel={t('recordings.copySha')} />
+          </div>
         )}
-      </dl>
-      {s.recordingSha256 ? (
-        <div className="flex flex-col gap-1">
-          <p className="text-label">{t('recordings.sha256')}</p>
-          <CodeBlock value={s.recordingSha256} copyLabel={t('recordings.copySha')} />
-          <p className="text-caption text-muted-foreground">{t('player.shaHint')}</p>
-        </div>
-      ) : (
-        <p className="text-caption text-muted-foreground">{t('player.noSha')}</p>
-      )}
-      {localSha && localSha !== s.recordingSha256 && (
-        <div className="flex flex-col gap-1">
-          <p className="text-label">{t('player.localSha')}</p>
-          <CodeBlock value={localSha} copyLabel={t('recordings.copySha')} />
-        </div>
-      )}
-      {downloadUrl && (
-        <div className="flex flex-col gap-1">
-          <a
-            href={downloadUrl}
-            download={`session-${s.id}.cast`}
-            className={cn(buttonVariants({ variant: 'outline', size: 'md' }), 'self-start')}
-          >
-            <Download aria-hidden />
-            {t('player.download')}
-          </a>
-          <p className="text-caption text-muted-foreground">{t('player.downloadHint')}</p>
-        </div>
-      )}
+      </SectionPanel>
     </aside>
   );
 }

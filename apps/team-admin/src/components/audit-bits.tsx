@@ -15,6 +15,9 @@ import { formatDuration, formatTime, isoTime } from '../lib/format';
 import { AuditSourceBadge, EnvBadge } from './badges';
 import type { Column } from './data-table';
 
+/** A long badge in a narrow table column wraps instead of widening the column. */
+const WRAPPING = 'h-auto min-h-6 max-w-full rounded-xl py-0.5 text-left whitespace-normal';
+
 /**
  * The kind of a record. A login that bypassed team certificates is named in
  * words and coloured as a danger, so it cannot be mistaken for `sshd.accepted`.
@@ -27,50 +30,51 @@ export function AuditKind({ record }: { record: Pick<AuditRecord, 'kind' | 'deta
       {t('audit.unverified')}
     </Badge>
   );
-  if (isBypassLogin(record)) {
-    return (
-      <span className="inline-flex flex-wrap items-center gap-2">
-        <Badge variant="destructive" title={t('audit.kind.bypass.hint')}>
-          {t('audit.kind.bypass')}
-        </Badge>
+  // Two lines: what happened in words (with its badges), the kind of the contract
+  // under it. A kind the console has no words for stays one mono line.
+  const named = (words: React.ReactNode) => (
+    <span className="flex min-w-0 flex-col gap-0.5">
+      <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+        {words}
         {unverifiedBadge}
-        <span className="font-mono text-mono text-muted-foreground">{record.kind}</span>
       </span>
+      <span className="font-mono text-xs leading-4 break-all text-muted-foreground">
+        {record.kind}
+      </span>
+    </span>
+  );
+  if (isBypassLogin(record)) {
+    return named(
+      <Badge variant="destructive" className={WRAPPING} title={t('audit.kind.bypass.hint')}>
+        {t('audit.kind.bypass')}
+      </Badge>,
     );
   }
   if (isBreakGlass(record)) {
     // Emergency access is never routine: loud, and named in words.
-    return (
-      <span className="inline-flex flex-wrap items-center gap-2">
-        <Badge
-          variant="destructive"
-          className="border-destructive bg-destructive font-semibold text-white uppercase"
-          title={t('audit.breakGlass.hint')}
-        >
-          {hasMessage(labelKey) ? t(labelKey) : t('audit.breakGlass')}
-        </Badge>
-        {unverifiedBadge}
-        <span className="font-mono text-mono text-muted-foreground">{record.kind}</span>
-      </span>
+    return named(
+      <Badge
+        variant="destructive"
+        className={`${WRAPPING} border-destructive bg-destructive font-semibold text-white uppercase`}
+        title={t('audit.breakGlass.hint')}
+      >
+        {hasMessage(labelKey) ? t(labelKey) : t('audit.breakGlass')}
+      </Badge>,
     );
   }
   if (hasMessage(labelKey) || unverified) {
     // Who ended a grant early is part of what happened (TD-040).
     const via = revokedVia(record);
-    return (
-      <span className="inline-flex flex-wrap items-center gap-2">
-        {hasMessage(labelKey) && (
-          <span>
-            {t(labelKey)}
-            {via && ` — ${t(`audit.via.${via}`)}`}
-          </span>
-        )}
-        {unverifiedBadge}
-        <span className="font-mono text-mono text-muted-foreground">{record.kind}</span>
-      </span>
+    return named(
+      hasMessage(labelKey) && (
+        <span className="font-medium">
+          {t(labelKey)}
+          {via && ` — ${t(`audit.via.${via}`)}`}
+        </span>
+      ),
     );
   }
-  return <span className="font-mono text-mono">{record.kind}</span>;
+  return <span className="font-mono text-mono break-all">{record.kind}</span>;
 }
 
 function factValue(fact: AuditFact): React.ReactNode {
@@ -92,20 +96,21 @@ function factValue(fact: AuditFact): React.ReactNode {
 
 /**
  * The details of a record in words, for the kinds the console knows
- * (`auditFacts`); nothing for the others. The JSON stays below it.
+ * (`auditFacts`); nothing for the others. The JSON stays below it. Rows in the
+ * `DetailsList layout="rows"` rhythm (caption 2 : value 3, hairlines between).
  */
 export function AuditFacts({ record }: { record: Pick<AuditRecord, 'kind' | 'details'> }) {
   const facts = auditFacts(record);
   if (!facts.length) return null;
   return (
-    <dl
-      aria-label={t('audit.facts')}
-      className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-lg border border-border p-3"
-    >
+    <dl aria-label={t('audit.facts')} className="flex min-w-0 flex-col">
       {facts.map((fact) => (
-        <div key={fact.id} className="contents">
-          <dt className="text-caption text-muted-foreground">{t(`audit.fact.${fact.id}`)}</dt>
-          <dd className="min-w-0 text-body break-words">{factValue(fact)}</dd>
+        <div
+          key={fact.id}
+          className="grid min-h-11 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-4 border-b border-border py-2 last:border-b-0"
+        >
+          <dt className="text-sm text-muted-foreground">{t(`audit.fact.${fact.id}`)}</dt>
+          <dd className="min-w-0 text-sm break-words">{factValue(fact)}</dd>
         </div>
       ))}
     </dl>
@@ -117,28 +122,32 @@ export function auditRowClass(record: Pick<AuditRecord, 'kind'>): string | undef
   return isBreakGlass(record) ? 'bg-destructive/10' : undefined;
 }
 
-/** Columns shared by the Audit screen and «Recent security events». */
+const DASH = <span className="text-subtle-foreground">—</span>;
+
+/**
+ * Columns shared by the Audit screen and «Recent security events». Five two-line
+ * columns that fit 1024 px: time (+ the record number), what happened (+ its
+ * kind), the source, who and where (member over server), the details preview.
+ */
 export function auditColumns(options: { seq?: boolean } = {}): Column<AuditRecord>[] {
-  const columns: Column<AuditRecord>[] = [];
-  if (options.seq) {
-    columns.push({
-      id: 'seq',
-      header: '#',
-      className: 'w-16',
-      cell: (r) => <span className="font-mono text-mono text-muted-foreground">{r.seq}</span>,
-    });
-  }
-  columns.push(
+  return [
     {
       id: 'at',
       header: t('audit.col.at'),
-      className: 'whitespace-nowrap',
-      cell: (r) => <time dateTime={isoTime(r.at)}>{formatTime(r.at)}</time>,
-    },
-    {
-      id: 'source',
-      header: t('audit.col.source'),
-      cell: (r) => <AuditSourceBadge source={r.source} />,
+      className: 'w-44 whitespace-nowrap',
+      cell: (r) => (
+        <span className="flex flex-col gap-0.5">
+          <time dateTime={isoTime(r.at)} className="tabular-nums">
+            {formatTime(r.at)}
+          </time>
+          {options.seq && (
+            <span className="font-mono text-xs leading-4 text-muted-foreground">
+              <span aria-hidden>#</span>
+              <span>{r.seq}</span>
+            </span>
+          )}
+        </span>
+      ),
     },
     {
       id: 'kind',
@@ -146,33 +155,40 @@ export function auditColumns(options: { seq?: boolean } = {}): Column<AuditRecor
       cell: (r) => <AuditKind record={r} />,
     },
     {
-      id: 'member',
-      header: t('audit.col.member'),
-      cell: (r) => r.memberLogin ?? <span className="text-subtle-foreground">—</span>,
+      id: 'source',
+      header: t('audit.col.source'),
+      className: 'w-40',
+      cell: (r) => <AuditSourceBadge source={r.source} />,
     },
     {
-      id: 'server',
-      header: t('audit.col.server'),
-      cell: (r) =>
-        r.serverName ? (
-          <span className="inline-flex items-center gap-2 whitespace-nowrap">
+      id: 'who',
+      header: t('audit.col.who'),
+      className: 'w-48',
+      cell: (r) => {
+        const server = r.serverName && (
+          <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap">
             {r.environment && <EnvBadge env={r.environment} />}
             {r.serverName}
           </span>
-        ) : (
-          <span className="text-subtle-foreground">—</span>
-        ),
+        );
+        if (!r.memberLogin) return server || DASH;
+        return (
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="font-medium">{r.memberLogin}</span>
+            {server && <span className="text-xs leading-4 text-muted-foreground">{server}</span>}
+          </span>
+        );
+      },
     },
     {
       id: 'details',
       header: t('audit.col.details'),
-      className: 'max-w-md',
+      className: 'w-[24%]',
       cell: (r) => (
-        <span className="line-clamp-1 text-caption break-all text-muted-foreground">
+        <span className="line-clamp-2 text-xs leading-4 break-all text-muted-foreground">
           {detailsPreview(r.details)}
         </span>
       ),
     },
-  );
-  return columns;
+  ];
 }
