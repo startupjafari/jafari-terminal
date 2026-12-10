@@ -92,6 +92,10 @@ const BreakGlassScreen = lazyScreen(
   () => import('../screens/break-glass'),
   (m) => m.BreakGlassScreen,
 );
+const SecurityKeysScreen = lazyScreen(
+  () => import('../screens/security-keys'),
+  (m) => m.SecurityKeysScreen,
+);
 const ScimScreen = lazyScreen(
   () => import('../screens/scim'),
   (m) => m.ScimScreen,
@@ -123,6 +127,7 @@ const SCREENS: Record<ScreenId, () => React.ReactNode> = {
   authorities: () => <AuthoritiesScreen />,
   settings: () => <SettingsScreen />,
   myDevices: () => <MyDevicesScreen />,
+  myKeys: () => <SecurityKeysScreen />,
   notifications: () => <NotificationsScreen />,
   access: () => <AccessScreen />,
   changes: () => <ChangesScreen />,

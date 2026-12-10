@@ -1,11 +1,13 @@
 import { enGateway } from './en-gateway';
 import { enPhase2 } from './en-phase2';
+import { enPhase3 } from './en-phase3';
 import type { MessageKey } from './ru';
 
 /** English catalog: the same keys as the Russian one (the type enforces it). */
 export const en: Record<MessageKey, string> = {
   ...enPhase2,
   ...enGateway,
+  ...enPhase3,
   'ui.close': 'Close',
   'ui.select.empty': 'Nothing here',
   'ui.search.placeholder': 'Search',

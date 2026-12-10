@@ -64,6 +64,12 @@ pub struct LocalLoginResponse {
     #[serde(default)]
     #[ts(optional)]
     pub approval_token: Option<String>,
+    /// Phase 3: with `totp_required`, when the account has security keys —
+    /// sign the challenge and send it to `webauthn::routes::LOGIN_WEBAUTHN`
+    /// instead of a TOTP code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub webauthn: Option<crate::webauthn::WebauthnLoginChallenge>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]

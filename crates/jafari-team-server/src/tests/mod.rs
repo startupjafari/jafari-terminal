@@ -10,6 +10,7 @@ mod hardening;
 mod login;
 mod oidc;
 mod pg;
+mod phase3;
 mod scim;
 mod web;
 

@@ -4,10 +4,12 @@
  */
 import { ruGateway } from './ru-gateway';
 import { ruPhase2 } from './ru-phase2';
+import { ruPhase3 } from './ru-phase3';
 
 export const ru = {
   ...ruPhase2,
   ...ruGateway,
+  ...ruPhase3,
   'ui.close': 'Закрыть',
   'ui.select.empty': 'Ничего нет',
   'ui.search.placeholder': 'Поиск',

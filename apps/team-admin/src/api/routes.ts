@@ -1,6 +1,6 @@
 /**
  * Route paths of API v1. Mirrors `routes` in crates/jafari-team-proto/src/lib.rs,
- * `server_ext::routes` and `phase2::routes` (ts-rs exports the types but not the constants);
+ * `server_ext::routes`, `phase2::routes` and `webauthn::routes` (ts-rs exports the types but not the constants);
  * keep them in step.
  *
  * Paths the Team Server answers itself and the SPA must never use as its own
@@ -58,6 +58,13 @@ export const routes = {
   ADMIN_BREAK_GLASS_REVOKE: '/api/v1/admin/break-glass/{id}/revoke',
   ADMIN_SCIM: '/api/v1/admin/scim',
   ADMIN_SCIM_TOKEN: '/api/v1/admin/scim/token',
+
+  // Phase 3 (`webauthn::routes`).
+  LOGIN_WEBAUTHN: '/api/v1/auth/local/webauthn',
+  MY_WEBAUTHN_KEYS: '/api/v1/me/webauthn',
+  MY_WEBAUTHN_REGISTER_START: '/api/v1/me/webauthn/register/start',
+  MY_WEBAUTHN_REGISTER_FINISH: '/api/v1/me/webauthn/register/finish',
+  MY_WEBAUTHN_KEY: '/api/v1/me/webauthn/{id}',
 } as const;
 
 /** Fills the `{id}` segment of a route. */

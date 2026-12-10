@@ -155,7 +155,8 @@ pub struct CaRow {
     pub kind: String,
     pub public_key: String,
     pub fingerprint: String,
-    /// `file` (sealed key in `sealed_key`) or, later, `pkcs11`.
+    /// `file` (sealed key in `sealed_key`) or `pkcs11` (key in an HSM,
+    /// `signer_ref` says which; `sealed_key` is empty).
     pub signer: String,
     pub sealed_key: String,
     pub created_at: i64,
@@ -163,6 +164,8 @@ pub struct CaRow {
     /// only trusted (the previous CA during a rotation).
     pub active: bool,
     pub retired_at: Option<i64>,
+    /// Phase 3: where an HSM-held key is (JSON of `ca::HsmKeyRef`).
+    pub signer_ref: Option<String>,
 }
 
 /// Phase 2 state of a member (column `members.ext`).
@@ -194,6 +197,42 @@ pub struct MemberExt {
     /// The next successful sign-in is the first after a reset.
     #[serde(default)]
     pub first_login_after_reset: bool,
+    /// Phase 3: security keys (WebAuthn) of a local account.
+    #[serde(default)]
+    pub webauthn: Vec<WebauthnCredRow>,
+    /// Phase 3: WebAuthn challenges handed out and not yet answered.
+    #[serde(default)]
+    pub webauthn_challenges: Vec<WebauthnChallengeRow>,
+}
+
+/// A registered security key (`MemberExt::webauthn`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebauthnCredRow {
+    pub id: String,
+    /// base64url.
+    pub credential_id: String,
+    pub name: String,
+    /// COSE algorithm (−7 ES256, −8 EdDSA).
+    pub alg: i64,
+    /// base64url of the raw key (`x ‖ y`, or the Ed25519 point).
+    pub public_key: String,
+    pub sign_count: u32,
+    pub user_verified: bool,
+    pub created_at: i64,
+    #[serde(default)]
+    pub last_used_at: Option<i64>,
+}
+
+/// An issued challenge, stored hashed; usable once until `expires_at`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebauthnChallengeRow {
+    pub hash: String,
+    /// `login` or `register`.
+    pub purpose: String,
+    pub expires_at: i64,
+    /// For `login`: the pending Terminal/CLI login it was issued for.
+    #[serde(default)]
+    pub login: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

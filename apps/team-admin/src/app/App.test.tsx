@@ -55,6 +55,7 @@ describe('App', () => {
       'Settings',
       'SCIM',
       'My devices',
+      'Security keys',
     ]);
     expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
   });
@@ -71,6 +72,7 @@ describe('App', () => {
       'Access requests',
       'Awaiting approval',
       'Break-glass',
+      'Security keys',
     ]);
     expect(window.location.pathname).toBe('/presence');
     expect(await screen.findByRole('table', { name: 'Connected now' })).toBeInTheDocument();
@@ -78,7 +80,7 @@ describe('App', () => {
 
   it('gives a member their own devices and the approval inbox', async () => {
     renderWithApp(<App />, testApi({ signedInAs: 'm-alice' }));
-    expect(await navLabels()).toEqual(['Access requests', 'My devices']);
+    expect(await navLabels()).toEqual(['Access requests', 'My devices', 'Security keys']);
     expect(window.location.pathname).toBe('/my/devices');
     const table = await screen.findByRole('table', { name: 'My devices' });
     expect(within(table).getByText('laptop-1')).toBeInTheDocument();

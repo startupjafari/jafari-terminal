@@ -25,6 +25,7 @@ const ADMIN_SCREENS = [
   'settings',
   'scim',
   'myDevices',
+  'myKeys',
 ];
 
 describe('role-based navigation', () => {
@@ -50,6 +51,7 @@ describe('role-based navigation', () => {
       'access',
       'changes',
       'breakGlass',
+      'myKeys',
     ]);
     expect(canOpen('auditor', 'security')).toBe(false);
     expect(canOpen('auditor', 'scim')).toBe(false);
@@ -64,7 +66,7 @@ describe('role-based navigation', () => {
   it('gives a member their own devices and the requests they may approve', () => {
     // `GET /access-requests?scope=approve` is open to every member: a
     // member named as approver in a policy decides there.
-    expect(ids('member')).toEqual(['access', 'myDevices']);
+    expect(ids('member')).toEqual(['access', 'myDevices', 'myKeys']);
     expect(canOpen('member', 'changes')).toBe(false);
     expect(canOpen('member', 'notifications')).toBe(false);
     expect(canOpen('member', 'breakGlass')).toBe(false);
@@ -82,6 +84,7 @@ describe('role-based navigation', () => {
     expect(screenForPath('/')?.id).toBe('overview');
     expect(screenForPath('/audit/')?.id).toBe('audit');
     expect(screenForPath('/my/devices')?.id).toBe('myDevices');
+    expect(screenForPath('/my/security-keys')?.id).toBe('myKeys');
     expect(screenForPath('/nope')).toBeUndefined();
   });
 

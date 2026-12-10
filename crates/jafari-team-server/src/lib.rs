@@ -25,6 +25,8 @@ pub mod rotation;
 pub mod setup;
 pub mod siem;
 pub mod store;
+pub mod tls;
+pub mod webauthn;
 
 #[cfg(test)]
 mod tests;
@@ -114,12 +116,13 @@ impl AppState {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| format!("HTTP client: {e}"))?;
+        let signers = ca::Signers::new(config.ca_backend.clone());
         Ok(Self(Arc::new(Inner {
             store,
             config,
             secrets,
             clock: Clock::default(),
-            signers: ca::Signers::default(),
+            signers,
             http,
             oidc: Default::default(),
             diag: Diag::default(),

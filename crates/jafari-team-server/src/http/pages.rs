@@ -197,7 +197,8 @@ pub async fn login_page(
                      class=\"secret\"></div><p id=\"enroll-url\" class=\"muted secret\"></p></div>\
                      <div id=\"totp-row\" hidden><label>Authenticator code<input name=\"totp\" \
                      inputmode=\"numeric\" autocomplete=\"one-time-code\" maxlength=\"6\">\
-                     </label></div>\
+                     </label><button id=\"webauthn\" type=\"button\" class=\"secondary\" \
+                     hidden>Use a security key instead</button></div>\
                      <button type=\"submit\" class=\"{}\">Sign in</button></form>\
                      <form id=\"newpassword\" hidden><p>Choose a new password (at least 12 \
                      characters) to replace the initial one.</p>\

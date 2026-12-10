@@ -9,6 +9,8 @@
 //! principals, for how long) is decided by the caller and passed in.
 
 pub mod krl;
+#[cfg(feature = "pkcs11")]
+pub mod pkcs11;
 
 use std::fmt;
 
