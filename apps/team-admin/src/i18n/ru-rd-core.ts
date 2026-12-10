@@ -19,11 +19,11 @@ export const ruRdCore = {
 
   // ── server groups (reference screen) ──
   'groups.kpi.groups': 'Группы',
-  'groups.kpi.groupsHint': 'метки grp-…',
+  'groups.kpi.groupsHint': 'метка grp-<имя>',
   'groups.kpi.servers': 'Серверы в группах',
   'groups.kpi.serversHint': 'из {n} в пространстве',
   'groups.kpi.ungrouped': 'Серверы без группы',
-  'groups.kpi.ungroupedHint': 'доступ только по окружению',
+  'groups.kpi.ungroupedHint': 'доступ по окружению',
   'groups.kpi.policies': 'Политики с группами',
   'groups.kpi.policiesHint': 'из {n} политик',
   'groups.search': 'Поиск по названию или метке',

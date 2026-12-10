@@ -21,11 +21,11 @@ export const enRdCore: Record<keyof typeof ruRdCore, string> = {
 
   // ── server groups (reference screen) ──
   'groups.kpi.groups': 'Groups',
-  'groups.kpi.groupsHint': 'grp-… principals',
+  'groups.kpi.groupsHint': 'grp-<name> principal',
   'groups.kpi.servers': 'Servers in groups',
   'groups.kpi.serversHint': 'of {n} in the space',
   'groups.kpi.ungrouped': 'Servers without a group',
-  'groups.kpi.ungroupedHint': 'access by environment only',
+  'groups.kpi.ungroupedHint': 'by environment only',
   'groups.kpi.policies': 'Policies with groups',
   'groups.kpi.policiesHint': 'of {n} policies',
   'groups.search': 'Search by name or principal',
