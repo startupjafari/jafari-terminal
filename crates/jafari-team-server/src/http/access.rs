@@ -284,7 +284,23 @@ pub async fn my_requests(
                 })
                 .collect()
         }
-        _ => return Err(ApiErr::invalid("the scope must be `mine` or `approve`")),
+        // Phase 3: running grants of others the caller may end early.
+        "granted" => {
+            let policies = tx.policies().await?;
+            all.into_iter()
+                .filter(|r| {
+                    r.status == AccessRequestStatus::Approved
+                        && r.grant_expires_at.is_some_and(|end| end > now)
+                        && r.member_id != auth.member.id
+                        && is_approver(&auth.member, policies.iter().find(|p| p.id == r.policy_id))
+                })
+                .collect()
+        }
+        _ => {
+            return Err(ApiErr::invalid(
+                "the scope must be `mine`, `approve` or `granted`",
+            ));
+        }
     };
     Ok(Json(out))
 }

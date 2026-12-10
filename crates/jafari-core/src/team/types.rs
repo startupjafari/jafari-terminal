@@ -208,10 +208,33 @@ pub struct TeamAdminOpened {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct TeamCatalog {
+    /// Phase 3: `access` says how each server is reached (`gateway` — only
+    /// through the gateway) and `recorded` whether gateway sessions are
+    /// recorded.
     pub servers: Vec<proto::AccessibleServer>,
     /// Unix seconds of the sync this list comes from; `null` = never synced.
     #[ts(type = "number | null")]
     pub synced_at: Option<i64>,
+    /// Phase 3: the member's gateway routes (servers with `access` `gateway`
+    /// or `both`), joined to `servers` by `serverId`. Empty with an older
+    /// Team Server.
+    pub routes: Vec<proto::gateway::GatewayRoute>,
+}
+
+/// How `team_connect` reaches a team server (phase 3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TeamVia {
+    /// The catalog decides: `gateway` servers through the gateway, `both`
+    /// and `direct` servers directly.
+    #[default]
+    Auto,
+    /// Directly; refused for a gateway-only server (`team.gateway_only`).
+    Direct,
+    /// Through the gateway; refused for a direct-only server
+    /// (`team.gateway_unavailable`).
+    Gateway,
 }
 
 /// Description of a certificate kept next to the space (SQLite): what the

@@ -83,6 +83,16 @@ pub enum SessionKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         team_server_id: Option<String>,
+        /// Phase 3: the team's gateway this session goes through (its name);
+        /// absent for a direct connection.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        team_gateway: Option<String>,
+        /// Phase 3: the gateway records this session — show «сессия
+        /// записывается». Absent when not recorded.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<bool>")]
+        team_recorded: bool,
     },
 }
 

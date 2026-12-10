@@ -80,6 +80,13 @@ struct State {
     decisions: Vec<(String, bool, String)>,
     handoff_disabled: bool,
     tickets: u32,
+    /// Phase 3: gateway routes (`None`: a Team Server older than phase 3).
+    routes: Option<Vec<proto::gateway::GatewayRoute>>,
+    /// Phase 3: `GET /access/capabilities` (`None`: 404).
+    approver: Option<bool>,
+    /// Running grants of others this member may end (`scope=granted`).
+    granted: Vec<p2::AccessRequest>,
+    ended: Vec<(String, String)>,
 }
 
 struct Fake {
@@ -136,6 +143,10 @@ impl State {
             decisions: Vec::new(),
             handoff_disabled: false,
             tickets: 0,
+            routes: None,
+            approver: None,
+            granted: Vec::new(),
+            ended: Vec::new(),
         }
     }
 
@@ -368,10 +379,37 @@ impl State {
                 (200, "{}".into())
             }
             _ if self.phase1 => api_error(404, "not_found"),
+            ("GET", proto::gateway::routes::GATEWAY_ROUTES) => match &self.routes {
+                Some(routes) => ok(routes),
+                None => api_error(404, "not_found"),
+            },
+            ("GET", proto::phase3_client::routes::ACCESS_CAPABILITIES) => match self.approver {
+                Some(approver) => ok(&proto::phase3_client::AccessCapabilities { approver }),
+                None => api_error(404, "not_found"),
+            },
+            ("POST", p) if p.starts_with("/api/v1/access/requests/") && p.ends_with("/end") => {
+                if self.approver.is_none() {
+                    return api_error(404, "not_found");
+                }
+                let id = p.split('/').nth(5).unwrap().to_owned();
+                let c: p2::CommentRequest = serde_json::from_value(body).unwrap();
+                let Some(i) = self.granted.iter().position(|r| r.id == id) else {
+                    return api_error(404, "not_found");
+                };
+                let mut r = self.granted.remove(i);
+                r.grant_expires_at = Some(now());
+                self.ended.push((id, c.comment));
+                ok(&r)
+            }
             ("GET", p2::routes::ACCESS_REQUESTABLE) => ok(&self.requestable),
             ("GET", p2::routes::ACCESS_REQUESTS) => {
                 if req.path.ends_with("scope=approve") {
                     ok(&self.inbox)
+                } else if req.path.ends_with("scope=granted") {
+                    if self.approver.is_none() {
+                        return api_error(400, "invalid");
+                    }
+                    ok(&self.granted)
                 } else {
                     assert!(req.path.ends_with("scope=mine"), "{}", req.path);
                     ok(&self.requests)
@@ -399,6 +437,7 @@ impl State {
                     decided_at: None,
                     comment: String::new(),
                     grant_expires_at: None,
+                    group_name: None,
                 };
                 self.requests.insert(0, request.clone());
                 ok(&request)
@@ -604,6 +643,8 @@ fn server(id: &str, name: &str, port: u16, users: &[&str]) -> proto::AccessibleS
         group: Some("Billing".into()),
         os_users: users.iter().map(|u| (*u).to_owned()).collect(),
         notes: String::new(),
+        access: proto::gateway::ServerAccess::Direct,
+        recorded: false,
     }
 }
 
@@ -1700,6 +1741,7 @@ async fn a_grant_that_runs_out_is_noticed_without_the_server() {
             decided_at: Some(now()),
             comment: String::new(),
             grant_expires_at: Some(now() + 2),
+            group_name: None,
         }];
     }
     let status = sign_in(&core, &fake).await;
@@ -1747,6 +1789,7 @@ async fn a_grant_revoked_early_takes_the_certificate_with_it() {
             decided_at: Some(now()),
             comment: String::new(),
             grant_expires_at: Some(now() + 3600),
+            group_name: None,
         }];
     }
     let status = sign_in(&core, &fake).await;
@@ -1786,6 +1829,7 @@ async fn an_approver_sees_and_decides_requests() {
         decided_at: None,
         comment: String::new(),
         grant_expires_at: None,
+        group_name: None,
     };
     fake.st().inbox = vec![pending];
     let (_dir, core) = core();
@@ -1987,4 +2031,317 @@ async fn a_disabled_device_loses_its_certificate_and_is_told_after_signing_in_ag
     let status = core.team().refresh().await.unwrap();
     assert!(status.certificate.is_some());
     assert!(status.last_error.is_none());
+}
+
+/// Counts TCP connections, to prove nobody dialled a server directly.
+async fn tripwire() -> (u16, Arc<Mutex<u32>>, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let hits = Arc::new(Mutex::new(0));
+    let counter = hits.clone();
+    let task = tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            *counter.lock().unwrap() += 1;
+            drop(socket);
+        }
+    });
+    (port, hits, task)
+}
+
+fn gateway_route(
+    server_id: &str,
+    name: &str,
+    access: proto::gateway::ServerAccess,
+    gateway_port: u16,
+) -> proto::gateway::GatewayRoute {
+    proto::gateway::GatewayRoute {
+        server_id: server_id.into(),
+        server_name: name.into(),
+        environment: proto::Environment::Production,
+        access,
+        recorded: true,
+        os_users: vec!["deploy".into()],
+        usernames: vec![format!("deploy%{name}")],
+        gateways: vec![proto::gateway::GatewayEndpoint {
+            name: "gw-1".into(),
+            address: format!("127.0.0.1:{gateway_port}"),
+        }],
+        allow_sftp: false,
+    }
+}
+
+#[tokio::test]
+async fn a_gateway_only_server_is_reached_through_the_gateway_and_never_directly() {
+    use proto::gateway::ServerAccess;
+    let fake = Fake::start().await;
+    let (host_cert, user_ca) = {
+        let st = fake.st();
+        (
+            st.pki.host_certificate(HOST_KEY_1, &["127.0.0.1"]),
+            st.pki.user_ca_line(),
+        )
+    };
+    // The gateway: it accepts `deploy%<server>` with the team certificate.
+    let gateway = TestServer::start_team(
+        HOST_KEY_1,
+        "unused",
+        TeamSetup {
+            host_certificate: Some(host_cert),
+            user_ca: Some(user_ca.clone()),
+            principals: vec![
+                ("deploy%vault".into(), vec!["env-prod".into()]),
+                ("deploy%web-01".into(), vec!["env-prod".into()]),
+            ],
+        },
+    )
+    .await;
+    // The servers' own addresses: whoever connects there trips the wire.
+    let (vault_port, vault_hits, vault_task) = tripwire().await;
+    let direct = TestServer::start_team(
+        HOST_KEY_2,
+        "unused",
+        TeamSetup {
+            host_certificate: Some(fake.st().pki.host_certificate(HOST_KEY_2, &["127.0.0.1"])),
+            user_ca: Some(user_ca),
+            principals: vec![("deploy".into(), vec!["env-prod".into()])],
+        },
+    )
+    .await;
+    {
+        let mut st = fake.st();
+        let mut vault = server("srv-vault", "vault", vault_port, &["deploy"]);
+        vault.access = ServerAccess::Gateway;
+        vault.recorded = true;
+        let mut web = server("srv-web", "web-01", direct.port(), &["deploy"]);
+        web.access = ServerAccess::Both;
+        web.recorded = true;
+        st.servers = vec![vault, web];
+        st.routes = Some(vec![
+            gateway_route("srv-vault", "vault", ServerAccess::Gateway, gateway.port()),
+            gateway_route("srv-web", "web-01", ServerAccess::Both, gateway.port()),
+        ]);
+    }
+
+    let (_dir, core) = core();
+    sign_in(&core, &fake).await;
+    let mut events = core.events().subscribe();
+
+    // The catalog says how each server is reached and that it is recorded.
+    let catalog = core.team().servers(false).await.unwrap();
+    assert_eq!(catalog.routes.len(), 2);
+    let vault = catalog
+        .servers
+        .iter()
+        .find(|s| s.id == "srv-vault")
+        .unwrap();
+    assert_eq!(vault.access, ServerAccess::Gateway);
+    assert!(vault.recorded);
+    let json = serde_json::to_value(&catalog).unwrap();
+    assert_eq!(json["routes"][0]["usernames"][0], "deploy%vault");
+
+    // Asking for a direct connection to a gateway-only server: refused.
+    let e = core
+        .team_connect_via(
+            "srv-vault".into(),
+            "deploy".into(),
+            jafari_core::team::TeamVia::Direct,
+            80,
+            24,
+            sink().0,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(code(&e), "team.gateway_only");
+
+    // The plain connect goes through the gateway as `deploy%vault`.
+    let (s, mut rx) = sink();
+    let info = core
+        .team_connect("srv-vault".into(), "deploy".into(), 80, 24, s)
+        .await
+        .unwrap();
+    let SessionKind::Ssh {
+        team_gateway,
+        team_recorded,
+        host,
+        username,
+        ..
+    } = &info.kind
+    else {
+        panic!("not an SSH session");
+    };
+    assert_eq!(team_gateway.as_deref(), Some("gw-1"));
+    assert!(*team_recorded);
+    // The tab names the server, not the gateway.
+    assert_eq!(host, "127.0.0.1");
+    assert_eq!(username, "deploy");
+    let wire = serde_json::to_value(&info.kind).unwrap();
+    assert_eq!(wire["teamRecorded"], true);
+    assert_eq!(wire["teamGateway"], "gw-1");
+    let connected = session_state(&core, &mut events, &info.id, |s| {
+        matches!(s.state, SessionState::Connected | SessionState::Error)
+    })
+    .await;
+    assert_eq!(
+        connected.state,
+        SessionState::Connected,
+        "{:?}",
+        connected.error
+    );
+    assert_eq!(gateway.certificate_logins().len(), 1);
+    core.sessions()
+        .write(&info.id, b"hello\r".to_vec())
+        .await
+        .unwrap();
+    let mut text = String::new();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !text.contains("OUT:hello") {
+            let frame = rx.recv().await.expect("output");
+            core.ack(&info.id, frame.len() as u64);
+            text.push_str(&String::from_utf8_lossy(&frame));
+        }
+    })
+    .await
+    .unwrap();
+    // The route does not allow file transfer: refused before trying.
+    let e = core.sftp_open(&info.id).await.unwrap_err();
+    assert_eq!(code(&e), "team.sftp_not_allowed");
+    core.sessions().close(&info.id).await.unwrap();
+    assert_eq!(*vault_hits.lock().unwrap(), 0, "no direct attempt");
+
+    // `both`: direct by default, the gateway when picked.
+    let (s, _rx) = sink();
+    let info = core
+        .team_connect("srv-web".into(), "deploy".into(), 80, 24, s)
+        .await
+        .unwrap();
+    assert!(matches!(
+        &info.kind,
+        SessionKind::Ssh {
+            team_gateway: None,
+            team_recorded: false,
+            ..
+        }
+    ));
+    let done = session_state(&core, &mut events, &info.id, |s| {
+        matches!(s.state, SessionState::Connected | SessionState::Error)
+    })
+    .await;
+    assert_eq!(done.state, SessionState::Connected, "{:?}", done.error);
+    assert_eq!(direct.certificate_logins().len(), 1);
+    core.sessions().close(&info.id).await.unwrap();
+    let (s, _rx) = sink();
+    let info = core
+        .team_connect_via(
+            "srv-web".into(),
+            "deploy".into(),
+            jafari_core::team::TeamVia::Gateway,
+            80,
+            24,
+            s,
+        )
+        .await
+        .unwrap();
+    let done = session_state(&core, &mut events, &info.id, |s| {
+        matches!(s.state, SessionState::Connected | SessionState::Error)
+    })
+    .await;
+    assert_eq!(done.state, SessionState::Connected, "{:?}", done.error);
+    assert_eq!(gateway.certificate_logins().len(), 2);
+    assert_eq!(direct.certificate_logins().len(), 1);
+    core.sessions().close(&info.id).await.unwrap();
+
+    // Offline, the cached route still decides: the gateway-only server
+    // stays gateway-only even after the route disappears from the server.
+    fake.st().routes = Some(Vec::new());
+    core.team().refresh().await.unwrap();
+    let e = core
+        .team_connect("srv-vault".into(), "deploy".into(), 80, 24, sink().0)
+        .await
+        .unwrap_err();
+    assert_eq!(code(&e), "team.gateway_unavailable");
+    assert_eq!(*vault_hits.lock().unwrap(), 0, "no direct attempt");
+    vault_task.abort();
+}
+
+#[tokio::test]
+async fn approvers_are_known_from_the_server_and_end_grants_early() {
+    let fake = Fake::start().await;
+    {
+        let mut st = fake.st();
+        st.role = proto::Role::Member;
+        st.approver = Some(true);
+    }
+    let (_dir, core) = core();
+    // Nothing awaits them yet: the Team Server's answer is what counts.
+    let status = sign_in(&core, &fake).await;
+    assert!(status.capabilities.approve_access);
+    assert!(!status.capabilities.open_admin);
+
+    let running = p2::AccessRequest {
+        id: "req-bob".into(),
+        member_id: "m-bob".into(),
+        member_login: "bob".into(),
+        policy_id: "pol-jit".into(),
+        policy_name: "Prod on request".into(),
+        environment: Some(proto::Environment::Production),
+        group_id: None,
+        principal: "env-prod".into(),
+        duration_secs: 1800,
+        reason: "INC-7".into(),
+        status: p2::AccessRequestStatus::Approved,
+        created_at: now(),
+        expires_at: now() + 86_400,
+        decided_by_member_id: Some("m-alice".into()),
+        decided_by_login: Some("alice".into()),
+        decided_at: Some(now()),
+        comment: String::new(),
+        grant_expires_at: Some(now() + 1800),
+        group_name: None,
+    };
+    fake.st().granted = vec![running];
+    let granted = core.team().access_granted().await.unwrap();
+    assert_eq!(granted.len(), 1);
+    let e = core
+        .team()
+        .access_end_grant("req-bob", "bad\u{7}".into())
+        .await
+        .unwrap_err();
+    assert_eq!(code(&e), "validation.invalid");
+    let ended = core
+        .team()
+        .access_end_grant("req-bob", " done ".into())
+        .await
+        .unwrap();
+    assert!(ended.grant_expires_at.unwrap() <= now());
+    assert_eq!(
+        fake.st().ended,
+        vec![("req-bob".to_owned(), "done".to_owned())]
+    );
+
+    // The Team Server says no: not an approver, whatever the role guess.
+    let fake2 = Fake::start().await;
+    {
+        let mut st = fake2.st();
+        st.role = proto::Role::Member;
+        st.approver = Some(false);
+    }
+    let dir2 = tempfile::tempdir().unwrap();
+    let member = open_core(dir2.path());
+    let status = sign_in(&member, &fake2).await;
+    assert!(!status.capabilities.approve_access);
+
+    // An older Team Server: ending early is not offered.
+    let fake3 = Fake::start().await;
+    fake3.st().role = proto::Role::Member;
+    let dir3 = tempfile::tempdir().unwrap();
+    let old = open_core(dir3.path());
+    sign_in(&old, &fake3).await;
+    let e = old.team().access_granted().await.unwrap_err();
+    assert_eq!(code(&e), "team.end_grant_unsupported");
+    let e = old
+        .team()
+        .access_end_grant("req-bob", String::new())
+        .await
+        .unwrap_err();
+    assert_eq!(code(&e), "team.end_grant_unsupported");
 }

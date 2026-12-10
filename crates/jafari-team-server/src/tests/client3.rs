@@ -118,6 +118,21 @@ async fn approvers_know_it_before_any_request_and_end_grants_early() {
         .await
         .expect(StatusCode::OK);
 
+    // The approver sees the running grant; others and the requester do not.
+    let granted =
+        |who: &Session| get(&format!("{}?scope=granted", p::ACCESS_REQUESTS)).bearer(&who.token);
+    let list: Vec<AccessRequest> = app
+        .call(granted(&carol))
+        .await
+        .expect(StatusCode::OK)
+        .json();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, request.id);
+    for who in [&dave, &alice] {
+        let none: Vec<AccessRequest> = app.call(granted(who)).await.json();
+        assert!(none.is_empty());
+    }
+
     // Not an approver: the request does not exist for them; the requester
     // never ends it through this route.
     app.call(end(&request.id, &dave))

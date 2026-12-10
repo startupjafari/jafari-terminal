@@ -89,6 +89,8 @@ mod tests {
                     username: "u".into(),
                     via_jump: false,
                     team_server_id: None,
+                    team_gateway: None,
+                    team_recorded: false,
                 },
                 title: String::new(),
                 state,

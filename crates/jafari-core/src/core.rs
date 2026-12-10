@@ -289,6 +289,29 @@ impl Core {
         rows: u16,
         sink: Box<dyn crate::flow::FrameSink>,
     ) -> CoreResult<crate::SessionInfo> {
+        self.team_connect_via(
+            server_id,
+            os_user,
+            crate::team::TeamVia::Auto,
+            cols,
+            rows,
+            sink,
+        )
+        .await
+    }
+
+    /// [`Self::team_connect`] with the way in picked (phase 3): directly or
+    /// through the team's gateway. A gateway-only server is never dialled
+    /// directly, whatever `via` says (`team.gateway_only`).
+    pub async fn team_connect_via(
+        &self,
+        server_id: String,
+        os_user: String,
+        via: crate::team::TeamVia,
+        cols: u16,
+        rows: u16,
+        sink: Box<dyn crate::flow::FrameSink>,
+    ) -> CoreResult<crate::SessionInfo> {
         self.sessions
             .open_team(
                 crate::session::TeamSpawn {
@@ -296,6 +319,7 @@ impl Core {
                     os_user,
                     cols,
                     rows,
+                    via,
                 },
                 sink,
             )

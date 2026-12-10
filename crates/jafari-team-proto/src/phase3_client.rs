@@ -38,6 +38,10 @@ pub mod routes {
     // ── member ──
     /// `GET` → [`super::AccessCapabilities`].
     pub const ACCESS_CAPABILITIES: &str = "/api/v1/access/capabilities";
+    /// `GET` `crate::phase2::routes::ACCESS_REQUESTS` with `?scope=granted`
+    /// lists them: approved, still running grants of others under policies
+    /// the caller decides.
+    ///
     /// `POST` [`crate::phase2::CommentRequest`] →
     /// [`crate::phase2::AccessRequest`] (status `revoked`): ends an approved,
     /// still running grant. Admin, owner, or a member named in the policy's

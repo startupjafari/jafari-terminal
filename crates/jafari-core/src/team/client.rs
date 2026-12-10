@@ -226,6 +226,8 @@ pub enum AccessScope {
     Mine,
     /// Pending ones the caller may decide.
     Approve,
+    /// Phase 3: running grants of others the caller may end early.
+    Granted,
 }
 
 /// `{id}` of a route template, filled with an id the server gave us. Ids are
@@ -537,6 +539,7 @@ impl TeamClient {
         let scope = match scope {
             AccessScope::Mine => "mine",
             AccessScope::Approve => "approve",
+            AccessScope::Granted => "granted",
         };
         self.list(
             &format!("{}?scope={scope}", p2::routes::ACCESS_REQUESTS),
@@ -592,6 +595,77 @@ impl TeamClient {
             None,
         )
         .await
+    }
+
+    // ---- phase 3 ----------------------------------------------------------------
+
+    /// The member's servers reachable through a gateway (`404` from a
+    /// Team Server older than phase 3).
+    pub async fn gateway_routes(
+        &self,
+        token: &SecretString,
+    ) -> TeamResult<Vec<proto::gateway::GatewayRoute>> {
+        self.list(proto::gateway::routes::GATEWAY_ROUTES, token)
+            .await
+    }
+
+    /// Whether the caller decides access requests (server truth).
+    pub async fn access_capabilities(
+        &self,
+        token: &SecretString,
+    ) -> TeamResult<proto::phase3_client::AccessCapabilities> {
+        self.json(
+            HttpMethod::Get,
+            proto::phase3_client::routes::ACCESS_CAPABILITIES,
+            Some(token),
+            None,
+        )
+        .await
+    }
+
+    /// An approver ends somebody's running grant early.
+    pub async fn access_request_end(
+        &self,
+        token: &SecretString,
+        id: &str,
+        comment: &p2::CommentRequest,
+    ) -> TeamResult<p2::AccessRequest> {
+        let path = with_id(proto::phase3_client::routes::ACCESS_REQUEST_END, id)?;
+        self.json(HttpMethod::Post, &path, Some(token), Self::body(comment)?)
+            .await
+    }
+
+    /// Every server of the catalog, as an administrator sees it.
+    pub async fn admin_servers(&self, token: &SecretString) -> TeamResult<Vec<proto::TeamServer>> {
+        self.list(routes::ADMIN_SERVERS, token).await
+    }
+
+    /// What a server without the agent needs (admin, owner).
+    pub async fn server_preparation(
+        &self,
+        token: &SecretString,
+        server_id: &str,
+    ) -> TeamResult<proto::phase3_client::ServerPreparation> {
+        let path = with_id(
+            proto::phase3_client::routes::ADMIN_SERVER_PREPARE,
+            server_id,
+        )?;
+        self.json(HttpMethod::Get, &path, Some(token), None).await
+    }
+
+    /// Signs the host key of a server without the agent (admin, owner).
+    pub async fn host_certificate(
+        &self,
+        token: &SecretString,
+        server_id: &str,
+        req: &proto::gateway::HostCertificateRequest,
+    ) -> TeamResult<proto::gateway::HostCertificateIssued> {
+        let path = with_id(
+            proto::gateway::routes::ADMIN_SERVER_HOST_CERTIFICATE,
+            server_id,
+        )?;
+        self.json(HttpMethod::Post, &path, Some(token), Self::body(req)?)
+            .await
     }
 
     pub async fn presence(

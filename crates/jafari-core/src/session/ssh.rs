@@ -84,6 +84,9 @@ pub struct TeamSpawn {
     pub os_user: String,
     pub cols: u16,
     pub rows: u16,
+    /// Phase 3: directly or through the team's gateway (the catalog
+    /// decides with `Auto`; a gateway-only server is never dialled directly).
+    pub via: crate::team::TeamVia,
 }
 
 /// What ties a session to a server of the team catalog.
@@ -91,6 +94,9 @@ pub struct TeamSpawn {
 struct TeamRef {
     server_id: String,
     os_user: String,
+    via: crate::team::TeamVia,
+    /// Phase 3: the gateway of the current connection, if any.
+    gateway: Option<crate::team::gateway::GatewayDial>,
 }
 
 pub(crate) fn secret_key(profile_id: &str) -> String {
@@ -142,6 +148,12 @@ pub(crate) async fn start_team(
         .team
         .server_profile(&spawn.server_id, &spawn.os_user)
         .await?;
+    // Decided before anything is dialled, so that the tab says from the
+    // start whether it goes through the gateway and is recorded.
+    let gateway = ctx
+        .team
+        .dial(&spawn.server_id, &spawn.os_user, spawn.via)
+        .await?;
     launch(
         id,
         profile,
@@ -149,6 +161,8 @@ pub(crate) async fn start_team(
         Some(TeamRef {
             server_id: spawn.server_id,
             os_user: spawn.os_user,
+            via: spawn.via,
+            gateway,
         }),
         SshCredentials::default(),
         (spawn.cols, spawn.rows),
@@ -178,6 +192,14 @@ fn launch(
             username: profile.username.clone(),
             via_jump: jump.is_some(),
             team_server_id: team.as_ref().map(|t| t.server_id.clone()),
+            team_gateway: team
+                .as_ref()
+                .and_then(|t| t.gateway.as_ref())
+                .map(|g| g.gateway.clone()),
+            team_recorded: team
+                .as_ref()
+                .and_then(|t| t.gateway.as_ref())
+                .is_some_and(|g| g.recorded),
         },
         title: profile.name.clone(),
         state: SessionState::Connecting,
@@ -504,6 +526,7 @@ impl Actor {
             Ok(p) => p,
             Err(e) => return Ok(Err(e)),
         };
+        self.note_gateway(plan.gateway.clone());
         let ctx = self.ctx.clone();
         let size = self.size;
         let term = self.profile.term_type.clone();
@@ -555,6 +578,46 @@ impl Actor {
                 None => plan_for(secrets, profile, jump, creds).await,
             }
         }
+    }
+
+    /// Phase 3: the way in can change between reconnects (an administrator
+    /// switched the server to the gateway): the tab says it at once.
+    fn note_gateway(&mut self, gateway: Option<crate::team::gateway::GatewayDial>) {
+        let Some(team) = self.team.as_mut() else {
+            return;
+        };
+        if team.gateway == gateway {
+            return;
+        }
+        let name = gateway.as_ref().map(|g| g.gateway.clone());
+        let recorded = gateway.as_ref().is_some_and(|g| g.recorded);
+        team.gateway = gateway;
+        self.update(|i| {
+            if let SessionKind::Ssh {
+                team_gateway,
+                team_recorded,
+                ..
+            } = &mut i.kind
+            {
+                *team_gateway = name;
+                *team_recorded = recorded;
+            }
+        });
+    }
+
+    /// Phase 3: SFTP through the gateway only where the route allows it
+    /// (the gateway refuses it too; this says why, before trying).
+    fn sftp_refused(&self) -> Option<CoreError> {
+        let gateway = self.team.as_ref()?.gateway.as_ref()?;
+        (!gateway.allow_sftp).then(|| {
+            CoreError::domain(
+                "team.sftp_not_allowed",
+                format!(
+                    "file transfer through the gateway {} is not allowed for this server",
+                    gateway.gateway
+                ),
+            )
+        })
     }
 
     async fn on_connected(&mut self) {
@@ -643,6 +706,11 @@ impl Actor {
                     }
                     Some(Command::Reconnect { reply, .. }) => {
                         let _ = reply.send(Err(CoreError::Conflict("already connected".into())));
+                    }
+                    Some(Command::Sftp(reply)) if self.sftp_refused().is_some() => {
+                        if let Some(e) = self.sftp_refused() {
+                            let _ = reply.send(Err(e));
+                        }
                     }
                     Some(Command::Sftp(reply)) => {
                         // Opening the channel is quick; done inline so the
@@ -793,6 +861,7 @@ pub(crate) async fn plan_for(
         None => None,
     };
     Ok(Plan {
+        gateway: None,
         target,
         jump,
         options: Options {
@@ -813,14 +882,22 @@ async fn team_plan(
     target: TeamRef,
 ) -> Result<Plan, ConnectFailure> {
     let material = team
-        .connect_material(&target.server_id, &target.os_user)
+        .connect_material(&target.server_id, &target.os_user, target.via)
         .await
         .map_err(ConnectFailure::Team)?;
+    // Phase 3: through the gateway, the SSH peer is the gateway (its host
+    // certificate is checked against the space's host CA for its own
+    // address) and the username names the server: `<os user>%<server>`.
+    let (host, port, username) = match &material.gateway {
+        Some(g) => (g.host.clone(), g.port, g.username.clone()),
+        None => (profile.host.clone(), profile.port, profile.username.clone()),
+    };
     Ok(Plan {
+        gateway: material.gateway,
         target: Target {
-            host: profile.host.clone(),
-            port: profile.port,
-            username: profile.username.clone(),
+            host,
+            port,
+            username,
             auth: Auth::TeamCertificate {
                 device_key: material.device_key,
                 certificate: material.certificate,
@@ -931,6 +1008,8 @@ pub(crate) struct Plan {
     pub target: Target,
     pub jump: Option<Target>,
     pub options: Options,
+    /// Phase 3: a team session through this gateway.
+    pub gateway: Option<crate::team::gateway::GatewayDial>,
 }
 
 pub(crate) enum ConnectFailure {

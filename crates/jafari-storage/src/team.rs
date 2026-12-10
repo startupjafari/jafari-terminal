@@ -89,6 +89,9 @@ pub struct TeamServerRecord {
     /// OS users the member may log in as.
     pub os_users: Vec<String>,
     pub notes: String,
+    /// Teams phase 3: the access mode and the member's gateway route as
+    /// JSON (owned by `jafari-core`); empty for a direct-only server.
+    pub gateway: String,
 }
 
 /// A client event waiting to be delivered.
@@ -153,6 +156,7 @@ fn server_from_row(r: &Row<'_>) -> rusqlite::Result<TeamServerRecord> {
         group: r.get("group_name")?,
         os_users: json_list("os_users", &r.get::<_, String>("os_users")?)?,
         notes: r.get("notes")?,
+        gateway: r.get("gateway")?,
     })
 }
 
@@ -277,8 +281,8 @@ impl Storage {
         {
             let mut st = tx.prepare(
                 "INSERT INTO team_servers (id, position, name, host, port, environment,
-                    group_name, os_users, notes)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    group_name, os_users, notes, gateway)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             )?;
             for (i, s) in servers.iter().enumerate() {
                 st.execute(params![
@@ -291,6 +295,7 @@ impl Storage {
                     s.group,
                     list_json(&s.os_users)?,
                     s.notes,
+                    s.gateway,
                 ])?;
             }
         }
@@ -408,6 +413,7 @@ mod tests {
             group: Some("Billing".into()),
             os_users: vec!["deploy".into(), "root".into()],
             notes: "заметка".into(),
+            gateway: String::new(),
         }
     }
 

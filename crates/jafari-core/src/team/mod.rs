@@ -27,6 +27,7 @@
 //! (`jafari_storage::team`).
 
 pub mod client;
+pub(crate) mod gateway;
 mod types;
 
 use std::collections::{BTreeSet, HashMap};
@@ -48,7 +49,7 @@ pub(crate) use types::CertMeta;
 pub use types::{
     TeamAccessSummary, TeamAdminOpened, TeamCapabilities, TeamCatalog, TeamCertificateInfo,
     TeamCertificateState, TeamDeviceInfo, TeamLoginInfo, TeamMemberInfo, TeamMode, TeamSpaceInfo,
-    TeamState, TeamStatus,
+    TeamState, TeamStatus, TeamVia,
 };
 
 use crate::events::{CoreEvent, EventBus};
@@ -114,8 +115,12 @@ pub(crate) fn environment_of(record: &TeamServerRecord) -> jafari_storage::Envir
     }
 }
 
-fn record_of(s: &proto::AccessibleServer) -> TeamServerRecord {
+fn record_of(
+    s: &proto::AccessibleServer,
+    route: Option<&proto::gateway::GatewayRoute>,
+) -> TeamServerRecord {
     TeamServerRecord {
+        gateway: gateway::CachedGateway::of(s, route).encode(),
         id: s.id.clone(),
         name: s.name.clone(),
         host: s.host.clone(),
@@ -128,7 +133,10 @@ fn record_of(s: &proto::AccessibleServer) -> TeamServerRecord {
 }
 
 fn accessible_of(r: TeamServerRecord) -> proto::AccessibleServer {
+    let cached = gateway::CachedGateway::decode(&r.gateway);
     proto::AccessibleServer {
+        access: cached.access,
+        recorded: cached.recorded,
         environment: unwire(&r.environment).unwrap_or(proto::Environment::Production),
         id: r.id,
         name: r.name,
@@ -178,6 +186,8 @@ pub(crate) struct TeamConnect {
     pub device_key: SecretString,
     pub certificate: String,
     pub host_cas: Vec<String>,
+    /// Phase 3: through this gateway; `None` = directly.
+    pub gateway: Option<gateway::GatewayDial>,
 }
 
 #[derive(Clone)]
@@ -202,8 +212,20 @@ struct AccessSnapshot {
     /// A request awaited this member's decision during this run: a member
     /// a policy names as an approver.
     approver: bool,
+    /// Phase 3: the Team Server's own answer (`None`: an older server, or
+    /// not asked yet — then `approver` decides).
+    approver_server: Option<bool>,
     last_poll: Option<Instant>,
     checked_at: Option<i64>,
+}
+
+impl AccessSnapshot {
+    fn is_approver(&self) -> bool {
+        match self.approver_server {
+            Some(truth) => truth || !self.inbox.is_empty(),
+            None => self.approver,
+        }
+    }
 }
 
 /// Ids of the approved requests whose grant is in force at `now`.
@@ -576,7 +598,8 @@ impl TeamService {
                             proto::Role::Owner | proto::Role::Admin | proto::Role::Auditor
                         ),
                     approve_access: signed_in
-                        && (matches!(role, proto::Role::Owner | proto::Role::Admin) || a.approver),
+                        && (matches!(role, proto::Role::Owner | proto::Role::Admin)
+                            || a.is_approver()),
                     request_access: signed_in && a.supported != Some(false),
                 },
                 TeamAccessSummary {
@@ -948,7 +971,16 @@ impl TeamService {
 
         let trust = self.seen(client.trust(&token).await).await?;
         let servers = self.seen(client.servers(&token).await).await?;
-        let records: Vec<TeamServerRecord> = servers.iter().map(record_of).collect();
+        // Phase 3: the gateway routes; an older Team Server has none.
+        let routes = match self.seen(client.gateway_routes(&token).await).await {
+            Ok(routes) => routes,
+            Err(TeamError::NotFound(_)) => Vec::new(),
+            Err(e) => return Err(e.into()),
+        };
+        let records: Vec<TeamServerRecord> = servers
+            .iter()
+            .map(|s| record_of(s, routes.iter().find(|r| r.server_id == s.id)))
+            .collect();
         let changed = self
             .db(move |s| {
                 let trust = TeamTrust {
@@ -1237,9 +1269,14 @@ impl TeamService {
         }
         let space = self.signed_in_space().await?;
         let servers = self.db(|s| s.team_servers()).await?;
+        let routes = servers
+            .iter()
+            .filter_map(|r| gateway::CachedGateway::decode(&r.gateway).route)
+            .collect();
         Ok(TeamCatalog {
             servers: servers.into_iter().map(accessible_of).collect(),
             synced_at: space.last_sync_at,
+            routes,
         })
     }
 
@@ -1298,6 +1335,18 @@ impl TeamService {
         })
     }
 
+    /// Phase 3: how to reach `server_id` as `os_user` — through which
+    /// gateway, or `None` for directly (`gateway::resolve`).
+    pub(crate) async fn dial(
+        &self,
+        server_id: &str,
+        os_user: &str,
+        via: TeamVia,
+    ) -> CoreResult<Option<gateway::GatewayDial>> {
+        let record = self.catalog_server(server_id).await?;
+        gateway::resolve(&record, os_user, via)
+    }
+
     /// The environment of the team server behind a session's profile id;
     /// `None` when it is not a team profile (or no longer in the catalog).
     pub(crate) fn profile_environment(
@@ -1318,10 +1367,13 @@ impl TeamService {
         &self,
         server_id: &str,
         os_user: &str,
+        via: TeamVia,
     ) -> CoreResult<TeamConnect> {
         // Same checks as opening the tab: still signed in, still in the
-        // catalog, still allowed as this OS user.
+        // catalog, still allowed as this OS user — and, phase 3, the way in
+        // (a gateway-only server is never dialled directly).
         self.server_profile(server_id, os_user).await?;
+        let gateway = self.dial(server_id, os_user, via).await?;
         let host_cas = self
             .db(|s| s.team_trust())
             .await?
@@ -1344,6 +1396,7 @@ impl TeamService {
             device_key,
             certificate,
             host_cas,
+            gateway,
         })
     }
 
@@ -1553,12 +1606,14 @@ impl TeamService {
         )
     }
 
-    /// Owner/admin, or a member a request was addressed to.
+    /// Owner/admin, or a member a policy names as an approver: the Team
+    /// Server's answer (phase 3), else whether a request was addressed to
+    /// them in this run.
     fn can_approve(&self, space: &TeamSpace) -> bool {
         matches!(
             unwire::<proto::Role>(&space.member_role),
             Some(proto::Role::Owner | proto::Role::Admin)
-        ) || lock(&self.inner.access).approver
+        ) || lock(&self.inner.access).is_approver()
     }
 
     /// Looks at the member's own requests (and, with `inbox`, those awaiting
@@ -1584,17 +1639,25 @@ impl TeamService {
             }
             Err(e) => return Err(e.into()),
         };
-        let inbox = if inbox {
-            match self
+        let (inbox, approver_server) = if inbox {
+            let list = match self
                 .seen(client.access_requests(token, AccessScope::Approve).await)
                 .await
             {
-                Ok(list) => Some(list),
-                Err(TeamError::Forbidden(_) | TeamError::NotFound(_)) => Some(Vec::new()),
+                Ok(list) => list,
+                Err(TeamError::Forbidden(_) | TeamError::NotFound(_)) => Vec::new(),
                 Err(e) => return Err(e.into()),
-            }
+            };
+            // Phase 3: whether this member approves anything at all, before
+            // the first request arrives. An older server: unknown.
+            let truth = match self.seen(client.access_capabilities(token).await).await {
+                Ok(c) => Some(c.approver),
+                Err(TeamError::NotFound(_) | TeamError::Forbidden(_)) => None,
+                Err(e) => return Err(e.into()),
+            };
+            (Some(list), truth)
         } else {
-            None
+            (None, None)
         };
         let now = now_secs();
         let (changed, grants_changed) = {
@@ -1610,6 +1673,10 @@ impl TeamService {
                 a.approver |= !inbox.is_empty();
                 changed |= a.inbox != inbox;
                 a.inbox = inbox;
+            }
+            if approver_server.is_some() && a.approver_server != approver_server {
+                a.approver_server = approver_server;
+                changed = true;
             }
             (changed, grants_changed)
         };
@@ -1773,6 +1840,65 @@ impl TeamService {
         self.inner.events.publish(CoreEvent::TeamAccessChanged);
         self.publish_status().await;
         Ok(decided)
+    }
+
+    /// Phase 3: running grants of others this member may end early (they
+    /// approve under the policy), newest first.
+    pub async fn access_granted(&self) -> CoreResult<Vec<p2::AccessRequest>> {
+        let (_, token, client) = self.session_client().await?;
+        match self
+            .seen(client.access_requests(&token, AccessScope::Granted).await)
+            .await
+        {
+            Ok(list) => Ok(list),
+            // An older Team Server answers `400` for the unknown scope.
+            Err(TeamError::NotFound(_) | TeamError::Invalid(_)) => Err(Self::end_unsupported()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Phase 3: ends somebody's running grant early. The Team Server decides
+    /// who may (an approver of the policy, an admin; never the requester).
+    pub async fn access_end_grant(
+        &self,
+        id: &str,
+        comment: String,
+    ) -> CoreResult<p2::AccessRequest> {
+        let comment = comment.trim().to_owned();
+        if comment.chars().count() > 500 || comment.chars().any(|c| c.is_control()) {
+            return Err(CoreError::invalid(
+                "comment",
+                "at most 500 characters without control characters",
+            ));
+        }
+        let (_, token, client) = self.session_client().await?;
+        let ended = match self
+            .seen(
+                client
+                    .access_request_end(&token, id, &p2::CommentRequest { comment })
+                    .await,
+            )
+            .await
+        {
+            // Phase 2 server: the route does not exist (an unknown request
+            // id is `404` too, but then the server also lacks capabilities).
+            Err(TeamError::NotFound(m)) if lock(&self.inner.access).approver_server.is_none() => {
+                tracing::info!(message = %m, "ending a grant is not offered");
+                return Err(Self::end_unsupported());
+            }
+            other => other?,
+        };
+        tracing::info!("access grant ended early");
+        self.inner.events.publish(CoreEvent::TeamAccessChanged);
+        self.publish_status().await;
+        Ok(ended)
+    }
+
+    fn end_unsupported() -> CoreError {
+        err(
+            "team.end_grant_unsupported",
+            "this Team Server does not let approvers end a grant early",
+        )
     }
 
     /// Whether the background should look at access requests now: an own
@@ -2069,6 +2195,7 @@ mod tests {
             group: None,
             os_users: vec![],
             notes: String::new(),
+            gateway: String::new(),
         };
         use jafari_storage::Environment as E;
         assert_eq!(environment_of(&record("production")), E::Production);

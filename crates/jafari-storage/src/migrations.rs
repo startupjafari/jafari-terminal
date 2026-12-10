@@ -203,6 +203,11 @@ const SCHEMA: &[&str] = &[
         attempts   INTEGER NOT NULL DEFAULT 0
     ) STRICT;
     "#,
+    // v8 — Teams Ф3: how a team server is reached through the gateway (the
+    // member's route as JSON; empty = direct only).
+    r#"
+    ALTER TABLE team_servers ADD COLUMN gateway TEXT NOT NULL DEFAULT '';
+    "#,
 ];
 
 fn migrations() -> Migrations<'static> {
