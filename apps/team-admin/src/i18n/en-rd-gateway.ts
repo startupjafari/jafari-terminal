@@ -12,7 +12,7 @@ export const enRdGateway: Record<keyof typeof ruRdGateway, string> = {
   'gateways.kpi.attention': 'Need attention',
   'gateways.kpi.attentionHint': 'not reporting: {stale} · not set up: {setup}',
   'gateways.kpi.live': 'Live sessions',
-  'gateways.kpi.liveHint': 'running through gateways now',
+  'gateways.kpi.liveHint': 'through gateways now',
   'gwSettings.panel.recording': 'Recording',
   'gwSettings.panel.recordingHint': 'What goes into a recording and how long it is kept',
   'gwSettings.panel.limits': 'Session limits',
