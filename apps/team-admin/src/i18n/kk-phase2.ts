@@ -327,6 +327,10 @@ export const kkPhase2: Record<keyof typeof ruPhase2, string> = {
   'notifications.readBy': 'оқыған: {login}, {time}',
   'notifications.readOnly':
     'Аудитор хабарландыруларды көреді, бірақ оларды оқылды деп белгілемейді.',
+  'notifications.today': 'Бүгін',
+  'notifications.yesterday': 'Кеше',
+  'notifications.back': 'Бөлімдерге оралу',
+  'notifications.filter.unreadShort': 'Тек жаңалары',
   'notifications.empty': 'Хабарландыру жоқ',
   'notifications.delivery.none': 'webhook орнатылмаған',
   'notifications.delivery.pending': 'webhook-ке жіберілуде',

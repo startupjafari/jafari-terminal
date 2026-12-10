@@ -6,7 +6,7 @@ import { renderScreen, testApi } from '../test/render';
 import { AccessScreen } from './access';
 import { BreakGlassScreen } from './break-glass';
 import { ChangesScreen } from './changes';
-import { NotificationsScreen } from './notifications';
+import { NotificationsPanel } from '../components/notifications-panel';
 import { PoliciesScreen } from './policies';
 import { ScimScreen } from './scim';
 import { SecurityScreen } from './security';
@@ -293,12 +293,12 @@ describe('SCIM screen', () => {
   });
 });
 
-describe('notifications screen', () => {
+describe('notifications panel', () => {
   it('marks one read and all read, for admins', async () => {
     const user = userEvent.setup();
     const api = testApi({ signedInAs: 'm-olga' });
-    renderScreen(<NotificationsScreen />, api);
-    const list = await screen.findByRole('list', { name: 'Notifications' });
+    renderScreen(<NotificationsPanel onClose={() => {}} />, api);
+    const list = await screen.findByRole('region', { name: 'Notifications' });
     const unreadBefore = within(list).getAllByRole('button', { name: 'Mark read' }).length;
     expect(unreadBefore).toBeGreaterThan(0);
     await user.click(within(list).getAllByRole('button', { name: 'Mark read' })[0]!);
@@ -316,8 +316,8 @@ describe('notifications screen', () => {
 
   it('lets the auditor read without marking', async () => {
     const api = testApi({ signedInAs: 'm-aigerim' });
-    renderScreen(<NotificationsScreen />, api);
-    await screen.findByRole('list', { name: 'Notifications' });
+    renderScreen(<NotificationsPanel onClose={() => {}} />, api);
+    await screen.findByRole('region', { name: 'Notifications' });
     expect(screen.queryByRole('button', { name: 'Mark read' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mark all read' })).not.toBeInTheDocument();
   });

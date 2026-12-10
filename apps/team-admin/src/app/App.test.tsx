@@ -1,4 +1,5 @@
 import { act, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { TeamApiError } from '../api/errors';
@@ -36,7 +37,6 @@ describe('App', () => {
     renderWithApp(<App />, testApi({ signedInAs: 'm-olga' }));
     expect(await navLabels()).toEqual([
       'Overview',
-      'Notifications',
       'Gateway sessions',
       'Session recordings',
       'Audit',
@@ -64,7 +64,6 @@ describe('App', () => {
     renderWithApp(<App />, testApi({ signedInAs: 'm-aigerim' }));
     expect(await navLabels()).toEqual([
       'Presence',
-      'Notifications',
       'Gateway sessions',
       'Session recordings',
       'Audit',
@@ -78,9 +77,33 @@ describe('App', () => {
     expect(await screen.findByRole('table', { name: 'Connected now' })).toBeInTheDocument();
   });
 
+  it('opens the notifications in the sidebar from the bell, as in StudentHub', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', '/');
+    renderWithApp(<App />, testApi({ signedInAs: 'm-olga' }));
+    await screen.findByRole('navigation', { name: 'Sections' });
+    const [bell] = screen.getAllByRole('button', { name: /^Notifications:/ });
+    await user.click(bell!);
+    const panel = await screen.findByRole('region', { name: 'Notifications' });
+    // The panel takes the place of the sections; the screen stays where it was.
+    expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe('/');
+    await user.click(within(panel).getByRole('button', { name: 'Back to the sections' }));
+    expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Notifications' })).not.toBeInTheDocument();
+  });
+
+  it('opens the panel on the home screen from the address of the former screen', async () => {
+    window.history.replaceState(null, '', '/notifications');
+    renderWithApp(<App />, testApi({ signedInAs: 'm-aigerim' }));
+    expect(await screen.findByRole('region', { name: 'Notifications' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/presence');
+  });
+
   it('gives a member their own devices and the approval inbox', async () => {
     renderWithApp(<App />, testApi({ signedInAs: 'm-alice' }));
     expect(await navLabels()).toEqual(['Access requests', 'My devices', 'Security keys']);
+    expect(screen.queryByRole('button', { name: /^Notifications:/ })).not.toBeInTheDocument();
     expect(window.location.pathname).toBe('/my/devices');
     const table = await screen.findByRole('table', { name: 'My devices' });
     expect(within(table).getByText('laptop-1')).toBeInTheDocument();

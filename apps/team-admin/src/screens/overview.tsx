@@ -24,6 +24,7 @@ import { errorDetails, errorMessage } from '../api/errors';
 import { useApi } from '../app/api-context';
 import { Link } from '../app/router';
 import { useMe } from '../app/session';
+import { useOpenNotifications } from '../app/shell';
 import { lagReasonText } from '../components/agent-state';
 import { AuditKind, auditRowClass } from '../components/audit-bits';
 import { AgentHealthBadge, AuditSourceBadge, EnvBadge } from '../components/badges';
@@ -101,7 +102,8 @@ interface AttentionItem {
   value: number | null | undefined;
   /** The colour of a non-zero figure. */
   tone: 'warning' | 'danger';
-  to: string;
+  /** A section's address, or an action (the notifications panel of the sidebar). */
+  to: string | (() => void);
 }
 
 /**
@@ -117,7 +119,7 @@ function AttentionList({ items }: { items: readonly AttentionItem[] }) {
         const active = typeof item.value === 'number' && item.value > 0;
         return (
           <li key={item.id} className="flex min-h-14 flex-1 flex-col">
-            <Link
+            <RowTarget
               to={item.to}
               className="group/row flex min-w-0 flex-1 items-center gap-3 px-4 py-2 outline-none transition-colors hover:bg-muted/50 focus-visible:bg-selection"
             >
@@ -152,7 +154,7 @@ function AttentionList({ items }: { items: readonly AttentionItem[] }) {
                 aria-hidden
                 className="size-4 shrink-0 text-muted-foreground transition-transform group-hover/row:translate-x-0.5"
               />
-            </Link>
+            </RowTarget>
           </li>
         );
       })}
@@ -206,15 +208,39 @@ function PanelQuery<T>({
   );
 }
 
-/** «See all» in a panel header. */
-function PanelLink({ to, children }: { to: string; children: ReactNode }) {
+/** A link to a section, or a button for an action (opening the notifications panel). */
+function RowTarget({
+  to,
+  className,
+  children,
+}: {
+  to: string | (() => void);
+  className: string;
+  children: ReactNode;
+}) {
+  if (typeof to === 'string') {
+    return (
+      <Link to={to} className={className}>
+        {children}
+      </Link>
+    );
+  }
   return (
-    <Link
+    <button type="button" onClick={to} className={cn(className, 'cursor-pointer text-left')}>
+      {children}
+    </button>
+  );
+}
+
+/** «See all» in a panel header. */
+function PanelLink({ to, children }: { to: string | (() => void); children: ReactNode }) {
+  return (
+    <RowTarget
       to={to}
       className="rounded-md text-sm font-medium whitespace-nowrap text-primary underline-offset-4 outline-none hover:underline focus-visible:underline"
     >
       {children}
-    </Link>
+    </RowTarget>
   );
 }
 
@@ -239,6 +265,7 @@ function Brief({ text, full }: { text: string; full: string }) {
 export function OverviewScreen() {
   const api = useApi();
   const me = useMe().member;
+  const openNotifications = useOpenNotifications();
   const now = useNow();
   const presenceRef = useRef<HTMLDivElement>(null);
   const presence = useQuery(() => api.presence(), 'presence', POLL_MS);
@@ -325,7 +352,7 @@ export function OverviewScreen() {
       hint: f ? t('overview.kpi.unread', { n: f.counts.unreadNotifications }) : undefined,
       value: figure(critical.length),
       tone: 'danger',
-      to: '/notifications',
+      to: openNotifications,
     },
     {
       id: 'lagging',
@@ -539,7 +566,7 @@ export function OverviewScreen() {
           subtitle={
             <Brief text={t('overview.critical.short')} full={t('overview.critical.description')} />
           }
-          actions={<PanelLink to="/notifications">{t('overview.critical.all')}</PanelLink>}
+          actions={<PanelLink to={openNotifications}>{t('overview.critical.all')}</PanelLink>}
         >
           <PanelQuery query={fleet} rows={LIST_ROWS} columns={2}>
             {() =>

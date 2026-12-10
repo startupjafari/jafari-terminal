@@ -10,6 +10,12 @@ function tag(): string {
   return getLocale() === 'en' ? 'en-GB' : 'ru-RU';
 }
 
+/** Unix seconds → «8 декабря» / «8 желтоқсан» / «8 December»: a day heading in a list. */
+export function formatDay(unix: number): string {
+  const locale = { ru: 'ru-RU', kk: 'kk-KZ', en: 'en-GB' }[getLocale()];
+  return new Date(unix * 1000).toLocaleDateString(locale, { day: 'numeric', month: 'long' });
+}
+
 /** Unix seconds → «09.12.2026, 14:03:22» in the browser's time zone. */
 export function formatTime(unix: number | null | undefined): string {
   if (unix === null || unix === undefined) return '—';

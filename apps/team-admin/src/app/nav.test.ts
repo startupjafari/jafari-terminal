@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
-import { canManage, canOpen, homePath, NAV, navFor, screenForPath } from './nav';
+import {
+  canManage,
+  canOpen,
+  canReadNotifications,
+  homePath,
+  NAV,
+  navFor,
+  screenForPath,
+} from './nav';
 
 const ids = (role: Parameters<typeof navFor>[0]) => navFor(role).map((item) => item.id);
 
 const ADMIN_SCREENS = [
   'overview',
-  'notifications',
   'sessions',
   'recordings',
   'audit',
@@ -38,12 +45,12 @@ describe('role-based navigation', () => {
   });
 
   it('gives the auditor the read-only screens the server lets it read', () => {
-    // Exactly the `audit_reader` gates: notifications, access history,
+    // Exactly the `audit_reader` gates: notifications (the bell), access history,
     // pending changes, the break-glass list and (phase 3) gateways, gateway
     // sessions and recordings — never settings or SCIM.
+    expect(canReadNotifications('auditor')).toBe(true);
     expect(ids('auditor')).toEqual([
       'presence',
-      'notifications',
       'sessions',
       'recordings',
       'audit',
@@ -68,7 +75,7 @@ describe('role-based navigation', () => {
     // member named as approver in a policy decides there.
     expect(ids('member')).toEqual(['access', 'myDevices', 'myKeys']);
     expect(canOpen('member', 'changes')).toBe(false);
-    expect(canOpen('member', 'notifications')).toBe(false);
+    expect(canReadNotifications('member')).toBe(false);
     expect(canOpen('member', 'breakGlass')).toBe(false);
     expect(canManage('member')).toBe(false);
     expect(canOpen('member', 'audit')).toBe(false);

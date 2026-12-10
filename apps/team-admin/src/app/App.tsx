@@ -80,10 +80,6 @@ const ChangesScreen = lazyScreen(
   () => import('../screens/changes'),
   (m) => m.ChangesScreen,
 );
-const NotificationsScreen = lazyScreen(
-  () => import('../screens/notifications'),
-  (m) => m.NotificationsScreen,
-);
 const SecurityScreen = lazyScreen(
   () => import('../screens/security'),
   (m) => m.SecurityScreen,
@@ -128,7 +124,6 @@ const SCREENS: Record<ScreenId, () => React.ReactNode> = {
   settings: () => <SettingsScreen />,
   myDevices: () => <MyDevicesScreen />,
   myKeys: () => <SecurityKeysScreen />,
-  notifications: () => <NotificationsScreen />,
   access: () => <AccessScreen />,
   changes: () => <ChangesScreen />,
   security: () => <SecurityScreen />,

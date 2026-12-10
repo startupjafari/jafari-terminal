@@ -16,7 +16,6 @@ export type ScreenId =
   | 'settings'
   | 'myDevices'
   | 'myKeys'
-  | 'notifications'
   | 'access'
   | 'changes'
   | 'security'
@@ -62,13 +61,6 @@ export const NAV: readonly NavItem[] = [
     label: 'nav.presence',
     section: 'monitor',
     roles: ['auditor'],
-  },
-  {
-    id: 'notifications',
-    path: '/notifications',
-    label: 'nav.notifications',
-    section: 'monitor',
-    roles: READERS,
   },
   {
     id: 'sessions',
@@ -167,6 +159,17 @@ export function navFor(role: Role): NavItem[] {
 export function canOpen(role: Role, id: ScreenId): boolean {
   return NAV.some((item) => item.id === id && item.roles.includes(role));
 }
+
+/**
+ * Who sees the bell and its notifications panel (in the sidebar, as in StudentHub; there
+ * is no notifications screen). The address of the old screen opens the panel.
+ */
+export function canReadNotifications(role: Role): boolean {
+  return READERS.includes(role);
+}
+
+/** The address of the former notifications screen: kept so old links open the panel. */
+export const NOTIFICATIONS_PATH = '/notifications';
 
 /** Whether the role may change things at all (auditor and member only read). */
 export function canManage(role: Role): boolean {

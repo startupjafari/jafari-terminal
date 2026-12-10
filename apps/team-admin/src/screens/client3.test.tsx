@@ -12,7 +12,7 @@ import { renderScreen, renderWithApp, testApi } from '../test/render';
 import { AccessScreen, requestGroupName } from './access';
 import { AuditScreen, parseAuditSeq } from './audit';
 import { ChangesScreen } from './changes';
-import { NotificationsScreen } from './notifications';
+import { NotificationsPanel } from '../components/notifications-panel';
 import {
   EMPTY_SESSION_FILTERS,
   sessionFiltersFromUrl,
@@ -67,9 +67,9 @@ describe('notification → audit record (Notification.auditSeq)', () => {
     expect(note!.auditSeq).toBe(head.seq);
   });
 
-  it('shows the link on the notifications screen', async () => {
+  it('shows the link in the notifications panel', async () => {
     const api = testApi({ signedInAs: 'm-olga' });
-    renderScreen(<NotificationsScreen />, api);
+    renderScreen(<NotificationsPanel onClose={() => {}} />, api);
     const links = await screen.findAllByRole('link', { name: 'Audit record' });
     const seqs = api.data.phase2.notifications.map((n) => n.auditSeq).filter((s) => s != null);
     expect(links.map((a) => a.getAttribute('href')).sort()).toEqual(
@@ -171,6 +171,12 @@ async function badge(name: string): Promise<string | null> {
   return link.querySelector('[data-count] [aria-hidden]')?.textContent ?? null;
 }
 
+/** The number on the bell of the sidebar. */
+async function bell(): Promise<string | null> {
+  const [button] = await screen.findAllByRole('button', { name: /^Notifications:/ });
+  return button!.querySelector('[data-count]')?.textContent ?? null;
+}
+
 describe('navigation badges come from GET /admin/counts', () => {
   it('shows the server’s counters without reading the lists behind them', async () => {
     const api = testApi({ signedInAs: 'm-aigerim' });
@@ -183,7 +189,7 @@ describe('navigation badges come from GET /admin/counts', () => {
     const changes = vi.spyOn(api, 'listPendingChanges');
     renderWithApp(<App />, api);
     await waitFor(async () => expect(await badge('Awaiting approval')).toBe('7'));
-    expect(await badge('Notifications')).toBe('41');
+    expect(await bell()).toBe('41');
     expect(await badge('Access requests')).toBe('3');
     expect(counts).toHaveBeenCalled();
     expect(changes).not.toHaveBeenCalled();
@@ -194,7 +200,7 @@ describe('navigation badges come from GET /admin/counts', () => {
     api.adminCounts = () => Promise.reject(new TeamApiError(404, 'not_found', 'HTTP 404'));
     const unread = api.data.phase2.notifications.filter((n) => !n.read).length;
     renderWithApp(<App />, api);
-    await waitFor(async () => expect(await badge('Notifications')).toBe(String(unread)));
+    await waitFor(async () => expect(await bell()).toBe(String(unread)));
   });
 
   it('asks a member only for the requests they may decide', async () => {
