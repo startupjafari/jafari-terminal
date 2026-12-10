@@ -30,9 +30,9 @@ export function PrincipalsEditor({
     onChange(value.map((row, i) => (i === index ? { ...row, ...patch } : row)));
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-3">
       {value.length === 0 && (
-        <p className="rounded-lg border border-dashed border-border px-3 py-2 text-caption text-muted-foreground">
+        <p className="rounded-xl border border-dashed border-border px-4 py-3 text-sm text-pretty text-muted-foreground">
           {t('principals.empty')}
         </p>
       )}
@@ -45,48 +45,45 @@ export function PrincipalsEditor({
             key={index}
             role="group"
             aria-label={t('principals.row', { user: rowName })}
-            className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_auto] items-start gap-2 rounded-lg border border-border p-2"
+            // Two grid rows: the controls share their bottom line (the chips of the
+            // principals stand above their field), the problems go under them.
+            className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] items-end gap-x-2 gap-y-1.5"
           >
-            <div className="flex flex-col gap-1">
-              <Input
-                value={row.user}
-                placeholder="deploy"
-                aria-label={t('principals.user')}
-                aria-invalid={userProblem ? true : undefined}
-                autoComplete="off"
-                spellCheck={false}
-                className="font-mono"
-                onChange={(e) => update(index, { user: e.target.value })}
-              />
-              {userProblem && (
-                <p role="alert" className="text-caption text-destructive">
-                  {t(`principals.problem.${userProblem}` as MessageKey)}
-                </p>
-              )}
-            </div>
-            <div className="flex min-w-0 flex-col gap-1">
-              <ChipsInput
-                values={row.principals}
-                onChange={(principals) => update(index, { principals })}
-                suggestions={suggestions}
-                placeholder={t('principals.addPlaceholder')}
-                ariaLabel={t('principals.listFor', { user: rowName })}
-                invalid={problems.includes('noPrincipals')}
-                validate={(v) =>
-                  isValidPrincipal(v) ? undefined : t('principals.problem.invalid')
-                }
-              />
-              {problems.includes('noPrincipals') && (
-                <p role="alert" className="text-caption text-destructive">
-                  {t('principals.problem.noPrincipals')}
-                </p>
-              )}
-            </div>
+            <Input
+              value={row.user}
+              placeholder="deploy"
+              aria-label={t('principals.user')}
+              aria-invalid={userProblem ? true : undefined}
+              autoComplete="off"
+              spellCheck={false}
+              className="font-mono"
+              onChange={(e) => update(index, { user: e.target.value })}
+            />
+            <ChipsInput
+              values={row.principals}
+              onChange={(principals) => update(index, { principals })}
+              suggestions={suggestions}
+              placeholder={t('principals.addPlaceholder')}
+              ariaLabel={t('principals.listFor', { user: rowName })}
+              invalid={problems.includes('noPrincipals')}
+              validate={(v) => (isValidPrincipal(v) ? undefined : t('principals.problem.invalid'))}
+            />
             <IconButton
               label={t('principals.removeRow', { user: rowName })}
               icon={<Trash2 />}
+              variant="danger"
               onClick={() => onChange(value.filter((_, i) => i !== index))}
             />
+            {userProblem && (
+              <p role="alert" className="col-start-1 self-start text-xs leading-4 text-destructive">
+                {t(`principals.problem.${userProblem}` as MessageKey)}
+              </p>
+            )}
+            {problems.includes('noPrincipals') && (
+              <p role="alert" className="col-start-2 self-start text-xs leading-4 text-destructive">
+                {t('principals.problem.noPrincipals')}
+              </p>
+            )}
           </div>
         );
       })}

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
+import { TriangleAlert } from 'lucide-react';
 import type {
   HostCertificateIssued,
   ServerAccess,
@@ -22,16 +23,28 @@ import {
 } from '../lib/gateway';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
 import { ErrorState } from '../ui/error-state';
 import { LoadingState } from '../ui/loading-state';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableScroll,
+} from '../ui/table';
 import { Textarea } from '../ui/textarea';
 import { ToggleSwitch } from '../ui/toggle-switch';
 import { CodeBlock, DownloadButton } from './copy';
 import { Field, ToggleRow } from './field';
 import { FormDialog } from './form-dialog';
 import { AccessModeBadge } from './gateway-bits';
+import { DialogStack, FormSection, LabelledBlock } from './infra-bits';
+import { DetailsList } from './layout';
 
 /**
  * Gateway settings of one server (`GET/PUT /admin/servers/{id}/gateway`,
@@ -85,22 +98,24 @@ export function ServerGatewayDialog({
       error={action.error}
       onSubmit={() => (dirty ? save() : onClose())}
     >
-      {query.loading ? (
-        <LoadingState variant="rows" rows={4} columns={2} />
-      ) : !info || !settings ? (
-        <ErrorState
-          message={errorMessage(query.error)}
-          details={errorDetails(query.error)}
-          onRetry={query.reload}
-        />
-      ) : (
-        <>
-          <AccessEditor settings={settings} onChange={setSettings} />
-          <ServerGatewayFacts info={info} access={settings.access} server={server} />
-          <HostCertificateSection server={server} info={info} access={settings.access} />
-          {!info.agent && <ServerPreparationSection server={server} />}
-        </>
-      )}
+      <DialogStack>
+        {query.loading ? (
+          <LoadingState variant="rows" rows={4} columns={2} />
+        ) : !info || !settings ? (
+          <ErrorState
+            message={errorMessage(query.error)}
+            details={errorDetails(query.error)}
+            onRetry={query.reload}
+          />
+        ) : (
+          <>
+            <AccessEditor settings={settings} onChange={setSettings} />
+            <ServerGatewayFacts info={info} access={settings.access} server={server} />
+            <HostCertificateSection server={server} info={info} access={settings.access} />
+            {!info.agent && <ServerPreparationSection server={server} />}
+          </>
+        )}
+      </DialogStack>
     </FormDialog>
   );
 }
@@ -115,15 +130,14 @@ export function AccessEditor({
   const set = (patch: Partial<ServerGatewaySettings>) => onChange({ ...settings, ...patch });
   const bypass = settings.access === 'both';
   return (
-    <fieldset className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3">
-      <legend className="px-1 text-label">{t('serverGw.access.title')}</legend>
+    <FormSection title={t('serverGw.access.title')}>
       <Field
         label={t('serverGw.access.label')}
         hint={t(`serverGw.access.${settings.access}.hint` as MessageKey)}
       >
         {({ id, describedBy }) => (
           <Select value={settings.access} onValueChange={(v) => set({ access: v as ServerAccess })}>
-            <SelectTrigger id={id} aria-describedby={describedBy} className="w-full max-w-sm">
+            <SelectTrigger id={id} aria-describedby={describedBy} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -137,43 +151,50 @@ export function AccessEditor({
         )}
       </Field>
       {bypass && (
-        <p
-          role="note"
-          className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-caption font-medium"
-        >
-          {settings.recordSessions ? t('serverGw.both.bypassRecorded') : t('serverGw.both.bypass')}
-        </p>
+        <Alert variant="warning" role="note">
+          <TriangleAlert aria-hidden />
+          <AlertDescription>
+            {settings.recordSessions
+              ? t('serverGw.both.bypassRecorded')
+              : t('serverGw.both.bypass')}
+          </AlertDescription>
+        </Alert>
       )}
-      <ToggleRow
-        htmlFor="server-gw-record"
-        label={t('serverGw.record.label')}
-        description={t('serverGw.record.description')}
-        control={
-          <ToggleSwitch
-            id="server-gw-record"
-            checked={settings.recordSessions}
-            onChange={(v) => set({ recordSessions: v })}
-          />
-        }
-      />
-      <ToggleRow
-        htmlFor="server-gw-sftp"
-        label={t('serverGw.sftp.label')}
-        description={t('serverGw.sftp.description')}
-        control={
-          <ToggleSwitch
-            id="server-gw-sftp"
-            checked={settings.allowSftp}
-            onChange={(v) => set({ allowSftp: v })}
-          />
-        }
-      />
+      <div className="flex flex-col divide-y divide-border rounded-xl border border-border px-4">
+        <ToggleRow
+          htmlFor="server-gw-record"
+          label={t('serverGw.record.label')}
+          description={t('serverGw.record.description')}
+          control={
+            <ToggleSwitch
+              id="server-gw-record"
+              checked={settings.recordSessions}
+              onChange={(v) => set({ recordSessions: v })}
+            />
+          }
+        />
+        <ToggleRow
+          htmlFor="server-gw-sftp"
+          label={t('serverGw.sftp.label')}
+          description={t('serverGw.sftp.description')}
+          control={
+            <ToggleSwitch
+              id="server-gw-sftp"
+              checked={settings.allowSftp}
+              onChange={(v) => set({ allowSftp: v })}
+            />
+          }
+        />
+      </div>
       {settings.access === 'direct' && (settings.recordSessions || settings.allowSftp) && (
-        <p className="text-caption text-muted-foreground">{t('serverGw.direct.unused')}</p>
+        <p className={HINT}>{t('serverGw.direct.unused')}</p>
       )}
-    </fieldset>
+    </FormSection>
   );
 }
+
+/** A caption line under a block: 12 px, muted, balanced wrapping. */
+const HINT = 'text-xs leading-4 text-pretty text-muted-foreground';
 
 function ServerGatewayFacts({
   info,
@@ -185,45 +206,47 @@ function ServerGatewayFacts({
   server: TeamServer;
 }) {
   const changed = access !== info.settings.access;
+  const files = t('serverGw.principalsFiles', { dir: SSHD_PATHS.principalsDir });
   return (
-    <section className="flex flex-col gap-2" aria-label={t('serverGw.facts')}>
-      <p className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-        {t('serverGw.current')} <AccessModeBadge access={info.settings.access} />
-        {changed && (
-          <>
-            → <AccessModeBadge access={access} />
-          </>
-        )}
-      </p>
+    <FormSection
+      title={t('serverGw.facts')}
+      description={
+        access !== 'direct'
+          ? info.agent
+            ? t('serverGw.agent.writes')
+            : t('serverGw.agentless.byHand')
+          : undefined
+      }
+      actions={
+        <span className="flex items-center gap-2 text-xs text-muted-foreground">
+          {t('serverGw.current')}
+          <AccessModeBadge access={info.settings.access} />
+          {changed && (
+            <>
+              <span aria-hidden>→</span>
+              <AccessModeBadge access={access} />
+            </>
+          )}
+        </span>
+      }
+    >
+      {access === 'direct' && <p className={HINT}>{t('serverGw.access.direct.hint')}</p>}
       {access !== 'direct' && info.usernames.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <p className="text-label">{t('serverGw.usernames')}</p>
+        <LabelledBlock label={t('serverGw.usernames')} hint={t('serverGw.usernames.hint')}>
           <CodeBlock value={info.usernames.join('\n')} copyLabel={t('serverGw.copyUsernames')} />
-          <p className="text-caption text-muted-foreground">{t('serverGw.usernames.hint')}</p>
-        </div>
-      )}
-      {access !== 'direct' && (
-        <p className="text-caption text-muted-foreground">
-          {info.agent ? t('serverGw.agent.writes') : t('serverGw.agentless.byHand')}
-        </p>
+        </LabelledBlock>
       )}
       {access !== 'direct' && !info.agent && (
-        <div className="flex flex-col gap-1">
-          <p className="text-label">
-            {t('serverGw.principalsFiles', { dir: SSHD_PATHS.principalsDir })}
-          </p>
+        <LabelledBlock label={files} hint={changed ? t('serverGw.afterSave') : undefined}>
           <CodeBlock
             value={principalsFileCommands(access, info.principals, server.osUsers)}
             copyLabel={t('serverGw.copyCommands')}
-            label={t('serverGw.principalsFiles', { dir: SSHD_PATHS.principalsDir })}
+            label={files}
             wrap={false}
           />
-          {changed && (
-            <p className="text-caption text-muted-foreground">{t('serverGw.afterSave')}</p>
-          )}
-        </div>
+        </LabelledBlock>
       )}
-    </section>
+    </FormSection>
   );
 }
 
@@ -264,37 +287,34 @@ export function HostCertificateSection({
   };
 
   return (
-    <fieldset className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3">
-      <legend className="px-1 text-label">{t('serverGw.hostCert.title')}</legend>
-      <p className="text-caption text-muted-foreground">
-        {info.agent ? t('serverGw.hostCert.agent') : t('serverGw.hostCert.description')}
-      </p>
+    <FormSection
+      title={t('serverGw.hostCert.title')}
+      description={info.agent ? t('serverGw.hostCert.agent') : t('serverGw.hostCert.description')}
+    >
       {issued ? (
-        <div className="flex flex-col gap-3">
-          <p
-            role="status"
-            className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-body"
+        <>
+          <Alert variant="warning" role="status">
+            <TriangleAlert aria-hidden />
+            <AlertDescription>
+              {t('serverGw.hostCert.once', {
+                serial: issued.serial,
+                time: formatTime(issued.validBefore),
+              })}
+            </AlertDescription>
+          </Alert>
+          <LabelledBlock
+            label={t('serverGw.hostCert.certificate', { path: SSHD_PATHS.hostCertificate })}
           >
-            {t('serverGw.hostCert.once', {
-              serial: issued.serial,
-              time: formatTime(issued.validBefore),
-            })}
-          </p>
-          <div className="flex flex-col gap-1">
-            <p className="text-label">
-              {t('serverGw.hostCert.certificate', { path: SSHD_PATHS.hostCertificate })}
-            </p>
             <CodeBlock value={issued.certificate} copyLabel={t('serverGw.hostCert.copy')} />
-            <div>
+            <div className="flex justify-end">
               <DownloadButton
                 value={issued.certificate}
                 filename="ssh_host_ed25519_key-cert.pub"
                 label={t('serverGw.hostCert.download')}
               />
             </div>
-          </div>
-          <div className="flex flex-col gap-1">
-            <p className="text-label">{t('serverGw.hostCert.sshd')}</p>
+          </LabelledBlock>
+          <LabelledBlock label={t('serverGw.hostCert.sshd')} hint={t('serverGw.hostCert.reload')}>
             <CodeBlock
               value={sshdConfigLines()}
               copyLabel={t('serverGw.hostCert.copySshd')}
@@ -309,9 +329,8 @@ export function HostCertificateSection({
                 wrap={false}
               />
             )}
-            <p className="text-caption text-muted-foreground">{t('serverGw.hostCert.reload')}</p>
-          </div>
-        </div>
+          </LabelledBlock>
+        </>
       ) : (
         <>
           <Field
@@ -323,7 +342,6 @@ export function HostCertificateSection({
               <Textarea
                 id={id}
                 rows={2}
-                size="sm"
                 value={key}
                 spellCheck={false}
                 placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA… root@host"
@@ -335,18 +353,18 @@ export function HostCertificateSection({
             )}
           </Field>
           {error && (
-            <p role="alert" className="text-body text-destructive">
-              {error}
-            </p>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
-          <div>
+          <div className="flex justify-end">
             <Button type="button" variant="outline" loading={busy} onClick={() => void sign()}>
               {t('serverGw.hostCert.sign')}
             </Button>
           </div>
         </>
       )}
-    </fieldset>
+    </FormSection>
   );
 }
 
@@ -371,11 +389,35 @@ export function ServerPreparationSection({ server }: { server: TeamServer }) {
   }, `server-prepare-${server.id}`);
   const plan = query.data;
   if (plan === null) return null;
+  // A path may wrap only after a slash, never in the middle of a name.
+  const path = (value: string) => (
+    <span className="font-mono text-mono text-foreground">
+      {value.split('/').map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && (
+            <>
+              /<wbr />
+            </>
+          )}
+          {part}
+        </Fragment>
+      ))}
+    </span>
+  );
 
   return (
-    <fieldset className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3">
-      <legend className="px-1 text-label">{t('serverPrep.title')}</legend>
-      <p className="text-caption text-muted-foreground">{t('serverPrep.description')}</p>
+    <FormSection
+      title={t('serverPrep.title')}
+      description={t('serverPrep.description')}
+      actions={
+        plan && (
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">
+            {t('serverPrep.mode')}
+            <AccessModeBadge access={plan.access} />
+          </span>
+        )
+      }
+    >
       {query.loading ? (
         <LoadingState variant="rows" rows={3} columns={2} />
       ) : !plan ? (
@@ -386,80 +428,64 @@ export function ServerPreparationSection({ server }: { server: TeamServer }) {
         />
       ) : (
         <>
-          <div className="flex flex-col gap-1">
-            <p className="text-label">{t('serverPrep.installs')}</p>
-            <ul className="flex list-disc flex-col gap-1 pl-5 text-body">
-              <li>
-                <span className="font-mono text-mono">{SSHD_PATHS.userCa}</span> —{' '}
-                {t('serverPrep.userCas', { n: plan.userCas.length })}
-              </li>
-              <li>
-                <span className="font-mono text-mono">{SSHD_PATHS.principalsDir}/</span> —{' '}
-                {plan.principals.length > 0
-                  ? t('serverPrep.principals', { n: plan.principals.length })
-                  : t('serverPrep.principalsNone')}
-              </li>
-              <li>
-                <span className="font-mono text-mono">{SSHD_PATHS.krl}</span> —{' '}
-                {t('serverPrep.krl', { n: plan.krlVersion })}
-              </li>
-              <li>
-                <span className="font-mono text-mono">{SSHD_PATHS.hostCertificate}</span> —{' '}
-                {t('serverPrep.hostCert', { host: plan.host })}
-              </li>
-              <li>
-                <span className="font-mono text-mono">{SSHD_PATHS.configDropIn}</span> —{' '}
-                {t('serverPrep.config')}
-              </li>
-            </ul>
-          </div>
+          <LabelledBlock label={t('serverPrep.installs')}>
+            <DetailsList
+              layout="rows"
+              className="rounded-xl border border-border px-4"
+              items={[
+                {
+                  label: path(SSHD_PATHS.userCa),
+                  value: t('serverPrep.userCas', { n: plan.userCas.length }),
+                },
+                {
+                  label: path(`${SSHD_PATHS.principalsDir}/`),
+                  value:
+                    plan.principals.length > 0
+                      ? t('serverPrep.principals', { n: plan.principals.length })
+                      : t('serverPrep.principalsNone'),
+                },
+                { label: path(SSHD_PATHS.krl), value: t('serverPrep.krl', { n: plan.krlVersion }) },
+                {
+                  label: path(SSHD_PATHS.hostCertificate),
+                  value: t('serverPrep.hostCert', { host: plan.host }),
+                },
+                { label: path(SSHD_PATHS.configDropIn), value: t('serverPrep.config') },
+              ]}
+            />
+          </LabelledBlock>
           {plan.principals.length > 0 && (
-            <div className="min-w-0 overflow-x-auto rounded-lg border border-border">
-              <table className="w-full border-collapse text-body">
+            <TableScroll className="rounded-xl border border-border">
+              <Table>
                 <caption className="sr-only">{t('serverPrep.principalsTable')}</caption>
-                <thead>
-                  <tr className="border-b border-border text-caption text-muted-foreground">
-                    <th scope="col" className="px-3 py-1 text-left font-medium">
-                      {t('serverPrep.col.user')}
-                    </th>
-                    <th scope="col" className="px-3 py-1 text-left font-medium">
-                      {t('serverPrep.col.principals')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-2/5">{t('serverPrep.col.user')}</TableHead>
+                    <TableHead>{t('serverPrep.col.principals')}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {plan.principals.map((u) => (
-                    <tr key={u.user} className="border-b border-border align-top last:border-b-0">
-                      <th
-                        scope="row"
-                        className="px-3 py-1 text-left font-mono text-mono font-normal"
-                      >
-                        {u.user}
-                      </th>
-                      <td className="px-3 py-1 font-mono text-mono break-all">
+                    <TableRow key={u.user}>
+                      <TableCell className="font-mono text-mono">{u.user}</TableCell>
+                      <TableCell className="font-mono text-mono break-all">
                         {u.principals.join(', ')}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TableBody>
+              </Table>
+            </TableScroll>
           )}
-          <p className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-            {t('serverPrep.mode')} <AccessModeBadge access={plan.access} />
-          </p>
-          <div className="flex flex-col gap-1">
-            <p className="text-label">{t('serverPrep.how')}</p>
+          <LabelledBlock label={t('serverPrep.how')} hint={t('serverPrep.howHint')}>
             <CodeBlock
               value={preparePlanCommand(plan.serverName)}
               copyLabel={t('serverPrep.copyCommand')}
               label={t('serverPrep.how')}
               wrap={false}
             />
-            <p className="text-caption text-muted-foreground">{t('serverPrep.howHint')}</p>
-          </div>
+          </LabelledBlock>
         </>
       )}
-    </fieldset>
+    </FormSection>
   );
 }

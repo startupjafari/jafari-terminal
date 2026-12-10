@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { Archive, RotateCw } from 'lucide-react';
+import {
+  Archive,
+  Cpu,
+  History,
+  KeyRound,
+  RotateCw,
+  ShieldCheck,
+  TriangleAlert,
+} from 'lucide-react';
 import type { CaInfo } from '@jafari-terminal/shared-types/team';
 
 import { toast } from 'sonner';
@@ -9,16 +17,32 @@ import { useApi } from '../app/api-context';
 import { useMe } from '../app/session';
 import { CaStateBadge } from '../components/badges';
 import { ConfirmDialog } from '../components/confirm-dialog';
-import { CodeBlock, CopyIconButton } from '../components/copy';
+import { CodeBlock } from '../components/copy';
+import { DataTable, type Column } from '../components/data-table';
+import { LabelledBlock, MonoValue, StepList } from '../components/infra-bits';
+import { DetailsList, PanelGrid, StatGrid } from '../components/layout';
 import { Page, QueryView, Section } from '../components/page';
 import { t, type MessageKey } from '../i18n';
 import { caState, isTrusted, openRotation, retireBlockers, sortCas, type CaKind } from '../lib/ca';
 import { formatTime } from '../lib/format';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
+import { IconButton } from '../ui/icon-button';
+import { MetricTile } from '../ui/metric-tile';
+import { SectionPanel } from '../ui/section-panel';
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '../ui/sheet';
 
 /** Paths the agent uses on a target server (ARCHITECTURE §3.3). */
 export const SSHD_CONFIG_LINES = [
@@ -50,97 +74,192 @@ function kindName(kind: string): string {
   return kind === 'user' || kind === 'host' ? t(`cas.kind.${kind}` as MessageKey) : kind;
 }
 
-function CaCard({
+function signerName(ca: CaInfo): string {
+  return ca.signer === 'file' || ca.signer === 'pkcs11'
+    ? t(`cas.signer.${ca.signer}` as MessageKey)
+    : ca.signer;
+}
+
+function SignerBadge({ ca }: { ca: CaInfo }) {
+  return <Badge variant={ca.signer === 'pkcs11' ? 'info' : 'warning'}>{signerName(ca)}</Badge>;
+}
+
+const caKey = (ca: CaInfo) => ca.id ?? `${ca.kind}/${ca.fingerprint}`;
+
+/** The second line of the state cell: until when it is needed, or when it was retired. */
+function stateNote(ca: CaInfo): string {
+  const state = caState(ca);
+  if (state === 'retired') {
+    return ca.retiredAt != null ? t('cas.retiredAt', { time: formatTime(ca.retiredAt) }) : '';
+  }
+  if (state === 'trust-only') {
+    if (retireBlockers(ca).length === 0) return t('cas.retirable');
+    return ca.neededUntil
+      ? t('cas.neededUntil', { time: formatTime(ca.neededUntil) }).replace(/:$/, '')
+      : t('cas.stillNeeded').replace(/:$/, '');
+  }
+  return t('cas.created', { time: formatTime(ca.createdAt) });
+}
+
+/**
+ * One kind of CA and its rotation: the CA that signs now, whether a rotation is
+ * open, and the button that starts one (the owner only).
+ */
+function RotationPanel({
+  kind,
+  cas,
+  isOwner,
+  onRotate,
+}: {
+  kind: CaKind;
+  cas: readonly CaInfo[];
+  isOwner: boolean;
+  onRotate: (kind: CaKind) => void;
+}) {
+  const open = openRotation(cas, kind);
+  const signing = cas.find((c) => c.kind === kind && caState(c) === 'signing');
+  return (
+    <SectionPanel
+      title={kindName(kind)}
+      icon={<KeyRound />}
+      actions={
+        <Badge variant={open ? 'warning' : 'secondary'}>
+          {open ? t('cas.rotation.badge.open') : t('cas.rotation.badge.none')}
+        </Badge>
+      }
+      footer={
+        <>
+          <p className="mr-auto min-w-0 flex-1 text-xs leading-4 text-pretty text-muted-foreground">
+            {open ? t('cas.rotation.open') : t('cas.rotation.none')}
+            {!isOwner && ` ${t('cas.ownerOnly')}`}
+          </p>
+          {isOwner && (
+            <Button variant="outline" disabled={open !== undefined} onClick={() => onRotate(kind)}>
+              <RotateCw aria-hidden />
+              {t('cas.rotate.action')}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {signing ? (
+        <DetailsList
+          layout="rows"
+          className="-my-2"
+          items={[
+            {
+              label: t('cas.rotation.signing'),
+              value: <MonoValue value={signing.fingerprint} copyLabel={t('cas.copyFingerprint')} />,
+            },
+            { label: t('cas.col.created'), value: formatTime(signing.createdAt) },
+            { label: t('cas.col.signer'), value: <SignerBadge ca={signing} /> },
+          ]}
+        />
+      ) : (
+        <p className="text-sm text-muted-foreground">{t('cas.rotation.noSigning')}</p>
+      )}
+    </SectionPanel>
+  );
+}
+
+/** Why a trust-only CA is still needed, or that it can be retired. */
+function RetireNotice({ ca }: { ca: CaInfo }) {
+  const blockers = retireBlockers(ca);
+  if (blockers.length === 0) {
+    return (
+      <Alert variant="success" role="note">
+        <ShieldCheck aria-hidden />
+        <AlertDescription>{t('cas.retirable')}</AlertDescription>
+      </Alert>
+    );
+  }
+  return (
+    <Alert variant="warning" role="note">
+      <TriangleAlert aria-hidden />
+      <AlertTitle>
+        {ca.neededUntil
+          ? t('cas.neededUntil', { time: formatTime(ca.neededUntil) })
+          : t('cas.stillNeeded')}
+      </AlertTitle>
+      <AlertDescription>
+        <ul className="list-disc pl-4" aria-label={t('cas.blockers')}>
+          {blockers.map((b) => (
+            <li key={b} className="break-words">
+              {b}
+            </li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+/** One CA in full, in a side sheet: its state, what blocks retiring it, its keys. */
+function CaDetailsSheet({
   ca,
   isOwner,
+  onClose,
   onRetire,
 }: {
-  ca: CaInfo;
+  ca: CaInfo | undefined;
   isOwner: boolean;
+  onClose: () => void;
   onRetire: (ca: CaInfo) => void;
 }) {
-  const state = caState(ca);
-  const blockers = retireBlockers(ca);
-  const signer =
-    ca.signer === 'file' || ca.signer === 'pkcs11'
-      ? t(`cas.signer.${ca.signer}` as MessageKey)
-      : ca.signer;
+  const state = ca && caState(ca);
   return (
-    <article
-      aria-label={`${kindName(ca.kind)} · ${t(`cas.state.${state}` as MessageKey)}`}
-      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3"
-    >
-      <header className="flex flex-wrap items-center gap-2">
-        <h3 className="text-heading">{kindName(ca.kind)}</h3>
-        <CaStateBadge state={state} />
-        <Badge variant={ca.signer === 'pkcs11' ? 'info' : 'warning'}>{signer}</Badge>
-        <span className="ml-auto text-caption text-muted-foreground">
-          {t('cas.created', { time: formatTime(ca.createdAt) })}
-        </span>
-      </header>
-      <p className="text-caption text-muted-foreground">
-        {t(`cas.state.${state}.hint` as MessageKey)}
-      </p>
-      {state === 'retired' && ca.retiredAt != null && (
-        <p className="text-caption text-muted-foreground">
-          {t('cas.retiredAt', { time: formatTime(ca.retiredAt) })}
-        </p>
-      )}
-      {state === 'trust-only' && (
-        <div
-          className={
-            blockers.length
-              ? 'flex flex-col gap-1 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2'
-              : 'flex flex-col gap-1 rounded-lg border border-success/40 bg-success/10 px-3 py-2'
-          }
-        >
-          {blockers.length ? (
-            <>
-              <p className="text-label">
-                {ca.neededUntil
-                  ? t('cas.neededUntil', { time: formatTime(ca.neededUntil) })
-                  : t('cas.stillNeeded')}
-              </p>
-              <ul className="list-disc pl-5 text-caption" aria-label={t('cas.blockers')}>
-                {blockers.map((b) => (
-                  <li key={b}>{b}</li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p className="text-label">{t('cas.retirable')}</p>
-          )}
-          {isOwner && (
-            <div>
+    <Sheet open={ca !== undefined} onOpenChange={(open) => !open && onClose()}>
+      {ca && state && (
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle>{kindName(ca.kind)}</SheetTitle>
+            <SheetDescription>{t(`cas.state.${state}.hint` as MessageKey)}</SheetDescription>
+          </SheetHeader>
+          <SheetBody>
+            <DetailsList
+              layout="rows"
+              items={[
+                { label: t('cas.col.state'), value: <CaStateBadge state={state} /> },
+                { label: t('cas.col.signer'), value: <SignerBadge ca={ca} /> },
+                { label: t('cas.col.created'), value: formatTime(ca.createdAt) },
+                state === 'retired' &&
+                  ca.retiredAt != null && {
+                    label: t('cas.col.retired'),
+                    value: formatTime(ca.retiredAt),
+                  },
+              ]}
+            />
+            {state === 'trust-only' && <RetireNotice ca={ca} />}
+            <LabelledBlock label={t('cas.fingerprint')}>
+              <CodeBlock value={ca.fingerprint} copyLabel={t('cas.copyFingerprint')} />
+            </LabelledBlock>
+            {state !== 'retired' && (
+              <LabelledBlock label={t('cas.publicKey')}>
+                <CodeBlock value={ca.publicKey} copyLabel={t('cas.copyKey')} />
+              </LabelledBlock>
+            )}
+            {ca.signer === 'file' && state === 'signing' && (
+              <Alert variant="warning" role="note">
+                <TriangleAlert aria-hidden />
+                <AlertDescription>{t('cas.fileWarning')}</AlertDescription>
+              </Alert>
+            )}
+          </SheetBody>
+          {isOwner && state === 'trust-only' && (
+            <SheetFooter className="grid grid-cols-1">
               <Button
                 variant="outline"
-                disabled={blockers.length > 0 || !ca.id}
+                disabled={retireBlockers(ca).length > 0 || !ca.id}
                 onClick={() => onRetire(ca)}
               >
                 <Archive aria-hidden />
                 {t('cas.retire.action')}
               </Button>
-            </div>
+            </SheetFooter>
           )}
-        </div>
+        </SheetContent>
       )}
-      <div className="flex flex-col gap-1">
-        <p className="text-caption text-muted-foreground">{t('cas.fingerprint')}</p>
-        <p className="flex items-center gap-1">
-          <span className="font-mono text-mono break-all">{ca.fingerprint}</span>
-          <CopyIconButton value={ca.fingerprint} label={t('cas.copyFingerprint')} />
-        </p>
-      </div>
-      {state !== 'retired' && (
-        <div className="flex flex-col gap-1">
-          <p className="text-caption text-muted-foreground">{t('cas.publicKey')}</p>
-          <CodeBlock value={ca.publicKey} copyLabel={t('cas.copyKey')} />
-        </div>
-      )}
-      {ca.signer === 'file' && state === 'signing' && (
-        <p className="text-caption text-warning">{t('cas.fileWarning')}</p>
-      )}
-    </article>
+    </Sheet>
   );
 }
 
@@ -150,6 +269,7 @@ export function AuthoritiesScreen() {
   const query = useQuery(() => api.cas(), 'cas');
   const [rotating, setRotating] = useState<CaKind>();
   const [retiring, setRetiring] = useState<CaInfo>();
+  const [detailsKey, setDetailsKey] = useState<string>();
   const [refusal, setRefusal] = useState<string>();
   const [retireBusy, setRetireBusy] = useState(false);
   const action = useAction();
@@ -159,79 +279,173 @@ export function AuthoritiesScreen() {
     setRefusal(undefined);
   };
 
+  const all = query.data;
+  const inState = (state: ReturnType<typeof caState>) =>
+    all?.filter((c) => caState(c) === state).length;
+  const trusted = all?.filter(isTrusted) ?? [];
+  const details = all?.find((c) => caKey(c) === detailsKey);
+
+  const columns: Column<CaInfo>[] = [
+    {
+      id: 'kind',
+      header: t('cas.col.ca'),
+      className: 'w-[26%]',
+      cell: (ca) => (
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="truncate font-medium">{kindName(ca.kind)}</span>
+          <span className="truncate text-xs text-muted-foreground">{signerName(ca)}</span>
+        </div>
+      ),
+    },
+    {
+      id: 'state',
+      header: t('cas.col.state'),
+      className: 'w-[30%]',
+      cell: (ca) => (
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <CaStateBadge state={caState(ca)} />
+          <span className="max-w-full truncate text-xs text-muted-foreground" title={stateNote(ca)}>
+            {stateNote(ca)}
+          </span>
+        </div>
+      ),
+    },
+    {
+      id: 'fingerprint',
+      header: t('cas.fingerprint'),
+      cell: (ca) => <MonoValue value={ca.fingerprint} copyLabel={t('cas.copyFingerprint')} />,
+    },
+    ...(isOwner
+      ? [
+          {
+            id: 'actions',
+            header: <span className="sr-only">{t('common.actions')}</span>,
+            className: 'w-16',
+            actions: true,
+            cell: (ca: CaInfo) =>
+              caState(ca) === 'trust-only' ? (
+                <IconButton
+                  label={t('cas.retire.action')}
+                  icon={<Archive />}
+                  disabled={retireBlockers(ca).length > 0 || !ca.id}
+                  onClick={() => setRetiring(ca)}
+                />
+              ) : null,
+          } satisfies Column<CaInfo>,
+        ]
+      : []),
+  ];
+
   return (
     <Page title={t('nav.authorities')} subtitle={t('cas.subtitle')}>
+      <StatGrid>
+        <MetricTile
+          icon={ShieldCheck}
+          tone="success"
+          label={t('cas.kpi.signing')}
+          value={inState('signing')}
+          hint={t('cas.kpi.signingHint')}
+          loading={query.loading}
+        />
+        <MetricTile
+          icon={RotateCw}
+          tone={inState('trust-only') ? 'warning' : 'default'}
+          label={t('cas.kpi.trustOnly')}
+          value={inState('trust-only')}
+          hint={t('cas.kpi.trustOnlyHint')}
+          loading={query.loading}
+        />
+        <MetricTile
+          icon={History}
+          label={t('cas.kpi.retired')}
+          value={inState('retired')}
+          hint={t('cas.kpi.retiredHint')}
+          loading={query.loading}
+        />
+        <MetricTile
+          icon={Cpu}
+          tone="info"
+          label={t('cas.kpi.hsm')}
+          value={all ? trusted.filter((c) => c.signer === 'pkcs11').length : undefined}
+          hint={all ? t('cas.kpi.hsmHint', { n: trusted.length }) : ''}
+          loading={query.loading}
+        />
+      </StatGrid>
+
       <QueryView
         query={query}
         isEmpty={(cas) => cas.length === 0}
-        empty={<EmptyState bordered fill={false} title={t('cas.empty')} />}
+        empty={<EmptyState bordered icon={<KeyRound />} title={t('cas.empty')} />}
       >
         {(cas) => (
           <>
             <Section title={t('cas.rotation.title')} description={t('cas.rotation.description')}>
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(22rem,1fr))] gap-3">
-                {KINDS.map((kind) => {
-                  const open = openRotation(cas, kind);
-                  return (
-                    <div
-                      key={kind}
-                      className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3"
-                    >
-                      <p className="text-heading">{kindName(kind)}</p>
-                      <p className="text-caption text-muted-foreground">
-                        {open ? t('cas.rotation.open') : t('cas.rotation.none')}
-                      </p>
-                      {isOwner ? (
-                        <div>
-                          <Button
-                            variant="outline"
-                            disabled={open !== undefined}
-                            onClick={() => setRotating(kind)}
-                          >
-                            <RotateCw aria-hidden />
-                            {t('cas.rotate.action')}
-                          </Button>
-                        </div>
-                      ) : (
-                        <p className="text-caption text-muted-foreground">{t('cas.ownerOnly')}</p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </Section>
-            <Section title={t('cas.list.title')} description={t('cas.list.description')}>
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(28rem,1fr))] gap-3">
-                {sortCas(cas).map((ca) => (
-                  <CaCard
-                    key={ca.id ?? `${ca.kind}/${ca.fingerprint}`}
-                    ca={ca}
+              <PanelGrid>
+                {KINDS.map((kind) => (
+                  <RotationPanel
+                    key={kind}
+                    kind={kind}
+                    cas={cas}
                     isOwner={isOwner}
-                    onRetire={setRetiring}
+                    onRotate={setRotating}
                   />
                 ))}
-              </div>
+              </PanelGrid>
             </Section>
-            <Section title={t('cas.sshd.title')} description={t('cas.sshd.description')}>
-              <div className="flex flex-col gap-1">
-                <p className="text-label">/etc/ssh/sshd_config</p>
-                <CodeBlock value={SSHD_CONFIG_LINES} copyLabel={t('cas.sshd.copy')} />
-              </div>
-              <div className="flex flex-col gap-1">
-                <p className="text-label">/etc/ssh/jafari-team/user_ca.pub</p>
-                <CodeBlock value={userCaFile(cas)} copyLabel={t('cas.sshd.copyUserCa')} />
-                <p className="text-caption text-muted-foreground">{t('cas.sshd.reload')}</p>
-              </div>
+            <Section title={t('cas.list.title')} description={t('cas.list.description')}>
+              <DataTable
+                fixed
+                caption={t('cas.list.title')}
+                columns={columns}
+                rows={sortCas(cas)}
+                rowKey={caKey}
+                onRowClick={(ca) => setDetailsKey(caKey(ca))}
+                rowLabel={(ca) =>
+                  t('cas.details.open', {
+                    kind: kindName(ca.kind),
+                    state: t(`cas.state.${caState(ca)}` as MessageKey),
+                  })
+                }
+              />
             </Section>
-            <Section title={t('cas.client.title')} description={t('cas.client.description')}>
-              <div className="flex flex-col gap-1">
-                <p className="text-label">~/.ssh/known_hosts</p>
-                <CodeBlock value={knownHostsLines(cas)} copyLabel={t('cas.client.copy')} />
-              </div>
-            </Section>
+            <PanelGrid fill>
+              <SectionPanel title={t('cas.sshd.title')} subtitle={t('cas.sshd.description')}>
+                <div className="flex flex-col gap-4">
+                  <LabelledBlock label="/etc/ssh/sshd_config">
+                    <CodeBlock
+                      value={SSHD_CONFIG_LINES}
+                      copyLabel={t('cas.sshd.copy')}
+                      label="/etc/ssh/sshd_config"
+                      wrap={false}
+                    />
+                  </LabelledBlock>
+                  <LabelledBlock
+                    label="/etc/ssh/jafari-team/user_ca.pub"
+                    hint={t('cas.sshd.reload')}
+                  >
+                    <CodeBlock value={userCaFile(cas)} copyLabel={t('cas.sshd.copyUserCa')} />
+                  </LabelledBlock>
+                </div>
+              </SectionPanel>
+              <SectionPanel title={t('cas.client.title')} subtitle={t('cas.client.description')}>
+                <LabelledBlock label="~/.ssh/known_hosts">
+                  <CodeBlock value={knownHostsLines(cas)} copyLabel={t('cas.client.copy')} />
+                </LabelledBlock>
+              </SectionPanel>
+            </PanelGrid>
           </>
         )}
       </QueryView>
+
+      <CaDetailsSheet
+        ca={details}
+        isOwner={isOwner}
+        onClose={() => setDetailsKey(undefined)}
+        onRetire={(ca) => {
+          setDetailsKey(undefined);
+          setRetiring(ca);
+        }}
+      />
 
       <ConfirmDialog
         open={rotating !== undefined}
@@ -251,12 +465,14 @@ export function AuthoritiesScreen() {
         }}
       >
         <p>{t('cas.rotate.lead')}</p>
-        <ul className="list-disc pl-5">
-          <li>{t('cas.rotate.step1')}</li>
-          <li>{t('cas.rotate.step2')}</li>
-          <li>{rotating === 'host' ? t('cas.rotate.step3.host') : t('cas.rotate.step3.user')}</li>
-          <li>{t('cas.rotate.step4')}</li>
-        </ul>
+        <StepList
+          steps={[
+            t('cas.rotate.step1'),
+            t('cas.rotate.step2'),
+            rotating === 'host' ? t('cas.rotate.step3.host') : t('cas.rotate.step3.user'),
+            t('cas.rotate.step4'),
+          ]}
+        />
         <p className="text-warning">{t('cas.rotate.check')}</p>
       </ConfirmDialog>
 
@@ -294,15 +510,14 @@ export function AuthoritiesScreen() {
         }}
       >
         <p>{t('cas.retire.lead')}</p>
-        <p className="font-mono text-mono break-all">{retiring?.fingerprint}</p>
+        <p className="rounded-xl border border-border bg-muted/50 px-3.5 py-2 font-mono text-mono break-all text-foreground">
+          {retiring?.fingerprint}
+        </p>
         <p>{t('cas.retire.effect')}</p>
         {refusal && (
-          <p
-            role="alert"
-            className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
-          >
-            {t('cas.retire.refused', { reason: refusal })}
-          </p>
+          <Alert variant="destructive">
+            <AlertDescription>{t('cas.retire.refused', { reason: refusal })}</AlertDescription>
+          </Alert>
         )}
       </ConfirmDialog>
     </Page>

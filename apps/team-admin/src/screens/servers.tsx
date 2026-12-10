@@ -1,5 +1,15 @@
-import { useMemo, useState } from 'react';
-import { Network, Pencil, Plus, Server, Trash2, Unplug } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import {
+  CircleCheck,
+  Crosshair,
+  Network,
+  Pencil,
+  Plus,
+  Server,
+  Trash2,
+  TriangleAlert,
+  Unplug,
+} from 'lucide-react';
 import type {
   EnrollmentToken,
   Environment,
@@ -11,20 +21,30 @@ import type {
 
 import { useApi } from '../app/api-context';
 import { useLocation } from '../app/router';
-import { AgentCell } from '../components/agent-state';
-import { EnvBadge } from '../components/badges';
+import { AgentCell, AgentProblemList, ENFORCEMENT_TEXT } from '../components/agent-state';
+import { AgentHealthBadge, EnvBadge } from '../components/badges';
 import { ChipsInput } from '../components/chips-input';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { CodeBlock } from '../components/copy';
 import { DataTable, type Column } from '../components/data-table';
 import { Field, ToggleRow } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
+import {
+  DialogStack,
+  FormSection,
+  LabelledBlock,
+  MonoValue,
+  StepList,
+} from '../components/infra-bits';
+import { DetailsList, FormGrid, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
 import { Page, QueryView } from '../components/page';
 import { PendingBadge, PendingChangesNotice, usePendingChanges } from '../components/pending';
 import { PrincipalsEditor } from '../components/principals-editor';
 import { ServerGatewayDialog } from '../components/server-gateway';
 import { t, type MessageKey } from '../i18n';
-import { formatTime, nowUnix } from '../lib/format';
+import { enforcementState } from '../lib/enforcement';
+import { formatAgo, formatTime, nowUnix } from '../lib/format';
+import { agentHealth } from '../lib/health';
 import {
   ENV_PRINCIPAL,
   ENVIRONMENTS,
@@ -34,12 +54,24 @@ import {
 } from '../lib/principals';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { titleIfTruncated } from '../lib/utils';
+import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { IconButton } from '../ui/icon-button';
 import { Input } from '../ui/input';
+import { MetricTile } from '../ui/metric-tile';
 import { SearchInput } from '../ui/search-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '../ui/sheet';
 import { Textarea } from '../ui/textarea';
 import { ToggleSwitch } from '../ui/toggle-switch';
 
@@ -48,9 +80,14 @@ const HOST_RE = /^[A-Za-z0-9]([A-Za-z0-9.:-]{0,252}[A-Za-z0-9])?$/;
 
 type EnvFilter = 'all' | Environment;
 
+interface ServersData {
+  servers: TeamServer[];
+  groups: ServerGroup[];
+}
+
 export function ServersScreen() {
   const api = useApi();
-  const query = useQuery(async () => {
+  const query = useQuery(async (): Promise<ServersData> => {
     const [servers, groups] = await Promise.all([api.listServers(), api.listGroups()]);
     return { servers, groups };
   }, 'servers');
@@ -63,13 +100,16 @@ export function ServersScreen() {
   const [enrolling, setEnrolling] = useState<TeamServer>();
   const [deleting, setDeleting] = useState<TeamServer>();
   const [gatewayOf, setGatewayOf] = useState<TeamServer>();
+  const [detailsId, setDetailsId] = useState<string>();
   const action = useAction();
   const now = nowUnix();
 
+  const all = query.data?.servers;
   const groups = query.data?.groups ?? [];
+  const groupName = (s: TeamServer) => groups.find((g) => g.id === s.groupId)?.name;
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (query.data?.servers ?? []).filter((s) => {
+    return (all ?? []).filter((s) => {
       if (focusId && s.id !== focusId) return false;
       if (env !== 'all' && s.environment !== env) return false;
       if (!q) return true;
@@ -77,80 +117,82 @@ export function ServersScreen() {
         v.toLowerCase().includes(q),
       );
     });
-  }, [query.data, search, env, focusId]);
+  }, [all, search, env, focusId]);
+  const details = all?.find((s) => s.id === detailsId);
+
+  const enrolled = all?.filter((s) => s.agent.enrolled) ?? [];
+  const healthy = enrolled.filter((s) => agentHealth(s) === 'ok').length;
+  const attention = enrolled.length - healthy;
 
   const columns: Column<TeamServer>[] = [
     {
       id: 'name',
       header: t('servers.col.name'),
+      className: 'w-[30%]',
+      sortValue: (s) => s.name,
       cell: (s) => (
-        <div className="min-w-0">
-          <p className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="flex min-w-0 items-center gap-2">
             <EnvBadge env={s.environment} />
-            <span className="truncate font-medium">{s.name}</span>
+            <span className="truncate font-medium" onMouseEnter={titleIfTruncated}>
+              {s.name}
+            </span>
             <PendingBadge changes={pending.data} targetId={s.id} />
-          </p>
-          {s.notes && <p className="truncate text-caption text-muted-foreground">{s.notes}</p>}
+          </span>
+          <span
+            className="truncate font-mono text-xs text-muted-foreground"
+            onMouseEnter={titleIfTruncated}
+          >
+            {s.host}:{s.port}
+          </span>
         </div>
       ),
     },
     {
-      id: 'host',
-      header: t('servers.col.host'),
+      id: 'access',
+      header: t('servers.col.access'),
+      className: 'w-[20%]',
+      sortValue: (s) => groupName(s) ?? '',
       cell: (s) => (
-        <span className="font-mono text-mono whitespace-nowrap">
-          {s.host}:{s.port}
-        </span>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="truncate" onMouseEnter={titleIfTruncated}>
+            {groupName(s) ?? (
+              <span className="text-subtle-foreground">{t('servers.form.noGroup')}</span>
+            )}
+          </span>
+          {s.osUsers.length > 0 ? (
+            <span
+              className="truncate font-mono text-xs text-muted-foreground"
+              onMouseEnter={titleIfTruncated}
+            >
+              {s.osUsers.map((u) => u.user).join(', ')}
+            </span>
+          ) : (
+            <span className="truncate text-xs text-warning" onMouseEnter={titleIfTruncated}>
+              {t('servers.noOsUsers')}
+            </span>
+          )}
+        </div>
       ),
-    },
-    {
-      id: 'group',
-      header: t('servers.col.group'),
-      cell: (s) =>
-        groups.find((g) => g.id === s.groupId)?.name ?? (
-          <span className="text-subtle-foreground">—</span>
-        ),
-    },
-    {
-      id: 'users',
-      header: t('servers.col.osUsers'),
-      cell: (s) =>
-        s.osUsers.length || s.breakGlassUsers?.length ? (
-          <ul className="flex flex-col font-mono text-mono">
-            {s.osUsers.map((u) => (
-              <li key={u.user}>
-                {u.user} <span className="text-muted-foreground">← {u.principals.join(', ')}</span>
-              </li>
-            ))}
-            {s.breakGlassUsers?.map((user) => (
-              <li
-                key={`bg-${user}`}
-                className="text-destructive"
-                title={t('servers.breakGlass.hint')}
-              >
-                {user} ← break-glass
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <span className="text-warning">{t('servers.noOsUsers')}</span>
-        ),
     },
     {
       id: 'agent',
       header: t('servers.col.agent'),
+      sortValue: (s) => agentHealth(s),
       cell: (s) => <AgentCell server={s} now={now} />,
     },
     {
       id: 'actions',
       header: <span className="sr-only">{t('common.actions')}</span>,
+      className: 'w-44',
       actions: true,
       cell: (s) => (
         <>
-          <Button variant="outline" onClick={() => setEnrolling(s)}>
-            <Unplug aria-hidden />
-            {t('servers.enroll.action')}
-          </Button>
+          <IconButton
+            label={t('servers.enroll.action')}
+            icon={<Unplug />}
+            onClick={() => setEnrolling(s)}
+          />
           <IconButton
             label={t('serverGw.open', { name: s.name })}
             icon={<Network />}
@@ -172,83 +214,152 @@ export function ServersScreen() {
     },
   ];
 
-  const filteredOut = search !== '' || env !== 'all' || focusId !== '';
+  const resetFilters = () => {
+    setSearch('');
+    setEnv('all');
+    setFocusId('');
+  };
+  const addButton = (
+    <Button onClick={() => setEditing('new')}>
+      <Plus aria-hidden />
+      {t('servers.add')}
+    </Button>
+  );
   return (
-    <Page
-      title={t('nav.servers')}
-      subtitle={t('servers.subtitle')}
-      actions={
-        <>
-          <Select value={env} onValueChange={(v) => setEnv(v as EnvFilter)}>
-            <SelectTrigger className="w-44" aria-label={t('servers.form.environment')}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t('servers.filter.allEnvs')}</SelectItem>
-              {ENVIRONMENTS.map((e) => (
-                <SelectItem key={e} value={e}>
-                  {t(`env.${e}` as MessageKey)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <SearchInput value={search} onValueChange={setSearch} className="w-56" />
-          <Button onClick={() => setEditing('new')}>
-            <Plus aria-hidden />
-            {t('servers.add')}
-          </Button>
-        </>
-      }
-    >
+    <Page title={t('nav.servers')} subtitle={t('servers.subtitle')} actions={addButton}>
+      <StatGrid>
+        <MetricTile
+          icon={Server}
+          label={t('servers.kpi.total')}
+          value={all?.length}
+          hint={
+            all
+              ? t('servers.kpi.totalHint', {
+                  n: all.filter((s) => s.environment === 'production').length,
+                })
+              : ''
+          }
+          loading={query.loading}
+        />
+        <MetricTile
+          icon={CircleCheck}
+          tone="success"
+          label={t('servers.kpi.healthy')}
+          value={all ? healthy : undefined}
+          hint={all ? t('servers.kpi.healthyHint', { n: enrolled.length }) : ''}
+          loading={query.loading}
+        />
+        <MetricTile
+          icon={TriangleAlert}
+          tone={attention ? 'danger' : 'default'}
+          label={t('servers.kpi.attention')}
+          value={all ? attention : undefined}
+          hint={t('servers.kpi.attentionHint')}
+          loading={query.loading}
+        />
+        <MetricTile
+          icon={Unplug}
+          tone="info"
+          label={t('servers.kpi.noAgent')}
+          value={all ? all.length - enrolled.length : undefined}
+          hint={t('servers.kpi.noAgentHint')}
+          loading={query.loading}
+        />
+      </StatGrid>
+
       <PendingChangesNotice changes={pending.data} />
       {focusId && (
-        <p
+        <div
           role="status"
-          className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground"
+          className="flex min-h-12 shrink-0 flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/50 px-4 py-2.5 text-sm"
         >
-          {t('servers.focused')}
-          <Button variant="link" className="h-auto p-0" onClick={() => setFocusId('')}>
+          <Crosshair className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="min-w-0 flex-1">{t('servers.focused')}</span>
+          <Button variant="link" className="h-auto shrink-0 p-0" onClick={() => setFocusId('')}>
             {t('servers.focused.showAll')}
           </Button>
-        </p>
+        </div>
       )}
+
+      <Toolbar
+        actions={
+          all && (
+            <ToolbarCount>
+              {t('groups.count', { shown: filtered.length, total: all.length })}
+            </ToolbarCount>
+          )
+        }
+      >
+        <SearchInput
+          className="w-80 max-w-full"
+          value={search}
+          onValueChange={setSearch}
+          placeholder={t('servers.search')}
+          disabled={!all?.length}
+        />
+        <Select value={env} onValueChange={(v) => setEnv(v as EnvFilter)}>
+          <SelectTrigger
+            className="w-56"
+            aria-label={t('servers.form.environment')}
+            disabled={!all?.length}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t('servers.filter.allEnvs')}</SelectItem>
+            {ENVIRONMENTS.map((e) => (
+              <SelectItem key={e} value={e}>
+                {t(`env.${e}` as MessageKey)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Toolbar>
+
       <QueryView
         query={query}
-        isEmpty={() => filtered.length === 0}
+        skeletonColumns={4}
+        isEmpty={(d) => d.servers.length === 0}
         empty={
-          filteredOut ? (
-            <EmptyState
-              kind="filtered"
-              bordered
-              fill={false}
-              onResetFilter={() => {
-                setSearch('');
-                setEnv('all');
-                setFocusId('');
-              }}
-            />
-          ) : (
-            <EmptyState
-              bordered
-              fill={false}
-              icon={<Server />}
-              title={t('servers.empty.title')}
-              description={t('servers.empty.description')}
-              action={<Button onClick={() => setEditing('new')}>{t('servers.add')}</Button>}
-            />
-          )
+          <EmptyState
+            bordered
+            icon={<Server />}
+            title={t('servers.empty.title')}
+            description={t('servers.empty.description')}
+            action={addButton}
+          />
         }
       >
         {() => (
           <DataTable
+            fill
+            fixed
             caption={t('nav.servers')}
             columns={columns}
             rows={filtered}
             rowKey={(s) => s.id}
+            onRowClick={(s) => setDetailsId(s.id)}
+            rowLabel={(s) => t('servers.details.open', { name: s.name })}
+            initialSort={{ key: 'name', dir: 'asc' }}
+            empty={<EmptyState kind="filtered" onResetFilter={resetFilters} />}
           />
         )}
       </QueryView>
 
+      <ServerDetailsSheet
+        server={details}
+        group={details ? groupName(details) : undefined}
+        now={now}
+        onClose={() => setDetailsId(undefined)}
+        onEnroll={(s) => {
+          setDetailsId(undefined);
+          setEnrolling(s);
+        }}
+        onEdit={(s) => {
+          setDetailsId(undefined);
+          setEditing(s);
+        }}
+      />
       {editing && (
         <ServerDialog
           server={editing === 'new' ? undefined : editing}
@@ -289,6 +400,197 @@ export function ServersScreen() {
         <p>{t('servers.delete.effect')}</p>
       </ConfirmDialog>
     </Page>
+  );
+}
+
+/**
+ * Everything the catalog knows about one server, in a side sheet: the table shows
+ * two lines per cell, the rest (notes, principals of every OS user, the agent's
+ * versions and all of its problems) is here.
+ */
+function ServerDetailsSheet({
+  server,
+  group,
+  now,
+  onClose,
+  onEnroll,
+  onEdit,
+}: {
+  server: TeamServer | undefined;
+  group: string | undefined;
+  now: number;
+  onClose: () => void;
+  onEnroll: (server: TeamServer) => void;
+  onEdit: (server: TeamServer) => void;
+}) {
+  return (
+    <Sheet open={server !== undefined} onOpenChange={(open) => !open && onClose()}>
+      {server && (
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle className="flex min-w-0 items-center gap-2">
+              <EnvBadge env={server.environment} />
+              <span className="min-w-0 break-words">{server.name}</span>
+            </SheetTitle>
+            <SheetDescription>
+              {server.notes || t(`env.${server.environment}` as MessageKey)}
+            </SheetDescription>
+          </SheetHeader>
+          <SheetBody className="gap-6">
+            <ServerFacts server={server} group={group} now={now} />
+          </SheetBody>
+          <SheetFooter className="grid grid-cols-2">
+            <Button variant="outline" onClick={() => onEnroll(server)}>
+              <Unplug aria-hidden />
+              {t('servers.enroll.action')}
+            </Button>
+            <Button onClick={() => onEdit(server)}>
+              <Pencil aria-hidden />
+              {t('servers.details.edit')}
+            </Button>
+          </SheetFooter>
+        </SheetContent>
+      )}
+    </Sheet>
+  );
+}
+
+function SheetBlock({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex min-w-0 flex-col gap-2">
+      <h3 className="text-sm leading-5 font-semibold">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function ServerFacts({
+  server,
+  group,
+  now,
+}: {
+  server: TeamServer;
+  group: string | undefined;
+  now: number;
+}) {
+  const a = server.agent;
+  const enforcement = enforcementState(server);
+  const dash = <span className="text-subtle-foreground">—</span>;
+  return (
+    <>
+      <SheetBlock title={t('servers.details.server')}>
+        <DetailsList
+          layout="rows"
+          items={[
+            {
+              label: t('servers.col.host'),
+              value: (
+                <MonoValue
+                  value={`${server.host}:${server.port}`}
+                  copyLabel={t('servers.details.copyHost')}
+                />
+              ),
+            },
+            {
+              label: t('servers.form.environment'),
+              value: t(`env.${server.environment}` as MessageKey),
+            },
+            { label: t('servers.col.group'), value: group ?? t('servers.form.noGroup') },
+            {
+              label: t('servers.enforce.title'),
+              value: (
+                <span className={ENFORCEMENT_TEXT[enforcement.kind]}>
+                  {t(`enforcement.${enforcement.kind}` as MessageKey)}
+                </span>
+              ),
+            },
+          ]}
+        />
+      </SheetBlock>
+
+      <SheetBlock title={t('servers.col.osUsers')}>
+        {server.osUsers.length || server.breakGlassUsers?.length ? (
+          <DetailsList
+            layout="rows"
+            items={[
+              ...server.osUsers.map((u) => ({
+                label: <span className="font-mono text-mono text-foreground">{u.user}</span>,
+                value: u.principals.join(', '),
+                mono: true,
+              })),
+              ...(server.breakGlassUsers ?? []).map((user) => ({
+                label: <span className="font-mono text-mono text-destructive">{user}</span>,
+                value: (
+                  <span className="text-destructive" title={t('servers.breakGlass.hint')}>
+                    break-glass
+                  </span>
+                ),
+                mono: true,
+              })),
+            ]}
+          />
+        ) : (
+          <p className="text-sm text-warning">{t('servers.noOsUsers')}</p>
+        )}
+      </SheetBlock>
+
+      <SheetBlock title={t('servers.col.agent')}>
+        <DetailsList
+          layout="rows"
+          items={[
+            {
+              label: t('servers.details.state'),
+              value: <AgentHealthBadge health={agentHealth(server)} />,
+            },
+            a.enrolled && {
+              label: t('servers.col.lastSeen'),
+              value: <span title={formatTime(a.lastSeenAt)}>{formatAgo(a.lastSeenAt, now)}</span>,
+            },
+            a.enrolled && {
+              label: t('servers.details.krl'),
+              value: (
+                <span className="tabular-nums">
+                  {a.expectedKrlVersion
+                    ? t('servers.details.ofExpected', {
+                        applied: a.krlVersion ?? '—',
+                        expected: a.expectedKrlVersion,
+                      })
+                    : (a.krlVersion ?? dash)}
+                </span>
+              ),
+            },
+            a.enrolled && {
+              label: t('servers.details.config'),
+              value: (
+                <span className="tabular-nums">
+                  {a.expectedConfigVersion != null
+                    ? t('servers.details.ofExpected', {
+                        applied: a.appliedConfigVersion ?? '—',
+                        expected: a.expectedConfigVersion,
+                      })
+                    : (a.appliedConfigVersion ?? dash)}
+                </span>
+              ),
+            },
+            a.enrolled && {
+              label: t('servers.details.version'),
+              value: a.agentVersion ? (
+                <span className="font-mono text-mono">{a.agentVersion}</span>
+              ) : (
+                dash
+              ),
+            },
+            a.enrolled && {
+              label: t('servers.details.hostCert'),
+              value: a.hostCertificate
+                ? t('servers.details.hostCert.yes')
+                : t('servers.details.hostCert.no'),
+            },
+          ]}
+        />
+        <AgentProblemList server={server} />
+      </SheetBlock>
+    </>
   );
 }
 
@@ -363,145 +665,146 @@ function ServerDialog({
       error={action.error}
       onSubmit={submit}
     >
-      <div className="grid grid-cols-2 gap-3">
-        <Field label={t('servers.form.name')} error={tried ? errors.name : undefined}>
-          {({ id, describedBy, invalid }) => (
-            <Input
-              id={id}
-              value={name}
-              autoFocus
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-              onChange={(e) => setName(e.target.value)}
+      <DialogStack>
+        <FormGrid>
+          <Field label={t('servers.form.name')} error={tried ? errors.name : undefined}>
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                value={name}
+                autoFocus
+                aria-describedby={describedBy}
+                aria-invalid={invalid || undefined}
+                onChange={(e) => setName(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label={t('servers.form.environment')}>
+            {({ id }) => (
+              <Select value={environment} onValueChange={(v) => setEnvironment(v as Environment)}>
+                <SelectTrigger id={id}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ENVIRONMENTS.map((e) => (
+                    <SelectItem key={e} value={e}>
+                      {t(`env.${e}` as MessageKey)} ({ENV_PRINCIPAL[e]})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+          <Field
+            label={t('servers.form.host')}
+            hint={t('servers.form.hostHint')}
+            error={tried ? errors.host : undefined}
+          >
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                value={host}
+                autoComplete="off"
+                spellCheck={false}
+                aria-describedby={describedBy}
+                aria-invalid={invalid || undefined}
+                className="font-mono"
+                onChange={(e) => setHost(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label={t('servers.form.port')} error={tried ? errors.port : undefined}>
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                value={port}
+                inputMode="numeric"
+                aria-describedby={describedBy}
+                aria-invalid={invalid || undefined}
+                className="font-mono"
+                onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))}
+              />
+            )}
+          </Field>
+          <Field label={t('servers.form.group')} hint={t('servers.form.groupHint')}>
+            {({ id, describedBy }) => (
+              <Select value={groupId} onValueChange={setGroupId}>
+                <SelectTrigger id={id} aria-describedby={describedBy}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_GROUP}>{t('servers.form.noGroup')}</SelectItem>
+                  {groups.map((g) => (
+                    <SelectItem key={g.id} value={g.id}>
+                      {g.name} ({g.principal})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+          <Field label={t('servers.form.notes')}>
+            {({ id }) => (
+              <Textarea
+                id={id}
+                rows={1}
+                className="min-h-10"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            )}
+          </Field>
+        </FormGrid>
+        <FormSection title={t('principals.title')} description={t('principals.description')}>
+          <PrincipalsEditor
+            value={osUsers}
+            onChange={setOsUsers}
+            suggestions={knownPrincipals(groups)}
+            showErrors={tried}
+          />
+        </FormSection>
+        <FormSection title={t('servers.enforce.title')}>
+          <div className="-my-2.5">
+            <ToggleRow
+              htmlFor="server-enforce"
+              label={t('servers.enforce.label')}
+              description={t('servers.enforce.description')}
+              control={<ToggleSwitch id="server-enforce" checked={enforce} onChange={setEnforce} />}
             />
+          </div>
+          <Alert variant="warning" role="note">
+            <TriangleAlert aria-hidden />
+            <AlertDescription>{t('servers.enforce.safety')}</AlertDescription>
+          </Alert>
+          {server && (server.enforceCertificatesOnly ?? false) !== enforce && (
+            <p className="text-xs leading-4 text-pretty text-muted-foreground">
+              {enforce ? t('servers.enforce.willPend') : t('servers.enforce.willOff')}
+            </p>
           )}
-        </Field>
-        <Field label={t('servers.form.environment')}>
-          {({ id }) => (
-            <Select value={environment} onValueChange={(v) => setEnvironment(v as Environment)}>
-              <SelectTrigger id={id}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ENVIRONMENTS.map((e) => (
-                  <SelectItem key={e} value={e}>
-                    {t(`env.${e}` as MessageKey)} ({ENV_PRINCIPAL[e]})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
-        <Field
-          label={t('servers.form.host')}
-          hint={t('servers.form.hostHint')}
-          error={tried ? errors.host : undefined}
-        >
-          {({ id, describedBy, invalid }) => (
-            <Input
-              id={id}
-              value={host}
-              autoComplete="off"
-              spellCheck={false}
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-              className="font-mono"
-              onChange={(e) => setHost(e.target.value)}
-            />
-          )}
-        </Field>
-        <Field label={t('servers.form.port')} error={tried ? errors.port : undefined}>
-          {({ id, describedBy, invalid }) => (
-            <Input
-              id={id}
-              value={port}
-              inputMode="numeric"
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-              className="font-mono"
-              onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))}
-            />
-          )}
-        </Field>
-        <Field label={t('servers.form.group')} hint={t('servers.form.groupHint')}>
-          {({ id, describedBy }) => (
-            <Select value={groupId} onValueChange={setGroupId}>
-              <SelectTrigger id={id} aria-describedby={describedBy}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_GROUP}>{t('servers.form.noGroup')}</SelectItem>
-                {groups.map((g) => (
-                  <SelectItem key={g.id} value={g.id}>
-                    {g.name} ({g.principal})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
-        <Field label={t('servers.form.notes')}>
-          {({ id }) => (
-            <Textarea
-              id={id}
-              size="sm"
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-          )}
-        </Field>
-      </div>
-      <fieldset className="flex min-w-0 flex-col gap-2">
-        <legend className="text-label">{t('principals.title')}</legend>
-        <p className="text-caption text-muted-foreground">{t('principals.description')}</p>
-        <PrincipalsEditor
-          value={osUsers}
-          onChange={setOsUsers}
-          suggestions={knownPrincipals(groups)}
-          showErrors={tried}
-        />
-      </fieldset>
-      <fieldset className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-3">
-        <legend className="px-1 text-label">{t('servers.enforce.title')}</legend>
-        <ToggleRow
-          htmlFor="server-enforce"
-          label={t('servers.enforce.label')}
-          description={t('servers.enforce.description')}
-          control={<ToggleSwitch id="server-enforce" checked={enforce} onChange={setEnforce} />}
-        />
-        <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-caption">
-          {t('servers.enforce.safety')}
-        </p>
-        {server && (server.enforceCertificatesOnly ?? false) !== enforce && (
-          <p className="text-caption text-muted-foreground">
-            {enforce ? t('servers.enforce.willPend') : t('servers.enforce.willOff')}
+        </FormSection>
+        <FormSection tone="danger" title={t('servers.breakGlass.title')}>
+          <Field label={t('servers.breakGlass.users')} hint={t('servers.breakGlass.hint')}>
+            {({ id, describedBy }) => (
+              <ChipsInput
+                id={id}
+                describedBy={describedBy}
+                values={breakGlassUsers}
+                onChange={setBreakGlassUsers}
+                placeholder="root"
+                ariaLabel={t('servers.breakGlass.users')}
+                validate={(v) =>
+                  /^[a-z_][a-z0-9_.-]{0,31}$/.test(v) ? undefined : t('servers.breakGlass.invalid')
+                }
+              />
+            )}
+          </Field>
+        </FormSection>
+        {environment === 'production' && server && (
+          <p className="text-xs leading-4 text-pretty text-muted-foreground">
+            {t('servers.fourEyesHint')}
           </p>
         )}
-      </fieldset>
-      <fieldset className="flex min-w-0 flex-col gap-2 rounded-lg border border-destructive/40 p-3">
-        <legend className="px-1 text-label text-destructive">
-          {t('servers.breakGlass.title')}
-        </legend>
-        <Field label={t('servers.breakGlass.users')} hint={t('servers.breakGlass.hint')}>
-          {({ id, describedBy }) => (
-            <ChipsInput
-              id={id}
-              describedBy={describedBy}
-              values={breakGlassUsers}
-              onChange={setBreakGlassUsers}
-              placeholder="root"
-              ariaLabel={t('servers.breakGlass.users')}
-              validate={(v) =>
-                /^[a-z_][a-z0-9_.-]{0,31}$/.test(v) ? undefined : t('servers.breakGlass.invalid')
-              }
-            />
-          )}
-        </Field>
-      </fieldset>
-      {environment === 'production' && server && (
-        <p className="text-caption text-muted-foreground">{t('servers.fourEyesHint')}</p>
-      )}
+      </DialogStack>
     </FormDialog>
   );
 }
@@ -520,7 +823,7 @@ function EnrollDialog({ server, onClose }: { server: TeamServer; onClose: () => 
   return (
     <FormDialog
       open
-      wide
+      size="lg"
       onOpenChange={(open) => !open && onClose()}
       title={t('servers.enroll.title', { name: server.name })}
       description={t('servers.enroll.description')}
@@ -532,34 +835,40 @@ function EnrollDialog({ server, onClose }: { server: TeamServer; onClose: () => 
     >
       {token ? (
         <>
-          <p
-            role="status"
-            className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-body"
-          >
-            {t('servers.enroll.once', { time: formatTime(token.expiresAt) })}
-          </p>
-          <div className="flex flex-col gap-1">
-            <p className="text-label">{t('servers.enroll.command')}</p>
+          <Alert variant="warning" role="status">
+            <TriangleAlert aria-hidden />
+            <AlertDescription>
+              {t('servers.enroll.once', { time: formatTime(token.expiresAt) })}
+            </AlertDescription>
+          </Alert>
+          <LabelledBlock label={t('servers.enroll.command')} hint={t('servers.enroll.commandHint')}>
             <CodeBlock
               value={token.installCommand}
               copyLabel={t('servers.enroll.copyCommand')}
               label={t('servers.enroll.command')}
               wrap={false}
             />
-            <p className="text-caption text-muted-foreground">{t('servers.enroll.commandHint')}</p>
-          </div>
-          <div className="flex flex-col gap-1">
-            <p className="text-label">{t('servers.enroll.token')}</p>
+          </LabelledBlock>
+          <LabelledBlock label={t('servers.enroll.token')}>
             <CodeBlock value={token.token} copyLabel={t('servers.enroll.copyToken')} />
-          </div>
+          </LabelledBlock>
         </>
       ) : (
-        <ul className="list-disc pl-5 text-body text-muted-foreground">
-          <li>{t('servers.enroll.step1')}</li>
-          <li>{t('servers.enroll.step2')}</li>
-          <li>{t('servers.enroll.step3')}</li>
-          {server.agent.enrolled && <li className="text-warning">{t('servers.enroll.already')}</li>}
-        </ul>
+        <>
+          <StepList
+            steps={[
+              t('servers.enroll.step1'),
+              t('servers.enroll.step2'),
+              t('servers.enroll.step3'),
+            ]}
+          />
+          {server.agent.enrolled && (
+            <Alert variant="warning" role="note">
+              <TriangleAlert aria-hidden />
+              <AlertDescription>{t('servers.enroll.already')}</AlertDescription>
+            </Alert>
+          )}
+        </>
       )}
     </FormDialog>
   );
