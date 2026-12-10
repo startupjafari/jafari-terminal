@@ -40,6 +40,10 @@ import type {
   TeamServer,
   TeamServerInput,
   Trust,
+  WebauthnKey,
+  WebauthnLoginRequest,
+  WebauthnRegisterFinish,
+  WebauthnRegistrationChallenge,
 } from '@jafari-terminal/shared-types/team';
 
 export type { ServerGroupInput };
@@ -74,6 +78,23 @@ export interface TeamApi {
   trust(): Promise<Trust>;
   /** The signed-in member's own devices (`GET /api/v1/devices`). */
   myDevices(): Promise<Device[]>;
+
+  // ── phase 3: security keys (WebAuthn) ──
+
+  /**
+   * The second step of a local sign-in with a security key instead of the
+   * TOTP code (`POST /api/v1/auth/local/webauthn`); answers like
+   * `loginLocal` after a right code. The challenge came with `totp_required`
+   * (`LocalLoginResponse.webauthn`).
+   */
+  loginWebauthn(req: WebauthnLoginRequest): Promise<LocalLoginResponse>;
+  /** The caller's own keys. */
+  myWebauthnKeys(): Promise<WebauthnKey[]>;
+  /** Step 1 of adding a key: needs a current TOTP code; `409` at the limit. */
+  startWebauthnRegistration(totp: string): Promise<WebauthnRegistrationChallenge>;
+  /** Step 2: what the key answered, and a name for it. */
+  finishWebauthnRegistration(req: WebauthnRegisterFinish): Promise<WebauthnKey>;
+  removeWebauthnKey(id: string): Promise<void>;
 
   listMembers(): Promise<Member[]>;
   createMember(input: MemberInput): Promise<Member>;

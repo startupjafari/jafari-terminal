@@ -15,6 +15,7 @@ export type ScreenId =
   | 'authorities'
   | 'settings'
   | 'myDevices'
+  | 'myKeys'
   | 'notifications'
   | 'access'
   | 'changes'
@@ -114,6 +115,14 @@ export const NAV: readonly NavItem[] = [
     label: 'nav.myDevices',
     section: 'account',
     roles: [...ADMINS, 'member'],
+  },
+  {
+    // Every role signs in; a local account adds keys here (phase 3).
+    id: 'myKeys',
+    path: '/my/security-keys',
+    label: 'nav.myKeys',
+    section: 'account',
+    roles: [...READERS, 'member'],
   },
 ];
 
