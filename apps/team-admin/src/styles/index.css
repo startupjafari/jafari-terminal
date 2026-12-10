@@ -457,7 +457,6 @@ summary {
   --panel-min-w: 17.5rem; /* below this a grid column wraps to the next row */
   --h-topbar: 4rem; /* top bar and the sidebar's logo row */
   --sidebar-w: 19rem;
-  --sidebar-rail-w: 4.5rem;
 
   /* Names the screens were written in (desktop tokens), now at web scale. Prefer
      the Tailwind scale in new code: `h-10`, `size-4`, `size-5`, `p-4`. */
@@ -520,6 +519,16 @@ html,
 body,
 #root {
   height: 100%;
+}
+
+/* The console scrolls inside its own panes (the sidebar list, the page), never as a
+   document. A visually hidden element (`sr-only` is `position: absolute`) whose scrolling
+   pane is not positioned is placed against the page instead, below the window: the
+   document grew taller and the whole frame scrolled up, leaving an empty band under it.
+   Scrolling panes are `relative`; the root also clips, so a missed one cannot do it again. */
+#root {
+  position: relative;
+  overflow: clip;
 }
 
 body {

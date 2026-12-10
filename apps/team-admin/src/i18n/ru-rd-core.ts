@@ -13,9 +13,6 @@ export const ruRdCore = {
   // ── shell ──
   'shell.product': 'Jafari Terminal Teams',
   'shell.menu.open': 'Открыть меню разделов',
-  'shell.sidebar.collapse': 'Свернуть меню',
-  'shell.sidebar.expand': 'Развернуть меню',
-  'shell.userMenu': 'Меню учётной записи: {name}',
 
   // ── server groups (reference screen) ──
   'groups.kpi.groups': 'Группы',

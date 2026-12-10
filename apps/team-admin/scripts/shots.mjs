@@ -18,7 +18,6 @@
  *   --sizes   1440x900,1024x700
  *   --themes  light,dark
  *   --langs   ru,en                   ru | kk | en
- *   --sidebar auto                    auto | full | rail
  *   --click   'role=button[name="Add group"]'   a Playwright selector clicked before
  *                                     the shot (to capture a dialog); with several
  *                                     languages prefer a selector without text
@@ -72,7 +71,6 @@ const persona = String(args.as ?? 'olga');
 const sizes = list(args.sizes, '1440x900,1024x700').map((s) => s.split('x').map(Number));
 const themes = list(args.themes, 'light,dark');
 const langs = list(args.langs, 'ru,en');
-const sidebar = String(args.sidebar ?? 'auto');
 const wait = Number(args.wait ?? 700);
 
 const slug = (route) =>
@@ -91,16 +89,13 @@ try {
           colorScheme: theme === 'dark' ? 'dark' : 'light',
           locale: { ru: 'ru-RU', kk: 'kk-KZ', en: 'en-US' }[lang] ?? 'en-US',
         });
-        // The app reads these before its first frame (app/theme.ts, i18n, app/shell.tsx).
+        // The app reads these before its first frame (app/theme.ts, i18n).
         await context.addInitScript(
-          ([themeValue, langValue, sidebarValue]) => {
+          ([themeValue, langValue]) => {
             localStorage.setItem('jafari-team-admin.theme', themeValue);
             localStorage.setItem('jafari-team-admin.locale', langValue);
-            if (sidebarValue === 'full' || sidebarValue === 'rail') {
-              localStorage.setItem('jafari-team-admin.sidebar', sidebarValue);
-            }
           },
-          [theme, lang, sidebar],
+          [theme, lang],
         );
         const page = await context.newPage();
         page.on('pageerror', (error) => {

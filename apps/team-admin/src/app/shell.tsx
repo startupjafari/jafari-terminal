@@ -3,7 +3,6 @@ import {
   Activity,
   Ban,
   Bell,
-  ChevronDown,
   ClipboardCheck,
   FolderTree,
   GitPullRequestArrow,
@@ -20,8 +19,6 @@ import {
   MonitorSmartphone,
   Network,
   Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
   ScrollText,
   Server,
   Settings,
@@ -32,7 +29,6 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-import { RoleBadge } from '../components/badges';
 import { BrandMark } from '../components/brand-mark';
 import {
   getLocale,
@@ -44,26 +40,11 @@ import {
   type MessageKey,
 } from '../i18n';
 import { cn } from '../lib/utils';
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from '../ui/breadcrumb';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '../ui/dropdown-menu';
 import { Flag, type FlagCode } from '../ui/flag';
 import { IconButton } from '../ui/icon-button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../ui/sheet';
-import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
-import { NAV, NAV_SECTIONS, navFor, type NavItem, type ScreenId } from './nav';
+import { NAV_SECTIONS, navFor, type NavItem, type ScreenId } from './nav';
 import { Link } from './router';
 import { CountsProvider, useCounts, type Counts } from './counts';
 import { useMe, useMeta, useSession } from './session';
@@ -101,42 +82,21 @@ const COUNTED: Partial<Record<ScreenId, keyof Counts>> = {
   changes: 'changes',
 };
 
-const SIDEBAR_STORAGE_KEY = 'jafari-team-admin.sidebar';
-/** Below this width the expanded sidebar leaves the content too narrow: start as a rail. */
-const RAIL_BY_DEFAULT = '(max-width: 1279px)';
-
-function loadCollapsed(): boolean {
-  try {
-    const saved = localStorage.getItem(SIDEBAR_STORAGE_KEY);
-    if (saved === 'rail') return true;
-    if (saved === 'full') return false;
-  } catch {
-    // Storage unavailable: decide by the window width.
-  }
-  return window.matchMedia?.(RAIL_BY_DEFAULT).matches ?? false;
-}
-
 function CountBadge({
   n,
   label,
   tone = 'info',
-  rail,
 }: {
   n: number;
   label: string;
   tone?: 'info' | 'danger';
-  /** In the icon rail: a small pill on the icon's corner instead of the row's end. */
-  rail?: boolean;
 }) {
   if (n <= 0) return null;
   return (
     <span
       data-count
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-full font-semibold tabular-nums',
-        rail
-          ? 'absolute top-1 right-1.5 h-4 min-w-4 px-1 text-[0.625rem] leading-none ring-2 ring-sidebar'
-          : 'ml-auto h-5 min-w-5 px-1.5 text-[0.6875rem]',
+        'ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[0.6875rem] font-semibold tabular-nums',
         tone === 'danger' ? 'bg-destructive text-white' : 'bg-primary text-primary-foreground',
       )}
     >
@@ -191,33 +151,40 @@ export function useLocale(): Locale {
   return useSyncExternalStore(subscribeLocale, getLocale);
 }
 
-/** Theme (light / dark) and language (a select of three); also shown on the sign-in page. */
-export function AppearanceControls() {
+/**
+ * Theme (light / dark) and language (a select of three). On the sign-in page they sit
+ * in its top right corner; in the sidebar (`stretch`) the language select takes the
+ * row and the theme button closes it.
+ */
+export function AppearanceControls({ stretch }: { stretch?: boolean }) {
   const [theme, setTheme] = useState<ThemeChoice>(loadThemeChoice);
   const locale = useLocale();
   useEffect(() => applyTheme(theme), [theme]);
   const next: ThemeChoice = theme === 'light' ? 'dark' : 'light';
   const ThemeIcon = THEME_ICON[theme];
+  const themeButton = (
+    <IconButton
+      label={t(next === 'dark' ? 'shell.theme.toDark' : 'shell.theme.toLight')}
+      icon={<ThemeIcon className="size-5" />}
+      onClick={() => {
+        applyTheme(next, true);
+        setTheme(next);
+      }}
+    />
+  );
   return (
     <div className="flex items-center gap-2">
-      <IconButton
-        label={t(next === 'dark' ? 'shell.theme.toDark' : 'shell.theme.toLight')}
-        icon={<ThemeIcon className="size-5" />}
-        onClick={() => {
-          applyTheme(next, true);
-          setTheme(next);
-        }}
-      />
+      {!stretch && themeButton}
       <Select value={locale} onValueChange={(value) => setLocale(value as Locale, true)}>
         <SelectTrigger
           aria-label={t('shell.language', { value: LANGUAGE_NAME[locale] })}
-          className="w-36 gap-2"
+          className={cn('gap-2', stretch ? 'min-w-0 flex-1' : 'w-36')}
         >
           <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <SelectValue />
           </span>
         </SelectTrigger>
-        <SelectContent align="end">
+        <SelectContent align={stretch ? 'start' : 'end'} side={stretch ? 'top' : undefined}>
           {LOCALES.map((code) => (
             <SelectItem key={code} value={code} lang={code}>
               <span className="flex items-center gap-2">
@@ -228,6 +195,7 @@ export function AppearanceControls() {
           ))}
         </SelectContent>
       </Select>
+      {stretch && themeButton}
     </div>
   );
 }
@@ -239,7 +207,7 @@ function initials(name: string): string {
   return letters.join('').toUpperCase() || '?';
 }
 
-/** The signed-in frame: sidebar with role-aware navigation, top bar, the screen. */
+/** The signed-in frame: the sidebar (brand, navigation, account) and the screen. */
 export function Shell({ active, children }: { active: ScreenId | undefined; children: ReactNode }) {
   const me = useMe();
   return (
@@ -249,105 +217,82 @@ export function Shell({ active, children }: { active: ScreenId | undefined; chil
   );
 }
 
-/** The product mark and the space name: the first row of the sidebar. */
-function Brand({ rail }: { rail?: boolean }) {
+/**
+ * The first row of the sidebar, as in StudentHub: the product mark and the space name,
+ * the bell on the right. There is no top bar: every screen has its own title.
+ */
+function SidebarHeader({ bell }: { bell: boolean }) {
   const meta = useMeta();
   return (
-    <div
-      className={cn(
-        'flex h-(--h-topbar) shrink-0 items-center gap-3 border-b border-sidebar-border',
-        rail ? 'justify-center px-0' : 'px-5',
-      )}
-    >
+    <div className="flex h-(--h-topbar) shrink-0 items-center gap-3 pr-3 pl-5">
       <BrandMark />
-      <div className={cn('min-w-0 flex-1', rail && 'sr-only')}>
+      <div className="min-w-0 flex-1">
         <p className="truncate text-sm leading-5 font-semibold">{meta.spaceName}</p>
         {/* A product name: never machine-translated by the browser. */}
         <p translate="no" className="truncate text-xs leading-4 text-muted-foreground">
           {t('shell.product')}
         </p>
       </div>
+      {bell && <NotificationBell />}
     </div>
   );
 }
 
-/** The sectioned navigation. `rail` — icons only, labels in tooltips. */
+/** The sectioned navigation. */
 function Navigation({
   items,
   active,
-  rail,
   onNavigate,
 }: {
   items: readonly NavItem[];
   active: ScreenId | undefined;
-  rail?: boolean;
   onNavigate?: () => void;
 }) {
   const { counts } = useCounts();
   return (
-    <nav aria-label={t('shell.nav')} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+    // `relative`: the visually hidden counters stay inside this scrolling list.
+    <nav aria-label={t('shell.nav')} className="relative min-h-0 flex-1 overflow-y-auto px-3 pt-2 pb-3">
       {NAV_SECTIONS.map((section, index) => {
         const inSection = items.filter((item) => item.section === section);
         if (inSection.length === 0) return null;
-        const heading = t(`nav.section.${section}` as MessageKey);
         return (
           <div key={section} className={cn(index > 0 && 'mt-4')}>
-            {rail ? (
-              // The rail has no room for a caption: a hairline separates the sections.
-              <>
-                {index > 0 && <div className="mx-2 mb-4 h-px bg-sidebar-border" aria-hidden />}
-                <p className="sr-only">{heading}</p>
-              </>
-            ) : (
-              <p className="px-3 pb-1.5 text-xs leading-4 font-semibold tracking-wide text-subtle-foreground uppercase">
-                {heading}
-              </p>
-            )}
+            <p className="px-3 pb-1.5 text-xs leading-4 font-semibold tracking-wide text-subtle-foreground uppercase">
+              {t(`nav.section.${section}` as MessageKey)}
+            </p>
             <ul className="flex flex-col gap-1">
               {inSection.map((item) => {
                 const Icon = ICONS[item.id];
                 const current = item.id === active;
                 const counter = COUNTED[item.id];
                 const n = counter && counts ? counts[counter] : 0;
-                const link = (
-                  <Link
-                    to={item.path}
-                    onClick={onNavigate}
-                    aria-current={current ? 'page' : undefined}
-                    className={cn(
-                      'relative flex h-10 items-center gap-3 rounded-xl text-sm font-medium outline-none focus-visible:ring-4 focus-visible:ring-ring/20',
-                      rail ? 'justify-center px-0' : 'px-3',
-                      current
-                        ? 'bg-primary/10 text-primary'
-                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-                    )}
-                  >
-                    <Icon className="size-5 shrink-0" aria-hidden />
-                    <span data-nav-label className={cn('min-w-0 truncate', rail && 'sr-only')}>
-                      {t(item.label)}
-                    </span>
-                    <CountBadge
-                      n={n}
-                      rail={rail}
-                      label={t('shell.count', { n })}
-                      tone={
-                        item.id === 'notifications' && (counts?.criticalNotifications ?? 0) > 0
-                          ? 'danger'
-                          : 'info'
-                      }
-                    />
-                  </Link>
-                );
                 return (
                   <li key={item.id}>
-                    {rail ? (
-                      <Tooltip>
-                        <TooltipTrigger asChild>{link}</TooltipTrigger>
-                        <TooltipContent side="right">{t(item.label)}</TooltipContent>
-                      </Tooltip>
-                    ) : (
-                      link
-                    )}
+                    <Link
+                      to={item.path}
+                      onClick={onNavigate}
+                      aria-current={current ? 'page' : undefined}
+                      className={cn(
+                        'relative flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium outline-none focus-visible:ring-4 focus-visible:ring-ring/20',
+                        current
+                          ? 'bg-primary/10 text-primary'
+                          : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                      )}
+                    >
+                      <Icon className="size-5 shrink-0" aria-hidden />
+                      <span data-nav-label className="min-w-0 truncate">
+                        {t(item.label)}
+                      </span>
+                      <CountBadge
+                        n={n}
+                        label={t('shell.count', { n })}
+                        tone={
+                          item.id === 'notifications' && (counts?.criticalNotifications ?? 0) > 0
+                            ? 'danger'
+                            : 'info'
+                        }
+                      />
+                    </Link>
                   </li>
                 );
               })}
@@ -359,80 +304,66 @@ function Navigation({
   );
 }
 
-/** Avatar, name and role; opens the account menu. */
-function UserMenu() {
+/**
+ * The bottom of the sidebar, as in StudentHub's profile strip: theme and language, then
+ * the signed-in person (avatar, name, role; the email on hover) and «Sign out».
+ */
+function SidebarFooter() {
   const me = useMe();
   const { signOut } = useSession();
-  const items = navFor(me.member.role).filter((item) => item.section === 'account');
+  const { displayName, email, role } = me.member;
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={t('shell.userMenu', { name: me.member.displayName })}
-          className="flex h-10 max-w-64 min-w-0 shrink-0 items-center gap-2.5 rounded-xl pr-2 pl-1 text-left outline-none hover:bg-muted focus-visible:ring-4 focus-visible:ring-ring/20 aria-expanded:bg-muted"
-        >
+    <div className="flex shrink-0 flex-col gap-3 border-t border-sidebar-border px-4 py-3">
+      <AppearanceControls stretch />
+      <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3" title={email}>
           <span
             aria-hidden
-            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
           >
-            {initials(me.member.displayName)}
+            {initials(displayName)}
           </span>
-          <span className="hidden min-w-0 flex-col md:flex">
-            <span className="truncate text-sm leading-5 font-medium">{me.member.displayName}</span>
-            <span className="truncate text-xs leading-4 text-muted-foreground">
-              {t(`role.${me.member.role}` as MessageKey)}
-            </span>
-          </span>
-          <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-72">
-        <div className="flex items-start justify-between gap-3 px-2.5 py-2">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium">{me.member.displayName}</p>
-            <p className="truncate text-xs text-muted-foreground">{me.member.email}</p>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm leading-5 font-medium">{displayName}</p>
+            <p className="truncate text-xs leading-4 text-muted-foreground">
+              {t(`role.${role}` as MessageKey)}
+            </p>
           </div>
-          <RoleBadge role={me.member.role} />
         </div>
-        {items.length > 0 && <DropdownMenuSeparator />}
-        {items.map((item) => {
-          const Icon = ICONS[item.id];
-          return (
-            <DropdownMenuItem key={item.id} asChild>
-              <Link to={item.path}>
-                <Icon aria-hidden />
-                {t(item.label)}
-              </Link>
-            </DropdownMenuItem>
-          );
-        })}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onSelect={() => void signOut()}>
-          <LogOut aria-hidden />
-          {t('shell.signOut')}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        <IconButton
+          label={t('shell.signOut')}
+          icon={<LogOut className="size-5" />}
+          onClick={() => void signOut()}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Brand, navigation, account: the sidebar from 1024 px and the sheet below it. */
+function SidebarContent({
+  items,
+  active,
+  onNavigate,
+}: {
+  items: readonly NavItem[];
+  active: ScreenId | undefined;
+  onNavigate?: () => void;
+}) {
+  return (
+    <>
+      <SidebarHeader bell={items.some((item) => item.id === 'notifications')} />
+      <Navigation items={items} active={active} onNavigate={onNavigate} />
+      <SidebarFooter />
+    </>
   );
 }
 
 function ShellFrame({ active, children }: { active: ScreenId | undefined; children: ReactNode }) {
   const me = useMe();
   const items = navFor(me.member.role);
-  const [collapsed, setCollapsed] = useState(loadCollapsed);
   const [drawer, setDrawer] = useState(false);
-  const current = NAV.find((item) => item.id === active);
-
-  const toggleCollapsed = () => {
-    const next = !collapsed;
-    setCollapsed(next);
-    try {
-      localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? 'rail' : 'full');
-    } catch {
-      // Not persisted.
-    }
-  };
+  const bell = items.some((item) => item.id === 'notifications');
 
   return (
     <div className="flex h-full min-h-0 w-full bg-canvas">
@@ -443,19 +374,12 @@ function ShellFrame({ active, children }: { active: ScreenId | undefined; childr
         {t('shell.skip')}
       </a>
 
-      {/* From 1024 px: the sidebar, full or as an icon rail. */}
-      <aside
-        data-collapsed={collapsed || undefined}
-        className={cn(
-          'hidden shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-(--motion-panel) motion-reduce:transition-none lg:flex',
-          collapsed ? 'w-(--sidebar-rail-w)' : 'w-(--sidebar-w)',
-        )}
-      >
-        <Brand rail={collapsed} />
-        <Navigation items={items} active={active} rail={collapsed} />
+      {/* From 1024 px: the sidebar, always open. */}
+      <aside className="hidden w-(--sidebar-w) shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:flex">
+        <SidebarContent items={items} active={active} />
       </aside>
 
-      {/* Below 1024 px: the same navigation in a sheet. */}
+      {/* Below 1024 px: the same sidebar in a sheet. */}
       <Sheet open={drawer} onOpenChange={setDrawer}>
         <SheetContent
           side="left"
@@ -464,50 +388,24 @@ function ShellFrame({ active, children }: { active: ScreenId | undefined; childr
         >
           <SheetTitle className="sr-only">{t('shell.nav')}</SheetTitle>
           <SheetDescription className="sr-only">{t('shell.product')}</SheetDescription>
-          <Brand />
-          <Navigation items={items} active={active} onNavigate={() => setDrawer(false)} />
+          <SidebarContent items={items} active={active} onNavigate={() => setDrawer(false)} />
         </SheetContent>
       </Sheet>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex h-(--h-topbar) shrink-0 items-center gap-3 border-b border-border bg-sidebar px-(--page-gutter)">
+        {/* Below 1024 px only: the button that opens the sheet, the brand and the bell. */}
+        <header className="flex h-(--h-topbar) shrink-0 items-center gap-3 border-b border-sidebar-border bg-sidebar px-(--page-gutter) lg:hidden">
           <IconButton
-            className="-ml-2 lg:hidden"
+            className="-ml-2"
             label={t('shell.menu.open')}
             icon={<Menu className="size-5" />}
             onClick={() => setDrawer(true)}
           />
-          <IconButton
-            className="-ml-2 hidden lg:inline-flex"
-            label={collapsed ? t('shell.sidebar.expand') : t('shell.sidebar.collapse')}
-            icon={
-              collapsed ? (
-                <PanelLeftOpen className="size-5" />
-              ) : (
-                <PanelLeftClose className="size-5" />
-              )
-            }
-            onClick={toggleCollapsed}
-          />
-          {current && (
-            <Breadcrumb className="flex-1">
-              <BreadcrumbList>
-                <BreadcrumbItem className="hidden shrink-0 sm:inline-flex">
-                  {t(`nav.section.${current.section}` as MessageKey)}
-                </BreadcrumbItem>
-                <BreadcrumbSeparator className="hidden sm:block" />
-                <BreadcrumbItem>
-                  <BreadcrumbPage>{t(current.label)}</BreadcrumbPage>
-                </BreadcrumbItem>
-              </BreadcrumbList>
-            </Breadcrumb>
-          )}
-          <div className="ml-auto flex shrink-0 items-center gap-1">
-            {items.some((item) => item.id === 'notifications') && <NotificationBell />}
-            <AppearanceControls />
-            <span className="mx-2 h-6 w-px bg-border" aria-hidden />
-            <UserMenu />
-          </div>
+          <BrandMark />
+          <p translate="no" className="min-w-0 flex-1 truncate text-sm font-semibold">
+            {t('shell.product')}
+          </p>
+          {bell && <NotificationBell />}
         </header>
         <div id="main" className="flex min-h-0 min-w-0 flex-1 flex-col">
           {children}

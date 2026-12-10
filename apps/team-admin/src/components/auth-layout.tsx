@@ -147,7 +147,7 @@ export function AuthLayout({
         points={points}
         footer={footer}
       />
-      <div className="sh-scroll flex min-w-0 flex-1 flex-col overflow-y-auto p-6">
+      <div className="sh-scroll relative flex min-w-0 flex-1 flex-col overflow-y-auto p-6">
         <div className="flex h-10 shrink-0 items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3 lg:invisible">
             <BrandMark />

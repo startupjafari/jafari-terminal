@@ -50,7 +50,7 @@ export function Page({
   return (
     <main
       data-slot="page"
-      className="sh-scroll flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+      className="sh-scroll relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
       tabIndex={-1}
     >
       <div

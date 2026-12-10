@@ -15,9 +15,6 @@ export const enRdCore: Record<keyof typeof ruRdCore, string> = {
   // ── shell ──
   'shell.product': 'Jafari Terminal Teams',
   'shell.menu.open': 'Open the sections menu',
-  'shell.sidebar.collapse': 'Collapse the sidebar',
-  'shell.sidebar.expand': 'Expand the sidebar',
-  'shell.userMenu': 'Account menu: {name}',
 
   // ── server groups (reference screen) ──
   'groups.kpi.groups': 'Groups',

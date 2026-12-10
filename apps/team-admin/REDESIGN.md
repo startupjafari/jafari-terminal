@@ -60,7 +60,7 @@ Same order on every screen. Never write a page wrapper, header, gutter or `max-w
   `text-success|warning|destructive|info`, tints `bg-<token>/10`). Card surface = `CARD_SURFACE`
   (`rounded-xl bg-card ring-1 ring-foreground/10`). Radii: chips `rounded-md`, controls and cards
   `rounded-xl`, dialogs `rounded-2xl`. No shadows on in-page surfaces.
-- Check both themes, RU and EN, 1024 → 1920 px (sidebar is a 72 px rail by default below 1280).
+- Check both themes, RU, KK and EN, 1024 → 1920 px (the sidebar is always open from 1024 px; no top bar there).
 
 ## 3. Kit inventory (`src/ui`)
 
@@ -112,6 +112,6 @@ node apps/team-admin/scripts/shots.mjs --base http://127.0.0.1:519x --routes /gr
 
 `shots.mjs` writes `apps/team-admin/.shots/<route>__<WxH>__<theme>__<lang>.png` (git-ignored) for
 1440×900 and 1024×700 × light/dark × ru/en. Options: `--as olga|aigerim|alice|none`, `--sizes`,
-`--themes`, `--langs`, `--sidebar full|rail`, `--click '<playwright selector>'` (open a dialog),
+`--themes`, `--langs`, `--click '<playwright selector>'` (open a dialog),
 `--name`, `--full`. Look at the PNGs before you call a screen done; keep tests green and update a
 test only where markup changed on purpose.

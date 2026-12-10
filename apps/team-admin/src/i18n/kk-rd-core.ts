@@ -18,9 +18,6 @@ export const kkRdCore: Record<keyof typeof ruRdCore, string> = {
   // ── shell ──
   'shell.product': 'Jafari Terminal Teams',
   'shell.menu.open': 'Бөлімдер мәзірін ашу',
-  'shell.sidebar.collapse': 'Мәзірді жию',
-  'shell.sidebar.expand': 'Мәзірді жаю',
-  'shell.userMenu': 'Есептік жазба мәзірі: {name}',
 
   // ── server groups (reference screen) ──
   'groups.kpi.groups': 'Топтар',
