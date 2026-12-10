@@ -519,7 +519,7 @@ export const teamEn: Record<keyof typeof teamRu, string> = {
     'The steps run as root. If you are not logged in as root, pick sudo. The sudo password goes only to the command’s input on the server; it is not stored and not logged.',
   'team.prepare.sudo.missing': 'Type the sudo password and press Enter.',
   'team.prepare.confirm.what':
-    'Files ({count}) will be written to “{server}” and sshd reloaded. Open SSH sessions survive the reload.',
+    'Files ({count}) will be written to “{server}” and sshd reloaded. Your current SSH session is not dropped; passwords and authorized_keys are not touched.',
   'team.prepare.confirm.safety':
     'The current files are saved first. If the test login with the team certificate fails or the link is lost, the server brings them back by itself after {secs} s.',
   'team.prepare.confirm.check':
