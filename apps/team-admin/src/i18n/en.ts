@@ -127,7 +127,7 @@ export const en: Record<MessageKey, string> = {
   'login.locked': 'Too many failed attempts. The account is locked for a while; try again later.',
   'login.fillBoth': 'Enter your email and password.',
   'login.submit': 'Sign in',
-  'login.startOver': 'Start over',
+  'login.startOver': 'Back',
   'login.or': 'or',
   'login.sso': 'Sign in with SSO',
   'login.ssoMock': 'SSO sign-in is not available in the demo. Sign in with email and password.',

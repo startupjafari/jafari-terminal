@@ -133,7 +133,7 @@ export const kk: Record<MessageKey, string> = {
     'Сәтсіз әрекеттер тым көп. Есептік жазба уақытша бұғатталды, кейінірек қайталаңыз.',
   'login.fillBoth': 'Пошта мен құпиясөзді енгізіңіз.',
   'login.submit': 'Кіру',
-  'login.startOver': 'Басынан бастау',
+  'login.startOver': 'Артқа',
   'login.or': 'немесе',
   'login.sso': 'SSO арқылы кіру',
   'login.ssoMock': 'Демо режимде SSO арқылы кіру қолжетімсіз. Пошта мен құпиясөз арқылы кіріңіз.',

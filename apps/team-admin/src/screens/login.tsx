@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Fingerprint, KeyRound, ScrollText, UserCheck } from 'lucide-react';
+import { ArrowLeft, Fingerprint, KeyRound, ScrollText, UserCheck } from 'lucide-react';
 import type {
   LocalLoginResponse,
   TotpEnrollment,
@@ -265,7 +265,9 @@ export function LoginScreen({
     </Field>
   );
   const back = (
+    // Back to email and password: the email stays, the password and the code are cleared.
     <Button type="button" variant="ghost" className="w-full" disabled={busy} onClick={startOver}>
+      <ArrowLeft aria-hidden />
       {t('login.startOver')}
     </Button>
   );
