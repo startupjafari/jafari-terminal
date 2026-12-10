@@ -26,6 +26,4 @@ export const kkRdGateway: Record<keyof typeof ruRdGateway, string> = {
   'gwSettings.panel.limitsHint': 'Шлюз сеансты қашан өзі жабады',
   'sessions.via': 'шлюз: {gateway}',
   'sessions.filter.liveOnly': 'Тек белсенділер',
-  'sessions.shown': 'Көрсетілді: {n}. Бары осы.',
-  'sessions.shownMore': 'Көрсетілді: {n}. Тағы бар.',
 };

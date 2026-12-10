@@ -29,6 +29,7 @@ export const kkRdPeople: Record<keyof typeof ruRdPeople, string> = {
   'devices.kpi.disabled': 'Өшірілген',
   'devices.kpi.disabledHint': 'кілт қайтарып алу тізімінде',
   'devices.search': 'Құрылғы, қатысушы, саусақ ізі',
+  'myDevices.search': 'Құрылғы, платформа, саусақ ізі',
   'devices.count': '{total} ішінен {shown} көрсетілді',
   'devices.col.certificate': 'Сертификат',
   'devices.cert.none': 'әлі берілмеген',

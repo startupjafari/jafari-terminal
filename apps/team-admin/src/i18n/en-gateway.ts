@@ -22,6 +22,7 @@ export const enGateway: Record<keyof typeof ruGateway, string> = {
   'gateways.saved': 'Gateway {name} saved',
   'gateways.deleted': 'Gateway {name} deleted',
   'gateways.focused': 'One gateway shown from a link.',
+  'gateways.search': 'Name, address or egress address',
   'gateways.col.name': 'Gateway',
   'gateways.col.egress': 'Egress addresses',
   'gateways.col.state': 'State',
@@ -231,7 +232,6 @@ export const enGateway: Record<keyof typeof ruGateway, string> = {
   'sessions.liveFor': 'running for {duration}',
   'sessions.liveCount': 'Running now: {n}',
   'sessions.rowLabel': '{member} → {target}, {time}',
-  'sessions.more': 'Show more',
   'sessions.empty.title': 'No gateway sessions yet',
   'sessions.empty.description':
     'Connections through a gateway show up here — live and past, recorded or not.',

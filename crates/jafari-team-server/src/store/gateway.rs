@@ -69,6 +69,10 @@ pub struct GwSessionFilter {
     /// Only sessions before this `(started_at, id)` (the page cursor).
     pub before: Option<(i64, String)>,
     pub limit: i64,
+    /// Sessions to skip first (a numbered page of the web admin).
+    pub offset: i64,
+    /// Oldest first instead of newest first.
+    pub ascending: bool,
 }
 
 impl GwSessionFilter {
@@ -110,6 +114,8 @@ pub trait GatewayTx: Send {
     /// Locks the row: ending, chunk uploads and termination race.
     async fn gw_session_get(&mut self, id: &str) -> StoreResult<Option<GwSessionRow>>;
     async fn gw_sessions(&mut self, filter: &GwSessionFilter) -> StoreResult<Vec<GwSessionRow>>;
+    /// Sessions `gw_sessions` would match, ignoring `limit`, `offset` and the order.
+    async fn gw_sessions_count(&mut self, filter: &GwSessionFilter) -> StoreResult<u64>;
     /// Recorded sessions that ended before `ended_before` and still have
     /// their recording, oldest first.
     async fn gw_sessions_to_purge(

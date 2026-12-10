@@ -201,15 +201,75 @@ fn check_gateway(input: &GatewayInput) -> ApiResult<CheckedGateway> {
     })
 }
 
-pub async fn gateways(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<Gateway>>> {
+/// `GET /api/v1/admin/gateways[?page=…]`: the whole list, or a page of it
+/// (`GatewayListQuery` documents the filter, sort columns and tags).
+pub async fn gateways(
+    State(state): State<AppState>,
+    auth: Auth,
+    Qs(f): Qs<jafari_team_proto::listing::GatewayListQuery>,
+    Qs(p): Qs<jafari_team_proto::listing::ListParams>,
+) -> ApiResult<super::listing::Listed<Gateway>> {
+    use super::listing::{Key, Lister, listed, opt};
+
     auth.audit_reader()?;
+    let now = state.now();
     let mut tx = state.store.begin().await?;
     let rows = records::list::<GatewayRow>(tx.as_mut(), KIND_GATEWAY).await?;
     let mut out = Vec::new();
     for row in &rows {
         out.push(gateway_with_count(tx.as_mut(), row).await?);
     }
-    Ok(Json(out))
+    let live: u64 = out.iter().map(|g| u64::from(g.live_sessions)).sum();
+    let lister = Lister::new()
+        .filter(move |g: &Gateway| f.id.as_deref().is_none_or(|id| g.id == id))
+        .search(|g| {
+            let mut texts = vec![g.name.clone(), g.address.clone(), opt(g.version.as_deref())];
+            texts.extend(g.egress_addresses.iter().cloned());
+            texts
+        })
+        .sort("name", |g| Key::text(&g.name))
+        .sort("state", move |g| Key::num(gateway_health(g, now) as i64))
+        .sort("seen", |g| Key::opt_num(g.last_seen_at))
+        .sort("live", |g| Key::num(g.live_sessions))
+        .tags(move |g, t| {
+            t.add_if(g.enrolled, "enrolled");
+            t.add(match gateway_health(g, now) {
+                GatewayHealth::Online => "online",
+                GatewayHealth::Stale => "stale",
+                GatewayHealth::NoHostCertificate | GatewayHealth::NotEnrolled => "setup",
+            });
+        })
+        .count("live", live);
+    listed(out, &p, lister)
+}
+
+/// A gateway polls every 5 s; two minutes of silence is worth a look
+/// (`GATEWAY_STALE_SECS` of the admin, apps/team-admin/src/lib/gateway.ts).
+const GATEWAY_STALE_SECS: i64 = 120;
+
+/// A gateway's state as the admin shows it (`gatewayHealth` of
+/// apps/team-admin/src/lib/gateway.ts); the order is the `state` sort.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GatewayHealth {
+    Online = 0,
+    NoHostCertificate = 1,
+    Stale = 2,
+    NotEnrolled = 3,
+}
+
+fn gateway_health(g: &Gateway, now: i64) -> GatewayHealth {
+    if !g.enrolled {
+        GatewayHealth::NotEnrolled
+    } else if g
+        .last_seen_at
+        .is_none_or(|seen| now - seen > GATEWAY_STALE_SECS)
+    {
+        GatewayHealth::Stale
+    } else if !g.host_certificate {
+        GatewayHealth::NoHostCertificate
+    } else {
+        GatewayHealth::Online
+    }
 }
 
 pub async fn gateway_get(
@@ -599,16 +659,22 @@ async fn gateway_name(tx: &mut dyn Tx, id: &str) -> ApiResult<String> {
         .map_or_else(String::new, |g| g.name))
 }
 
+/// The sessions list, also the recordings list (`recorded_only`). Newest
+/// first by cursor (`next`), or with `?page=` a numbered
+/// `Paged<GatewaySession>` cut by the store (`LIMIT`/`OFFSET` and a count over
+/// the same filters): the list grows without bound and is never loaded whole.
+/// Sort: `started` (newest first by default, `dir=asc` for oldest first). No
+/// free-text search (`q` is ignored). Counts: `live` (live sessions of the
+/// whole list); `unfiltered` is the whole list (recorded ones for recordings).
 async fn list(
     state: &AppState,
     q: GatewaySessionQuery,
+    p: jafari_team_proto::listing::ListParams,
     recorded_only: bool,
-) -> ApiResult<Page<GatewaySession>> {
-    let limit = i64::from(
-        q.limit
-            .unwrap_or(SESSION_PAGE_DEFAULT)
-            .clamp(1, SESSION_PAGE_MAX),
-    );
+) -> ApiResult<Response> {
+    use super::listing::Window;
+    use jafari_team_proto::listing::SortDir;
+
     let before = match q.cursor.as_deref().filter(|c| !c.is_empty()) {
         Some(c) => {
             let (at, id) = c
@@ -619,7 +685,12 @@ async fn list(
         }
         None => None,
     };
-    let filter = GwSessionFilter {
+    // What every row of this list is, whatever the caller filters.
+    let base = GwSessionFilter {
+        recorded: recorded_only.then_some(true),
+        ..GwSessionFilter::default()
+    };
+    let mut filter = GwSessionFilter {
         member_id: q.member_id.filter(|s| !s.is_empty()),
         server_id: q.server_id.filter(|s| !s.is_empty()),
         gateway_id: q.gateway_id.filter(|s| !s.is_empty()),
@@ -632,16 +703,9 @@ async fn list(
         from: q.from,
         to: q.to,
         before,
-        limit: limit + 1,
+        ..GwSessionFilter::default()
     };
     let mut tx = state.store.begin().await?;
-    let mut rows = tx.gw_sessions(&filter).await?;
-    let next = if rows.len() as i64 > limit {
-        rows.truncate(limit as usize);
-        rows.last().map(|r| format!("{}_{}", r.started_at, r.id))
-    } else {
-        None
-    };
     let gateways = records::list::<GatewayRow>(tx.as_mut(), KIND_GATEWAY).await?;
     let name_of = |id: &str| {
         gateways
@@ -649,31 +713,80 @@ async fn list(
             .find(|g| g.id == id)
             .map_or_else(String::new, |g| g.name.clone())
     };
-    Ok(Page {
-        items: rows
-            .iter()
+    let out = |rows: &[GwSessionRow]| -> Vec<GatewaySession> {
+        rows.iter()
             .map(|r| session_out(r, &name_of(&r.gateway_id)))
-            .collect(),
+            .collect()
+    };
+
+    if p.page.is_some() {
+        let sort = p.sort.as_deref().filter(|s| !s.is_empty());
+        if let Some(column) = sort.filter(|c| *c != "started") {
+            return Err(ApiErr::invalid(format!(
+                "this list cannot be sorted by {column}"
+            )));
+        }
+        let total = tx.gw_sessions_count(&filter).await?;
+        let unfiltered = if filter == base {
+            total
+        } else {
+            tx.gw_sessions_count(&base).await?
+        };
+        let live = tx
+            .gw_sessions_count(&GwSessionFilter {
+                status: Some(GatewaySessionStatus::Live),
+                ..base.clone()
+            })
+            .await?;
+        let window = Window::new(&p, total);
+        (filter.limit, filter.offset) = window.sql();
+        // `dir` alone works too; a sort column without it is ascending, as everywhere.
+        filter.ascending = p.dir.map_or(sort.is_some(), |d| d == SortDir::Asc);
+        let rows = tx.gw_sessions(&filter).await?;
+        let counts = [("live".to_owned(), live)].into_iter().collect();
+        let page = window.paged(out(&rows), total, unfiltered, counts);
+        return Ok(Json(page).into_response());
+    }
+
+    let limit = i64::from(
+        q.limit
+            .unwrap_or(SESSION_PAGE_DEFAULT)
+            .clamp(1, SESSION_PAGE_MAX),
+    );
+    // One more than asked tells whether another page exists.
+    filter.limit = limit + 1;
+    let mut rows = tx.gw_sessions(&filter).await?;
+    let next = if rows.len() as i64 > limit {
+        rows.truncate(limit as usize);
+        rows.last().map(|r| format!("{}_{}", r.started_at, r.id))
+    } else {
+        None
+    };
+    Ok(Json(Page {
+        items: out(&rows),
         next,
     })
+    .into_response())
 }
 
 pub async fn sessions_list(
     State(state): State<AppState>,
     auth: Auth,
     Qs(q): Qs<GatewaySessionQuery>,
-) -> ApiResult<Json<Page<GatewaySession>>> {
+    Qs(p): Qs<jafari_team_proto::listing::ListParams>,
+) -> ApiResult<Response> {
     auth.audit_reader()?;
-    Ok(Json(list(&state, q, false).await?))
+    list(&state, q, p, false).await
 }
 
 pub async fn recordings_list(
     State(state): State<AppState>,
     auth: Auth,
     Qs(q): Qs<GatewaySessionQuery>,
-) -> ApiResult<Json<Page<GatewaySession>>> {
+    Qs(p): Qs<jafari_team_proto::listing::ListParams>,
+) -> ApiResult<Response> {
     auth.audit_reader()?;
-    Ok(Json(list(&state, q, true).await?))
+    list(&state, q, p, true).await
 }
 
 async fn one_session(state: &AppState, id: &str, recorded_only: bool) -> ApiResult<GatewaySession> {

@@ -15,7 +15,9 @@ use jafari_team_proto::{
 };
 use serde_json::json;
 
-use super::{Auth, Body};
+use super::admin;
+use super::listing::{Key, Listed, Lister, listed};
+use super::{Auth, Body, Qs};
 use crate::audit::{self, AuditDraft, SOURCE_CLIENT};
 use crate::domain::{self, NONCE_PREFIX, NONCE_TTL_SECS, new_id};
 use crate::error::{ApiErr, ApiResult};
@@ -57,10 +59,31 @@ pub async fn bind_session(tx: &mut dyn Tx, auth: &Auth, device_id: &str) -> ApiR
     Ok(())
 }
 
-pub async fn devices(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<Device>>> {
+/// `GET /api/v1/devices[?page=…]`: the caller's own devices, all of them or a
+/// page (`MyDeviceListQuery` documents the filters, sort columns and tags).
+/// The Terminal reads the whole list.
+pub async fn devices(
+    State(state): State<AppState>,
+    auth: Auth,
+    Qs(f): Qs<jafari_team_proto::listing::MyDeviceListQuery>,
+    Qs(p): Qs<jafari_team_proto::listing::ListParams>,
+) -> ApiResult<Listed<Device>> {
     let mut tx = state.store.begin().await?;
-    let rows = tx.devices_for_member(&auth.member.id).await?;
-    Ok(Json(rows.iter().map(domain::device_out).collect()))
+    let rows: Vec<Device> = tx
+        .devices_for_member(&auth.member.id)
+        .await?
+        .iter()
+        .map(domain::device_out)
+        .collect();
+    let status = f.status;
+    let lister = Lister::new()
+        .filter(move |d: &Device| status.is_none_or(|s| d.status == s))
+        .search(|d| vec![d.name.clone(), d.platform.clone(), d.fingerprint.clone()])
+        .sort("name", |d| Key::text(&d.name))
+        .sort("status", |d| Key::num(admin::device_status_rank(d.status)))
+        .sort("cert", |d| Key::opt_num(d.last_certificate_at))
+        .tags(|d, t| t.add(admin::device_status_tag(d.status)));
+    listed(rows, &p, lister)
 }
 
 pub async fn register_device(

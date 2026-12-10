@@ -182,6 +182,7 @@ export const ruPhase2 = {
   'access.granted.by': 'одобрил {login}',
   'access.filter.status': 'Состояние запроса',
   'access.filter.any': 'Любое состояние',
+  'access.search': 'Кто, к чему, причина или комментарий',
   'access.focused': 'Показан один запрос из уведомления.',
   'access.focused.showAll': 'Показать все',
   'access.col.requester': 'Кто просит',

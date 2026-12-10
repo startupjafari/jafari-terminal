@@ -202,6 +202,7 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
     },
     trust: () => get(routes.TRUST),
     myDevices: () => list(routes.DEVICES),
+    pageMyDevices: (query) => paged(routes.DEVICES, query),
 
     loginWebauthn: async (req) => {
       const answer = await request<LocalLoginResponse>('POST', routes.LOGIN_WEBAUTHN, {
@@ -213,6 +214,7 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
       return answer;
     },
     myWebauthnKeys: () => list(routes.MY_WEBAUTHN_KEYS),
+    pageMyWebauthnKeys: (query) => paged(routes.MY_WEBAUTHN_KEYS, query),
     startWebauthnRegistration: (totp) =>
       request('POST', routes.MY_WEBAUTHN_REGISTER_START, { body: { totp } }),
     finishWebauthnRegistration: (req) =>
@@ -226,26 +228,31 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
     resetMemberCredentials: (id, req) => gated('POST', withId(routes.ADMIN_MEMBER_RESET, id), req),
 
     listDevices: () => list(routes.ADMIN_DEVICES),
+    pageDevices: (query) => paged(routes.ADMIN_DEVICES, query),
     approveDevice: (id) => request('POST', withId(routes.ADMIN_DEVICE_APPROVE, id)),
     disableDevice: (id) => request('POST', withId(routes.ADMIN_DEVICE_DISABLE, id)),
 
     listGroups: () => list(routes.ADMIN_GROUPS),
+    pageGroups: (query) => paged(routes.ADMIN_GROUPS, query),
     createGroup: (input) => request('POST', routes.ADMIN_GROUPS, { body: input }),
     updateGroup: (id, input) => request('PUT', withId(routes.ADMIN_GROUP, id), { body: input }),
     deleteGroup: (id) => request('DELETE', withId(routes.ADMIN_GROUP, id)),
 
     listServers: () => list(routes.ADMIN_SERVERS),
+    pageServers: (query) => paged(routes.ADMIN_SERVERS, query),
     createServer: (input) => request('POST', routes.ADMIN_SERVERS, { body: input }),
     updateServer: (id, input) => gated('PUT', withId(routes.ADMIN_SERVER, id), input),
     deleteServer: (id) => request('DELETE', withId(routes.ADMIN_SERVER, id)),
     enrollServer: (id) => request('POST', withId(routes.ADMIN_SERVER_ENROLL, id)),
 
     listPolicies: () => list(routes.ADMIN_POLICIES),
+    pagePolicies: (query) => paged(routes.ADMIN_POLICIES, query),
     createPolicy: (input) => gated('POST', routes.ADMIN_POLICIES, input),
     updatePolicy: (id, input) => gated('PUT', withId(routes.ADMIN_POLICY, id), input),
     deletePolicy: (id) => request('DELETE', withId(routes.ADMIN_POLICY, id)),
 
     listRevocations: () => list(routes.ADMIN_REVOCATIONS),
+    pageRevocations: (query) => paged(routes.ADMIN_REVOCATIONS, query),
     revoke: (req) => request('POST', routes.ADMIN_REVOCATIONS, { body: req }),
 
     audit: (query) => {
@@ -253,14 +260,20 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
       return get(qs ? `${routes.ADMIN_AUDIT}?${qs}` : routes.ADMIN_AUDIT);
     },
     verifyAudit: () => get(routes.ADMIN_AUDIT_VERIFY),
+    pageAudit: (query) => paged(routes.ADMIN_AUDIT, query),
     presence: () => list(routes.ADMIN_PRESENCE),
+    pagePresence: (query) => paged(routes.ADMIN_PRESENCE, query),
     cas: () => list(routes.ADMIN_CAS),
+    pageCas: (query) => paged(routes.ADMIN_CAS, query),
 
     getSettings: () => get(routes.ADMIN_SETTINGS),
     saveSettings: (settings) => request('PUT', routes.ADMIN_SETTINGS, { body: settings }),
 
     accessRequestsToDecide: () => list(withQuery(routes.ACCESS_REQUESTS, { scope: 'approve' })),
+    pageAccessRequestsToDecide: (query) =>
+      paged(routes.ACCESS_REQUESTS, { ...query, scope: 'approve' }),
     listAccessRequests: (query) => list(withQuery(routes.ADMIN_ACCESS_REQUESTS, query)),
+    pageAccessRequests: (query) => paged(routes.ADMIN_ACCESS_REQUESTS, query),
     decideAccessRequest: (id, decision) =>
       request('POST', withId(routes.ACCESS_REQUEST_DECIDE, id), { body: decision }),
     revokeAccessGrant: (id, comment) =>
@@ -268,6 +281,7 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
 
     accessCapabilities: () => get(routes.ACCESS_CAPABILITIES),
     accessGrantsToEnd: () => list(withQuery(routes.ACCESS_REQUESTS, { scope: 'granted' })),
+    pageAccessGrantsToEnd: (query) => paged(routes.ACCESS_REQUESTS, { ...query, scope: 'granted' }),
     endAccessGrant: (id, comment) =>
       request('POST', withId(routes.ACCESS_REQUEST_END, id), { body: { comment } }),
     adminCounts: () => get(routes.ADMIN_COUNTS),
@@ -291,6 +305,7 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
     readAllNotifications: () => request('POST', routes.ADMIN_NOTIFICATIONS_READ_ALL),
 
     listBreakGlass: () => list(routes.ADMIN_BREAK_GLASS),
+    pageBreakGlass: (query) => paged(routes.ADMIN_BREAK_GLASS, query),
     issueBreakGlass: (input) => request('POST', routes.ADMIN_BREAK_GLASS, { body: input }),
     revokeBreakGlass: (id, comment) =>
       request('POST', withId(routes.ADMIN_BREAK_GLASS_REVOKE, id), { body: { comment } }),

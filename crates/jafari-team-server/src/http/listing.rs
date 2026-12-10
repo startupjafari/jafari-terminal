@@ -256,6 +256,56 @@ pub fn opt(s: Option<&str>) -> String {
     s.unwrap_or_default().to_owned()
 }
 
+/// The page of a list that grows without bound (the audit log, gateway
+/// sessions), cut by the store (`LIMIT`/`OFFSET`) instead of in memory: the
+/// same clamping as [`Lister::page`], from the count of matching rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window {
+    pub page: u32,
+    pub limit: u32,
+    /// Rows to skip in the store.
+    pub offset: u64,
+}
+
+impl Window {
+    /// The page `params` asks for, moved to the last one past the end.
+    pub fn new(params: &ListParams, total: u64) -> Self {
+        let limit = params.limit.unwrap_or(PAGE_DEFAULT).clamp(1, PAGE_MAX);
+        let pages = total.div_ceil(u64::from(limit)).max(1);
+        let page = u64::from(params.page.unwrap_or(1).max(1)).min(pages);
+        Self {
+            page: u32::try_from(page).unwrap_or(u32::MAX),
+            limit,
+            offset: (page - 1) * u64::from(limit),
+        }
+    }
+
+    /// `limit` and `offset` as the store's filters take them.
+    pub fn sql(self) -> (i64, i64) {
+        (
+            i64::from(self.limit),
+            i64::try_from(self.offset).unwrap_or(i64::MAX),
+        )
+    }
+
+    pub fn paged<T>(
+        self,
+        items: Vec<T>,
+        total: u64,
+        unfiltered: u64,
+        counts: BTreeMap<String, u64>,
+    ) -> Paged<T> {
+        Paged {
+            items,
+            total,
+            page: self.page,
+            limit: self.limit,
+            unfiltered,
+            counts,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

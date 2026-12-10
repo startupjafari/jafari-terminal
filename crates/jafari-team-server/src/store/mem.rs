@@ -486,35 +486,25 @@ impl Tx for MemTx {
         Ok(())
     }
     async fn audit_query(&mut self, f: &AuditFilter) -> StoreResult<Vec<AuditRecord>> {
-        let kind_matches = |kind: &str| match f.kind.as_deref() {
-            None => true,
-            Some(k) => match k.strip_suffix('*') {
-                Some(prefix) => kind.starts_with(prefix),
-                None => kind == k,
-            },
+        let matching = self.work.audit.iter().filter(|r| audit_matches(f, r));
+        let ordered: Box<dyn Iterator<Item = &AuditRecord>> = if f.ascending {
+            Box::new(matching)
+        } else {
+            Box::new(matching.rev())
         };
+        Ok(ordered
+            .skip(f.offset.max(0) as usize)
+            .take(f.limit.max(0) as usize)
+            .cloned()
+            .collect())
+    }
+    async fn audit_count(&mut self, f: &AuditFilter) -> StoreResult<u64> {
         Ok(self
             .work
             .audit
             .iter()
-            .rev()
-            .filter(|r| {
-                f.before_seq.is_none_or(|b| (r.seq as i64) < b)
-                    && f.member_id
-                        .as_ref()
-                        .is_none_or(|m| r.member_id.as_ref() == Some(m))
-                    && f.server_id
-                        .as_ref()
-                        .is_none_or(|s| r.server_id.as_ref() == Some(s))
-                    && kind_matches(&r.kind)
-                    && f.source.as_ref().is_none_or(|s| &r.source == s)
-                    && f.environment.is_none_or(|e| r.environment == Some(e))
-                    && f.from.is_none_or(|t| r.at >= t)
-                    && f.to.is_none_or(|t| r.at <= t)
-            })
-            .take(f.limit.max(0) as usize)
-            .cloned()
-            .collect())
+            .filter(|r| audit_matches(f, r))
+            .count() as u64)
     }
     async fn audit_after(&mut self, after: i64, limit: i64) -> StoreResult<Vec<AuditRecord>> {
         Ok(self
@@ -605,4 +595,28 @@ impl Tx for MemTx {
             .retain(|t| t.locked_until > now || t.last_failure_at + 86_400 > now);
         Ok(())
     }
+}
+
+/// The `WHERE` of an audit listing (`store::pg` has it in SQL): every filter
+/// of `f` but the page (`limit`, `offset`, order).
+fn audit_matches(f: &AuditFilter, r: &AuditRecord) -> bool {
+    let kind_matches = match f.kind.as_deref() {
+        None => true,
+        Some(k) => match k.strip_suffix('*') {
+            Some(prefix) => r.kind.starts_with(prefix),
+            None => r.kind == k,
+        },
+    };
+    f.before_seq.is_none_or(|b| (r.seq as i64) < b)
+        && f.member_id
+            .as_ref()
+            .is_none_or(|m| r.member_id.as_ref() == Some(m))
+        && f.server_id
+            .as_ref()
+            .is_none_or(|s| r.server_id.as_ref() == Some(s))
+        && kind_matches
+        && f.source.as_ref().is_none_or(|s| &r.source == s)
+        && f.environment.is_none_or(|e| r.environment == Some(e))
+        && f.from.is_none_or(|t| r.at >= t)
+        && f.to.is_none_or(|t| r.at <= t)
 }

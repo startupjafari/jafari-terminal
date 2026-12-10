@@ -26,6 +26,7 @@ export const enRdPeople: Record<keyof typeof ruRdPeople, string> = {
   'devices.kpi.disabled': 'Disabled',
   'devices.kpi.disabledHint': 'key is on the revocation list',
   'devices.search': 'Device, member or fingerprint',
+  'myDevices.search': 'Device, platform or fingerprint',
   'devices.count': 'Showing {shown} of {total}',
   'devices.col.certificate': 'Certificate',
   'devices.cert.none': 'not issued yet',

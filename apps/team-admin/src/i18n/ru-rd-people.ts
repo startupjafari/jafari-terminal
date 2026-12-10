@@ -29,6 +29,7 @@ export const ruRdPeople = {
   'devices.kpi.disabled': 'Отключены',
   'devices.kpi.disabledHint': 'ключ в списке отзыва',
   'devices.search': 'Устройство, участник, отпечаток',
+  'myDevices.search': 'Устройство, платформа, отпечаток',
   'devices.count': 'Показано {shown} из {total}',
   'devices.col.certificate': 'Сертификат',
   'devices.cert.none': 'ещё не выдавался',

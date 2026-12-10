@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Activity,
   BellRing,
@@ -18,7 +18,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import type { AuditRecord, PresenceEntry, TeamServer } from '@jafari-terminal/shared-types/team';
+import type { AuditRecord, TeamServer } from '@jafari-terminal/shared-types/team';
 
 import { errorDetails, errorMessage } from '../api/errors';
 import { useApi } from '../app/api-context';
@@ -41,6 +41,7 @@ import { staleGateways } from '../lib/gateway';
 import { agentHealth, isRevocationLagging, type AgentHealth } from '../lib/health';
 import { notificationTitle, unreadCritical } from '../lib/notifications';
 import { useQuery, type QueryState } from '../lib/use-query';
+import { useServerTable } from '../lib/use-server-table';
 import { cn, titleIfTruncated } from '../lib/utils';
 import { EmptyState } from '../ui/empty-state';
 import { ErrorState } from '../ui/error-state';
@@ -693,29 +694,22 @@ export function OverviewScreen() {
   );
 }
 
-function matches(entry: PresenceEntry, needle: string): boolean {
-  return [entry.memberLogin, entry.deviceName, entry.serverName, entry.osUser].some((value) =>
-    value.toLowerCase().includes(needle),
-  );
-}
-
 /**
  * The auditor's view: who is connected, read-only. Four tiles, a search over the
  * member, device, server and OS user, and the table down to the bottom of the page.
+ * The server searches, sorts, pages and counts (`GET /admin/presence?page=`).
  */
 export function PresenceScreen() {
   const api = useApi();
   const now = useNow();
-  const presence = useQuery(() => api.presence(), 'presence', POLL_MS);
-  const [search, setSearch] = useState('');
-  const all = presence.data;
-  const needle = search.trim().toLowerCase();
-  const shown = useMemo(
-    () => (all ?? []).filter((p) => !needle || matches(p, needle)),
-    [all, needle],
-  );
-  const distinct = (pick: (p: PresenceEntry) => string) =>
-    all ? new Set(all.map(pick)).size : null;
+  const table = useServerTable({
+    key: 'presence',
+    fetch: (q) => api.pagePresence(q),
+    initialFilters: {},
+    pollMs: POLL_MS,
+  });
+  const presence = table.query;
+  const page = presence.data;
 
   return (
     <Page
@@ -735,21 +729,21 @@ export function PresenceScreen() {
           icon={Users}
           tone="success"
           label={t('presence.kpi.members')}
-          value={distinct((p) => p.memberId)}
+          value={table.count('members') ?? null}
           hint={t('presence.kpi.membersHint')}
           loading={presence.loading}
         />
         <MetricTile
           icon={Activity}
           label={t('presence.kpi.sessions')}
-          value={all ? all.length : null}
+          value={page ? page.unfiltered : null}
           hint={t('presence.kpi.sessionsHint')}
           loading={presence.loading}
         />
         <MetricTile
           icon={Server}
           label={t('presence.kpi.servers')}
-          value={distinct((p) => p.serverId)}
+          value={table.count('servers') ?? null}
           hint={t('presence.kpi.serversHint')}
           loading={presence.loading}
         />
@@ -757,39 +751,57 @@ export function PresenceScreen() {
           icon={Laptop}
           tone="info"
           label={t('presence.kpi.devices')}
-          value={distinct((p) => `${p.memberId}/${p.deviceName}`)}
+          value={table.count('devices') ?? null}
           hint={t('presence.kpi.devicesHint')}
           loading={presence.loading}
         />
       </StatGrid>
       <Toolbar
         actions={
-          all && (
+          page && (
             <ToolbarCount>
-              {needle
-                ? t('presence.shown', { shown: shown.length, total: all.length })
-                : t('overview.presence.count', { n: all.length })}
+              {table.narrowed
+                ? t('presence.shown', { shown: page.total, total: page.unfiltered })
+                : t('overview.presence.count', { n: page.unfiltered })}
             </ToolbarCount>
           )
         }
       >
         <SearchInput
           className="w-80 max-w-full"
-          value={search}
-          onValueChange={setSearch}
+          value={table.search}
+          onValueChange={table.setSearch}
           placeholder={t('presence.search')}
           aria-label={t('presence.search')}
-          disabled={!all?.length}
+          disabled={!page?.unfiltered}
         />
       </Toolbar>
-      <QueryView query={presence} skeletonColumns={4}>
-        {(entries) => (
+      <QueryView
+        query={presence}
+        skeletonColumns={4}
+        isEmpty={(p) => p.unfiltered === 0}
+        empty={
+          <EmptyState
+            bordered
+            fill
+            icon={<Activity />}
+            title={t('presence.empty.title')}
+            description={t('presence.empty.description')}
+          />
+        }
+      >
+        {() => (
           <PresenceTable
-            entries={entries}
-            shown={shown}
+            entries={table.rows}
             now={now}
             fill
-            onResetFilter={() => setSearch('')}
+            onResetFilter={table.reset}
+            server={{
+              sort: table.sort,
+              onSortChange: table.onSortChange,
+              pagination: table.pagination,
+              busy: presence.refreshing,
+            }}
           />
         )}
       </QueryView>

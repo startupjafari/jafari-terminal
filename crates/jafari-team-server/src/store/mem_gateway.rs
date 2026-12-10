@@ -26,8 +26,23 @@ impl GatewayTx for MemTx {
             .cloned()
             .collect();
         rows.sort_by(|a, b| (b.started_at, &b.id).cmp(&(a.started_at, &a.id)));
-        rows.truncate(usize::try_from(f.limit).unwrap_or(0));
-        Ok(rows)
+        if f.ascending {
+            rows.reverse();
+        }
+        Ok(rows
+            .into_iter()
+            .skip(usize::try_from(f.offset).unwrap_or(0))
+            .take(usize::try_from(f.limit).unwrap_or(0))
+            .collect())
+    }
+
+    async fn gw_sessions_count(&mut self, f: &GwSessionFilter) -> StoreResult<u64> {
+        Ok(self
+            .work
+            .gw_sessions
+            .iter()
+            .filter(|r| f.matches(r))
+            .count() as u64)
     }
 
     async fn gw_sessions_to_purge(

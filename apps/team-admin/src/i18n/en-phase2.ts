@@ -183,6 +183,7 @@ export const enPhase2: Record<keyof typeof ruPhase2, string> = {
   'access.granted.by': 'approved by {login}',
   'access.filter.status': 'Request state',
   'access.filter.any': 'Any state',
+  'access.search': 'Who, what for, reason or comment',
   'access.focused': 'Showing one request from a notification.',
   'access.focused.showAll': 'Show all',
   'access.col.requester': 'Requested by',

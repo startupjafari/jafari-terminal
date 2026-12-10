@@ -6,14 +6,17 @@ import type {
   GatewaySessionQuery,
   GatewaySettings,
   HostCertificateIssued,
+  GatewayListQuery,
   HostCertificateRequest,
   Page,
+  Paged,
   ServerGatewayInfo,
   ServerPreparation,
   ServerGatewaySettings,
 } from '@jafari-terminal/shared-types/team';
 
 import { routes, withId } from './routes';
+import type { PageQuery } from './types';
 
 /**
  * Phase 3 routes (`gateway::routes` in crates/jafari-team-proto/src/gateway.rs;
@@ -64,6 +67,8 @@ export interface CastDownload {
  */
 export interface GatewayApi {
   listGateways(): Promise<Gateway[]>;
+  /** One page of the gateways table: the server searches, sorts and counts the states. */
+  pageGateways(query: PageQuery<GatewayListQuery>): Promise<Paged<Gateway>>;
   createGateway(input: GatewayInput): Promise<Gateway>;
   /** A changed host re-issues the gateway's host certificate. */
   updateGateway(id: string, input: GatewayInput): Promise<Gateway>;
@@ -92,12 +97,19 @@ export interface GatewayApi {
   serverPreparation(serverId: string): Promise<ServerPreparation>;
 
   listGatewaySessions(query?: SessionQuery): Promise<Page<GatewaySession>>;
+  /**
+   * One numbered page of the sessions, cut by the store: newest first (`sort`
+   * `started` with `dir`), the `GatewaySessionQuery` filters, no search; count `live`.
+   */
+  pageGatewaySessions(query: PageQuery<GatewaySessionQuery>): Promise<Paged<GatewaySession>>;
   getGatewaySession(id: string): Promise<GatewaySession>;
   /** Owner, admin; `409` when it has ended already. */
   terminateGatewaySession(id: string, reason: string): Promise<GatewaySession>;
 
   /** Only recorded sessions (`recorded` forced to true). */
   listRecordings(query?: SessionQuery): Promise<Page<GatewaySession>>;
+  /** `pageGatewaySessions` of the recorded sessions only. */
+  pageRecordings(query: PageQuery<GatewaySessionQuery>): Promise<Paged<GatewaySession>>;
   getRecording(id: string): Promise<GatewaySession>;
   /**
    * The cast, streamed. Every call is an audit record (`recording.download`)
@@ -125,6 +137,8 @@ export function createGatewayHttp(deps: GatewayHttpDeps): GatewayApi {
   };
   return {
     listGateways: () => get(r.ADMIN_GATEWAYS),
+    // The same «leave out empty values» query string as the session filters.
+    pageGateways: (query) => get(withQuery(r.ADMIN_GATEWAYS, query as SessionQuery)),
     createGateway: (input) => request('POST', r.ADMIN_GATEWAYS, { body: input }),
     updateGateway: (id, input) => request('PUT', withId(r.ADMIN_GATEWAY, id), { body: input }),
     deleteGateway: (id) => request('DELETE', withId(r.ADMIN_GATEWAY, id)),
@@ -141,11 +155,13 @@ export function createGatewayHttp(deps: GatewayHttpDeps): GatewayApi {
     serverPreparation: (id) => get(withId(routes.ADMIN_SERVER_PREPARE, id)),
 
     listGatewaySessions: (query) => get(withQuery(r.ADMIN_GATEWAY_SESSIONS, query)),
+    pageGatewaySessions: (query) => get(withQuery(r.ADMIN_GATEWAY_SESSIONS, query as SessionQuery)),
     getGatewaySession: (id) => get(withId(r.ADMIN_GATEWAY_SESSION, id)),
     terminateGatewaySession: (id, reason) =>
       request('POST', withId(r.ADMIN_GATEWAY_SESSION_TERMINATE, id), { body: { reason } }),
 
     listRecordings: (query) => get(withQuery(r.ADMIN_RECORDINGS, query)),
+    pageRecordings: (query) => get(withQuery(r.ADMIN_RECORDINGS, query as SessionQuery)),
     getRecording: (id) => get(withId(r.ADMIN_RECORDING, id)),
     openRecordingCast: (id, signal) => deps.stream(withId(r.ADMIN_RECORDING_CAST, id), signal),
     recordingCastUrl: (id) => deps.baseUrl + withId(r.ADMIN_RECORDING_CAST, id),

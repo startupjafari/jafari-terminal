@@ -128,13 +128,17 @@ const DASH = <span className="text-subtle-foreground">—</span>;
  * Columns shared by the Audit screen and «Recent security events». Five two-line
  * columns that fit 1024 px: time (+ the record number), what happened (+ its
  * kind), the source, who and where (member over server), the details preview.
+ * `sortable`: the time column sorts on the server (the Audit screen's pages).
  */
-export function auditColumns(options: { seq?: boolean } = {}): Column<AuditRecord>[] {
+export function auditColumns(
+  options: { seq?: boolean; sortable?: boolean } = {},
+): Column<AuditRecord>[] {
   return [
     {
       id: 'at',
       header: t('audit.col.at'),
       className: 'w-44 whitespace-nowrap',
+      sortable: options.sortable,
       cell: (r) => (
         <span className="flex flex-col gap-0.5">
           <time dateTime={isoTime(r.at)} className="tabular-nums">

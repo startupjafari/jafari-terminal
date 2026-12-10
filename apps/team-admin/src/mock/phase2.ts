@@ -15,10 +15,11 @@ import type {
   TeamServerInput,
 } from '@jafari-terminal/shared-types/team';
 
-import type { Outcome, TeamApi } from '../api/types';
+import type { AccessRequestFilter, Outcome, PageQuery, TeamApi } from '../api/types';
 import { ENV_PRINCIPAL } from '../lib/principals';
 import type { MockData } from './seed';
 import type { MockAction, MockBreakGlass } from './seed-phase2';
+import { paginate } from './paging';
 import { fail, rfc3339 } from './util';
 
 /** Limits of the real server (crates/jafari-team-server/src/http/ops.rs, access.rs). */
@@ -59,11 +60,14 @@ export interface MockContext {
 type Phase2Api = Pick<
   TeamApi,
   | 'accessRequestsToDecide'
+  | 'pageAccessRequestsToDecide'
   | 'listAccessRequests'
+  | 'pageAccessRequests'
   | 'decideAccessRequest'
   | 'revokeAccessGrant'
   | 'accessCapabilities'
   | 'accessGrantsToEnd'
+  | 'pageAccessGrantsToEnd'
   | 'endAccessGrant'
   | 'adminCounts'
   | 'listPendingChanges'
@@ -79,6 +83,7 @@ type Phase2Api = Pick<
   | 'readNotification'
   | 'readAllNotifications'
   | 'listBreakGlass'
+  | 'pageBreakGlass'
   | 'issueBreakGlass'
   | 'revokeBreakGlass'
   | 'scimStatus'
@@ -455,6 +460,57 @@ export function createPhase2(ctx: MockContext) {
     return r;
   }
 
+  /** Status order of the server's sort (`AccessRequestStatus`): undecided first. */
+  const STATUS_RANK: Record<AccessRequest['status'], number> = {
+    pending: 0,
+    approved: 1,
+    denied: 2,
+    cancelled: 3,
+    expired: 4,
+    revoked: 5,
+  };
+
+  /**
+   * `access::request_lister`: the same filters, search, sorts and tags. The
+   * requester's display name is searched for an administrator only.
+   */
+  function pageRequests(rows: AccessRequest[], query: PageQuery<AccessRequestFilter>) {
+    const me = ctx.current();
+    const name = (id: string) =>
+      privileged(me.role) ? data.members.find((m) => m.id === id)?.displayName : undefined;
+    return paginate(rows, query, {
+      filter: (r) =>
+        (!query.status || r.status === query.status) &&
+        (!query.memberId || r.memberId === query.memberId) &&
+        (!query.id || r.id === query.id),
+      search: (r) => [
+        r.memberLogin,
+        r.principal,
+        r.groupName,
+        r.policyName,
+        r.reason,
+        r.comment,
+        r.decidedByLogin,
+        name(r.memberId),
+      ],
+      sorts: {
+        requested: (r) => r.createdAt,
+        member: (r) => r.memberLogin,
+        status: (r) => STATUS_RANK[r.status],
+        expires: (r) => r.expiresAt,
+        decided: (r) => r.decidedAt,
+        until: (r) => r.grantExpiresAt,
+      },
+      tags: (r, add) => {
+        add(r.status);
+        add(
+          'running',
+          r.status === 'approved' && r.grantExpiresAt !== null && r.grantExpiresAt > now(),
+        );
+      },
+    });
+  }
+
   const reachesProduction = (principal: string) =>
     principal === ENV_PRINCIPAL.production ||
     data.servers.some(
@@ -474,12 +530,20 @@ export function createPhase2(ctx: MockContext) {
       );
     },
 
+    pageAccessRequestsToDecide: async (query) =>
+      pageRequests(await api.accessRequestsToDecide(), query),
+
     listAccessRequests: async (query = {}) => {
       ctx.reader();
       return p2.accessRequests
         .map(currentRequest)
         .filter((r) => !query.status || r.status === query.status)
         .filter((r) => !query.memberId || r.memberId === query.memberId);
+    },
+
+    pageAccessRequests: async (query) => {
+      ctx.reader();
+      return pageRequests(p2.accessRequests.map(currentRequest), query);
     },
 
     decideAccessRequest: async (requestId, decision) => {
@@ -579,6 +643,8 @@ export function createPhase2(ctx: MockContext) {
           isApprover(me, r.policyId),
       );
     },
+
+    pageAccessGrantsToEnd: async (query) => pageRequests(await api.accessGrantsToEnd(), query),
 
     // `access::end_grant` (TD-040): the people who decide the policy's
     // requests now, never the requester; an outsider learns nothing.
@@ -855,6 +921,27 @@ export function createPhase2(ctx: MockContext) {
       ctx.reader();
       // The server never answers which CA signed it.
       return p2.breakGlass.map(publicBreakGlass);
+    },
+
+    pageBreakGlass: async (query) => {
+      ctx.reader();
+      // `ops::break_glass_list`: the state by the server's clock.
+      const t = now();
+      const state = (c: BreakGlassCertificate) =>
+        c.revokedAt !== null ? 'revoked' : c.validBefore > t ? 'valid' : 'expired';
+      return paginate(p2.breakGlass.map(publicBreakGlass), query, {
+        filter: (c) => !query.state || state(c) === query.state,
+        search: (c) => [c.label, c.justification, c.issuedByLogin, String(c.serial), c.fingerprint],
+        sorts: {
+          label: (c) => c.label,
+          issued: (c) => c.issuedAt,
+          used: (c) => c.lastUsedAt,
+        },
+        tags: (c, add) => {
+          add(state(c));
+          add('used', c.lastUsedAt !== null);
+        },
+      });
     },
 
     issueBreakGlass: async (input) => {

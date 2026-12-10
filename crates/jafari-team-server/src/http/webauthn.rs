@@ -8,6 +8,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use jafari_team_proto::listing::ListParams;
 use jafari_team_proto::server_ext::LocalLoginStatus;
 use jafari_team_proto::webauthn::{
     MAX_KEYS, WebauthnAuthenticatorSelection, WebauthnCreationOptions,
@@ -22,7 +23,8 @@ use super::auth::{
     account_failure, account_key, complete_local_login, ip_refuses, local_answer, login_failed,
     throttle_check, totp_purpose,
 };
-use super::{Auth, Body, ClientIp};
+use super::listing::{Key, Listed, Lister, listed};
+use super::{Auth, Body, ClientIp, Qs};
 use crate::audit::{self, AuditDraft};
 use crate::error::{ApiErr, ApiResult};
 use crate::model::{MemberRow, WebauthnChallengeRow, WebauthnCredRow};
@@ -310,13 +312,29 @@ fn own_browser_session(auth: &Auth) -> ApiResult<()> {
     Ok(())
 }
 
-pub async fn list(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<WebauthnKey>>> {
+/// `GET /api/v1/me/webauthn[?page=…]`: the caller's own keys, all of them or a
+/// page (sort columns, search fields and tags: `jafari_team_proto::listing`).
+pub async fn list(
+    State(state): State<AppState>,
+    auth: Auth,
+    Qs(p): Qs<ListParams>,
+) -> ApiResult<Listed<WebauthnKey>> {
     let mut tx = state.store.begin().await?;
     let member = tx
         .member_get(&auth.member.id)
         .await?
         .ok_or_else(|| ApiErr::not_found("member"))?;
-    Ok(Json(member.ext.webauthn.iter().map(key_out).collect()))
+    let rows: Vec<WebauthnKey> = member.ext.webauthn.iter().map(key_out).collect();
+    let lister = Lister::new()
+        .search(|k: &WebauthnKey| vec![k.name.clone(), k.algorithm.clone()])
+        .sort("name", |k| Key::text(&k.name))
+        .sort("added", |k| Key::num(k.created_at))
+        .sort("used", |k| Key::opt_num(k.last_used_at))
+        .tags(|k, t| {
+            t.add_if(k.user_verified, "verified");
+            t.add_if(k.last_used_at.is_none(), "never");
+        });
+    listed(rows, &p, lister)
 }
 
 pub async fn register_start(

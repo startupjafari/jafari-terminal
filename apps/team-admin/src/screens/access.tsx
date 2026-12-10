@@ -4,12 +4,14 @@ import type {
   AccessRequest,
   AccessRequestStatus,
   Member,
+  Paged,
   ServerGroup,
 } from '@jafari-terminal/shared-types/team';
 
 import { toast } from 'sonner';
 
 import { errorMessage, isApiError, serverReason } from '../api/errors';
+import type { PageQuery } from '../api/types';
 import { useApi } from '../app/api-context';
 import { useCounts } from '../app/counts';
 import { canManage } from '../app/nav';
@@ -32,10 +34,12 @@ import { t, type MessageKey } from '../i18n';
 import { grantRunning } from '../lib/access';
 import { formatAgo, formatDuration, formatTime, nowUnix } from '../lib/format';
 import { useAction } from '../lib/use-action';
-import { useQuery, type QueryState } from '../lib/use-query';
+import { useQuery } from '../lib/use-query';
+import { useServerTable, type ServerTable } from '../lib/use-server-table';
 import { cn } from '../lib/utils';
 import { Alert, AlertDescription } from '../ui/alert';
 import { EmptyState } from '../ui/empty-state';
+import { SearchInput } from '../ui/search-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 
 const STATUSES: readonly AccessRequestStatus[] = [
@@ -85,6 +89,11 @@ function Target({ request, lookups }: { request: AccessRequest; lookups: Lookups
   );
 }
 
+/** A page of a table the caller has no right to (nothing is asked of the server). */
+function emptyPage<T>(query: PageQuery): Paged<T> {
+  return { items: [], total: 0, page: 1, limit: query.limit ?? 25, unfiltered: 0, counts: {} };
+}
+
 /** A second line of a table cell: small and muted. */
 const CELL_NOTE = 'text-xs leading-4 text-muted-foreground';
 
@@ -105,18 +114,31 @@ export function AccessScreen() {
   const manages = canManage(me.role);
   const { refresh: refreshCounts } = useCounts();
   const location = useLocation();
+  // One request opened from a notification: each table asks the server for it by id.
   const [focusId, setFocusId] = useState(location.search.get('id') ?? '');
-  const [status, setStatus] = useState<AccessRequestStatus | ''>('');
   const [deciding, setDeciding] = useState<Deciding>();
   const [revoking, setRevoking] = useState<AccessRequest>();
   const [ending, setEnding] = useState<AccessRequest>();
   const now = nowUnix();
+  const focus = focusId ? { id: focusId } : {};
 
-  const inbox = useQuery(() => api.accessRequestsToDecide(), 'access:inbox', 30_000);
-  const history = useQuery(
-    async () => (reads ? api.listAccessRequests(status ? { status } : {}) : []),
-    `access:history:${status}`,
-  );
+  const inbox = useServerTable({
+    key: `access:inbox:${focusId}`,
+    fetch: (q) => api.pageAccessRequestsToDecide({ ...q, ...focus }),
+    initialFilters: {},
+    pollMs: 30_000,
+  });
+  const history = useServerTable({
+    key: `access:history:${reads}:${focusId}`,
+    fetch: (q) =>
+      reads
+        ? api.pageAccessRequests({ ...q, ...focus })
+        : Promise.resolve(emptyPage<AccessRequest>(q)),
+    initialFilters: { status: null as AccessRequestStatus | null },
+    // The server's own order is newest first too; the sort says so on the header.
+    initialSort: { key: 'requested', dir: 'desc' },
+  });
+  const status = history.filters.status;
   // Names of members and groups: the lists are the administrators' only.
   const lookups = useQuery(
     async (): Promise<Lookups | undefined> =>
@@ -127,33 +149,41 @@ export function AccessScreen() {
   // Running grants a named approver may end early (TD-040). Admins and the
   // owner end grants from the history below (`…/revoke`), so this is for the
   // others; a server without the routes (`404`) simply has no such section.
-  const granted = useQuery(async (): Promise<AccessRequest[] | null> => {
-    if (manages) return null;
+  const approver = useQuery(async () => {
+    if (manages) return false;
     try {
-      if (!(await api.accessCapabilities()).approver) return null;
-      return await api.accessGrantsToEnd();
+      return (await api.accessCapabilities()).approver;
     } catch (e) {
-      if (isApiError(e) && (e.status === 404 || e.status === 400)) return null;
+      if (isApiError(e) && (e.status === 404 || e.status === 400)) return false;
       throw e;
     }
-  }, `access:granted:${manages}`);
+  }, `access:approver:${manages}`);
+  const grants: 'yes' | 'no' | 'error' =
+    approver.error !== undefined ? 'error' : approver.data ? 'yes' : 'no';
+  const granted = useServerTable({
+    key: `access:granted:${grants}:${focusId}`,
+    fetch: async (q) => {
+      if (grants === 'error') throw approver.error;
+      if (grants === 'no') return emptyPage<AccessRequest>(q);
+      return api.pageAccessGrantsToEnd({ ...q, ...focus });
+    },
+    initialFilters: {},
+  });
 
   const reloadAll = () => {
-    inbox.reload();
-    history.reload();
-    granted.reload();
+    inbox.query.reload();
+    history.query.reload();
+    granted.query.reload();
     refreshCounts();
   };
-
-  const focused = <T extends AccessRequest>(list: readonly T[]) =>
-    focusId ? list.filter((r) => r.id === focusId) : list;
 
   // Shared by the three tables, with the same widths, so that the columns of
   // the sections stand on the same vertical lines.
   const who: Column<AccessRequest> = {
-    id: 'who',
+    id: 'member',
     header: t('access.col.requester'),
     className: 'w-[14%]',
+    sortable: true,
     cell: (r) => (
       <div className="flex min-w-0 flex-col">
         <span className="font-medium break-words">{r.memberLogin}</span>
@@ -204,6 +234,7 @@ export function AccessScreen() {
       id: 'expires',
       header: t('access.col.expires'),
       className: 'w-[18%]',
+      sortable: true,
       cell: (r) => (
         <span className="whitespace-nowrap tabular-nums">{formatTime(r.expiresAt)}</span>
       ),
@@ -238,6 +269,7 @@ export function AccessScreen() {
       id: 'status',
       header: t('access.col.status'),
       className: 'w-[16%]',
+      sortable: true,
       cell: (r) => (
         <div className="flex flex-col items-start gap-1">
           <DecisionStatusBadge status={r.status} />
@@ -252,9 +284,10 @@ export function AccessScreen() {
       ),
     },
     {
-      id: 'decision',
+      id: 'decided',
       header: t('access.col.decision'),
       className: 'w-[16%]',
+      sortable: true,
       cell: (r) =>
         r.decidedByLogin ? (
           <div className="flex min-w-0 flex-col">
@@ -290,6 +323,7 @@ export function AccessScreen() {
       id: 'until',
       header: t('access.col.status'),
       className: 'w-[18%]',
+      sortable: true,
       cell: (r) => (
         <div className="flex min-w-0 flex-col items-start gap-1">
           <DecisionStatusBadge status={r.status} />
@@ -309,9 +343,44 @@ export function AccessScreen() {
   if (manages) historyColumns.push(endAction(setRevoking));
 
   // The last section takes the rest of the page's height; its table scrolls inside.
-  const showGranted = !manages && (Array.isArray(granted.data) || granted.error !== undefined);
+  const showGranted = !manages && grants !== 'no';
   const last = reads ? 'history' : showGranted ? 'granted' : 'inbox';
   const FILL = 'min-h-64 flex-[1_1_0]!';
+  // Focused on a request that is not in this list (and not searched away): the
+  // list says it is empty, not that a filter hides everything.
+  const nothingToShow = (table: ServerTable<AccessRequest, object>) => (p: Paged<AccessRequest>) =>
+    p.unfiltered === 0 || (focusId !== '' && p.total === 0 && !table.narrowed);
+
+  /** The table of one section with its own search and the server's page footer. */
+  const sectionTable = (
+    table: ServerTable<AccessRequest, object>,
+    caption: string,
+    columns: Column<AccessRequest>[],
+    fill: boolean,
+    onResetFilter: () => void = table.reset,
+  ) => (
+    <DataTable
+      fill={fill}
+      caption={caption}
+      columns={columns}
+      rows={table.rows}
+      sort={table.sort}
+      onSortChange={table.onSortChange}
+      pagination={table.pagination}
+      busy={table.query.refreshing}
+      rowKey={(r) => r.id}
+      toolbar={
+        <SearchInput
+          className="w-80 max-w-full"
+          value={table.search}
+          onValueChange={table.setSearch}
+          placeholder={t('access.search')}
+          aria-label={`${caption}: ${t('ui.search.placeholder')}`}
+        />
+      }
+      empty={<EmptyState kind="filtered" onResetFilter={onResetFilter} />}
+    />
+  );
 
   return (
     <Page
@@ -322,13 +391,15 @@ export function AccessScreen() {
           <FilterPanel
             label={t('filterPanel.title')}
             active={status ? 1 : 0}
-            onReset={() => setStatus('')}
+            onReset={() => history.setFilters({ status: null })}
           >
             <FilterField label={t('access.filter.status')}>
               {(id) => (
                 <Select
-                  value={status || ANY}
-                  onValueChange={(v) => setStatus(v === ANY ? '' : (v as AccessRequestStatus))}
+                  value={status ?? ANY}
+                  onValueChange={(v) =>
+                    history.setFilters({ status: v === ANY ? null : (v as AccessRequestStatus) })
+                  }
                 >
                   <SelectTrigger id={id}>
                     <SelectValue />
@@ -362,11 +433,11 @@ export function AccessScreen() {
           className={last === 'inbox' ? FILL : undefined}
         >
           <QueryView
-            query={inbox}
+            query={inbox.query}
             fill={last === 'inbox'}
             skeletonRows={3}
             skeletonColumns={5}
-            isEmpty={(list) => focused(list).length === 0}
+            isEmpty={nothingToShow(inbox)}
             empty={
               <EmptyState
                 bordered
@@ -377,15 +448,7 @@ export function AccessScreen() {
               />
             }
           >
-            {(list) => (
-              <DataTable
-                fill={last === 'inbox'}
-                caption={t('access.inbox.title')}
-                columns={inboxColumns}
-                rows={focused(list)}
-                rowKey={(r) => r.id}
-              />
-            )}
+            {() => sectionTable(inbox, t('access.inbox.title'), inboxColumns, last === 'inbox')}
           </QueryView>
         </Section>
 
@@ -396,23 +459,15 @@ export function AccessScreen() {
             className={last === 'granted' ? FILL : undefined}
           >
             <QueryView
-              query={granted as QueryState<AccessRequest[]>}
+              query={granted.query}
               skeletonRows={2}
               skeletonColumns={5}
-              isEmpty={(list) => focused(list).length === 0}
+              isEmpty={nothingToShow(granted)}
               empty={
                 <EmptyState bordered icon={<TimerReset />} title={t('access.granted.empty')} />
               }
             >
-              {(list) => (
-                <DataTable
-                  fill
-                  caption={t('access.granted.title')}
-                  columns={grantedColumns}
-                  rows={focused(list)}
-                  rowKey={(r) => r.id}
-                />
-              )}
+              {() => sectionTable(granted, t('access.granted.title'), grantedColumns, true)}
             </QueryView>
           </Section>
         )}
@@ -424,33 +479,17 @@ export function AccessScreen() {
             className={FILL}
           >
             <QueryView
-              query={history}
+              query={history.query}
               skeletonColumns={6}
-              isEmpty={(list) => focused(list).length === 0}
-              empty={
-                status || focusId ? (
-                  <EmptyState
-                    kind="filtered"
-                    bordered
-                    onResetFilter={() => {
-                      setStatus('');
-                      setFocusId('');
-                    }}
-                  />
-                ) : (
-                  <EmptyState bordered icon={<History />} title={t('access.history.empty')} />
-                )
-              }
+              isEmpty={(p) => p.unfiltered === 0}
+              empty={<EmptyState bordered icon={<History />} title={t('access.history.empty')} />}
             >
-              {(list) => (
-                <DataTable
-                  fill
-                  caption={t('access.history.title')}
-                  columns={historyColumns}
-                  rows={focused(list)}
-                  rowKey={(r) => r.id}
-                />
-              )}
+              {() =>
+                sectionTable(history, t('access.history.title'), historyColumns, true, () => {
+                  history.reset();
+                  setFocusId('');
+                })
+              }
             </QueryView>
           </Section>
         )}

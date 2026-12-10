@@ -2,7 +2,15 @@
 import type { AccessRequestStatus } from "./AccessRequestStatus";
 
 /**
- * Filters of `GET /api/v1/admin/access-requests`.
+ * Filters of `GET /api/v1/admin/access-requests` and of the member route.
+ *
+ * Paged (`?page=`, [`crate::listing`]), both routes also filter by `status`,
+ * `memberId` and `id` (one request: the admin opened it from a
+ * notification). Sort: `requested`, `member`, `status`, `expires`,
+ * `decided`, `until` (end of the grant). Search: requester login (and
+ * display name for an administrator), principal, group, policy, reason,
+ * comment, decider login. Tags: one per status (`pending`, `approved`…) and
+ * `running` (approved, grant not over yet).
  */
 export type AccessRequestQuery = { status: AccessRequestStatus | null, memberId: string | null, 
 /**
@@ -10,4 +18,8 @@ export type AccessRequestQuery = { status: AccessRequestStatus | null, memberId:
  * caller decides) or, phase 3, `granted` (running grants of others the
  * caller may end early, `phase3_client::routes::ACCESS_REQUEST_END`).
  */
-scope: string | null, };
+scope: string | null, 
+/**
+ * Paged only: the one request with this id.
+ */
+id?: string, };

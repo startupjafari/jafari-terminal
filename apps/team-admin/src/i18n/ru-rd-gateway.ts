@@ -26,6 +26,4 @@ export const ruRdGateway = {
   'gwSettings.panel.limitsHint': 'Когда шлюз сам закрывает сессию',
   'sessions.via': 'через {gateway}',
   'sessions.filter.liveOnly': 'Только идущие',
-  'sessions.shown': 'Показано: {n}. Это все.',
-  'sessions.shownMore': 'Показано: {n}. Есть ещё.',
 };

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   CircleCheck,
   Crosshair,
@@ -55,6 +55,7 @@ import {
 } from '../lib/principals';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { useServerTable } from '../lib/use-server-table';
 import { titleIfTruncated } from '../lib/utils';
 import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
@@ -81,22 +82,24 @@ const HOST_RE = /^[A-Za-z0-9]([A-Za-z0-9.:-]{0,252}[A-Za-z0-9])?$/;
 
 type EnvFilter = 'all' | Environment;
 
-interface ServersData {
-  servers: TeamServer[];
-  groups: ServerGroup[];
-}
-
 export function ServersScreen() {
   const api = useApi();
-  const query = useQuery(async (): Promise<ServersData> => {
-    const [servers, groups] = await Promise.all([api.listServers(), api.listGroups()]);
-    return { servers, groups };
-  }, 'servers');
-  const pending = usePendingChanges(['server.update']);
   // Deep link from a notification: `/servers?id=<server id>` shows that server.
-  const [focusId, setFocusId] = useState(useLocation().search.get('id') ?? '');
-  const [search, setSearch] = useState('');
-  const [env, setEnv] = useState<EnvFilter>('all');
+  const focusParam = useLocation().search.get('id') || null;
+  const table = useServerTable({
+    key: 'servers',
+    fetch: (q) => api.pageServers(q),
+    initialFilters: { environment: null as Environment | null, id: focusParam },
+    initialSort: { key: 'name', dir: 'asc' },
+  });
+  const query = table.query;
+  // The group names of the cells and the groups of the server form; the server
+  // searches and sorts by group name on its own.
+  const groupsQuery = useQuery(() => api.listGroups(), 'servers-groups');
+  const pending = usePendingChanges(['server.update']);
+  const focusId = table.filters.id;
+  const setFocusId = (id: string | null) => table.setFilters({ id });
+  const env: EnvFilter = table.filters.environment ?? 'all';
   const [editing, setEditing] = useState<TeamServer | 'new'>();
   const [enrolling, setEnrolling] = useState<TeamServer>();
   const [deleting, setDeleting] = useState<TeamServer>();
@@ -105,32 +108,18 @@ export function ServersScreen() {
   const action = useAction();
   const now = nowUnix();
 
-  const all = query.data?.servers;
-  const groups = query.data?.groups ?? [];
+  const page = query.data;
+  const groups = groupsQuery.data ?? [];
   const groupName = (s: TeamServer) => groups.find((g) => g.id === s.groupId)?.name;
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (all ?? []).filter((s) => {
-      if (focusId && s.id !== focusId) return false;
-      if (env !== 'all' && s.environment !== env) return false;
-      if (!q) return true;
-      return [s.name, s.host, s.notes, ...s.osUsers.map((u) => u.user)].some((v) =>
-        v.toLowerCase().includes(q),
-      );
-    });
-  }, [all, search, env, focusId]);
-  const details = all?.find((s) => s.id === detailsId);
-
-  const enrolled = all?.filter((s) => s.agent.enrolled) ?? [];
-  const healthy = enrolled.filter((s) => agentHealth(s) === 'ok').length;
-  const attention = enrolled.length - healthy;
+  const details = table.rows.find((s) => s.id === detailsId);
+  const attention = table.count('attention');
 
   const columns: Column<TeamServer>[] = [
     {
       id: 'name',
       header: t('servers.col.name'),
       className: 'w-[30%]',
-      sortValue: (s) => s.name,
+      sortable: true,
       cell: (s) => (
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
@@ -153,7 +142,7 @@ export function ServersScreen() {
       id: 'access',
       header: t('servers.col.access'),
       className: 'w-[20%]',
-      sortValue: (s) => groupName(s) ?? '',
+      sortable: true,
       cell: (s) => (
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="truncate" onMouseEnter={titleIfTruncated}>
@@ -179,7 +168,7 @@ export function ServersScreen() {
     {
       id: 'agent',
       header: t('servers.col.agent'),
-      sortValue: (s) => agentHealth(s),
+      sortable: true,
       cell: (s) => <AgentCell server={s} now={now} />,
     },
     {
@@ -216,9 +205,9 @@ export function ServersScreen() {
   ];
 
   const resetFilters = () => {
-    setSearch('');
-    setEnv('all');
-    setFocusId('');
+    table.reset();
+    // `reset` goes back to the start filters, which hold the linked server.
+    setFocusId(null);
   };
   const addButton = (
     <Button onClick={() => setEditing('new')}>
@@ -230,12 +219,17 @@ export function ServersScreen() {
     <FilterPanel
       label={t('filterPanel.title')}
       active={countActive({ env })}
-      onReset={() => setEnv('all')}
+      onReset={() => table.setFilters({ environment: null })}
     >
       <FilterField label={t('servers.form.environment')}>
         {(id) => (
-          <Select value={env} onValueChange={(v) => setEnv(v as EnvFilter)}>
-            <SelectTrigger id={id} disabled={!all?.length}>
+          <Select
+            value={env}
+            onValueChange={(v) =>
+              table.setFilters({ environment: v === 'all' ? null : (v as Environment) })
+            }
+          >
+            <SelectTrigger id={id} disabled={!page?.unfiltered}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -267,29 +261,23 @@ export function ServersScreen() {
         <MetricTile
           icon={Server}
           label={t('servers.kpi.total')}
-          value={all?.length}
-          hint={
-            all
-              ? t('servers.kpi.totalHint', {
-                  n: all.filter((s) => s.environment === 'production').length,
-                })
-              : ''
-          }
+          value={page?.unfiltered}
+          hint={page ? t('servers.kpi.totalHint', { n: table.count('production') ?? 0 }) : ''}
           loading={query.loading}
         />
         <MetricTile
           icon={CircleCheck}
           tone="success"
           label={t('servers.kpi.healthy')}
-          value={all ? healthy : undefined}
-          hint={all ? t('servers.kpi.healthyHint', { n: enrolled.length }) : ''}
+          value={table.count('healthy')}
+          hint={page ? t('servers.kpi.healthyHint', { n: table.count('enrolled') ?? 0 }) : ''}
           loading={query.loading}
         />
         <MetricTile
           icon={TriangleAlert}
           tone={attention ? 'danger' : 'default'}
           label={t('servers.kpi.attention')}
-          value={all ? attention : undefined}
+          value={attention}
           hint={t('servers.kpi.attentionHint')}
           loading={query.loading}
         />
@@ -297,7 +285,7 @@ export function ServersScreen() {
           icon={Unplug}
           tone="info"
           label={t('servers.kpi.noAgent')}
-          value={all ? all.length - enrolled.length : undefined}
+          value={table.count('noAgent')}
           hint={t('servers.kpi.noAgentHint')}
           loading={query.loading}
         />
@@ -311,7 +299,7 @@ export function ServersScreen() {
         >
           <Crosshair className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <span className="min-w-0 flex-1">{t('servers.focused')}</span>
-          <Button variant="link" className="h-auto shrink-0 p-0" onClick={() => setFocusId('')}>
+          <Button variant="link" className="h-auto shrink-0 p-0" onClick={() => setFocusId(null)}>
             {t('servers.focused.showAll')}
           </Button>
         </div>
@@ -319,26 +307,26 @@ export function ServersScreen() {
 
       <Toolbar
         actions={
-          all && (
+          page && (
             <ToolbarCount>
-              {t('groups.count', { shown: filtered.length, total: all.length })}
+              {t('groups.count', { shown: page.total, total: page.unfiltered })}
             </ToolbarCount>
           )
         }
       >
         <SearchInput
           className="w-80 max-w-full"
-          value={search}
-          onValueChange={setSearch}
+          value={table.search}
+          onValueChange={table.setSearch}
           placeholder={t('servers.search')}
-          disabled={!all?.length}
+          disabled={!page?.unfiltered}
         />
       </Toolbar>
 
       <QueryView
         query={query}
         skeletonColumns={4}
-        isEmpty={(d) => d.servers.length === 0}
+        isEmpty={(p) => p.unfiltered === 0}
         empty={
           <EmptyState
             bordered
@@ -355,11 +343,14 @@ export function ServersScreen() {
             fixed
             caption={t('nav.servers')}
             columns={columns}
-            rows={filtered}
+            rows={table.rows}
+            sort={table.sort}
+            onSortChange={table.onSortChange}
+            pagination={table.pagination}
+            busy={query.refreshing}
             rowKey={(s) => s.id}
             onRowClick={(s) => setDetailsId(s.id)}
             rowLabel={(s) => t('servers.details.open', { name: s.name })}
-            initialSort={{ key: 'name', dir: 'asc' }}
             empty={<EmptyState kind="filtered" onResetFilter={resetFilters} />}
           />
         )}
@@ -387,6 +378,7 @@ export function ServersScreen() {
             setEditing(undefined);
             if (saved) {
               query.reload();
+              groupsQuery.reload();
               pending.reload();
             }
           }}

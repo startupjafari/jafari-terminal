@@ -3,19 +3,24 @@ import type {
   Gateway,
   GatewayInput,
   GatewaySession,
+  GatewaySessionQuery,
   GatewaySettings,
   Member,
   Page,
+  Paged,
   ServerAccess,
   ServerGatewayInfo,
   ServerGatewaySettings,
 } from '@jafari-terminal/shared-types/team';
 
 import type { CastDownload, GatewayApi, SessionQuery } from '../api/gateway';
+import type { PageQuery } from '../api/types';
 import {
   DEFAULT_GATEWAY_SETTINGS,
   ED25519_LINE_RE,
   GATEWAY_LIMITS,
+  gatewayHealth,
+  type GatewayHealth,
   isGatewayAddress,
   isIpOrCidr,
 } from '../lib/gateway';
@@ -27,6 +32,7 @@ import {
   type MockGatewayRow,
   type MockSession,
 } from './seed-gateway';
+import { paginate } from './paging';
 import { clone, fail } from './util';
 
 /** Limits of the real server (crates/jafari-team-server/src/http/gateway.rs). */
@@ -38,6 +44,13 @@ const HOST_CERT_TTL_SECS = 30 * 86_400;
 /** The gateway confirms a terminate request at its next heartbeat (≤ 5 s). */
 const TERMINATE_AFTER_SECS = 5;
 const ACCESS: readonly ServerAccess[] = ['direct', 'gateway', 'both'];
+/** The server's `state` sort of the gateways table (http/gateway.rs `GatewayHealth`). */
+const HEALTH_RANK: Record<GatewayHealth, number> = {
+  online: 0,
+  noHostCertificate: 1,
+  stale: 2,
+  notEnrolled: 3,
+};
 
 type MockGatewayCtx = Pick<MockContext, 'data' | 'now' | 'admin' | 'reader' | 'owner' | 'log'>;
 
@@ -182,10 +195,8 @@ export function createGatewayMock(ctx: MockGatewayCtx, wait: () => Promise<void>
     };
   }
 
-  function list(query: SessionQuery = {}, recordedOnly: boolean): Page<GatewaySession> {
-    ctx.reader();
-    tick();
-    const limit = Math.min(Math.max(query.limit ?? SESSION_PAGE_DEFAULT, 1), SESSION_PAGE_MAX);
+  /** The server's `GwSessionFilter` without the page: every filter of the query. */
+  function sessionFilter(query: SessionQuery, recordedOnly: boolean) {
     let before: [number, string] | null = null;
     if (query.cursor) {
       const m = /^(-?\d+)_(.+)$/.exec(query.cursor);
@@ -193,25 +204,57 @@ export function createGatewayMock(ctx: MockGatewayCtx, wait: () => Promise<void>
       before = [Number(m[1]), m[2]!];
     }
     const recorded = recordedOnly ? true : query.recorded;
-    const rows = g.sessions
-      .filter(
-        (s) =>
-          (!query.memberId || s.memberId === query.memberId) &&
-          (!query.serverId || s.serverId === query.serverId) &&
-          (!query.gatewayId || s.gatewayId === query.gatewayId) &&
-          (!query.status || s.status === query.status) &&
-          (recorded === undefined || recorded === null || s.recorded === recorded) &&
-          (query.from == null || s.startedAt >= query.from) &&
-          (query.to == null || s.startedAt < query.to) &&
-          (!before || s.startedAt < before[0] || (s.startedAt === before[0] && s.id < before[1])),
-      )
-      .sort((a, b) => b.startedAt - a.startedAt || (a.id < b.id ? 1 : -1));
+    return (s: MockSession) =>
+      (!query.memberId || s.memberId === query.memberId) &&
+      (!query.serverId || s.serverId === query.serverId) &&
+      (!query.gatewayId || s.gatewayId === query.gatewayId) &&
+      (!query.status || s.status === query.status) &&
+      (recorded === undefined || recorded === null || s.recorded === recorded) &&
+      (query.from == null || s.startedAt >= query.from) &&
+      (query.to == null || s.startedAt < query.to) &&
+      (!before || s.startedAt < before[0] || (s.startedAt === before[0] && s.id < before[1]));
+  }
+  const newestFirst = (a: MockSession, b: MockSession) =>
+    b.startedAt - a.startedAt || (a.id < b.id ? 1 : -1);
+
+  function list(query: SessionQuery = {}, recordedOnly: boolean): Page<GatewaySession> {
+    ctx.reader();
+    tick();
+    const limit = Math.min(Math.max(query.limit ?? SESSION_PAGE_DEFAULT, 1), SESSION_PAGE_MAX);
+    const rows = g.sessions.filter(sessionFilter(query, recordedOnly)).sort(newestFirst);
     const items = rows.slice(0, limit);
     const last = items[items.length - 1];
     return {
       items: items.map(sessionOut),
       next: rows.length > limit && last ? `${last.startedAt}_${last.id}` : null,
     };
+  }
+
+  /**
+   * `?page=` of the same routes (http/gateway.rs `list`): newest first, `sort=started`
+   * with `dir`, no search; `live` counted over the whole list.
+   */
+  function page(
+    query: PageQuery<GatewaySessionQuery>,
+    recordedOnly: boolean,
+  ): Paged<GatewaySession> {
+    ctx.reader();
+    tick();
+    if (query.sort && query.sort !== 'started') {
+      fail(400, 'invalid', `this list cannot be sorted by ${query.sort}`);
+    }
+    const ascending = query.dir ? query.dir === 'asc' : Boolean(query.sort);
+    const all = g.sessions.filter((s) => !recordedOnly || s.recorded).sort(newestFirst);
+    if (ascending) all.reverse();
+    const cut = paginate(
+      all,
+      { page: query.page, limit: query.limit },
+      {
+        filter: sessionFilter(query, recordedOnly),
+        counts: { live: all.filter((s) => s.status === 'live').length },
+      },
+    );
+    return { ...cut, items: cut.items.map(sessionOut) };
   }
 
   const call = async <T>(fn: () => T): Promise<T> => {
@@ -240,6 +283,29 @@ export function createGatewayMock(ctx: MockGatewayCtx, wait: () => Promise<void>
 
   const api: GatewayApi = {
     listGateways: () => call(() => (ctx.reader(), tick(), g.gateways.map(out))),
+    pageGateways: (query) =>
+      call(() => {
+        ctx.reader();
+        tick();
+        const at = now();
+        const rows = g.gateways.map(out);
+        return paginate(rows, query, {
+          filter: (x) => !query.id || x.id === query.id,
+          search: (x) => [x.name, x.address, x.version, ...x.egressAddresses],
+          sorts: {
+            name: (x) => x.name,
+            state: (x) => HEALTH_RANK[gatewayHealth(x, at)],
+            seen: (x) => x.lastSeenAt,
+            live: (x) => x.liveSessions,
+          },
+          tags: (x, add) => {
+            const health = gatewayHealth(x, at);
+            add('enrolled', x.enrolled);
+            add(health === 'online' || health === 'stale' ? health : 'setup');
+          },
+          counts: { live: rows.reduce((sum, x) => sum + x.liveSessions, 0) },
+        });
+      }),
 
     createGateway: (input) =>
       call(() => {
@@ -463,6 +529,7 @@ export function createGatewayMock(ctx: MockGatewayCtx, wait: () => Promise<void>
       }),
 
     listGatewaySessions: (query) => call(() => list(query, false)),
+    pageGatewaySessions: (query) => call(() => page(query, false)),
 
     getGatewaySession: (id) => call(() => (ctx.reader(), tick(), sessionOut(findSession(id)))),
 
@@ -490,6 +557,7 @@ export function createGatewayMock(ctx: MockGatewayCtx, wait: () => Promise<void>
       }),
 
     listRecordings: (query) => call(() => list(query, true)),
+    pageRecordings: (query) => call(() => page(query, true)),
 
     getRecording: (id) => call(() => (ctx.reader(), tick(), sessionOut(findSession(id, true)))),
 

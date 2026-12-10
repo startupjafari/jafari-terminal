@@ -15,8 +15,11 @@
 //! Audit kinds: `access.request.create`, `.approved`, `.denied`,
 //! `.cancelled`, `.expired`, `.revoked`.
 
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::{Path, State};
+use jafari_team_proto::listing::ListParams;
 use jafari_team_proto::phase2::{
     AccessDecision, AccessRequest, AccessRequestInput, AccessRequestQuery, AccessRequestStatus,
     CommentRequest, RequestableAccess,
@@ -25,6 +28,7 @@ use jafari_team_proto::phase3_client::AccessCapabilities;
 use jafari_team_proto::{Environment, Policy};
 use serde_json::json;
 
+use super::listing::{Key, Listed, Lister, listed, opt};
 use super::{Auth, Body, Qs, admin};
 use crate::AppState;
 use crate::audit::{self, AuditDraft};
@@ -259,15 +263,90 @@ fn current(mut r: AccessRequest, now: i64) -> AccessRequest {
     r
 }
 
+/// Status of a request as its tag in [`jafari_team_proto::listing::Paged::counts`].
+fn status_tag(s: AccessRequestStatus) -> &'static str {
+    match s {
+        AccessRequestStatus::Pending => "pending",
+        AccessRequestStatus::Approved => "approved",
+        AccessRequestStatus::Denied => "denied",
+        AccessRequestStatus::Cancelled => "cancelled",
+        AccessRequestStatus::Expired => "expired",
+        AccessRequestStatus::Revoked => "revoked",
+    }
+}
+
+/// How the access-request tables are paged (`AccessRequestQuery` documents
+/// filters, sorts and tags). `names` (member id → display name) widens the
+/// search to the requester's name: given to administrators only, who can
+/// list the members anyway.
+fn request_lister<'a>(
+    q: AccessRequestQuery,
+    names: HashMap<String, String>,
+    now: i64,
+) -> Lister<'a, AccessRequest> {
+    Lister::new()
+        .filter(move |r: &AccessRequest| {
+            q.status.is_none_or(|s| r.status == s)
+                && q.member_id.as_ref().is_none_or(|m| &r.member_id == m)
+                && q.id.as_ref().is_none_or(|id| &r.id == id)
+        })
+        .search(move |r| {
+            let mut texts = vec![
+                r.member_login.clone(),
+                r.principal.clone(),
+                opt(r.group_name.as_deref()),
+                r.policy_name.clone(),
+                r.reason.clone(),
+                r.comment.clone(),
+                opt(r.decided_by_login.as_deref()),
+            ];
+            texts.extend(names.get(&r.member_id).cloned());
+            texts
+        })
+        .sort("requested", |r| Key::num(r.created_at))
+        .sort("member", |r| Key::text(&r.member_login))
+        // The order of the status picker: undecided first.
+        .sort("status", |r| Key::num(r.status as i64))
+        .sort("expires", |r| Key::num(r.expires_at))
+        .sort("decided", |r| Key::opt_num(r.decided_at))
+        .sort("until", |r| Key::opt_num(r.grant_expires_at))
+        .tags(move |r, t| {
+            t.add(status_tag(r.status));
+            t.add_if(
+                r.status == AccessRequestStatus::Approved
+                    && r.grant_expires_at.is_some_and(|end| end > now),
+                "running",
+            );
+        })
+}
+
+/// Display names by member id for [`request_lister`]'s search, when the
+/// caller may read them (an administrator); empty otherwise.
+async fn member_names(tx: &mut dyn Tx, caller: &MemberRow) -> ApiResult<HashMap<String, String>> {
+    if !admin::privileged(caller.role) {
+        return Ok(HashMap::new());
+    }
+    Ok(tx
+        .members()
+        .await?
+        .into_iter()
+        .map(|m| (m.id, m.display_name))
+        .collect())
+}
+
+/// `GET /api/v1/access/requests[?scope=…][&page=…]`. The scope picks the
+/// list; paged, `AccessRequestQuery`'s filters narrow it further (unpaged,
+/// they are ignored here as before).
 pub async fn my_requests(
     State(state): State<AppState>,
     auth: Auth,
     Qs(q): Qs<AccessRequestQuery>,
-) -> ApiResult<Json<Vec<AccessRequest>>> {
+    Qs(p): Qs<ListParams>,
+) -> ApiResult<Listed<AccessRequest>> {
     let now = state.now();
     let mut tx = state.store.begin().await?;
     let all: Vec<AccessRequestRow> = records::list(tx.as_mut(), KIND_ACCESS_REQUEST).await?;
-    let out = match q.scope.as_deref().unwrap_or("mine") {
+    let out: Vec<AccessRequest> = match q.scope.as_deref().unwrap_or("mine") {
         "mine" => all
             .into_iter()
             .filter(|r| r.member_id == auth.member.id)
@@ -302,7 +381,12 @@ pub async fn my_requests(
             ));
         }
     };
-    Ok(Json(out))
+    let names = if p.page.is_some() {
+        member_names(tx.as_mut(), &auth.member).await?
+    } else {
+        HashMap::new()
+    };
+    listed(out, &p, request_lister(q, names, now))
 }
 
 /// A request under its row lock.
@@ -461,22 +545,30 @@ async fn reaches_production(tx: &mut dyn Tx, r: &AccessRequest) -> ApiResult<boo
     }))
 }
 
+/// `GET /api/v1/admin/access-requests[?page=…]`: every request, newest
+/// first. Unpaged, `status` and `memberId` filter the whole list as before;
+/// paged, they (and `id`) are filters of the page while the counts and
+/// `unfiltered` cover every request.
 pub async fn admin_list(
     State(state): State<AppState>,
     auth: Auth,
     Qs(q): Qs<AccessRequestQuery>,
-) -> ApiResult<Json<Vec<AccessRequest>>> {
+    Qs(p): Qs<ListParams>,
+) -> ApiResult<Listed<AccessRequest>> {
     auth.audit_reader()?;
     let now = state.now();
     let mut tx = state.store.begin().await?;
     let all: Vec<AccessRequestRow> = records::list(tx.as_mut(), KIND_ACCESS_REQUEST).await?;
-    Ok(Json(
-        all.into_iter()
-            .map(|r| current(r, now))
-            .filter(|r| q.status.is_none_or(|s| r.status == s))
-            .filter(|r| q.member_id.as_ref().is_none_or(|m| &r.member_id == m))
-            .collect(),
-    ))
+    let rows = all.into_iter().map(|r| current(r, now));
+    if p.page.is_none() {
+        return Ok(Listed::All(
+            rows.filter(|r| q.status.is_none_or(|s| r.status == s))
+                .filter(|r| q.member_id.as_ref().is_none_or(|m| &r.member_id == m))
+                .collect(),
+        ));
+    }
+    let names = member_names(tx.as_mut(), &auth.member).await?;
+    listed(rows.collect(), &p, request_lister(q, names, now))
 }
 
 pub async fn admin_revoke(

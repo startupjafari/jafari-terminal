@@ -173,6 +173,8 @@ pub trait Tx: Send + gateway::GatewayTx {
     /// Inserts the record and moves the head to it.
     async fn audit_insert(&mut self, record: &AuditRecord) -> StoreResult<()>;
     async fn audit_query(&mut self, filter: &AuditFilter) -> StoreResult<Vec<AuditRecord>>;
+    /// Records `audit_query` would match, ignoring `limit`, `offset` and the order.
+    async fn audit_count(&mut self, filter: &AuditFilter) -> StoreResult<u64>;
     /// Records with `seq > after`, oldest first.
     async fn audit_after(&mut self, after: i64, limit: i64) -> StoreResult<Vec<AuditRecord>>;
 

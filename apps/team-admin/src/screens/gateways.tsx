@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import {
   Film,
   Network,
@@ -30,13 +30,12 @@ import { DataTable, type Column } from '../components/data-table';
 import { Field, ToggleRow } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { GatewayHealthBadge, useTicker } from '../components/gateway-bits';
-import { FormGrid, PanelGrid, StatGrid } from '../components/layout';
+import { FormGrid, PanelGrid, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
 import { Page, QueryView, Section } from '../components/page';
 import { t, type MessageKey } from '../i18n';
 import { formatAgo, formatDuration, formatTime } from '../lib/format';
 import {
   formatBytes,
-  gatewayHealth,
   gatewaySettingsErrors,
   GATEWAY_LIMITS,
   isGatewayAddress,
@@ -45,6 +44,7 @@ import {
 } from '../lib/gateway';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { useServerTable } from '../lib/use-server-table';
 import { cn } from '../lib/utils';
 import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
@@ -52,6 +52,7 @@ import { EmptyState } from '../ui/empty-state';
 import { IconButton } from '../ui/icon-button';
 import { Input } from '../ui/input';
 import { MetricTile } from '../ui/metric-tile';
+import { SearchInput } from '../ui/search-input';
 import { SectionPanel } from '../ui/section-panel';
 import { ToggleSwitch } from '../ui/toggle-switch';
 
@@ -66,31 +67,39 @@ export function GatewaysScreen() {
   const api = useApi();
   const me = useMe();
   const manage = canManage(me.member.role);
-  const query = useQuery(() => api.listGateways(), 'gateways', POLL_MS);
+  // A link may narrow the table to one gateway (`/gateways?id=`).
+  const focusParam = useLocation().search.get('id') || null;
+  const table = useServerTable({
+    key: 'gateways',
+    fetch: (q) => api.pageGateways(q),
+    initialFilters: { id: focusParam },
+    pollMs: POLL_MS,
+  });
+  const query = table.query;
   const now = useTicker(5000);
-  const [focusId, setFocusId] = useState(useLocation().search.get('id') ?? '');
+  const focusId = table.filters.id;
+  const setFocusId = (id: string | null) => table.setFilters({ id });
   const [editing, setEditing] = useState<Gateway | 'new'>();
   const [enrolling, setEnrolling] = useState<Gateway>();
   const [deleting, setDeleting] = useState<Gateway>();
   const action = useAction();
+  const resetFilters = () => {
+    table.reset();
+    // `reset` goes back to the start filters, which hold the linked gateway.
+    setFocusId(null);
+  };
 
-  const rows = useMemo(
-    () => (query.data ?? []).filter((g) => !focusId || g.id === focusId),
-    [query.data, focusId],
-  );
-
-  // The tiles count the whole space, whatever a link has narrowed the table to.
-  const all = query.data;
-  const health = all?.map((g) => gatewayHealth(g, now));
-  const online = health?.filter((h) => h === 'online').length;
-  const stale = health?.filter((h) => h === 'stale').length ?? 0;
-  const setup = health?.filter((h) => h === 'notEnrolled' || h === 'noHostCertificate').length ?? 0;
-  const live = all?.reduce((sum, g) => sum + g.liveSessions, 0);
+  // The tiles count the whole space (the server's clock judges «silent»),
+  // whatever the search or a link has narrowed the table to.
+  const page = query.data;
+  const stale = table.count('stale') ?? 0;
+  const setup = table.count('setup') ?? 0;
 
   const columns: Column<Gateway>[] = [
     {
       id: 'name',
       header: t('gateways.col.name'),
+      sortable: true,
       cell: (g) => (
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="font-medium">{g.name}</span>
@@ -114,6 +123,7 @@ export function GatewaysScreen() {
     {
       id: 'state',
       header: t('gateways.col.state'),
+      sortable: true,
       cell: (g) => (
         <div className="flex flex-col items-start gap-1">
           <GatewayHealthBadge gateway={g} now={now} />
@@ -129,6 +139,7 @@ export function GatewaysScreen() {
       id: 'seen',
       header: t('gateways.col.lastSeen'),
       className: 'whitespace-nowrap',
+      sortable: true,
       cell: (g) => (
         <div className="flex flex-col gap-0.5">
           <time title={formatTime(g.lastSeenAt)}>{formatAgo(g.lastSeenAt, now)}</time>
@@ -145,6 +156,7 @@ export function GatewaysScreen() {
       header: t('gateways.col.live'),
       className: 'whitespace-nowrap',
       numeric: true,
+      sortable: true,
       cell: (g) =>
         g.liveSessions > 0 ? (
           <Link
@@ -214,15 +226,15 @@ export function GatewaysScreen() {
         <MetricTile
           icon={Network}
           label={t('gateways.kpi.total')}
-          value={all?.length}
-          hint={all ? t('gateways.kpi.totalHint', { n: all.filter((g) => g.enrolled).length }) : ''}
+          value={page?.unfiltered}
+          hint={page ? t('gateways.kpi.totalHint', { n: table.count('enrolled') ?? 0 }) : ''}
           loading={query.loading}
         />
         <MetricTile
           icon={SatelliteDish}
           tone="success"
           label={t('gateways.kpi.online')}
-          value={online}
+          value={table.count('online')}
           hint={t('gateways.kpi.onlineHint')}
           loading={query.loading}
         />
@@ -230,15 +242,15 @@ export function GatewaysScreen() {
           icon={TriangleAlert}
           tone={stale ? 'danger' : setup ? 'warning' : 'default'}
           label={t('gateways.kpi.attention')}
-          value={all ? stale + setup : undefined}
-          hint={all ? t('gateways.kpi.attentionHint', { stale, setup }) : ''}
+          value={page ? stale + setup : undefined}
+          hint={page ? t('gateways.kpi.attentionHint', { stale, setup }) : ''}
           loading={query.loading}
         />
         <MetricTile
           icon={TerminalSquare}
           tone="info"
           label={t('gateways.kpi.live')}
-          value={live}
+          value={table.count('live')}
           hint={t('gateways.kpi.liveHint')}
           loading={query.loading}
         />
@@ -248,51 +260,64 @@ export function GatewaysScreen() {
         <Alert variant="info" role="status" className="shrink-0">
           <AlertDescription className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 text-foreground">
             <span className="min-w-0 flex-1">{t('gateways.focused')}</span>
-            <Button variant="link" className="h-auto p-0" onClick={() => setFocusId('')}>
+            <Button variant="link" className="h-auto p-0" onClick={() => setFocusId(null)}>
               {t('servers.focused.showAll')}
             </Button>
           </AlertDescription>
         </Alert>
       )}
+      <Toolbar
+        actions={
+          page && (
+            <ToolbarCount>
+              {t('groups.count', { shown: page.total, total: page.unfiltered })}
+            </ToolbarCount>
+          )
+        }
+      >
+        <SearchInput
+          className="w-80 max-w-full"
+          value={table.search}
+          onValueChange={table.setSearch}
+          placeholder={t('gateways.search')}
+          disabled={!page?.unfiltered}
+        />
+      </Toolbar>
       <QueryView
         query={query}
         fill={false}
         skeletonRows={3}
         skeletonColumns={manage ? 6 : 5}
-        isEmpty={() => rows.length === 0}
+        isEmpty={(p) => p.unfiltered === 0}
         empty={
-          focusId ? (
-            <EmptyState
-              kind="filtered"
-              bordered
-              fill={false}
-              onResetFilter={() => setFocusId('')}
-            />
-          ) : (
-            <EmptyState
-              bordered
-              fill={false}
-              icon={<Network />}
-              title={t('gateways.empty.title')}
-              description={t('gateways.empty.description')}
-              action={
-                manage ? (
-                  <Button onClick={() => setEditing('new')}>
-                    <Plus aria-hidden />
-                    {t('gateways.add')}
-                  </Button>
-                ) : undefined
-              }
-            />
-          )
+          <EmptyState
+            bordered
+            fill={false}
+            icon={<Network />}
+            title={t('gateways.empty.title')}
+            description={t('gateways.empty.description')}
+            action={
+              manage ? (
+                <Button onClick={() => setEditing('new')}>
+                  <Plus aria-hidden />
+                  {t('gateways.add')}
+                </Button>
+              ) : undefined
+            }
+          />
         }
       >
         {() => (
           <DataTable
             caption={t('nav.gateways')}
             columns={columns}
-            rows={rows}
+            rows={table.rows}
+            sort={table.sort}
+            onSortChange={table.onSortChange}
+            pagination={table.pagination}
+            busy={query.refreshing}
             rowKey={(g) => g.id}
+            empty={<EmptyState kind="filtered" onResetFilter={resetFilters} />}
             footer={<p className="text-xs leading-4 text-pretty">{t('gateways.how')}</p>}
           />
         )}

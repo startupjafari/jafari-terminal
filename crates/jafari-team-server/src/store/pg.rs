@@ -1246,36 +1246,27 @@ impl Tx for PgTx {
         Ok(())
     }
     async fn audit_query(&mut self, f: &AuditFilter) -> StoreResult<Vec<AuditRecord>> {
-        let (kind, prefix) = match f.kind.as_deref() {
-            Some(k) => match k.strip_suffix('*') {
-                Some(p) => (None, Some(p.to_owned())),
-                None => (Some(k.to_owned()), None),
-            },
-            None => (None, None),
-        };
+        let order = if f.ascending { "ASC" } else { "DESC" };
         let sql = format!(
-            "SELECT {AUDIT_COLS} FROM audit WHERE ($1::text IS NULL OR member_id = $1) \
-             AND ($2::text IS NULL OR server_id = $2) AND ($3::text IS NULL OR kind = $3) \
-             AND ($4::text IS NULL OR starts_with(kind, $4)) \
-             AND ($5::text IS NULL OR source = $5) AND ($6::text IS NULL OR environment = $6) \
-             AND ($7::bigint IS NULL OR at >= $7) AND ($8::bigint IS NULL OR at <= $8) \
-             AND ($9::bigint IS NULL OR seq < $9) ORDER BY seq DESC LIMIT $10"
+            "SELECT {AUDIT_COLS} FROM audit WHERE {AUDIT_WHERE} \
+             ORDER BY seq {order} LIMIT $10 OFFSET $11"
         );
-        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(&f.member_id)
-            .bind(&f.server_id)
-            .bind(kind)
-            .bind(prefix)
-            .bind(&f.source)
-            .bind(f.environment.as_ref().map(enum_str))
-            .bind(f.from)
-            .bind(f.to)
-            .bind(f.before_seq)
+        let rows = bind_audit_filter(sqlx::query(sqlx::AssertSqlSafe(sql)), f)
             .bind(f.limit)
+            .bind(f.offset.max(0))
             .fetch_all(&mut *self.tx)
             .await
             .map_err(e)?;
         rows.iter().map(audit_from).collect()
+    }
+    async fn audit_count(&mut self, f: &AuditFilter) -> StoreResult<u64> {
+        let sql = format!("SELECT COUNT(*) FROM audit WHERE {AUDIT_WHERE}");
+        let row = bind_audit_filter(sqlx::query(sqlx::AssertSqlSafe(sql)), f)
+            .fetch_one(&mut *self.tx)
+            .await
+            .map_err(e)?;
+        let n: i64 = row.try_get(0).map_err(e)?;
+        Ok(u64::try_from(n).unwrap_or(0))
     }
     async fn audit_after(&mut self, after: i64, limit: i64) -> StoreResult<Vec<AuditRecord>> {
         let sql = format!("SELECT {AUDIT_COLS} FROM audit WHERE seq > $1 ORDER BY seq LIMIT $2");
@@ -1427,4 +1418,36 @@ impl Tx for PgTx {
         }
         Ok(())
     }
+}
+
+/// The filters of an audit listing, binds `$1`–`$9` (`bind_audit_filter`).
+const AUDIT_WHERE: &str = "($1::text IS NULL OR member_id = $1) \
+     AND ($2::text IS NULL OR server_id = $2) AND ($3::text IS NULL OR kind = $3) \
+     AND ($4::text IS NULL OR starts_with(kind, $4)) \
+     AND ($5::text IS NULL OR source = $5) AND ($6::text IS NULL OR environment = $6) \
+     AND ($7::bigint IS NULL OR at >= $7) AND ($8::bigint IS NULL OR at <= $8) \
+     AND ($9::bigint IS NULL OR seq < $9)";
+
+type PgQuery<'q> = sqlx::query::Query<'q, Postgres, sqlx::postgres::PgArguments>;
+
+/// Binds `$1`–`$9` of [`AUDIT_WHERE`]: the listing and its count share them.
+fn bind_audit_filter<'q>(query: PgQuery<'q>, f: &AuditFilter) -> PgQuery<'q> {
+    // `kind` is exact, or a prefix when it ends with `*` (`certificate.*`).
+    let (kind, prefix) = match f.kind.as_deref() {
+        Some(k) => match k.strip_suffix('*') {
+            Some(p) => (None, Some(p)),
+            None => (Some(k), None),
+        },
+        None => (None, None),
+    };
+    query
+        .bind(f.member_id.as_deref())
+        .bind(f.server_id.as_deref())
+        .bind(kind)
+        .bind(prefix)
+        .bind(f.source.as_deref())
+        .bind(f.environment.as_ref().map(enum_str))
+        .bind(f.from)
+        .bind(f.to)
+        .bind(f.before_seq)
 }

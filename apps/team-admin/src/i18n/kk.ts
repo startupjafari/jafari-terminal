@@ -547,13 +547,10 @@ export const kk: Record<MessageKey, string> = {
   'audit.col.details': 'Толығырақ',
   'audit.rowLabel': 'Жазба {seq}: {kind}. Толығырақ ашу',
   'audit.empty': 'Журнал әзірге бос',
-  'audit.shown.more': 'Көрсетілген жазбалар: {n}. Тағы бар.',
-  'audit.shown.all': 'Көрсетілген жазбалар: {n}. Бұл — барлығы.',
   'audit.focus.status':
     'Журнал № {seq} жазбадан ашылды: ол тізімде бірінші, төменде — ертеректегілері. Сүзгілер қолданылмайды.',
   'audit.focus.missing': 'Журналда № {seq} жазба жоқ. Одан бұрынғы жазбалар көрсетілген.',
   'audit.focus.leave': 'Бүкіл журналды көрсету',
-  'audit.loadMore': 'Тағы көрсету',
   'audit.export.action': 'CSV-ге экспорттау',
   'audit.export.done': 'Жүктелген жазбалар: {n}',
   'audit.export.truncated':

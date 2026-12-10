@@ -23,10 +23,11 @@ import { LabelledBlock, MonoValue, StepList } from '../components/infra-bits';
 import { DetailsList, PanelGrid, StatGrid } from '../components/layout';
 import { Page, QueryView, Section } from '../components/page';
 import { t, type MessageKey } from '../i18n';
-import { caState, isTrusted, openRotation, retireBlockers, sortCas, type CaKind } from '../lib/ca';
+import { caState, isTrusted, openRotation, retireBlockers, type CaKind } from '../lib/ca';
 import { formatTime } from '../lib/format';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { useServerTable } from '../lib/use-server-table';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
@@ -266,7 +267,17 @@ function CaDetailsSheet({
 export function AuthoritiesScreen() {
   const api = useApi();
   const isOwner = useMe().member.role === 'owner';
+  // The rotation panels and the sshd/known_hosts blocks need every CA; the table pages.
   const query = useQuery(() => api.cas(), 'cas');
+  const table = useServerTable({
+    key: 'cas:table',
+    fetch: (q) => api.pageCas(q),
+    initialFilters: {},
+  });
+  const reloadAll = () => {
+    query.reload();
+    table.query.reload();
+  };
   const [rotating, setRotating] = useState<CaKind>();
   const [retiring, setRetiring] = useState<CaInfo>();
   const [detailsKey, setDetailsKey] = useState<string>();
@@ -280,9 +291,8 @@ export function AuthoritiesScreen() {
   };
 
   const all = query.data;
-  const inState = (state: ReturnType<typeof caState>) =>
-    all?.filter((c) => caState(c) === state).length;
-  const trusted = all?.filter(isTrusted) ?? [];
+  const inState = (state: ReturnType<typeof caState>) => table.count(state);
+  const trusted = table.count('trusted');
   const details = all?.find((c) => caKey(c) === detailsKey);
 
   const columns: Column<CaInfo>[] = [
@@ -290,6 +300,7 @@ export function AuthoritiesScreen() {
       id: 'kind',
       header: t('cas.col.ca'),
       className: 'w-[26%]',
+      sortable: true,
       cell: (ca) => (
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="truncate font-medium">{kindName(ca.kind)}</span>
@@ -301,6 +312,7 @@ export function AuthoritiesScreen() {
       id: 'state',
       header: t('cas.col.state'),
       className: 'w-[30%]',
+      sortable: true,
       cell: (ca) => (
         <div className="flex min-w-0 flex-col items-start gap-1">
           <CaStateBadge state={caState(ca)} />
@@ -345,7 +357,7 @@ export function AuthoritiesScreen() {
           label={t('cas.kpi.signing')}
           value={inState('signing')}
           hint={t('cas.kpi.signingHint')}
-          loading={query.loading}
+          loading={table.query.loading}
         />
         <MetricTile
           icon={RotateCw}
@@ -353,22 +365,22 @@ export function AuthoritiesScreen() {
           label={t('cas.kpi.trustOnly')}
           value={inState('trust-only')}
           hint={t('cas.kpi.trustOnlyHint')}
-          loading={query.loading}
+          loading={table.query.loading}
         />
         <MetricTile
           icon={History}
           label={t('cas.kpi.retired')}
           value={inState('retired')}
           hint={t('cas.kpi.retiredHint')}
-          loading={query.loading}
+          loading={table.query.loading}
         />
         <MetricTile
           icon={Cpu}
           tone="info"
           label={t('cas.kpi.hsm')}
-          value={all ? trusted.filter((c) => c.signer === 'pkcs11').length : undefined}
-          hint={all ? t('cas.kpi.hsmHint', { n: trusted.length }) : ''}
-          loading={query.loading}
+          value={table.count('hsm')}
+          hint={trusted !== undefined ? t('cas.kpi.hsmHint', { n: trusted }) : ''}
+          loading={table.query.loading}
         />
       </StatGrid>
 
@@ -393,20 +405,28 @@ export function AuthoritiesScreen() {
               </PanelGrid>
             </Section>
             <Section title={t('cas.list.title')} description={t('cas.list.description')}>
-              <DataTable
-                fixed
-                caption={t('cas.list.title')}
-                columns={columns}
-                rows={sortCas(cas)}
-                rowKey={caKey}
-                onRowClick={(ca) => setDetailsKey(caKey(ca))}
-                rowLabel={(ca) =>
-                  t('cas.details.open', {
-                    kind: kindName(ca.kind),
-                    state: t(`cas.state.${caState(ca)}` as MessageKey),
-                  })
-                }
-              />
+              <QueryView query={table.query} fill={false} skeletonRows={3} skeletonColumns={3}>
+                {() => (
+                  <DataTable
+                    fixed
+                    caption={t('cas.list.title')}
+                    columns={columns}
+                    rows={table.rows}
+                    sort={table.sort}
+                    onSortChange={table.onSortChange}
+                    pagination={table.pagination}
+                    busy={table.query.refreshing}
+                    rowKey={caKey}
+                    onRowClick={(ca) => setDetailsKey(caKey(ca))}
+                    rowLabel={(ca) =>
+                      t('cas.details.open', {
+                        kind: kindName(ca.kind),
+                        state: t(`cas.state.${caState(ca)}` as MessageKey),
+                      })
+                    }
+                  />
+                )}
+              </QueryView>
             </Section>
             <PanelGrid fill>
               <SectionPanel title={t('cas.sshd.title')} subtitle={t('cas.sshd.description')}>
@@ -460,7 +480,7 @@ export function AuthoritiesScreen() {
             .run(() => api.rotateCa(kind), t('cas.rotate.done', { kind: kindName(kind) }))
             .then((ok) => {
               setRotating(undefined);
-              if (ok) query.reload();
+              if (ok) reloadAll();
             });
         }}
       >
@@ -492,7 +512,7 @@ export function AuthoritiesScreen() {
             () => {
               setRetireBusy(false);
               closeRetire();
-              query.reload();
+              reloadAll();
               toast.success(t('cas.retire.done'));
             },
             (e: unknown) => {
@@ -501,7 +521,7 @@ export function AuthoritiesScreen() {
               const reason = serverReason(e);
               if (reason) {
                 setRefusal(reason);
-                query.reload();
+                reloadAll();
               } else {
                 toast.error(errorMessage(e));
               }

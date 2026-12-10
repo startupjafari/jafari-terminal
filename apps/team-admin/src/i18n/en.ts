@@ -534,13 +534,10 @@ export const en: Record<MessageKey, string> = {
   'audit.col.details': 'Details',
   'audit.rowLabel': 'Record {seq}: {kind}. Open details',
   'audit.empty': 'The audit log is empty',
-  'audit.shown.more': 'Records shown: {n}. There are more.',
-  'audit.shown.all': 'Records shown: {n}. That is all.',
   'audit.focus.status':
     'The log is opened at record #{seq}: it is first in the list, earlier ones follow. Filters are not applied.',
   'audit.focus.missing': 'There is no record #{seq} in the log. Earlier records are shown.',
   'audit.focus.leave': 'Show the whole log',
-  'audit.loadMore': 'Load more',
   'audit.export.action': 'Export CSV',
   'audit.export.done': 'Records exported: {n}',
   'audit.export.truncated':

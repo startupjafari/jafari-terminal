@@ -1,7 +1,14 @@
 import type {
   AccessCapabilities,
   ListParams,
+  ServerListQuery,
+  ServerGroupRow,
   MemberListQuery,
+  DeviceListQuery,
+  MyDeviceListQuery,
+  BreakGlassListQuery,
+  PolicyListQuery,
+  RevocationListQuery,
   Paged,
   AccessDecision,
   AccessRequest,
@@ -86,6 +93,8 @@ export interface TeamApi extends GatewayApi {
   trust(): Promise<Trust>;
   /** The signed-in member's own devices (`GET /api/v1/devices`). */
   myDevices(): Promise<Device[]>;
+  /** One page of the member's own devices (the same route with `?page=`). */
+  pageMyDevices(query: PageQuery<MyDeviceListQuery>): Promise<Paged<Device>>;
 
   // ── phase 3: security keys (WebAuthn) ──
 
@@ -98,6 +107,8 @@ export interface TeamApi extends GatewayApi {
   loginWebauthn(req: WebauthnLoginRequest): Promise<LocalLoginResponse>;
   /** The caller's own keys. */
   myWebauthnKeys(): Promise<WebauthnKey[]>;
+  /** One page of the caller's own keys. */
+  pageMyWebauthnKeys(query: PageQuery): Promise<Paged<WebauthnKey>>;
   /** Step 1 of adding a key: needs a current TOTP code; `409` at the limit. */
   startWebauthnRegistration(totp: string): Promise<WebauthnRegistrationChallenge>;
   /** Step 2: what the key answered, and a name for it. */
@@ -118,15 +129,21 @@ export interface TeamApi extends GatewayApi {
   resetMemberCredentials(id: string, req: ResetCredentialsRequest): Promise<Outcome<Member>>;
 
   listDevices(): Promise<Device[]>;
+  /** One page of the devices table: the server searches (owner too), filters, sorts and counts. */
+  pageDevices(query: PageQuery<DeviceListQuery>): Promise<Paged<Device>>;
   approveDevice(id: string): Promise<Device>;
   disableDevice(id: string): Promise<Device>;
 
   listGroups(): Promise<ServerGroup[]>;
+  /** One page of the groups table, each group with the servers and policies that refer to it. */
+  pageGroups(query: PageQuery): Promise<Paged<ServerGroupRow>>;
   createGroup(input: ServerGroupInput): Promise<ServerGroup>;
   updateGroup(id: string, input: ServerGroupInput): Promise<ServerGroup>;
   deleteGroup(id: string): Promise<void>;
 
   listServers(): Promise<TeamServer[]>;
+  /** One page of the servers table: the server searches (group names too), filters, sorts and counts agents. */
+  pageServers(query: PageQuery<ServerListQuery>): Promise<Paged<TeamServer>>;
   createServer(input: TeamServerInput): Promise<TeamServer>;
   /** Four-eyes: a change of who gets into a production server may answer `pending`. */
   updateServer(id: string, input: TeamServerInput): Promise<Outcome<TeamServer>>;
@@ -134,18 +151,32 @@ export interface TeamApi extends GatewayApi {
   enrollServer(id: string): Promise<EnrollmentToken>;
 
   listPolicies(): Promise<Policy[]>;
+  /** One page of the policies table: the server searches, filters, sorts and counts. */
+  pagePolicies(query: PageQuery<PolicyListQuery>): Promise<Paged<Policy>>;
   /** Four-eyes: an enabled policy that grants production may answer `pending`. */
   createPolicy(input: PolicyInput): Promise<Outcome<Policy>>;
   updatePolicy(id: string, input: PolicyInput): Promise<Outcome<Policy>>;
   deletePolicy(id: string): Promise<void>;
 
   listRevocations(): Promise<Revocation[]>;
+  /** One page of the revocations table: the server searches, filters, sorts and counts. */
+  pageRevocations(query: PageQuery<RevocationListQuery>): Promise<Paged<Revocation>>;
   revoke(req: RevocationRequest): Promise<Revocation>;
 
   audit(query: Partial<AuditQuery>): Promise<Page<AuditRecord>>;
+  /**
+   * One numbered page of the audit log, cut by the store: newest first (`sort`
+   * `at`/`seq` with `dir`), the `AuditQuery` filters, no search and no counts.
+   * A `cursor` bounds it to the records before that sequence number.
+   */
+  pageAudit(query: PageQuery<AuditQuery>): Promise<Paged<AuditRecord>>;
   verifyAudit(): Promise<AuditVerification>;
   presence(): Promise<PresenceEntry[]>;
+  /** One page of who is connected now: search, sort, distinct `members`/`servers`/`devices`. */
+  pagePresence(query: PageQuery): Promise<Paged<PresenceEntry>>;
   cas(): Promise<CaInfo[]>;
+  /** One page of the CA table, in its own order unless sorted (no filters of its own). */
+  pageCas(query: PageQuery): Promise<Paged<CaInfo>>;
 
   /** Owner and admin may read; only the owner may save (an admin gets 403). */
   getSettings(): Promise<SpaceSettings>;
@@ -158,10 +189,14 @@ export interface TeamApi extends GatewayApi {
    * any signed-in member; never the caller's own requests.
    */
   accessRequestsToDecide(): Promise<AccessRequest[]>;
+  /** One page of the inbox (`scope=approve`): the server searches, filters, sorts and counts. */
+  pageAccessRequestsToDecide(query: PageQuery<AccessRequestFilter>): Promise<Paged<AccessRequest>>;
   /** Every request, newest first (admin, owner, auditor). */
   listAccessRequests(
     query?: Partial<Pick<AccessRequestQuery, 'status' | 'memberId'>>,
   ): Promise<AccessRequest[]>;
+  /** One page of every request (admin, owner, auditor); `id` focuses one request. */
+  pageAccessRequests(query: PageQuery<AccessRequestFilter>): Promise<Paged<AccessRequest>>;
   /** An admin, the owner or a named approver; the requester gets `403`. */
   decideAccessRequest(id: string, decision: AccessDecision): Promise<AccessRequest>;
   /** Ends an approved grant early (admin, owner). Issued certificates live on until they expire. */
@@ -176,6 +211,8 @@ export interface TeamApi extends GatewayApi {
    * (`GET /access/requests?scope=granted`): anybody; never the caller's own.
    */
   accessGrantsToEnd(): Promise<AccessRequest[]>;
+  /** One page of the running grants the caller may end (`scope=granted`). */
+  pageAccessGrantsToEnd(query: PageQuery<AccessRequestFilter>): Promise<Paged<AccessRequest>>;
   /**
    * An approver ends a running grant early (`POST /access/requests/{id}/end`,
    * TD-040): an admin, the owner or a member the policy names now; the
@@ -212,6 +249,8 @@ export interface TeamApi extends GatewayApi {
 
   /** Admin, owner, auditor. */
   listBreakGlass(): Promise<BreakGlassCertificate[]>;
+  /** One page of the break-glass table; the state is taken by the server's clock. */
+  pageBreakGlass(query: PageQuery<BreakGlassListQuery>): Promise<Paged<BreakGlassCertificate>>;
   /** Owner only. The certificate in the answer is shown once and stored nowhere. */
   issueBreakGlass(input: BreakGlassInput): Promise<BreakGlassIssued>;
   revokeBreakGlass(id: string, comment: string): Promise<BreakGlassCertificate>;
@@ -229,3 +268,6 @@ export interface TeamApi extends GatewayApi {
  * what makes a list route answer with a page) and the list's own filters.
  */
 export type PageQuery<F = object> = Partial<F> & Partial<ListParams> & { page: number };
+
+/** The filters of the paged access-request tables (the member route's `scope` is the method's). */
+export type AccessRequestFilter = Pick<AccessRequestQuery, 'status' | 'memberId' | 'id'>;

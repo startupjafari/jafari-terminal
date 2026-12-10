@@ -466,14 +466,54 @@ pub async fn notifications_read_all(
 
 // ───────────────────────── break-glass (TD-014) ─────────────────────────
 
+/// `GET /api/v1/admin/break-glass[?page=…]`: the whole list, or a page of it
+/// (`BreakGlassListQuery` documents the filters, sort columns and tags; the
+/// state is taken by the server's clock).
 pub async fn break_glass_list(
     State(state): State<AppState>,
     auth: Auth,
-) -> ApiResult<Json<Vec<BreakGlassCertificate>>> {
+    Qs(f): Qs<jafari_team_proto::listing::BreakGlassListQuery>,
+    Qs(p): Qs<jafari_team_proto::listing::ListParams>,
+) -> ApiResult<super::listing::Listed<BreakGlassCertificate>> {
+    use super::listing::{Key, Lister, listed};
+    use jafari_team_proto::listing::BreakGlassState;
     auth.audit_reader()?;
+    let now = state.now();
     let mut tx = state.store.begin().await?;
     let rows: Vec<BreakGlassRow> = records::list(tx.as_mut(), KIND_BREAK_GLASS).await?;
-    Ok(Json(rows.into_iter().map(|r| r.public).collect()))
+    let rows: Vec<BreakGlassCertificate> = rows.into_iter().map(|r| r.public).collect();
+    let state_of = move |c: &BreakGlassCertificate| {
+        if c.revoked_at.is_some() {
+            BreakGlassState::Revoked
+        } else if c.valid_before > now {
+            BreakGlassState::Valid
+        } else {
+            BreakGlassState::Expired
+        }
+    };
+    let lister = Lister::new()
+        .filter(move |c: &BreakGlassCertificate| f.state.is_none_or(|s| state_of(c) == s))
+        .search(|c| {
+            vec![
+                c.label.clone(),
+                c.justification.clone(),
+                c.issued_by_login.clone(),
+                c.serial.to_string(),
+                c.fingerprint.clone(),
+            ]
+        })
+        .sort("label", |c| Key::text(&c.label))
+        .sort("issued", |c| Key::num(c.issued_at))
+        .sort("used", |c| Key::opt_num(c.last_used_at))
+        .tags(move |c, t| {
+            t.add(match state_of(c) {
+                BreakGlassState::Valid => "valid",
+                BreakGlassState::Expired => "expired",
+                BreakGlassState::Revoked => "revoked",
+            });
+            t.add_if(c.last_used_at.is_some(), "used");
+        });
+    listed(rows, &p, lister)
 }
 
 fn valid_label(label: &str) -> bool {

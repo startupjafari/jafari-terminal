@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   BadgeCheck,
   Check,
@@ -24,6 +24,7 @@ import { hasMessage, t, type MessageKey } from '../i18n';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { useServerTable } from '../lib/use-server-table';
 import { titleIfTruncated } from '../lib/utils';
 import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
@@ -43,8 +44,6 @@ import {
 
 type StatusFilter = 'all' | DeviceStatus;
 const STATUS_FILTERS: readonly StatusFilter[] = ['all', 'pending', 'active', 'disabled'];
-/** Sort order of the status column: what needs a decision first. */
-const STATUS_RANK: Record<DeviceStatus, number> = { pending: 0, active: 1, disabled: 2 };
 
 function platformLabel(platform: string): string {
   const key = `device.platform.${platform}`;
@@ -54,14 +53,16 @@ function platformLabel(platform: string): string {
 /**
  * Columns both lists share. Secondary data sits on the second line of a cell (the
  * platform under the name, the registration under the last certificate), so the
- * table fits 1024 px; the whole fingerprint is in the details window.
+ * table fits 1024 px; the whole fingerprint is in the details window. Both lists are
+ * sorted by the server: a sortable column's `id` is its sort key (pending devices
+ * come first in the `status` order).
  */
 function deviceColumns(now: number, owner?: (d: Device) => Member | undefined): Column<Device>[] {
   const columns: Column<Device>[] = [
     {
       id: 'name',
       header: t('devices.col.name'),
-      sortValue: (d) => d.name.toLowerCase(),
+      sortable: true,
       cell: (d) => (
         <div className="min-w-0 whitespace-nowrap">
           <p className="font-medium">{d.name}</p>
@@ -74,7 +75,7 @@ function deviceColumns(now: number, owner?: (d: Device) => Member | undefined): 
     columns.push({
       id: 'member',
       header: t('devices.col.member'),
-      sortValue: (d) => (owner(d)?.displayName ?? d.memberId).toLowerCase(),
+      sortable: true,
       cell: (d) => {
         const m = owner(d);
         return m ? (
@@ -92,7 +93,7 @@ function deviceColumns(now: number, owner?: (d: Device) => Member | undefined): 
     {
       id: 'status',
       header: t('devices.col.status'),
-      sortValue: (d) => STATUS_RANK[d.status],
+      sortable: true,
       cell: (d) => <DeviceStatusBadge status={d.status} />,
     },
     {
@@ -122,7 +123,7 @@ function deviceColumns(now: number, owner?: (d: Device) => Member | undefined): 
     {
       id: 'cert',
       header: t('devices.col.certificate'),
-      sortValue: (d) => d.lastCertificateAt,
+      sortable: true,
       cell: (d) => (
         <div className="min-w-0 whitespace-nowrap">
           <p>
@@ -144,35 +145,64 @@ function deviceColumns(now: number, owner?: (d: Device) => Member | undefined): 
   return columns;
 }
 
+/** The status filter of both lists (the server filters). */
+function StatusFilterPanel({
+  status: value,
+  onChange,
+}: {
+  status: DeviceStatus | null;
+  onChange: (status: DeviceStatus | null) => void;
+}) {
+  const status: StatusFilter = value ?? 'all';
+  return (
+    <FilterPanel
+      label={t('filterPanel.title')}
+      active={countActive({ status })}
+      onReset={() => onChange(null)}
+    >
+      <FilterField label={t('devices.col.status')}>
+        {(id) => (
+          <Select
+            value={status}
+            onValueChange={(v) => onChange(v === 'all' ? null : (v as DeviceStatus))}
+          >
+            <SelectTrigger id={id}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {STATUS_FILTERS.map((s) => (
+                <SelectItem key={s} value={s}>
+                  {s === 'all' ? t('devices.filter.all') : t(`device.status.${s}` as MessageKey)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </FilterField>
+    </FilterPanel>
+  );
+}
+
 export function DevicesScreen() {
   const api = useApi();
-  const query = useQuery(async () => {
-    const [devices, members] = await Promise.all([api.listDevices(), api.listMembers()]);
-    return { devices, members };
-  }, 'devices');
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<StatusFilter>('all');
+  const table = useServerTable({
+    key: 'devices',
+    fetch: (q) => api.pageDevices(q),
+    initialFilters: { status: null as DeviceStatus | null },
+    initialSort: { key: 'status', dir: 'asc' },
+  });
+  const query = table.query;
+  // Only a lookup for the owner column and the details window: the server searches
+  // and sorts by the owner itself.
+  const members = useQuery(() => api.listMembers(), 'devices:members').data;
   const [viewing, setViewing] = useState<Device>();
   const [disabling, setDisabling] = useState<Device>();
   const action = useAction();
   const now = nowUnix();
 
-  const all = query.data?.devices;
-  const members = query.data?.members;
+  const page = query.data;
   const owner = (d: Device) => members?.find((m) => m.id === d.memberId);
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (query.data?.devices ?? []).filter((d) => {
-      if (status !== 'all' && d.status !== status) return false;
-      if (!q) return true;
-      const m = query.data?.members.find((x) => x.id === d.memberId);
-      return [d.name, d.platform, d.fingerprint, m?.login ?? '', m?.displayName ?? ''].some((v) =>
-        v.toLowerCase().includes(q),
-      );
-    });
-  }, [query.data, search, status]);
-  const count = (s: DeviceStatus) => all?.filter((d) => d.status === s).length;
-  const pending = count('pending') ?? 0;
+  const pending = table.count('pending') ?? 0;
 
   const columns: Column<Device>[] = [
     ...deviceColumns(now, owner),
@@ -209,33 +239,11 @@ export function DevicesScreen() {
     },
   ];
 
-  const resetFilters = () => {
-    setSearch('');
-    setStatus('all');
-  };
   const filters = (
-    <FilterPanel
-      label={t('filterPanel.title')}
-      active={countActive({ status })}
-      onReset={() => setStatus('all')}
-    >
-      <FilterField label={t('devices.col.status')}>
-        {(id) => (
-          <Select value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
-            <SelectTrigger id={id}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {STATUS_FILTERS.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {s === 'all' ? t('devices.filter.all') : t(`device.status.${s}` as MessageKey)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-      </FilterField>
-    </FilterPanel>
+    <StatusFilterPanel
+      status={table.filters.status}
+      onChange={(next) => table.setFilters({ status: next })}
+    />
   );
 
   return (
@@ -249,7 +257,7 @@ export function DevicesScreen() {
         <MetricTile
           icon={Laptop}
           label={t('devices.kpi.total')}
-          value={all?.length}
+          value={page?.unfiltered}
           hint={t('devices.kpi.totalHint')}
           loading={query.loading}
         />
@@ -257,7 +265,7 @@ export function DevicesScreen() {
           icon={ShieldCheck}
           tone="success"
           label={t('devices.kpi.active')}
-          value={count('active')}
+          value={table.count('active')}
           hint={t('devices.kpi.activeHint')}
           loading={query.loading}
         />
@@ -265,14 +273,14 @@ export function DevicesScreen() {
           icon={Hourglass}
           tone={pending ? 'warning' : 'default'}
           label={t('devices.kpi.pending')}
-          value={count('pending')}
+          value={table.count('pending')}
           hint={t('devices.kpi.pendingHint')}
           loading={query.loading}
         />
         <MetricTile
           icon={PowerOff}
           label={t('devices.kpi.disabled')}
-          value={count('disabled')}
+          value={table.count('disabled')}
           hint={t('devices.kpi.disabledHint')}
           loading={query.loading}
         />
@@ -280,26 +288,26 @@ export function DevicesScreen() {
 
       <Toolbar
         actions={
-          all && (
+          page && (
             <ToolbarCount>
-              {t('devices.count', { shown: filtered.length, total: all.length })}
+              {t('devices.count', { shown: page.total, total: page.unfiltered })}
             </ToolbarCount>
           )
         }
       >
         <SearchInput
           className="w-80 max-w-full"
-          value={search}
-          onValueChange={setSearch}
+          value={table.search}
+          onValueChange={table.setSearch}
           placeholder={t('devices.search')}
-          disabled={!all?.length}
+          disabled={!page?.unfiltered}
         />
       </Toolbar>
 
       <QueryView
         query={query}
         skeletonColumns={6}
-        isEmpty={(d) => d.devices.length === 0}
+        isEmpty={(p) => p.unfiltered === 0}
         empty={
           <EmptyState
             bordered
@@ -314,12 +322,15 @@ export function DevicesScreen() {
             fill
             caption={t('nav.devices')}
             columns={columns}
-            rows={filtered}
+            rows={table.rows}
+            sort={table.sort}
+            onSortChange={table.onSortChange}
+            pagination={table.pagination}
+            busy={query.refreshing}
             rowKey={(d) => d.id}
             onRowClick={setViewing}
             rowLabel={(d) => t('devices.details.open', { name: d.name })}
-            initialSort={{ key: 'status', dir: 'asc' }}
-            empty={<EmptyState kind="filtered" onResetFilter={resetFilters} />}
+            empty={<EmptyState kind="filtered" onResetFilter={table.reset} />}
           />
         )}
       </QueryView>
@@ -361,24 +372,62 @@ export function DevicesScreen() {
 /** A member's own devices: read-only, with what «pending» means for them. */
 export function MyDevicesScreen() {
   const api = useApi();
-  const query = useQuery(() => api.myDevices(), 'my-devices');
+  const table = useServerTable({
+    key: 'my-devices',
+    fetch: (q) => api.pageMyDevices(q),
+    initialFilters: { status: null as DeviceStatus | null },
+    initialSort: { key: 'status', dir: 'asc' },
+  });
+  const query = table.query;
+  const page = query.data;
   const [viewing, setViewing] = useState<Device>();
   const now = nowUnix();
   // The guide takes the free height of the page, except under the empty state.
-  const empty = query.data?.length === 0;
+  const empty = page?.unfiltered === 0;
   return (
-    <Page title={t('nav.myDevices')} subtitle={t('myDevices.subtitle')} className="@container">
-      {query.data?.some((d) => d.status === 'pending') && (
+    <Page
+      title={t('nav.myDevices')}
+      subtitle={t('myDevices.subtitle')}
+      className="@container"
+      actions={
+        !empty && (
+          <StatusFilterPanel
+            status={table.filters.status}
+            onChange={(next) => table.setFilters({ status: next })}
+          />
+        )
+      }
+    >
+      {(table.count('pending') ?? 0) > 0 && (
         <Alert role="status" variant="warning">
           <Hourglass aria-hidden />
           <AlertDescription>{t('myDevices.pendingNote')}</AlertDescription>
         </Alert>
       )}
+      {!empty && (
+        <Toolbar
+          actions={
+            page && (
+              <ToolbarCount>
+                {t('devices.count', { shown: page.total, total: page.unfiltered })}
+              </ToolbarCount>
+            )
+          }
+        >
+          <SearchInput
+            className="w-80 max-w-full"
+            value={table.search}
+            onValueChange={table.setSearch}
+            placeholder={t('myDevices.search')}
+            disabled={!page?.unfiltered}
+          />
+        </Toolbar>
+      )}
       <QueryView
         query={query}
         fill={false}
         skeletonRows={2}
-        isEmpty={(devices) => devices.length === 0}
+        isEmpty={(p) => p.unfiltered === 0}
         empty={
           <EmptyState
             bordered
@@ -388,14 +437,19 @@ export function MyDevicesScreen() {
           />
         }
       >
-        {(devices) => (
+        {() => (
           <DataTable
             caption={t('nav.myDevices')}
             columns={deviceColumns(now)}
-            rows={devices}
+            rows={table.rows}
+            sort={table.sort}
+            onSortChange={table.onSortChange}
+            pagination={table.pagination}
+            busy={query.refreshing}
             rowKey={(d) => d.id}
             onRowClick={setViewing}
             rowLabel={(d) => t('devices.details.open', { name: d.name })}
+            empty={<EmptyState kind="filtered" onResetFilter={table.reset} />}
           />
         )}
       </QueryView>

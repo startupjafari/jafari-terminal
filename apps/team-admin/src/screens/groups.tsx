@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { FolderTree, Pencil, Plus, Server, ServerOff, ShieldCheck, Trash2 } from 'lucide-react';
-import type { ServerGroup } from '@jafari-terminal/shared-types/team';
+import type { ServerGroup, ServerGroupRow } from '@jafari-terminal/shared-types/team';
 
 import { useApi } from '../app/api-context';
 import { ConfirmDialog } from '../components/confirm-dialog';
@@ -14,27 +14,13 @@ import { t } from '../i18n';
 import { ENVIRONMENTS, ENV_PRINCIPAL, groupPrincipal, isValidPrincipal } from '../lib/principals';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { useServerTable } from '../lib/use-server-table';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { IconButton } from '../ui/icon-button';
 import { Input } from '../ui/input';
 import { MetricTile } from '../ui/metric-tile';
 import { SearchInput } from '../ui/search-input';
-
-interface GroupRow extends ServerGroup {
-  servers: number;
-  policies: number;
-}
-
-interface GroupsData {
-  rows: GroupRow[];
-  /** Servers of the space, and those of them that belong to a group. */
-  servers: number;
-  grouped: number;
-  /** Policies of the space, and those of them that name a group. */
-  policies: number;
-  withGroups: number;
-}
 
 /**
  * The reference screen of the redesign (REDESIGN.md): header with the primary
@@ -44,56 +30,34 @@ interface GroupsData {
  */
 export function GroupsScreen() {
   const api = useApi();
-  const query = useQuery(async (): Promise<GroupsData> => {
-    const [groups, servers, policies] = await Promise.all([
-      api.listGroups(),
-      api.listServers(),
-      api.listPolicies(),
-    ]);
-    return {
-      rows: groups.map<GroupRow>((g) => ({
-        ...g,
-        servers: servers.filter((s) => s.groupId === g.id).length,
-        policies: policies.filter((p) => p.groupIds.includes(g.id)).length,
-      })),
-      servers: servers.length,
-      grouped: servers.filter((s) => groups.some((g) => g.id === s.groupId)).length,
-      policies: policies.length,
-      withGroups: policies.filter((p) => p.groupIds.length > 0).length,
-    };
-  }, 'groups');
+  // Each row carries the servers and policies that refer to the group; the
+  // tiles' totals over servers and policies come with the page.
+  const table = useServerTable({
+    key: 'groups',
+    fetch: (q) => api.pageGroups(q),
+    initialFilters: {},
+    initialSort: { key: 'name', dir: 'asc' },
+  });
+  const query = table.query;
   const [editing, setEditing] = useState<ServerGroup | 'new'>();
-  const [deleting, setDeleting] = useState<GroupRow>();
-  const [search, setSearch] = useState('');
+  const [deleting, setDeleting] = useState<ServerGroupRow>();
   const action = useAction();
 
-  const data = query.data;
-  const all = data?.rows;
-  const needle = search.trim().toLowerCase();
-  const shown = useMemo(
-    () =>
-      (all ?? []).filter(
-        (g) =>
-          !needle ||
-          g.name.toLowerCase().includes(needle) ||
-          g.principal.toLowerCase().includes(needle),
-      ),
-    [all, needle],
-  );
-  const ungrouped = data ? data.servers - data.grouped : undefined;
+  const page = query.data;
+  const ungrouped = table.count('ungrouped');
 
-  const columns: Column<GroupRow>[] = [
+  const columns: Column<ServerGroupRow>[] = [
     {
       id: 'name',
       header: t('groups.col.name'),
       className: 'w-[30%]',
-      sortValue: (g) => g.name,
+      sortable: true,
       cell: (g) => <span className="font-medium">{g.name}</span>,
     },
     {
       id: 'principal',
       header: t('groups.col.principal'),
-      sortValue: (g) => g.principal,
+      sortable: true,
       cell: (g) => (
         <span className="flex items-center gap-1">
           <span className="font-mono text-mono">{g.principal}</span>
@@ -109,7 +73,7 @@ export function GroupsScreen() {
       header: t('groups.col.servers'),
       className: 'w-36',
       numeric: true,
-      sortValue: (g) => g.servers,
+      sortable: true,
       cell: (g) => g.servers,
     },
     {
@@ -117,7 +81,7 @@ export function GroupsScreen() {
       header: t('groups.col.policies'),
       className: 'w-36',
       numeric: true,
-      sortValue: (g) => g.policies,
+      sortable: true,
       cell: (g) => g.policies,
     },
     {
@@ -158,7 +122,7 @@ export function GroupsScreen() {
         <MetricTile
           icon={FolderTree}
           label={t('groups.kpi.groups')}
-          value={all?.length}
+          value={page?.unfiltered}
           hint={t('groups.kpi.groupsHint')}
           loading={query.loading}
         />
@@ -166,8 +130,8 @@ export function GroupsScreen() {
           icon={Server}
           tone="success"
           label={t('groups.kpi.servers')}
-          value={data?.grouped}
-          hint={data ? t('groups.kpi.serversHint', { n: data.servers }) : ''}
+          value={table.count('grouped')}
+          hint={page ? t('groups.kpi.serversHint', { n: table.count('servers') ?? 0 }) : ''}
           loading={query.loading}
         />
         <MetricTile
@@ -182,34 +146,34 @@ export function GroupsScreen() {
           icon={ShieldCheck}
           tone="info"
           label={t('groups.kpi.policies')}
-          value={data?.withGroups}
-          hint={data ? t('groups.kpi.policiesHint', { n: data.policies }) : ''}
+          value={table.count('policiesWithGroups')}
+          hint={page ? t('groups.kpi.policiesHint', { n: table.count('policies') ?? 0 }) : ''}
           loading={query.loading}
         />
       </StatGrid>
 
       <Toolbar
         actions={
-          all && (
+          page && (
             <ToolbarCount>
-              {t('groups.count', { shown: shown.length, total: all.length })}
+              {t('groups.count', { shown: page.total, total: page.unfiltered })}
             </ToolbarCount>
           )
         }
       >
         <SearchInput
           className="w-80 max-w-full"
-          value={search}
-          onValueChange={setSearch}
+          value={table.search}
+          onValueChange={table.setSearch}
           placeholder={t('groups.search')}
-          disabled={!all?.length}
+          disabled={!page?.unfiltered}
         />
       </Toolbar>
 
       <QueryView
         query={query}
         skeletonColumns={5}
-        isEmpty={(d) => d.rows.length === 0}
+        isEmpty={(p) => p.unfiltered === 0}
         empty={
           <EmptyState
             bordered
@@ -230,10 +194,13 @@ export function GroupsScreen() {
             fill
             caption={t('nav.groups')}
             columns={columns}
-            rows={shown}
+            rows={table.rows}
+            sort={table.sort}
+            onSortChange={table.onSortChange}
+            pagination={table.pagination}
+            busy={query.refreshing}
             rowKey={(g) => g.id}
-            initialSort={{ key: 'name', dir: 'asc' }}
-            empty={<EmptyState kind="filtered" onResetFilter={() => setSearch('')} />}
+            empty={<EmptyState kind="filtered" onResetFilter={table.reset} />}
           />
         )}
       </QueryView>
@@ -241,9 +208,6 @@ export function GroupsScreen() {
       {editing && (
         <GroupDialog
           group={editing === 'new' ? undefined : editing}
-          taken={(all ?? [])
-            .filter((g) => editing === 'new' || g.id !== editing.id)
-            .map((g) => g.principal)}
           onClose={(saved) => {
             setEditing(undefined);
             if (saved) query.reload();
@@ -286,14 +250,15 @@ export function GroupsScreen() {
 
 function GroupDialog({
   group,
-  taken,
   onClose,
 }: {
   group: ServerGroup | undefined;
-  taken: readonly string[];
   onClose: (saved: boolean) => void;
 }) {
   const api = useApi();
+  // The table holds one page; the principals taken are those of every group.
+  const groups = useQuery(() => api.listGroups(), 'group-dialog-principals');
+  const taken = (groups.data ?? []).filter((g) => g.id !== group?.id).map((g) => g.principal);
   const action = useAction({ inlineError: true });
   const [name, setName] = useState(group?.name ?? '');
   // A new group's principal follows the name until the admin edits it by hand.

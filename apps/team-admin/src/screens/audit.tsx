@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Download, ScrollText, ShieldAlert, ShieldCheck, ShieldX, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type {
@@ -9,13 +9,8 @@ import type {
   TeamServer,
 } from '@jafari-terminal/shared-types/team';
 
-import {
-  EMPTY_AUDIT_FILTERS,
-  filtersToQuery,
-  hasAuditFilters,
-  type AuditFilters,
-} from '../api/audit-query';
-import { errorDetails, errorMessage } from '../api/errors';
+import { EMPTY_AUDIT_FILTERS, filtersToQuery, type AuditFilters } from '../api/audit-query';
+import { errorMessage } from '../api/errors';
 import { useApi } from '../app/api-context';
 import { canManage } from '../app/nav';
 import { navigate, useLocation } from '../app/router';
@@ -27,7 +22,7 @@ import { CodeBlock, CopyIconButton } from '../components/copy';
 import { DataTable } from '../components/data-table';
 import { countActive, FilterField, FilterPanel, FilterToggle } from '../components/filter-panel';
 import { DetailsList } from '../components/layout';
-import { CARD_SURFACE, Page } from '../components/page';
+import { Page, QueryView } from '../components/page';
 import { t, type MessageKey } from '../i18n';
 import {
   AUDIT_KIND_BYPASS,
@@ -43,11 +38,11 @@ import { formatTime, isoTime } from '../lib/format';
 import { ENVIRONMENTS } from '../lib/principals';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { useServerTable } from '../lib/use-server-table';
 import { cn } from '../lib/utils';
 import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
-import { ErrorState } from '../ui/error-state';
 import { IconButton } from '../ui/icon-button';
 import { Input } from '../ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
@@ -59,9 +54,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../ui/dialog';
-import { TableSkeleton } from '../ui/skeletons';
 
-const PAGE_SIZE = 50;
 const EXPORT_PAGE_SIZE = 500;
 /** Export stops here and says so: a browser tab is not the tool for millions of rows. */
 const EXPORT_MAX_RECORDS = 50_000;
@@ -249,11 +242,6 @@ export function AuditFilterBar({
   );
 }
 
-interface Loaded {
-  items: AuditRecord[];
-  next: string | null;
-}
-
 /** `?seq=…` of a deep link to one record: a positive integer, or undefined. */
 export function parseAuditSeq(value: string | null): number | undefined {
   if (!value || !/^\d{1,15}$/.test(value)) return undefined;
@@ -262,15 +250,16 @@ export function parseAuditSeq(value: string | null): number | undefined {
 }
 
 /**
- * The page that starts at record `seq`. The contract has no «record by seq»
- * call or filter; the log is paged newest first and the page cursor is the
- * sequence number to continue below (`audit_list`: `before_seq`), so the
- * cursor `seq + 1` without filters answers the record first, then the ones
- * before it. Should a server ever answer something else, the screen says the
- * record was not found instead of showing a wrong one.
+ * What the table asks the server for. A deep link to record `seq` asks for the
+ * log below `seq + 1` without filters (the cursor bounds a numbered page too:
+ * `audit_list`), so its first page starts with the record. Should a server ever
+ * answer something else, the screen says the record was not found instead of
+ * showing a wrong one.
  */
-function focusQuery(seq: number, cursor: string | null): Partial<AuditQuery> {
-  return { cursor: cursor ?? String(seq + 1), limit: PAGE_SIZE };
+function serverFilters(f: AuditFilters, focus: number | undefined): AuditQuery {
+  return focus === undefined
+    ? filtersToQuery(f)
+    : filtersToQuery(EMPTY_AUDIT_FILTERS, { cursor: String(focus + 1) });
 }
 
 export function AuditScreen() {
@@ -297,68 +286,44 @@ export function AuditScreen() {
     serverId: location.search.get('serverId') ?? '',
     memberId: location.search.get('memberId') ?? '',
   }));
-  const [loaded, setLoaded] = useState<Loaded>();
-  const [error, setError] = useState<unknown>();
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [selected, setSelected] = useState<AuditRecord>();
   const [verification, setVerification] = useState<AuditVerification>();
   const verify = useAction();
   const [exporting, setExporting] = useState(false);
-  const seq = useRef(0);
 
-  const loadFirst = useCallback(
-    (f: AuditFilters, focus: number | undefined) => {
-      const id = (seq.current += 1);
-      setLoading(true);
-      setError(undefined);
-      api
-        .audit(
-          focus === undefined ? filtersToQuery(f, { limit: PAGE_SIZE }) : focusQuery(focus, null),
-        )
-        .then(
-          (page) => {
-            if (seq.current !== id) return;
-            setLoaded({ items: page.items, next: page.next });
-            setLoading(false);
-            // A deep link to a record opens it.
-            if (focus !== undefined && page.items[0]?.seq === focus) setSelected(page.items[0]);
-          },
-          (e: unknown) => {
-            if (seq.current !== id) return;
-            setError(e);
-            setLoading(false);
-          },
-        );
-    },
-    [api],
-  );
-
+  // The server cuts the pages (`?page=`): the log grows without bound.
+  const wanted = useMemo(() => serverFilters(filters, focusSeq), [filters, focusSeq]);
+  const table = useServerTable({
+    key: 'audit',
+    fetch: (q) => api.pageAudit(q),
+    initialFilters: wanted,
+  });
+  const { setFilters: setTableFilters } = table;
   // Typing in a filter re-queries after a short pause, not on every key.
   useEffect(() => {
-    const timer = setTimeout(() => loadFirst(filters, focusSeq), 250);
+    const timer = setTimeout(() => setTableFilters(wanted), 250);
     return () => clearTimeout(timer);
-  }, [filters, focusSeq, loadFirst]);
+  }, [wanted, setTableFilters]);
+  const query = table.query;
+  const page = query.data;
+  const items = table.rows;
 
-  const loadMore = async () => {
-    if (!loaded?.next) return;
-    const id = seq.current;
-    setLoadingMore(true);
-    try {
-      const page = await api.audit(
-        focusSeq === undefined
-          ? filtersToQuery(filters, { cursor: loaded.next, limit: PAGE_SIZE })
-          : focusQuery(focusSeq, loaded.next),
-      );
-      if (seq.current === id) {
-        setLoaded({ items: [...loaded.items, ...page.items], next: page.next });
-      }
-    } catch (e) {
-      toast.error(errorMessage(e));
-    } finally {
-      setLoadingMore(false);
+  // The page on screen is the deep link's (not the one before it) and starts with the record.
+  const focusShown =
+    focusSeq !== undefined &&
+    table.filters.cursor === wanted.cursor &&
+    page !== undefined &&
+    !query.refreshing;
+  const focusFound = focusShown && page.page === 1 && items[0]?.seq === focusSeq;
+  // A deep link to a record opens it, once.
+  const opened = useRef<number>(undefined);
+  useEffect(() => {
+    if (focusSeq === undefined) opened.current = undefined;
+    else if (focusFound && opened.current !== focusSeq) {
+      opened.current = focusSeq;
+      setSelected(items[0]);
     }
-  };
+  }, [focusSeq, focusFound, items]);
 
   const exportCsv = async () => {
     setExporting(true);
@@ -392,8 +357,11 @@ export function AuditScreen() {
       setVerification(await api.verifyAudit());
     });
 
-  const items = loaded?.items ?? [];
-  const focusFound = focusSeq !== undefined && items[0]?.seq === focusSeq;
+  const resetFilters = () => {
+    setFilters(EMPTY_AUDIT_FILTERS);
+    if (focusSeq !== undefined) leaveFocus();
+  };
+
   return (
     <Page
       title={t('nav.audit')}
@@ -425,7 +393,7 @@ export function AuditScreen() {
         <VerificationBanner result={verification} onClose={() => setVerification(undefined)} />
       )}
 
-      {focusSeq !== undefined && loaded && !loading && error === undefined && (
+      {focusShown && (
         <Alert variant="info" role="status" className="shrink-0">
           <AlertDescription className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 text-foreground">
             <span className="min-w-0 flex-1">
@@ -440,66 +408,36 @@ export function AuditScreen() {
         </Alert>
       )}
 
-      {loading && !loaded ? (
-        <div
-          data-slot="query-loading"
-          className={cn(CARD_SURFACE, 'flex min-w-0 flex-[1_0_auto] flex-col overflow-hidden')}
-        >
-          <TableSkeleton rows={8} columns={5} className="flex-none" />
-        </div>
-      ) : error !== undefined ? (
-        <ErrorState
-          message={errorMessage(error)}
-          details={errorDetails(error)}
-          onRetry={() => loadFirst(filters, focusSeq)}
-          retrying={loading}
-          className={CARD_SURFACE}
-        />
-      ) : items.length === 0 ? (
-        hasAuditFilters(filters) || focusSeq !== undefined ? (
-          <EmptyState
-            kind="filtered"
-            bordered
-            onResetFilter={() => {
-              setFilters(EMPTY_AUDIT_FILTERS);
-              if (focusSeq !== undefined) leaveFocus();
-            }}
+      <QueryView
+        query={query}
+        skeletonRows={8}
+        skeletonColumns={5}
+        isEmpty={(p) => p.unfiltered === 0}
+        empty={<EmptyState bordered icon={<ScrollText />} title={t('audit.empty')} />}
+      >
+        {() => (
+          <DataTable
+            fill
+            caption={t('nav.audit')}
+            columns={auditColumns({ seq: true, sortable: true })}
+            rows={items}
+            sort={table.sort}
+            onSortChange={table.onSortChange}
+            pagination={table.pagination}
+            busy={query.refreshing}
+            rowKey={(r) => String(r.seq)}
+            onRowClick={setSelected}
+            rowClassName={(r) =>
+              focusFound && r.seq === focusSeq
+                ? cn(auditRowClass(r), 'bg-selection')
+                : auditRowClass(r)
+            }
+            isCurrent={(r) => focusFound && r.seq === focusSeq}
+            rowLabel={(r) => t('audit.rowLabel', { seq: r.seq, kind: r.kind })}
+            empty={<EmptyState kind="filtered" onResetFilter={resetFilters} />}
           />
-        ) : (
-          <EmptyState bordered icon={<ScrollText />} title={t('audit.empty')} />
-        )
-      ) : (
-        <DataTable
-          fill
-          caption={t('nav.audit')}
-          columns={auditColumns({ seq: true })}
-          rows={items}
-          rowKey={(r) => String(r.seq)}
-          onRowClick={setSelected}
-          rowClassName={(r) =>
-            focusFound && r.seq === focusSeq
-              ? cn(auditRowClass(r), 'bg-selection')
-              : auditRowClass(r)
-          }
-          isCurrent={(r) => focusFound && r.seq === focusSeq}
-          rowLabel={(r) => t('audit.rowLabel', { seq: r.seq, kind: r.kind })}
-          className={loading ? 'opacity-60' : undefined}
-          footer={
-            <>
-              <p role="status" className="min-w-0 flex-1 tabular-nums">
-                {loaded?.next
-                  ? t('audit.shown.more', { n: items.length })
-                  : t('audit.shown.all', { n: items.length })}
-              </p>
-              {loaded?.next && (
-                <Button variant="outline" loading={loadingMore} onClick={() => void loadMore()}>
-                  {t('audit.loadMore')}
-                </Button>
-              )}
-            </>
-          }
-        />
-      )}
+        )}
+      </QueryView>
 
       <RecordDrawer record={selected} onClose={() => setSelected(undefined)} />
     </Page>

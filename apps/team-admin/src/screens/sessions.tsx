@@ -1,10 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Ban, Circle, Film, MonitorPlay, RefreshCw, TerminalSquare } from 'lucide-react';
 import type {
   AuditRecord,
   GatewaySession,
   GatewaySessionStatus,
-  Page as ApiPage,
 } from '@jafari-terminal/shared-types/team';
 
 import type { SessionQuery } from '../api/gateway';
@@ -29,6 +28,7 @@ import { formatTime, isoTime } from '../lib/format';
 import { formatBytes, recordingPath, sessionPath } from '../lib/gateway';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { useServerTable } from '../lib/use-server-table';
 import { useSessionAudit } from '../lib/use-session-audit';
 import { cn } from '../lib/utils';
 import { Alert, AlertDescription } from '../ui/alert';
@@ -43,7 +43,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { TableSkeleton } from '../ui/skeletons';
 import { Textarea } from '../ui/textarea';
 
-const PAGE_SIZE = 50;
 const POLL_MS = 10_000;
 const ANY = '__any';
 const REASON_MAX = 500;
@@ -78,7 +77,7 @@ function localToUnix(value: string): number | undefined {
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
 }
 
-/** Filters → `GatewaySessionQuery` (without the cursor). */
+/** Filters → `GatewaySessionQuery` (without the page: the server table adds it). */
 export function filtersToSessionQuery(f: SessionFilters): SessionQuery {
   return {
     memberId: f.memberId || undefined,
@@ -88,7 +87,6 @@ export function filtersToSessionQuery(f: SessionFilters): SessionQuery {
     recorded: f.recorded === '' ? undefined : f.recorded === 'yes',
     from: localToUnix(f.from),
     to: localToUnix(f.to),
-    limit: PAGE_SIZE,
   };
 }
 
@@ -175,48 +173,6 @@ function useFilterOptions(rows: readonly GatewaySession[]) {
   }, [lists.data, rows]);
 }
 
-/** First page polled; «Show more» appends pages by cursor. */
-function usePagedSessions(mode: ListMode, filters: SessionFilters) {
-  const api = useApi();
-  const query = useMemo(() => filtersToSessionQuery(filters), [filters]);
-  const key = `${mode}:${JSON.stringify(query)}`;
-  const fetchPage = useCallback(
-    (cursor?: string): Promise<ApiPage<GatewaySession>> => {
-      const q = { ...query, cursor };
-      return mode === 'recordings' ? api.listRecordings(q) : api.listGatewaySessions(q);
-    },
-    [api, mode, query],
-  );
-  const first = useQuery(() => fetchPage(), key, POLL_MS);
-  const [more, setMore] = useState<{ key: string; items: GatewaySession[]; next: string | null }>();
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState<unknown>();
-
-  const extra = more?.key === key ? more : undefined;
-  const items = useMemo(() => {
-    const seen = new Set<string>();
-    return [...(first.data?.items ?? []), ...(extra?.items ?? [])].filter((s) =>
-      seen.has(s.id) ? false : (seen.add(s.id), true),
-    );
-  }, [first.data, extra]);
-  const next = extra ? extra.next : (first.data?.next ?? null);
-
-  const loadMore = async () => {
-    if (!next) return;
-    setLoadingMore(true);
-    setMoreError(undefined);
-    try {
-      const page = await fetchPage(next);
-      setMore({ key, items: [...(extra?.items ?? []), ...page.items], next: page.next });
-    } catch (e) {
-      setMoreError(e);
-    } finally {
-      setLoadingMore(false);
-    }
-  };
-  return { first, items, next, loadMore, loadingMore, moreError };
-}
-
 function OptionSelect({
   id,
   value,
@@ -264,11 +220,20 @@ export function SessionList({ mode }: { mode: ListMode }) {
     const qs = sessionFiltersToSearch(next);
     navigate(qs ? `${location.pathname}?${qs}` : location.pathname, { replace: true });
   };
-  const pages = usePagedSessions(mode, filters);
-  const options = useFilterOptions(pages.items);
+  // The server pages, sorts and counts; the address stays the state of the filters.
+  const api = useApi();
+  const query = useMemo(() => filtersToSessionQuery(filters), [filters]);
+  const table = useServerTable({
+    key: mode,
+    fetch: (q) => (recordings ? api.pageRecordings(q) : api.pageGatewaySessions(q)),
+    initialFilters: query,
+    pollMs: POLL_MS,
+  });
+  const { setFilters: setTableFilters } = table;
+  useEffect(() => setTableFilters(query), [query, setTableFilters]);
+  const options = useFilterOptions(table.rows);
   const set = (patch: Partial<SessionFilters>) => setFilters({ ...filters, ...patch });
-  const filtered = JSON.stringify(filters) !== JSON.stringify(EMPTY_SESSION_FILTERS);
-  const live = pages.items.filter((s) => s.status === 'live').length;
+  const live = table.count('live') ?? 0;
 
   // Five two-line columns that fit 1024 px: the state with why it ended, the start
   // with the duration, who with the device, where with the gateway, the recording.
@@ -297,6 +262,7 @@ export function SessionList({ mode }: { mode: ListMode }) {
       id: 'started',
       header: t('sessions.col.started'),
       className: 'w-44 whitespace-nowrap',
+      sortable: true,
       cell: (s) => (
         <div className="flex flex-col gap-0.5">
           <time dateTime={isoTime(s.startedAt)} className="tabular-nums">
@@ -475,8 +441,8 @@ export function SessionList({ mode }: { mode: ListMode }) {
           <IconButton
             label={t('common.refresh')}
             icon={<RefreshCw />}
-            busy={pages.first.refreshing}
-            onClick={pages.first.reload}
+            busy={table.query.refreshing}
+            onClick={table.query.reload}
           />
         </>
       }
@@ -487,73 +453,44 @@ export function SessionList({ mode }: { mode: ListMode }) {
         </Alert>
       )}
       <QueryView
-        query={pages.first}
+        query={table.query}
         skeletonColumns={5}
-        isEmpty={() => pages.items.length === 0}
+        isEmpty={(p) => p.unfiltered === 0}
         empty={
-          filtered ? (
-            <EmptyState kind="filtered" bordered onResetFilter={reset} />
-          ) : (
-            <EmptyState
-              bordered
-              icon={recordings ? <Film /> : <TerminalSquare />}
-              title={recordings ? t('recordings.empty.title') : t('sessions.empty.title')}
-              description={
-                recordings ? t('recordings.empty.description') : t('sessions.empty.description')
-              }
-            />
-          )
+          <EmptyState
+            bordered
+            icon={recordings ? <Film /> : <TerminalSquare />}
+            title={recordings ? t('recordings.empty.title') : t('sessions.empty.title')}
+            description={
+              recordings ? t('recordings.empty.description') : t('sessions.empty.description')
+            }
+          />
         }
       >
         {() => (
-          <>
-            {pages.moreError !== undefined && (
-              <ErrorState
-                variant="inline"
-                message={errorMessage(pages.moreError)}
-                details={errorDetails(pages.moreError)}
-                onRetry={() => void pages.loadMore()}
-              />
-            )}
-            <DataTable
-              fill
-              caption={recordings ? t('nav.recordings') : t('nav.sessions')}
-              columns={columns}
-              rows={pages.items}
-              rowKey={(s) => s.id}
-              onRowClick={open}
-              rowLabel={(s) =>
-                t('sessions.rowLabel', {
-                  member: s.memberLogin,
-                  target: `${s.osUser}@${s.serverName}`,
-                  time: formatTime(s.startedAt),
-                })
-              }
-              rowClassName={(s) =>
-                s.status === 'live'
-                  ? 'bg-success/5 shadow-[inset_3px_0_0_var(--success)]'
-                  : undefined
-              }
-              footer={
-                <>
-                  <p className="min-w-0 flex-1 tabular-nums">
-                    {pages.next
-                      ? t('sessions.shownMore', { n: pages.items.length })
-                      : t('sessions.shown', { n: pages.items.length })}
-                  </p>
-                  {pages.next && (
-                    <Button
-                      variant="outline"
-                      loading={pages.loadingMore}
-                      onClick={() => void pages.loadMore()}
-                    >
-                      {t('sessions.more')}
-                    </Button>
-                  )}
-                </>
-              }
-            />
-          </>
+          <DataTable
+            fill
+            caption={recordings ? t('nav.recordings') : t('nav.sessions')}
+            columns={columns}
+            rows={table.rows}
+            sort={table.sort}
+            onSortChange={table.onSortChange}
+            pagination={table.pagination}
+            busy={table.query.refreshing}
+            rowKey={(s) => s.id}
+            onRowClick={open}
+            rowLabel={(s) =>
+              t('sessions.rowLabel', {
+                member: s.memberLogin,
+                target: `${s.osUser}@${s.serverName}`,
+                time: formatTime(s.startedAt),
+              })
+            }
+            rowClassName={(s) =>
+              s.status === 'live' ? 'bg-success/5 shadow-[inset_3px_0_0_var(--success)]' : undefined
+            }
+            empty={<EmptyState kind="filtered" onResetFilter={reset} />}
+          />
         )}
       </QueryView>
     </Page>

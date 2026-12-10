@@ -19,6 +19,7 @@ export const ruGateway = {
   'gateways.saved': 'Шлюз {name} сохранён',
   'gateways.deleted': 'Шлюз {name} удалён',
   'gateways.focused': 'Показан один шлюз по ссылке.',
+  'gateways.search': 'Название, адрес или исходящий адрес',
   'gateways.col.name': 'Шлюз',
   'gateways.col.egress': 'Адреса выхода',
   'gateways.col.state': 'Состояние',
@@ -228,7 +229,6 @@ export const ruGateway = {
   'sessions.liveFor': 'идёт {duration}',
   'sessions.liveCount': 'Идут сейчас: {n}',
   'sessions.rowLabel': '{member} → {target}, {time}',
-  'sessions.more': 'Показать ещё',
   'sessions.empty.title': 'Сессий через шлюз не было',
   'sessions.empty.description':
     'Здесь появятся подключения через шлюз — живые и прошедшие, с записью и без.',

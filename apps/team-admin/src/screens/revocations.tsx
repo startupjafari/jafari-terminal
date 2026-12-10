@@ -19,6 +19,7 @@ import { t, type MessageKey } from '../i18n';
 import { formatTime } from '../lib/format';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { useServerTable } from '../lib/use-server-table';
 import { titleIfTruncated } from '../lib/utils';
 import { Alert, AlertDescription } from '../ui/alert';
 import { Badge } from '../ui/badge';
@@ -63,51 +64,43 @@ type KindFilter = 'all' | RevocationKind;
 
 export function RevocationsScreen() {
   const api = useApi();
-  const query = useQuery(async () => {
-    const [revocations, members, devices, trust] = await Promise.all([
-      api.listRevocations(),
+  const table = useServerTable({
+    key: 'revocations',
+    fetch: (q) => api.pageRevocations(q),
+    initialFilters: { kind: null as RevocationKind | null },
+    initialSort: { key: 'at', dir: 'desc' },
+  });
+  const query = table.query;
+  // Names of the targets on this page, the revoke dialog's pickers and the KRL version.
+  const refs = useQuery(async () => {
+    const [members, devices, trust] = await Promise.all([
       api.listMembers(),
       api.listDevices(),
       api.trust(),
     ]);
-    return {
-      revocations: [...revocations].sort((a, b) => b.at - a.at),
-      members,
-      devices,
-      trust,
-    };
-  }, 'revocations');
+    return { members, devices, trust };
+  }, 'revocations:refs');
   const [revoking, setRevoking] = useState(false);
-  const [search, setSearch] = useState('');
-  const [kind, setKind] = useState<KindFilter>('all');
+  const kind: KindFilter = table.filters.kind ?? 'all';
   const [detailsId, setDetailsId] = useState<string>();
   const lookup: Lookup = useMemo(
-    () => ({ members: query.data?.members ?? [], devices: query.data?.devices ?? [] }),
-    [query.data],
+    () => ({ members: refs.data?.members ?? [], devices: refs.data?.devices ?? [] }),
+    [refs.data],
   );
   const byLabel = (r: Revocation) =>
     r.byMemberId
       ? (lookup.members.find((m) => m.id === r.byMemberId)?.login ?? r.byMemberId)
       : t('revocations.bySystem');
 
-  const all = query.data?.revocations;
-  const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (all ?? []).filter((r) => {
-      if (kind !== 'all' && r.kind !== kind) return false;
-      if (!q) return true;
-      return [targetLabel(r, lookup), r.target, r.reason].some((v) => v.toLowerCase().includes(q));
-    });
-  }, [all, search, kind, lookup]);
-  const count = (k: RevocationKind) => all?.filter((r) => r.kind === k).length;
-  const details = all?.find((r) => r.id === detailsId);
+  const page = query.data;
+  const details = table.rows.find((r) => r.id === detailsId);
 
   const columns: Column<Revocation>[] = [
     {
       id: 'target',
       header: t('revocations.col.target'),
       className: 'w-[30%]',
-      sortValue: (r) => targetLabel(r, lookup),
+      sortable: true,
       cell: (r) => (
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="truncate font-medium" onMouseEnter={titleIfTruncated}>
@@ -133,7 +126,7 @@ export function RevocationsScreen() {
       id: 'at',
       header: t('revocations.col.atBy'),
       className: 'w-52',
-      sortValue: (r) => r.at,
+      sortable: true,
       cell: (r) => (
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="whitespace-nowrap tabular-nums">{formatTime(r.at)}</span>
@@ -148,17 +141,13 @@ export function RevocationsScreen() {
       header: t('revocations.col.krl'),
       className: 'w-32',
       numeric: true,
-      sortValue: (r) => r.krlVersion,
+      sortable: true,
       cell: (r) => r.krlVersion,
     },
   ];
 
-  const resetFilters = () => {
-    setSearch('');
-    setKind('all');
-  };
   const revokeButton = (
-    <Button variant="destructive" onClick={() => setRevoking(true)} disabled={!query.data}>
+    <Button variant="destructive" onClick={() => setRevoking(true)} disabled={!refs.data}>
       <Ban aria-hidden />
       {t('revocations.add')}
     </Button>
@@ -168,12 +157,17 @@ export function RevocationsScreen() {
     <FilterPanel
       label={t('filterPanel.title')}
       active={countActive({ kind })}
-      onReset={() => setKind('all')}
+      onReset={() => table.setFilters({ kind: null })}
     >
       <FilterField label={t('revocations.col.kind')}>
         {(id) => (
-          <Select value={kind} onValueChange={(v) => setKind(v as KindFilter)}>
-            <SelectTrigger id={id} disabled={!all?.length}>
+          <Select
+            value={kind}
+            onValueChange={(v) =>
+              table.setFilters({ kind: v === 'all' ? null : (v as RevocationKind) })
+            }
+          >
+            <SelectTrigger id={id} disabled={!page?.unfiltered}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -206,30 +200,28 @@ export function RevocationsScreen() {
           icon={Ban}
           tone="danger"
           label={t('revocations.kpi.total')}
-          value={all?.length}
-          hint={
-            query.data ? t('revocations.kpi.totalHint', { n: query.data.trust.krlVersion }) : ''
-          }
+          value={page?.unfiltered}
+          hint={refs.data ? t('revocations.kpi.totalHint', { n: refs.data.trust.krlVersion }) : ''}
           loading={query.loading}
         />
         <MetricTile
           icon={FileBadge}
           label={t('revocations.kpi.certificates')}
-          value={count('certificate')}
+          value={table.count('certificate')}
           hint={t('revocations.kpi.certificatesHint')}
           loading={query.loading}
         />
         <MetricTile
           icon={Laptop}
           label={t('revocations.kpi.devices')}
-          value={count('device')}
+          value={table.count('device')}
           hint={t('revocations.kpi.devicesHint')}
           loading={query.loading}
         />
         <MetricTile
           icon={UserX}
           label={t('revocations.kpi.members')}
-          value={count('member')}
+          value={table.count('member')}
           hint={t('revocations.kpi.membersHint')}
           loading={query.loading}
         />
@@ -242,26 +234,26 @@ export function RevocationsScreen() {
 
       <Toolbar
         actions={
-          all && (
+          page && (
             <ToolbarCount>
-              {t('groups.count', { shown: shown.length, total: all.length })}
+              {t('groups.count', { shown: page.total, total: page.unfiltered })}
             </ToolbarCount>
           )
         }
       >
         <SearchInput
           className="w-80 max-w-full"
-          value={search}
-          onValueChange={setSearch}
+          value={table.search}
+          onValueChange={table.setSearch}
           placeholder={t('revocations.search')}
-          disabled={!all?.length}
+          disabled={!page?.unfiltered}
         />
       </Toolbar>
 
       <QueryView
         query={query}
         skeletonColumns={4}
-        isEmpty={(d) => d.revocations.length === 0}
+        isEmpty={(p) => p.unfiltered === 0}
         empty={
           <EmptyState
             bordered
@@ -278,13 +270,15 @@ export function RevocationsScreen() {
             fixed
             caption={t('nav.revocations')}
             columns={columns}
-            rows={shown}
+            rows={table.rows}
+            sort={table.sort}
+            onSortChange={table.onSortChange}
+            pagination={table.pagination}
+            busy={query.refreshing}
             rowKey={(r) => r.id}
             onRowClick={(r) => setDetailsId(r.id)}
             rowLabel={(r) => t('revocations.details.open', { target: targetLabel(r, lookup) })}
-            initialSort={{ key: 'at', dir: 'desc' }}
-            pageSize={25}
-            empty={<EmptyState kind="filtered" onResetFilter={resetFilters} />}
+            empty={<EmptyState kind="filtered" onResetFilter={table.reset} />}
           />
         )}
       </QueryView>
@@ -329,12 +323,16 @@ export function RevocationsScreen() {
         )}
       </Dialog>
 
-      {revoking && query.data && (
+      {revoking && refs.data && (
         <RevokeDialog
           lookup={lookup}
           onClose={(done) => {
             setRevoking(false);
-            if (done) query.reload();
+            if (done) {
+              query.reload();
+              // A revocation bumps the KRL version shown in the total's hint.
+              refs.reload();
+            }
           }}
         />
       )}

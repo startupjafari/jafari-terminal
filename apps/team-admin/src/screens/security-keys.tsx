@@ -15,7 +15,7 @@ import { Page, QueryView } from '../components/page';
 import { t } from '../i18n';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
 import { useAction } from '../lib/use-action';
-import { useQuery } from '../lib/use-query';
+import { useServerTable } from '../lib/use-server-table';
 import { defaultAuthenticator, type Authenticator } from '../lib/webauthn';
 import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
@@ -40,7 +40,14 @@ function forbiddenReason(e: unknown): string {
 export function SecurityKeysScreen({ authenticator: given }: { authenticator?: Authenticator }) {
   const api = useApi();
   const authenticator = useMemo(() => given ?? defaultAuthenticator(), [given]);
-  const query = useQuery(() => api.myWebauthnKeys(), 'my-webauthn-keys');
+  // The server sorts and pages (at most `MAX_KEYS` keys: one page in practice).
+  const table = useServerTable({
+    key: 'my-webauthn-keys',
+    fetch: (q) => api.pageMyWebauthnKeys(q),
+    initialFilters: {},
+  });
+  const query = table.query;
+  const page = query.data;
   const remove = useAction();
   const [removing, setRemoving] = useState<WebauthnKey>();
   const [adding, setAdding] = useState(false);
@@ -52,7 +59,7 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
       // Two lines: the name the member gave, then the key's algorithm.
       id: 'name',
       header: t('myKeys.col.name'),
-      sortValue: (k) => k.name.toLowerCase(),
+      sortable: true,
       cell: (k) => (
         <div className="min-w-0">
           <p className="font-medium break-words">{k.name}</p>
@@ -73,14 +80,14 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
       id: 'added',
       header: t('myKeys.col.added'),
       className: 'whitespace-nowrap',
-      sortValue: (k) => k.createdAt,
+      sortable: true,
       cell: (k) => formatTime(k.createdAt),
     },
     {
       id: 'used',
       header: t('myKeys.col.lastUsed'),
       className: 'whitespace-nowrap',
-      sortValue: (k) => k.lastUsedAt,
+      sortable: true,
       cell: (k) =>
         k.lastUsedAt ? (
           <time title={formatTime(k.lastUsedAt)}>{formatAgo(k.lastUsedAt, now)}</time>
@@ -105,7 +112,7 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
   ];
 
   // The guide takes the free height of the page, except under the empty state.
-  const empty = query.data?.length === 0;
+  const empty = page?.unfiltered === 0;
   const addButton = supported && (
     <Button onClick={() => setAdding(true)}>
       <Plus aria-hidden />
@@ -126,7 +133,7 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
         fill={false}
         skeletonRows={2}
         skeletonColumns={5}
-        isEmpty={(keys) => keys.length === 0}
+        isEmpty={(p) => p.unfiltered === 0}
         empty={
           <EmptyState
             bordered
@@ -136,8 +143,17 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
           />
         }
       >
-        {(keys) => (
-          <DataTable caption={t('nav.myKeys')} columns={columns} rows={keys} rowKey={(k) => k.id} />
+        {() => (
+          <DataTable
+            caption={t('nav.myKeys')}
+            columns={columns}
+            rows={table.rows}
+            sort={table.sort}
+            onSortChange={table.onSortChange}
+            pagination={table.pagination}
+            busy={query.refreshing}
+            rowKey={(k) => k.id}
+          />
         )}
       </QueryView>
       <GuidePanel
@@ -145,10 +161,8 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
         title={t('myKeys.guide.title')}
         subtitle={t('myKeys.guide.subtitle')}
         actions={
-          query.data && (
-            <ToolbarCount>
-              {t('myKeys.count', { n: query.data.length, max: MAX_KEYS })}
-            </ToolbarCount>
+          page && (
+            <ToolbarCount>{t('myKeys.count', { n: page.unfiltered, max: MAX_KEYS })}</ToolbarCount>
           )
         }
         steps={[

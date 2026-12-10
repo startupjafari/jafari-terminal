@@ -23,6 +23,4 @@ export const enRdGateway: Record<keyof typeof ruRdGateway, string> = {
   'gwSettings.panel.limitsHint': 'When the gateway ends a session by itself',
   'sessions.via': 'via {gateway}',
   'sessions.filter.liveOnly': 'Live only',
-  'sessions.shown': 'Shown: {n}. That is all.',
-  'sessions.shownMore': 'Shown: {n}. There are more.',
 };

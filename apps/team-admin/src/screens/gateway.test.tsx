@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AuditKind } from '../components/audit-bits';
 import { AuditGatewayLinks } from '../components/gateway-bits';
@@ -173,6 +173,26 @@ describe('session terminate', () => {
     const table = await screen.findByRole('table', { name: 'Gateway sessions' });
     expect(within(table).getAllByText('Live')).toHaveLength(3);
     expect(screen.getByText('Running now: 3')).toBeInTheDocument();
+  });
+
+  it('pages the recordings on the server and sorts by the start', async () => {
+    const user = userEvent.setup();
+    const api = testApi({ signedInAs: 'm-aigerim' });
+    const page = vi.spyOn(api, 'pageRecordings');
+    renderScreen(<RecordingsScreen />, api);
+    const table = await screen.findByRole('table', { name: 'Session recordings' });
+    expect(page.mock.lastCall?.[0]).toMatchObject({ page: 1, limit: 25 });
+    const recorded = api.data.gateway.sessions.filter((s) => s.recorded);
+    expect(within(table).getAllByRole('row')).toHaveLength(Math.min(recorded.length, 25) + 1);
+
+    await user.click(within(table).getByRole('button', { name: /Started/ }));
+    await waitFor(() =>
+      expect(page.mock.lastCall?.[0]).toMatchObject({ sort: 'started', dir: 'asc' }),
+    );
+    const oldest = [...recorded].sort((a, b) => a.startedAt - b.startedAt)[0]!;
+    await waitFor(() =>
+      expect(within(table).getAllByRole('row')[1]).toHaveTextContent(oldest.memberLogin),
+    );
   });
 });
 

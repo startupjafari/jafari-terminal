@@ -30,7 +30,7 @@ import { Page, QueryView } from '../components/page';
 import { t } from '../i18n';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
 import { useAction } from '../lib/use-action';
-import { useQuery } from '../lib/use-query';
+import { useServerTable } from '../lib/use-server-table';
 import { cn } from '../lib/utils';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
 import { Badge } from '../ui/badge';
@@ -82,23 +82,27 @@ export function breakGlassState(c: BreakGlassCertificate, now: number): BreakGla
 export function BreakGlassScreen() {
   const api = useApi();
   const isOwner = useMe().member.role === 'owner';
-  const query = useQuery(() => api.listBreakGlass(), 'break-glass');
+  const table = useServerTable({
+    key: 'break-glass',
+    fetch: (q) => api.pageBreakGlass(q),
+    initialFilters: { state: null as BreakGlassState | null },
+  });
+  const query = table.query;
   const [issuing, setIssuing] = useState(false);
   const [revoking, setRevoking] = useState<BreakGlassCertificate>();
   const [viewing, setViewing] = useState<BreakGlassCertificate>();
   const now = nowUnix();
 
-  const list = query.data;
-  const count = (state: BreakGlassState) =>
-    list?.filter((c) => breakGlassState(c, now) === state).length;
-  const valid = count('valid');
-  const used = list?.filter((c) => c.lastUsedAt !== null).length;
+  // Counted by the server's clock over the whole list, not only this page.
+  const valid = table.count('valid');
+  const used = table.count('used');
 
   const columns: Column<BreakGlassCertificate>[] = [
     {
       id: 'label',
       header: t('breakGlass.col.label'),
       className: 'w-[14%]',
+      sortable: true,
       cell: (c) => (
         <div className="flex min-w-0 flex-col">
           <span className="font-mono font-medium break-all">{c.label}</span>
@@ -137,6 +141,7 @@ export function BreakGlassScreen() {
       id: 'issued',
       header: t('breakGlass.col.issued'),
       className: 'w-px',
+      sortable: true,
       cell: (c) => (
         <div className="flex min-w-0 flex-col">
           <span className="break-words">{c.issuedByLogin}</span>
@@ -150,6 +155,7 @@ export function BreakGlassScreen() {
       id: 'used',
       header: t('breakGlass.col.lastUsed'),
       className: 'w-[14%]',
+      sortable: true,
       cell: (c) => <LastUsed certificate={c} now={now} />,
     },
     {
@@ -209,14 +215,14 @@ export function BreakGlassScreen() {
           <MetricTile
             icon={TimerOff}
             label={t('breakGlass.kpi.expired')}
-            value={count('expired')}
+            value={table.count('expired')}
             hint={t('breakGlass.kpi.expiredHint')}
             loading={query.loading}
           />
           <MetricTile
             icon={ShieldOff}
             label={t('breakGlass.kpi.revoked')}
-            value={count('revoked')}
+            value={table.count('revoked')}
             hint={t('breakGlass.kpi.revokedHint')}
             loading={query.loading}
           />
@@ -232,7 +238,7 @@ export function BreakGlassScreen() {
         <QueryView
           query={query}
           skeletonColumns={6}
-          isEmpty={(certificates) => certificates.length === 0}
+          isEmpty={(p) => p.unfiltered === 0}
           empty={
             <EmptyState
               bordered
@@ -250,12 +256,16 @@ export function BreakGlassScreen() {
             />
           }
         >
-          {(certificates) => (
+          {() => (
             <DataTable
               fill
               caption={t('nav.breakGlass')}
               columns={columns}
-              rows={certificates}
+              rows={table.rows}
+              sort={table.sort}
+              onSortChange={table.onSortChange}
+              pagination={table.pagination}
+              busy={query.refreshing}
               rowKey={(c) => c.id}
               onRowClick={setViewing}
               rowLabel={(c) => t('breakGlass.details.action', { label: c.label })}

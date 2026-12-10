@@ -90,12 +90,16 @@ describe('audit screen opened on one record', () => {
     const user = userEvent.setup();
     const api = testApi({ signedInAs: 'm-aigerim' });
     const target = api.data.audit[api.data.audit.length - 5]!;
-    const audit = vi.spyOn(api, 'audit');
+    const audit = vi.spyOn(api, 'pageAudit');
     open(`/audit?seq=${target.seq}`);
     renderScreen(<AuditScreen />, api);
 
     const dialog = await screen.findByRole('dialog', { name: `Audit record #${target.seq}` });
-    expect(audit).toHaveBeenLastCalledWith({ cursor: String(target.seq + 1), limit: 50 });
+    expect(audit.mock.lastCall?.[0]).toMatchObject({
+      cursor: String(target.seq + 1),
+      kind: null,
+      page: 1,
+    });
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     const table = await screen.findByRole('table', { name: 'Audit' });
     const rows = within(table).getAllByRole('row');
@@ -261,7 +265,7 @@ describe('access requests: group name and ending a grant early', () => {
   it('has no such section for a member who approves nothing, nor on an older server', async () => {
     const alice = testApi({ signedInAs: 'm-alice' });
     const capabilities = vi.spyOn(alice, 'accessCapabilities');
-    const grants = vi.spyOn(alice, 'accessGrantsToEnd');
+    const grants = vi.spyOn(alice, 'pageAccessGrantsToEnd');
     const { unmount } = renderScreen(<AccessScreen />, alice);
     await screen.findByText('No requests wait for your decision');
     await waitFor(() => expect(capabilities).toHaveBeenCalled());
@@ -338,7 +342,7 @@ describe('sessions: filters ↔ URL', () => {
   it('queries by the address, writes a changed filter back, and follows navigation', async () => {
     const user = userEvent.setup();
     const api = testApi({ signedInAs: 'm-aigerim' });
-    const list = vi.spyOn(api, 'listGatewaySessions');
+    const list = vi.spyOn(api, 'pageGatewaySessions');
     open('/sessions?status=terminated&recorded=yes');
     renderScreen(<SessionsScreen />, api);
     // Two filters come from the address: the header button says so; it opens the panel.

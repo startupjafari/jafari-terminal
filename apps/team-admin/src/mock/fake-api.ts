@@ -1,5 +1,7 @@
 import type {
+  AuditQuery,
   AuditRecord,
+  PresenceEntry,
   Device,
   Member,
   Policy,
@@ -22,10 +24,23 @@ import { clientChallenge } from '../lib/webauthn';
 import { createPhase2, privileged, touchesProduction, type Appliers } from './phase2';
 import { appendAudit, createSeed, MOCK_TOTP, MOCK_TOTP_SECRET, type MockData } from './seed';
 import { paginate } from './paging';
+import { caState } from '../lib/ca';
+import { agentHealth, type AgentHealth } from '../lib/health';
 import { clone, fail } from './util';
 
 /** The server's member sort order (http/admin.rs `role_rank`). */
 const ROLE_RANK: Record<Member['role'], number> = { owner: 0, admin: 1, member: 2, auditor: 3 };
+/** The server's `agent` sort of the servers table (http/admin.rs `AgentHealth`): worst first, no agent last. */
+const AGENT_RANK: Record<AgentHealth, number | null> = {
+  krlBehind: 0,
+  stale: 1,
+  neverSeen: 2,
+  error: 3,
+  ok: 4,
+  notEnrolled: null,
+};
+/** The server's device sort order (http/admin.rs `device_status_rank`): what needs a decision first. */
+const DEVICE_STATUS_RANK: Record<Device['status'], number> = { pending: 0, active: 1, disabled: 2 };
 
 /** Limits of the real server (crates/jafari-team-server). */
 const MIN_PASSWORD_LEN = 12;
@@ -697,6 +712,21 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
         const member = current();
         return data.devices.filter((d) => d.memberId === member.id);
       }),
+    pageMyDevices: (query) =>
+      call(() => {
+        const member = current();
+        const own = data.devices.filter((d) => d.memberId === member.id);
+        return paginate(own, query, {
+          filter: (d) => !query.status || d.status === query.status,
+          search: (d) => [d.name, d.platform, d.fingerprint],
+          sorts: {
+            name: (d) => d.name,
+            status: (d) => DEVICE_STATUS_RANK[d.status],
+            cert: (d) => d.lastCertificateAt,
+          },
+          tags: (d, add) => add(d.status),
+        });
+      }),
 
     loginWebauthn: (req) =>
       call(() => {
@@ -730,6 +760,17 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       }),
 
     myWebauthnKeys: () => call(() => (webauthnKeys[current().id] ?? []).map(publicKey)),
+    pageMyWebauthnKeys: (query) =>
+      call(() =>
+        paginate((webauthnKeys[current().id] ?? []).map(publicKey), query, {
+          search: (k) => [k.name, k.algorithm],
+          sorts: { name: (k) => k.name, added: (k) => k.createdAt, used: (k) => k.lastUsedAt },
+          tags: (k, add) => {
+            add('verified', k.userVerified);
+            add('never', k.lastUsedAt === null);
+          },
+        }),
+      ),
 
     startWebauthnRegistration: (totp) =>
       call(() => {
@@ -997,6 +1038,32 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       }),
 
     listDevices: () => call(() => (admin(), data.devices)),
+    pageDevices: (query) =>
+      call(() => {
+        admin();
+        // `memberId` narrows the list itself (counts included), like the server.
+        const rows = query.memberId
+          ? data.devices.filter((d) => d.memberId === query.memberId)
+          : data.devices;
+        const owner = (d: Device) => data.members.find((m) => m.id === d.memberId);
+        return paginate(rows, query, {
+          filter: (d) => !query.status || d.status === query.status,
+          search: (d) => [
+            d.name,
+            d.platform,
+            d.fingerprint,
+            owner(d)?.login,
+            owner(d)?.displayName,
+          ],
+          sorts: {
+            name: (d) => d.name,
+            member: (d) => owner(d)?.displayName ?? d.memberId,
+            status: (d) => DEVICE_STATUS_RANK[d.status],
+            cert: (d) => d.lastCertificateAt,
+          },
+          tags: (d, add) => add(d.status),
+        });
+      }),
 
     approveDevice: (deviceId) =>
       call(() => {
@@ -1031,6 +1098,33 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       }),
 
     listGroups: () => call(() => (admin(), data.groups)),
+    pageGroups: (query) =>
+      call(() => {
+        admin();
+        const { groups, servers, policies } = data;
+        const grouped = servers.filter((s) => groups.some((g) => g.id === s.groupId)).length;
+        const rows = groups.map((g) => ({
+          ...g,
+          servers: servers.filter((s) => s.groupId === g.id).length,
+          policies: policies.filter((p) => p.groupIds.includes(g.id)).length,
+        }));
+        return paginate(rows, query, {
+          search: (g) => [g.name, g.principal],
+          sorts: {
+            name: (g) => g.name,
+            principal: (g) => g.principal,
+            servers: (g) => g.servers,
+            policies: (g) => g.policies,
+          },
+          counts: {
+            servers: servers.length,
+            grouped,
+            ungrouped: servers.length - grouped,
+            policies: policies.length,
+            policiesWithGroups: policies.filter((p) => p.groupIds.length > 0).length,
+          },
+        });
+      }),
 
     createGroup: (input) =>
       call(() => {
@@ -1073,6 +1167,28 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       }),
 
     listServers: () => call(() => (admin(), data.servers.map(phase2.agentView))),
+    pageServers: (query) =>
+      call(() => {
+        admin();
+        const groupName = (s: TeamServer) => data.groups.find((g) => g.id === s.groupId)?.name;
+        return paginate(data.servers.map(phase2.agentView), query, {
+          filter: (s) =>
+            (!query.environment || s.environment === query.environment) &&
+            (!query.id || s.id === query.id),
+          search: (s) => [s.name, s.host, s.notes, ...s.osUsers.map((u) => u.user), groupName(s)],
+          sorts: {
+            name: (s) => s.name,
+            access: (s) => groupName(s) ?? null,
+            agent: (s) => AGENT_RANK[agentHealth(s)],
+          },
+          tags: (s, add) => {
+            const health = agentHealth(s);
+            add('production', s.environment === 'production');
+            add(health === 'notEnrolled' ? 'noAgent' : 'enrolled');
+            if (health !== 'notEnrolled') add(health === 'ok' ? 'healthy' : 'attention');
+          },
+        });
+      }),
 
     createServer: (input) =>
       call(() => {
@@ -1172,6 +1288,39 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       }),
 
     listPolicies: () => call(() => (admin(), data.policies)),
+    pagePolicies: (query) =>
+      call(() => {
+        admin();
+        const login = (id: string) => data.members.find((m) => m.id === id)?.login ?? id;
+        const group = (id: string) => data.groups.find((g) => g.id === id)?.name ?? id;
+        return paginate(data.policies, query, {
+          filter: (p) =>
+            !query.state ||
+            (query.state === 'enabled'
+              ? p.enabled
+              : query.state === 'disabled'
+                ? !p.enabled
+                : (p.requiresApproval ?? false)),
+          search: (p) => [
+            p.name,
+            ...p.subjects.roles,
+            ...p.subjects.memberIds.map(login),
+            ...p.subjects.idpGroups,
+            ...p.environments,
+            ...p.groupIds.map(group),
+          ],
+          sorts: {
+            name: (p) => p.name,
+            mode: (p) => (p.enabled ? (p.requiresApproval ? 1 : 0) : 2),
+          },
+          tags: (p, add) => {
+            add(p.enabled ? 'enabled' : 'disabled');
+            add('standing', p.enabled && !p.requiresApproval);
+            add('onRequest', p.enabled && (p.requiresApproval ?? false));
+            add('production', p.enabled && p.environments.includes('production'));
+          },
+        });
+      }),
 
     createPolicy: (input) => call(() => policyChange(admin(), null, input)),
 
@@ -1186,6 +1335,29 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       }),
 
     listRevocations: () => call(() => (admin(), data.revocations)),
+    pageRevocations: (query) =>
+      call(() => {
+        admin();
+        // `admin::revocations`: the label the table shows (login, «device (owner)», `#serial`).
+        const login = (id: string) => data.members.find((m) => m.id === id)?.login;
+        const label = (r: Revocation) => {
+          if (r.kind === 'member') return login(r.target) ?? r.target;
+          if (r.kind === 'device') {
+            const device = data.devices.find((d) => d.id === r.target);
+            if (!device) return r.target;
+            const owner = login(device.memberId);
+            return owner ? `${device.name} (${owner})` : device.name;
+          }
+          return `#${r.target}`;
+        };
+        // Newest first, as the server's list.
+        return paginate([...data.revocations].reverse(), query, {
+          filter: (r) => !query.kind || r.kind === query.kind,
+          search: (r) => [label(r), r.target, r.reason],
+          sorts: { target: label, at: (r) => r.at, krl: (r) => r.krlVersion },
+          tags: (r, add) => add(r.kind),
+        });
+      }),
 
     revoke: (req) =>
       call(() => {
@@ -1210,31 +1382,27 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       call(() => {
         reader();
         const limit = Math.min(Math.max(query.limit ?? AUDIT_PAGE_DEFAULT, 1), AUDIT_PAGE_MAX);
-        if (query.cursor && !/^\d+$/.test(query.cursor)) {
-          fail(400, 'invalid', 'the cursor is not one this server issued');
-        }
-        // `kind` is exact, or a prefix when it ends with `*` (`sshd.*`).
-        const kind = query.kind ?? '';
-        const kindMatches = (k: string) =>
-          !kind || (kind.endsWith('*') ? k.startsWith(kind.slice(0, -1)) : k === kind);
         // Newest first; the cursor is the sequence number to continue below.
-        const before = query.cursor ? Number(query.cursor) : Number.POSITIVE_INFINITY;
-        const matches = data.audit
-          .filter(
-            (r) =>
-              r.seq < before &&
-              (!query.memberId || r.memberId === query.memberId) &&
-              (!query.serverId || r.serverId === query.serverId) &&
-              kindMatches(r.kind) &&
-              (!query.source || r.source === query.source) &&
-              (!query.environment || r.environment === query.environment) &&
-              (query.from == null || r.at >= query.from) &&
-              (query.to == null || r.at <= query.to),
-          )
-          .sort((a, b) => b.seq - a.seq);
+        const matches = data.audit.filter(auditMatches(query)).sort((a, b) => b.seq - a.seq);
         const items = matches.slice(0, limit);
         const last = items[items.length - 1];
         return { items, next: matches.length > limit && last ? String(last.seq) : null };
+      }),
+    // `?page=` of the same route (http/admin.rs `audit_list`): the filters and a cursor
+    // bound, newest first unless `dir=asc`, sort `at`/`seq` only, no search, no counts.
+    pageAudit: (query) =>
+      call(() => {
+        reader();
+        if (query.sort && query.sort !== 'at' && query.sort !== 'seq') {
+          fail(400, 'invalid', `this list cannot be sorted by ${query.sort}`);
+        }
+        const ascending = query.dir ? query.dir === 'asc' : Boolean(query.sort);
+        const rows = [...data.audit].sort((a, b) => (ascending ? a.seq - b.seq : b.seq - a.seq));
+        return paginate(
+          rows,
+          { page: query.page, limit: query.limit },
+          { filter: auditMatches(query) },
+        );
       }),
 
     verifyAudit: () =>
@@ -1245,8 +1413,57 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       }),
 
     presence: () => call(() => (reader(), data.presence)),
+    pagePresence: (query) =>
+      call(() => {
+        reader();
+        const distinct = (key: (p: PresenceEntry) => string) =>
+          new Set(data.presence.map(key)).size;
+        return paginate(data.presence, query, {
+          search: (p) => [p.memberLogin, p.deviceName, p.serverName, p.osUser],
+          sorts: {
+            member: (p) => p.memberLogin,
+            server: (p) => p.serverName,
+            since: (p) => p.since,
+            heartbeat: (p) => p.lastHeartbeatAt,
+          },
+          counts: {
+            members: distinct((p) => p.memberId),
+            servers: distinct((p) => p.serverId),
+            devices: distinct((p) => `${p.memberId}/${p.deviceName}`),
+          },
+        });
+      }),
 
     cas: () => call(() => (admin(), phase2.caList())),
+    pageCas: (query) =>
+      call(() => {
+        admin();
+        const kindRank = (kind: string) => Number(kind !== 'user');
+        const stateRank = { signing: 0, 'trust-only': 1, retired: 2 } as const;
+        // `admin::cas`: a page comes in the table's own order unless sorted.
+        const rows = phase2
+          .caList()
+          .sort(
+            (a, b) =>
+              kindRank(a.kind) - kindRank(b.kind) ||
+              stateRank[caState(a)] - stateRank[caState(b)] ||
+              b.createdAt - a.createdAt,
+          );
+        return paginate(rows, query, {
+          search: (c) => [c.kind, c.signer, c.fingerprint],
+          sorts: {
+            kind: (c) => kindRank(c.kind),
+            state: (c) => stateRank[caState(c)],
+            created: (c) => c.createdAt,
+          },
+          tags: (c, add) => {
+            const state = caState(c);
+            add(state);
+            add('trusted', state !== 'retired');
+            add('hsm', state !== 'retired' && c.signer === 'pkcs11');
+          },
+        });
+      }),
 
     getSettings: () => call(() => (admin(), data.settings)),
 
@@ -1276,4 +1493,28 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
     ...phase2Api,
     ...gatewayApi,
   };
+}
+
+/**
+ * The `WHERE` of an audit listing (store `audit_query`): every filter but the page.
+ * `kind` is exact, or a prefix when it ends with `*` (`sshd.*`); the cursor is the
+ * sequence number to stay below.
+ */
+function auditMatches(query: Partial<AuditQuery>): (r: AuditRecord) => boolean {
+  if (query.cursor && !/^\d+$/.test(query.cursor)) {
+    fail(400, 'invalid', 'the cursor is not one this server issued');
+  }
+  const kind = query.kind ?? '';
+  const kindMatches = (k: string) =>
+    !kind || (kind.endsWith('*') ? k.startsWith(kind.slice(0, -1)) : k === kind);
+  const before = query.cursor ? Number(query.cursor) : Number.POSITIVE_INFINITY;
+  return (r) =>
+    r.seq < before &&
+    (!query.memberId || r.memberId === query.memberId) &&
+    (!query.serverId || r.serverId === query.serverId) &&
+    kindMatches(r.kind) &&
+    (!query.source || r.source === query.source) &&
+    (!query.environment || r.environment === query.environment) &&
+    (query.from == null || r.at >= query.from) &&
+    (query.to == null || r.at <= query.to);
 }

@@ -21,7 +21,6 @@ use jafari_team_proto::{
     RevocationKind, RevocationRequest, Role, ServerGroup, SpaceSettings, TeamServer,
     TeamServerInput,
 };
-use serde::Deserialize;
 use serde_json::json;
 
 use super::access;
@@ -581,30 +580,81 @@ pub async fn member_reset(
 
 // ───────────────────────── devices ─────────────────────────
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DeviceQuery {
-    member_id: Option<String>,
-    status: Option<DeviceStatus>,
-}
-
+/// `GET /api/v1/admin/devices[?page=…]`: the whole list, or a page of it
+/// (`DeviceListQuery` documents the filters, sort columns and tags).
+/// `memberId` narrows the list itself (the KPI counts are that member's);
+/// `status` is a filter of the table.
 pub async fn devices(
     State(state): State<AppState>,
     auth: Auth,
-    Qs(q): Qs<DeviceQuery>,
-) -> ApiResult<Json<Vec<Device>>> {
+    Qs(f): Qs<jafari_team_proto::listing::DeviceListQuery>,
+    Qs(p): Qs<ListParams>,
+) -> ApiResult<Listed<Device>> {
     auth.admin()?;
     let mut tx = state.store.begin().await?;
-    let rows = match &q.member_id {
+    let rows: Vec<Device> = match &f.member_id {
         Some(id) => tx.devices_for_member(id).await?,
         None => tx.devices().await?,
-    };
-    Ok(Json(
-        rows.iter()
-            .filter(|d| q.status.is_none_or(|s| d.status == s))
-            .map(domain::device_out)
-            .collect(),
-    ))
+    }
+    .iter()
+    .map(domain::device_out)
+    .collect();
+    let status = f.status;
+    if p.page.is_none() {
+        // The whole list keeps its old meaning: `status` filters it.
+        return Ok(Listed::All(
+            rows.into_iter()
+                .filter(|d| status.is_none_or(|s| d.status == s))
+                .collect(),
+        ));
+    }
+    // The owner's login and name: the search and the `member` sort look at them.
+    let owners: std::collections::HashMap<String, (String, String)> = tx
+        .members()
+        .await?
+        .into_iter()
+        .map(|m| (m.id, (m.login, m.display_name)))
+        .collect();
+    let owners = &owners;
+    let lister = Lister::new()
+        .filter(move |d: &Device| status.is_none_or(|s| d.status == s))
+        .search(move |d| {
+            let mut texts = vec![d.name.clone(), d.platform.clone(), d.fingerprint.clone()];
+            if let Some((login, name)) = owners.get(&d.member_id) {
+                texts.extend([login.clone(), name.clone()]);
+            }
+            texts
+        })
+        .sort("name", |d| Key::text(&d.name))
+        .sort("member", move |d| {
+            Key::text(
+                owners
+                    .get(&d.member_id)
+                    .map_or(&d.member_id, |(_, name)| name),
+            )
+        })
+        .sort("status", |d| Key::num(device_status_rank(d.status)))
+        .sort("cert", |d| Key::opt_num(d.last_certificate_at))
+        .tags(|d, t| t.add(device_status_tag(d.status)));
+    listed(rows, &p, lister)
+}
+
+/// Pending, active, disabled: what needs a decision first (the devices' sort).
+pub(crate) fn device_status_rank(status: DeviceStatus) -> i64 {
+    match status {
+        DeviceStatus::Pending => 0,
+        DeviceStatus::Active => 1,
+        DeviceStatus::Disabled => 2,
+    }
+}
+
+/// The KPI tag of a device's status (`Paged::counts`).
+pub(crate) fn device_status_tag(status: DeviceStatus) -> &'static str {
+    match status {
+        DeviceStatus::Pending => "pending",
+        DeviceStatus::Active => "active",
+        DeviceStatus::Disabled => "disabled",
+    }
 }
 
 pub async fn device_approve(
@@ -678,13 +728,69 @@ pub async fn device_disable(
 
 // ───────────────────────── server groups ─────────────────────────
 
+/// `GET /api/v1/admin/groups[?page=…]`: the bare groups, or a page of
+/// `ServerGroupRow`s that also carry how many servers and policies refer
+/// to each group (`ServerGroupRow` documents the sort columns and counts).
 pub async fn groups(
     State(state): State<AppState>,
     auth: Auth,
-) -> ApiResult<Json<Vec<ServerGroup>>> {
+    Qs(p): Qs<ListParams>,
+) -> ApiResult<Response> {
+    use jafari_team_proto::listing::ServerGroupRow;
+
     auth.admin()?;
     let mut tx = state.store.begin().await?;
-    Ok(Json(tx.groups().await?))
+    let groups = tx.groups().await?;
+    if p.page.is_none() {
+        return Ok(Json(groups).into_response());
+    }
+    let servers = tx.servers().await?;
+    let policies = tx.policies().await?;
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    let rows: Vec<ServerGroupRow> = groups
+        .iter()
+        .map(|g| ServerGroupRow {
+            id: g.id.clone(),
+            name: g.name.clone(),
+            principal: g.principal.clone(),
+            servers: count(
+                servers
+                    .iter()
+                    .filter(|s| s.group_id.as_deref() == Some(g.id.as_str()))
+                    .count(),
+            ),
+            policies: count(
+                policies
+                    .iter()
+                    .filter(|x| x.group_ids.contains(&g.id))
+                    .count(),
+            ),
+        })
+        .collect();
+    // A server whose group was removed under it counts as ungrouped.
+    let grouped = servers
+        .iter()
+        .filter(|s| {
+            s.group_id
+                .as_deref()
+                .is_some_and(|id| groups.iter().any(|g| g.id == id))
+        })
+        .count() as u64;
+    let lister = Lister::new()
+        .search(|g: &ServerGroupRow| vec![g.name.clone(), g.principal.clone()])
+        .sort("name", |g| Key::text(&g.name))
+        .sort("principal", |g| Key::text(&g.principal))
+        .sort("servers", |g| Key::num(g.servers))
+        .sort("policies", |g| Key::num(g.policies))
+        .count("servers", servers.len() as u64)
+        .count("grouped", grouped)
+        .count("ungrouped", servers.len() as u64 - grouped)
+        .count("policies", policies.len() as u64)
+        .count(
+            "policiesWithGroups",
+            policies.iter().filter(|x| !x.group_ids.is_empty()).count() as u64,
+        );
+    Ok(Listed::Page(lister.page(rows, &p)?).into_response())
 }
 
 pub async fn group_get(
@@ -843,21 +949,99 @@ pub async fn group_delete(
 
 // ───────────────────────── servers ─────────────────────────
 
+/// `GET /api/v1/admin/servers[?page=…]`: the whole list, or a page of it
+/// (`ServerListQuery` documents the filters, sort columns and tags).
 pub async fn servers(
     State(state): State<AppState>,
     auth: Auth,
-) -> ApiResult<Json<Vec<TeamServer>>> {
+    Qs(f): Qs<jafari_team_proto::listing::ServerListQuery>,
+    Qs(p): Qs<ListParams>,
+) -> ApiResult<Listed<TeamServer>> {
     auth.admin()?;
     let now = state.now();
     let mut tx = state.store.begin().await?;
     let space = domain::space(tx.as_mut()).await?;
-    Ok(Json(
-        tx.servers()
-            .await?
-            .iter()
-            .map(|s| domain::server_out(&space, s, now))
-            .collect(),
-    ))
+    let rows: Vec<TeamServer> = tx
+        .servers()
+        .await?
+        .iter()
+        .map(|s| domain::server_out(&space, s, now))
+        .collect();
+    if p.page.is_none() {
+        return Ok(Listed::All(rows));
+    }
+    let groups: std::collections::HashMap<String, String> = tx
+        .groups()
+        .await?
+        .into_iter()
+        .map(|g| (g.id, g.name))
+        .collect();
+    let group_name = |s: &TeamServer| s.group_id.as_ref().and_then(|id| groups.get(id));
+    let jafari_team_proto::listing::ServerListQuery { environment, id } = f;
+    let lister = Lister::new()
+        .filter(move |s: &TeamServer| environment.is_none_or(|e| s.environment == e))
+        .filter(move |s| id.as_deref().is_none_or(|id| s.id == id))
+        .search(move |s| {
+            let mut texts = vec![s.name.clone(), s.host.clone(), s.notes.clone()];
+            texts.extend(s.os_users.iter().map(|u| u.user.clone()));
+            texts.extend(group_name(s).cloned());
+            texts
+        })
+        .sort("name", |s| Key::text(&s.name))
+        .sort("access", move |s| {
+            group_name(s).map_or(Key::Null, |n| Key::text(n))
+        })
+        .sort("agent", |s| {
+            agent_health(&s.agent).map_or(Key::Null, |h| Key::num(h as i64))
+        })
+        .tags(|s, t| {
+            t.add_if(s.environment == Environment::Production, "production");
+            match agent_health(&s.agent) {
+                None => t.add("noAgent"),
+                Some(h) => {
+                    t.add("enrolled");
+                    t.add(if h == AgentHealth::Ok {
+                        "healthy"
+                    } else {
+                        "attention"
+                    });
+                }
+            }
+        });
+    listed(rows, &p, lister)
+}
+
+/// The agent's health as the admin shows it (apps/team-admin/src/lib/health.ts
+/// `agentHealth`), read from the `lagging` verdict `server_out` already gave
+/// by the space's thresholds. The order is the `agent` sort: worst first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AgentHealth {
+    KrlBehind = 0,
+    Stale = 1,
+    NeverSeen = 2,
+    /// In touch and up to date, but it reported a problem applying its configuration.
+    Error = 3,
+    Ok = 4,
+}
+
+/// `None`: no agent enrolled.
+fn agent_health(a: &jafari_team_proto::AgentState) -> Option<AgentHealth> {
+    if !a.enrolled {
+        return None;
+    }
+    Some(if a.lagging {
+        if a.lag_reason == "krl" {
+            AgentHealth::KrlBehind
+        } else if a.last_seen_at.is_none() {
+            AgentHealth::NeverSeen
+        } else {
+            AgentHealth::Stale
+        }
+    } else if !a.last_error.is_empty() || a.sshd_ok == Some(false) {
+        AgentHealth::Error
+    } else {
+        AgentHealth::Ok
+    })
 }
 
 pub async fn server_get(
@@ -1254,10 +1438,87 @@ pub async fn server_enroll(
 
 // ───────────────────────── policies ─────────────────────────
 
-pub async fn policies(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<Policy>>> {
+/// `GET /api/v1/admin/policies[?page=…]`: the whole list, or a page of it
+/// (`PolicyListQuery` documents the filters, sort columns and tags).
+pub async fn policies(
+    State(state): State<AppState>,
+    auth: Auth,
+    Qs(f): Qs<jafari_team_proto::listing::PolicyListQuery>,
+    Qs(p): Qs<ListParams>,
+) -> ApiResult<Listed<Policy>> {
+    use jafari_team_proto::listing::PolicyStateFilter;
     auth.admin()?;
     let mut tx = state.store.begin().await?;
-    Ok(Json(tx.policies().await?))
+    let rows = tx.policies().await?;
+    if p.page.is_none() {
+        return Ok(Listed::All(rows));
+    }
+    // The search finds a policy by the logins and group names it names, as the table shows them.
+    let logins: std::collections::HashMap<String, String> = tx
+        .members()
+        .await?
+        .into_iter()
+        .map(|m| (m.id, m.login))
+        .collect();
+    let groups: std::collections::HashMap<String, String> = tx
+        .groups()
+        .await?
+        .into_iter()
+        .map(|g| (g.id, g.name))
+        .collect();
+    let (logins, groups) = (&logins, &groups);
+    let lister = Lister::new()
+        .filter(move |x: &Policy| match f.state {
+            None => true,
+            Some(PolicyStateFilter::Enabled) => x.enabled,
+            Some(PolicyStateFilter::Disabled) => !x.enabled,
+            Some(PolicyStateFilter::OnRequest) => x.requires_approval,
+        })
+        .search(move |x| {
+            let mut texts = vec![x.name.clone()];
+            texts.extend(x.subjects.roles.iter().map(wire_name));
+            texts.extend(
+                x.subjects
+                    .member_ids
+                    .iter()
+                    .map(|id| logins.get(id).unwrap_or(id).clone()),
+            );
+            texts.extend(x.subjects.idp_groups.iter().cloned());
+            texts.extend(x.environments.iter().map(wire_name));
+            texts.extend(
+                x.group_ids
+                    .iter()
+                    .map(|id| groups.get(id).unwrap_or(id).clone()),
+            );
+            texts
+        })
+        .sort("name", |x| Key::text(&x.name))
+        // Standing grants, then on request, then switched off: the table's mode badge.
+        .sort("mode", |x| {
+            Key::num(match (x.enabled, x.requires_approval) {
+                (true, false) => 0,
+                (true, true) => 1,
+                (false, _) => 2,
+            })
+        })
+        .tags(|x, t| {
+            t.add(if x.enabled { "enabled" } else { "disabled" });
+            t.add_if(x.enabled && !x.requires_approval, "standing");
+            t.add_if(x.enabled && x.requires_approval, "onRequest");
+            t.add_if(
+                x.enabled && x.environments.contains(&Environment::Production),
+                "production",
+            );
+        });
+    listed(rows, &p, lister)
+}
+
+/// The wire value of a plain enum (`owner`, `production`): what the search matches.
+fn wire_name<T: serde::Serialize>(value: &T) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 pub async fn policy_get(
@@ -1563,13 +1824,64 @@ pub async fn policy_delete(
 
 // ───────────────────────── revocation ─────────────────────────
 
+/// `GET /api/v1/admin/revocations[?page=…]`: the whole list (newest first),
+/// or a page of it (`RevocationListQuery` documents the filters, sort
+/// columns and tags).
 pub async fn revocations(
     State(state): State<AppState>,
     auth: Auth,
-) -> ApiResult<Json<Vec<Revocation>>> {
+    Qs(f): Qs<jafari_team_proto::listing::RevocationListQuery>,
+    Qs(p): Qs<ListParams>,
+) -> ApiResult<Listed<Revocation>> {
     auth.admin()?;
     let mut tx = state.store.begin().await?;
-    Ok(Json(tx.revocations().await?))
+    let rows = tx.revocations().await?;
+    if p.page.is_none() {
+        return Ok(Listed::All(rows));
+    }
+    let logins: std::collections::HashMap<String, String> = tx
+        .members()
+        .await?
+        .into_iter()
+        .map(|m| (m.id, m.login))
+        .collect();
+    let devices: std::collections::HashMap<String, (String, String)> = tx
+        .devices()
+        .await?
+        .into_iter()
+        .map(|d| (d.id, (d.name, d.member_id)))
+        .collect();
+    // The label the admin's table shows: login, «device (owner)», `#serial`.
+    let label = move |r: &Revocation| -> String {
+        match r.kind {
+            RevocationKind::Member => logins.get(&r.target).unwrap_or(&r.target).clone(),
+            RevocationKind::Device => match devices.get(&r.target) {
+                None => r.target.clone(),
+                Some((name, owner)) => match logins.get(owner) {
+                    Some(login) => format!("{name} ({login})"),
+                    None => name.clone(),
+                },
+            },
+            RevocationKind::Certificate => format!("#{}", r.target),
+        }
+    };
+    let label = &label;
+    let lister = Lister::new()
+        .filter(move |r: &Revocation| f.kind.is_none_or(|k| r.kind == k))
+        .search(move |r| vec![label(r), r.target.clone(), r.reason.clone()])
+        .sort("target", move |r| Key::text(&label(r)))
+        .sort("at", |r| Key::num(r.at))
+        .sort("krl", |r| {
+            Key::num(i64::try_from(r.krl_version).unwrap_or(i64::MAX))
+        })
+        .tags(|r, t| {
+            t.add(match r.kind {
+                RevocationKind::Certificate => "certificate",
+                RevocationKind::Device => "device",
+                RevocationKind::Member => "member",
+            });
+        });
+    listed(rows, &p, lister)
 }
 
 pub async fn revoke(
@@ -1603,17 +1915,25 @@ const AUDIT_PAGE_MAX: u32 = 500;
 
 /// `GET /api/v1/admin/audit`: newest first; `next` is the cursor of the
 /// following (older) page.
+///
+/// With `?page=` (the web admin's table) it answers a numbered
+/// `Paged<AuditRecord>` instead, cut by the store (`LIMIT`/`OFFSET` and a
+/// count over the same filters): the log grows without bound and is never
+/// loaded whole. Sort: `at` or `seq` (both the sequence order, the order the
+/// log is written in); newest first by default, `dir=asc` for oldest first.
+/// No free-text search (`q` is ignored), no counts; `unfiltered` is the whole
+/// log. A `cursor` there still bounds the records (`seq < cursor`, the page
+/// that starts at one record of a deep link) and the totals with them.
 pub async fn audit_list(
     State(state): State<AppState>,
     auth: Auth,
     Qs(q): Qs<AuditQuery>,
-) -> ApiResult<Json<Page<AuditRecord>>> {
+    Qs(p): Qs<ListParams>,
+) -> ApiResult<Response> {
+    use super::listing::Window;
+    use jafari_team_proto::listing::SortDir;
+
     auth.audit_reader()?;
-    let limit = i64::from(
-        q.limit
-            .unwrap_or(AUDIT_PAGE_DEFAULT)
-            .clamp(1, AUDIT_PAGE_MAX),
-    );
     let before_seq = match q.cursor.as_deref().filter(|c| !c.is_empty()) {
         Some(c) => Some(
             c.parse::<i64>()
@@ -1621,7 +1941,7 @@ pub async fn audit_list(
         ),
         None => None,
     };
-    let filter = AuditFilter {
+    let mut filter = AuditFilter {
         member_id: q.member_id.filter(|s| !s.is_empty()),
         server_id: q.server_id.filter(|s| !s.is_empty()),
         kind: q.kind.filter(|s| !s.is_empty()),
@@ -1630,10 +1950,39 @@ pub async fn audit_list(
         from: q.from,
         to: q.to,
         before_seq,
-        // One more than asked tells whether another page exists.
-        limit: limit + 1,
+        ..AuditFilter::default()
     };
     let mut tx = state.store.begin().await?;
+
+    if p.page.is_some() {
+        let sort = p.sort.as_deref().filter(|s| !s.is_empty());
+        if let Some(column) = sort.filter(|c| !matches!(*c, "at" | "seq")) {
+            return Err(ApiErr::invalid(format!(
+                "this list cannot be sorted by {column}"
+            )));
+        }
+        let total = tx.audit_count(&filter).await?;
+        let unfiltered = if filter == AuditFilter::default() {
+            total
+        } else {
+            tx.audit_count(&AuditFilter::default()).await?
+        };
+        let window = Window::new(&p, total);
+        (filter.limit, filter.offset) = window.sql();
+        // `dir` alone works too; a sort column without it is ascending, as everywhere.
+        filter.ascending = p.dir.map_or(sort.is_some(), |d| d == SortDir::Asc);
+        let items: Vec<AuditRecord> = tx.audit_query(&filter).await?;
+        let page = window.paged(items, total, unfiltered, Default::default());
+        return Ok(Json(page).into_response());
+    }
+
+    let limit = i64::from(
+        q.limit
+            .unwrap_or(AUDIT_PAGE_DEFAULT)
+            .clamp(1, AUDIT_PAGE_MAX),
+    );
+    // One more than asked tells whether another page exists.
+    filter.limit = limit + 1;
     let mut items = tx.audit_query(&filter).await?;
     let next = if items.len() as i64 > limit {
         items.truncate(limit as usize);
@@ -1641,7 +1990,7 @@ pub async fn audit_list(
     } else {
         None
     };
-    Ok(Json(Page { items, next }))
+    Ok(Json(Page { items, next }).into_response())
 }
 
 pub async fn audit_verify(
@@ -1657,10 +2006,18 @@ pub async fn audit_verify(
     Ok(Json(result))
 }
 
+/// `GET /api/v1/admin/presence[?page=…]`: who is connected now, whole or a
+/// page. The list is bounded by the live connections, so it is paged in
+/// memory. Sort: `member`, `server`, `since`, `heartbeat`. Search: member
+/// login, device, server name, OS user. Counts: `members`, `servers`,
+/// `devices` (distinct ones over the whole list).
 pub async fn presence(
     State(state): State<AppState>,
     auth: Auth,
-) -> ApiResult<Json<Vec<PresenceEntry>>> {
+    Qs(p): Qs<ListParams>,
+) -> ApiResult<Listed<PresenceEntry>> {
+    use std::collections::HashSet;
+
     auth.audit_reader()?;
     let now = state.now();
     let mut tx = state.store.begin().await?;
@@ -1668,7 +2025,7 @@ pub async fn presence(
     let members = tx.members().await?;
     let devices = tx.devices().await?;
     let servers = tx.servers().await?;
-    let entries = rows
+    let entries: Vec<PresenceEntry> = rows
         .into_iter()
         .filter_map(|p| {
             let member = members.iter().find(|m| m.id == p.member_id)?;
@@ -1687,16 +2044,95 @@ pub async fn presence(
             })
         })
         .collect();
-    Ok(Json(entries))
+    let distinct = |key: fn(&PresenceEntry) -> String| {
+        entries.iter().map(key).collect::<HashSet<_>>().len() as u64
+    };
+    let lister = Lister::new()
+        .search(|e: &PresenceEntry| {
+            vec![
+                e.member_login.clone(),
+                e.device_name.clone(),
+                e.server_name.clone(),
+                e.os_user.clone(),
+            ]
+        })
+        .sort("member", |e| Key::text(&e.member_login))
+        .sort("server", |e| Key::text(&e.server_name))
+        .sort("since", |e| Key::num(e.since))
+        .sort("heartbeat", |e| Key::num(e.last_heartbeat_at))
+        .count("members", distinct(|e| e.member_id.clone()))
+        .count("servers", distinct(|e| e.server_id.clone()))
+        // A device by its name within its member, as the console tells them apart.
+        .count(
+            "devices",
+            distinct(|e| format!("{}/{}", e.member_id, e.device_name)),
+        );
+    listed(entries, &p, lister)
 }
 
 // ───────────────────────── CAs and settings ─────────────────────────
 
-pub async fn cas(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<CaInfo>>> {
+/// `GET /api/v1/admin/cas[?page=…]`: the whole list, or a page of it (the
+/// comment at the end of `jafari_team_proto::listing` documents the sort
+/// columns and tags).
+pub async fn cas(
+    State(state): State<AppState>,
+    auth: Auth,
+    Qs(p): Qs<ListParams>,
+) -> ApiResult<Listed<CaInfo>> {
     auth.admin()?;
     let now = state.now();
     let mut tx = state.store.begin().await?;
-    Ok(Json(rotation::list(tx.as_mut(), now).await?))
+    let mut rows = rotation::list(tx.as_mut(), now).await?;
+    if p.page.is_none() {
+        return Ok(Listed::All(rows));
+    }
+    // The table's own order; an explicit sort keeps it among equal values.
+    rows.sort_by_key(|c| {
+        (
+            ca_kind_rank(c),
+            ca_state_rank(ca_state(c)),
+            std::cmp::Reverse(c.created_at),
+        )
+    });
+    let lister = Lister::new()
+        .search(|c: &CaInfo| vec![c.kind.clone(), c.signer.clone(), c.fingerprint.clone()])
+        .sort("kind", |c| Key::num(ca_kind_rank(c)))
+        .sort("state", |c| Key::num(ca_state_rank(ca_state(c))))
+        .sort("created", |c| Key::num(c.created_at))
+        .tags(|c, t| {
+            let state = ca_state(c);
+            t.add(state);
+            let trusted = state != "retired";
+            t.add_if(trusted, "trusted");
+            t.add_if(trusted && c.signer == "pkcs11", "hsm");
+        });
+    listed(rows, &p, lister)
+}
+
+/// `signing`, `trust-only` or `retired`. A CA without a state (written
+/// before rotation existed) signs when it is the active one.
+fn ca_state(c: &CaInfo) -> &'static str {
+    match c.state.as_str() {
+        "signing" => "signing",
+        "trust-only" => "trust-only",
+        "retired" => "retired",
+        _ if c.active => "signing",
+        _ => "trust-only",
+    }
+}
+
+fn ca_state_rank(state: &str) -> i64 {
+    match state {
+        "signing" => 0,
+        "trust-only" => 1,
+        _ => 2,
+    }
+}
+
+/// User CAs first.
+fn ca_kind_rank(c: &CaInfo) -> i64 {
+    i64::from(c.kind != "user")
 }
 
 pub async fn settings_get(

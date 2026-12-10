@@ -252,7 +252,15 @@ pub struct AccessDecision {
     pub comment: String,
 }
 
-/// Filters of `GET /api/v1/admin/access-requests`.
+/// Filters of `GET /api/v1/admin/access-requests` and of the member route.
+///
+/// Paged (`?page=`, [`crate::listing`]), both routes also filter by `status`,
+/// `memberId` and `id` (one request: the admin opened it from a
+/// notification). Sort: `requested`, `member`, `status`, `expires`,
+/// `decided`, `until` (end of the grant). Search: requester login (and
+/// display name for an administrator), principal, group, policy, reason,
+/// comment, decider login. Tags: one per status (`pending`, `approved`…) and
+/// `running` (approved, grant not over yet).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "team/")]
@@ -263,6 +271,10 @@ pub struct AccessRequestQuery {
     /// caller decides) or, phase 3, `granted` (running grants of others the
     /// caller may end early, `phase3_client::routes::ACCESS_REQUEST_END`).
     pub scope: Option<String>,
+    /// Paged only: the one request with this id.
+    #[serde(default)]
+    #[ts(optional)]
+    pub id: Option<String>,
 }
 
 /// Body of the calls that take only a free-text comment (may be empty).

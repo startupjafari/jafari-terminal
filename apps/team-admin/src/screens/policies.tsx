@@ -13,6 +13,7 @@ import type {
   Member,
   Policy,
   PolicyInput,
+  PolicyStateFilter,
   Role,
   ServerGroup,
 } from '@jafari-terminal/shared-types/team';
@@ -51,6 +52,7 @@ import { formatDuration } from '../lib/format';
 import { ENV_PRINCIPAL, ENVIRONMENTS } from '../lib/principals';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { useServerTable } from '../lib/use-server-table';
 import { cn, titleIfTruncated } from '../lib/utils';
 import { Alert, AlertDescription } from '../ui/alert';
 import { Badge } from '../ui/badge';
@@ -112,14 +114,17 @@ const STATE_FILTERS: readonly StateFilter[] = ['all', 'enabled', 'disabled', 'on
 
 export function PoliciesScreen() {
   const api = useApi();
-  const query = useQuery(async () => {
-    const [policies, members, groups] = await Promise.all([
-      api.listPolicies(),
-      api.listMembers(),
-      api.listGroups(),
-    ]);
-    return { policies, members, groups };
-  }, 'policies');
+  const table = useServerTable({
+    key: 'policies',
+    fetch: (q) => api.pagePolicies(q),
+    initialFilters: { state: null as PolicyStateFilter | null },
+  });
+  const query = table.query;
+  // The grants column names people and groups; the editor's pickers need every one.
+  const refs = useQuery(async () => {
+    const [members, groups] = await Promise.all([api.listMembers(), api.listGroups()]);
+    return { members, groups };
+  }, 'policies:refs');
   const pending = usePendingChanges(['policy.create', 'policy.update']);
   const reloadAll = () => {
     query.reload();
@@ -128,37 +133,22 @@ export function PoliciesScreen() {
   const [editing, setEditing] = useState<Policy | 'new'>();
   const [deleting, setDeleting] = useState<Policy>();
   const [detailsId, setDetailsId] = useState<string>();
-  const [search, setSearch] = useState('');
-  const [state, setState] = useState<StateFilter>('all');
+  const state: StateFilter = table.filters.state ?? 'all';
   const action = useAction();
   const ctx: PolicyContext = useMemo(
-    () => ({ members: query.data?.members ?? [], groups: query.data?.groups ?? [] }),
-    [query.data],
+    () => ({ members: refs.data?.members ?? [], groups: refs.data?.groups ?? [] }),
+    [refs.data],
   );
 
-  const all = query.data?.policies;
-  const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (all ?? []).filter((p) => {
-      if (state === 'enabled' && !p.enabled) return false;
-      if (state === 'disabled' && p.enabled) return false;
-      if (state === 'onRequest' && !p.requiresApproval) return false;
-      if (!q) return true;
-      const input = toInput(p);
-      return [p.name, policySubjectsText(input, ctx), policyTargetsText(input, ctx)].some((v) =>
-        v.toLowerCase().includes(q),
-      );
-    });
-  }, [all, search, state, ctx]);
-  const details = all?.find((p) => p.id === detailsId);
-  const enabled = all?.filter((p) => p.enabled) ?? [];
+  const page = query.data;
+  const details = table.rows.find((p) => p.id === detailsId);
 
   const columns: Column<Policy>[] = [
     {
       id: 'name',
       header: t('policies.col.name'),
       className: 'w-[32%]',
-      sortValue: (p) => p.name,
+      sortable: true,
       cell: (p) => (
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
@@ -202,7 +192,7 @@ export function PoliciesScreen() {
       id: 'mode',
       header: t('policies.col.mode'),
       className: 'w-36',
-      sortValue: (p) => (p.enabled ? (p.requiresApproval ? 1 : 0) : 2),
+      sortable: true,
       cell: (p) => <ModeBadge policy={p} />,
     },
     {
@@ -254,10 +244,6 @@ export function PoliciesScreen() {
     },
   ];
 
-  const resetFilters = () => {
-    setSearch('');
-    setState('all');
-  };
   const addButton = (
     <Button onClick={() => setEditing('new')}>
       <Plus aria-hidden />
@@ -269,12 +255,17 @@ export function PoliciesScreen() {
     <FilterPanel
       label={t('filterPanel.title')}
       active={countActive({ state })}
-      onReset={() => setState('all')}
+      onReset={() => table.setFilters({ state: null })}
     >
       <FilterField label={t('policies.filter.label')}>
         {(id) => (
-          <Select value={state} onValueChange={(v) => setState(v as StateFilter)}>
-            <SelectTrigger id={id} disabled={!all?.length}>
+          <Select
+            value={state}
+            onValueChange={(v) =>
+              table.setFilters({ state: v === 'all' ? null : (v as PolicyStateFilter) })
+            }
+          >
+            <SelectTrigger id={id} disabled={!page?.unfiltered}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -305,15 +296,15 @@ export function PoliciesScreen() {
         <MetricTile
           icon={ShieldCheck}
           label={t('policies.kpi.total')}
-          value={all?.length}
-          hint={all ? t('policies.kpi.totalHint', { n: all.length - enabled.length }) : ''}
+          value={page?.unfiltered}
+          hint={page ? t('policies.kpi.totalHint', { n: table.count('disabled') ?? 0 }) : ''}
           loading={query.loading}
         />
         <MetricTile
           icon={CircleCheck}
           tone="success"
           label={t('policies.kpi.standing')}
-          value={all ? enabled.filter((p) => !p.requiresApproval).length : undefined}
+          value={table.count('standing')}
           hint={t('policies.kpi.standingHint')}
           loading={query.loading}
         />
@@ -321,7 +312,7 @@ export function PoliciesScreen() {
           icon={Hourglass}
           tone="info"
           label={t('policies.kpi.onRequest')}
-          value={all ? enabled.filter((p) => p.requiresApproval).length : undefined}
+          value={table.count('onRequest')}
           hint={t('policies.kpi.onRequestHint')}
           loading={query.loading}
         />
@@ -329,9 +320,7 @@ export function PoliciesScreen() {
           icon={TriangleAlert}
           tone="warning"
           label={t('policies.kpi.production')}
-          value={
-            all ? enabled.filter((p) => p.environments.includes('production')).length : undefined
-          }
+          value={table.count('production')}
           hint={t('policies.kpi.productionHint')}
           loading={query.loading}
         />
@@ -341,26 +330,26 @@ export function PoliciesScreen() {
 
       <Toolbar
         actions={
-          all && (
+          page && (
             <ToolbarCount>
-              {t('groups.count', { shown: shown.length, total: all.length })}
+              {t('groups.count', { shown: page.total, total: page.unfiltered })}
             </ToolbarCount>
           )
         }
       >
         <SearchInput
           className="w-80 max-w-full"
-          value={search}
-          onValueChange={setSearch}
+          value={table.search}
+          onValueChange={table.setSearch}
           placeholder={t('policies.search')}
-          disabled={!all?.length}
+          disabled={!page?.unfiltered}
         />
       </Toolbar>
 
       <QueryView
         query={query}
         skeletonColumns={5}
-        isEmpty={(d) => d.policies.length === 0}
+        isEmpty={(p) => p.unfiltered === 0}
         empty={
           <EmptyState
             bordered
@@ -377,11 +366,15 @@ export function PoliciesScreen() {
             fixed
             caption={t('nav.policies')}
             columns={columns}
-            rows={shown}
+            rows={table.rows}
+            sort={table.sort}
+            onSortChange={table.onSortChange}
+            pagination={table.pagination}
+            busy={query.refreshing}
             rowKey={(p) => p.id}
             onRowClick={(p) => setDetailsId(p.id)}
             rowLabel={(p) => t('policies.details.open', { name: p.name })}
-            empty={<EmptyState kind="filtered" onResetFilter={resetFilters} />}
+            empty={<EmptyState kind="filtered" onResetFilter={table.reset} />}
           />
         )}
       </QueryView>
@@ -395,11 +388,11 @@ export function PoliciesScreen() {
           setEditing(p);
         }}
       />
-      {editing && query.data && (
+      {editing && refs.data && (
         <PolicyDialog
           policy={editing === 'new' ? undefined : editing}
-          members={query.data.members}
-          groups={query.data.groups}
+          members={refs.data.members}
+          groups={refs.data.groups}
           onClose={(saved) => {
             setEditing(undefined);
             if (saved) reloadAll();

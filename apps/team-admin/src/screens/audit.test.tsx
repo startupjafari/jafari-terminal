@@ -47,13 +47,16 @@ describe('AuditScreen', () => {
   it('lists records, marks the client source in words and verifies the chain', async () => {
     const user = userEvent.setup();
     const api = testApi({ signedInAs: 'm-aigerim' });
-    const audit = vi.spyOn(api, 'audit');
+    const audit = vi.spyOn(api, 'pageAudit');
     renderScreen(<AuditScreen />, api);
 
     const table = await screen.findByRole('table', { name: 'Audit' });
     expect(within(table).getAllByText("Client's word").length).toBeGreaterThan(0);
     expect(within(table).getAllByText('sshd (agent)').length).toBeGreaterThan(0);
-    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ limit: 50, cursor: null }));
+    // A numbered page cut by the server, newest first.
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1, limit: 25, cursor: null, sort: null }),
+    );
 
     await user.click(screen.getByRole('button', { name: 'Verify chain' }));
     expect(
@@ -64,7 +67,7 @@ describe('AuditScreen', () => {
   it('re-queries with the filter and opens a record', async () => {
     const user = userEvent.setup();
     const api = testApi({ signedInAs: 'm-aigerim' });
-    const audit = vi.spyOn(api, 'audit');
+    const audit = vi.spyOn(api, 'pageAudit');
     renderScreen(<AuditScreen />, api);
     await screen.findByRole('table', { name: 'Audit' });
 
@@ -72,9 +75,7 @@ describe('AuditScreen', () => {
     await user.click(screen.getByRole('button', { name: 'Filters' }));
     await user.type(screen.getByLabelText('Event kind'), 'action');
     await waitFor(() =>
-      expect(audit).toHaveBeenLastCalledWith(
-        expect.objectContaining({ kind: 'action', limit: 50 }),
-      ),
+      expect(audit).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'action', page: 1 })),
     );
     await user.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.getByRole('button', { name: 'Filters, 1 set' })).toBeInTheDocument();
@@ -90,12 +91,10 @@ describe('AuditScreen', () => {
   it('names a login that bypassed team certificates and filters to such logins', async () => {
     const user = userEvent.setup();
     const api = testApi({ signedInAs: 'm-aigerim' });
-    const audit = vi.spyOn(api, 'audit');
+    const audit = vi.spyOn(api, 'pageAudit');
     renderScreen(<AuditScreen />, api);
 
-    const table = await screen.findByRole('table', { name: 'Audit' });
-    expect(within(table).getByText('Login bypassing team certificates')).toBeInTheDocument();
-
+    await screen.findByRole('table', { name: 'Audit' });
     await user.click(screen.getByRole('button', { name: 'Filters' }));
     await user.click(screen.getByRole('button', { name: 'Bypass logins only' }));
     await waitFor(() =>
@@ -106,7 +105,32 @@ describe('AuditScreen', () => {
     await user.click(screen.getByRole('button', { name: 'Done' }));
     // Header + the one seeded bypass record; plain `sshd.accepted` is not matched.
     await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(2));
+    const table = screen.getByRole('table', { name: 'Audit' });
+    expect(within(table).getByText('Login bypassing team certificates')).toBeInTheDocument();
     expect(screen.getByText(/no certificate: publickey/)).toBeInTheDocument();
+  });
+
+  it('pages and sorts the log on the server', async () => {
+    const user = userEvent.setup();
+    const api = testApi({ signedInAs: 'm-aigerim' });
+    const audit = vi.spyOn(api, 'pageAudit');
+    renderScreen(<AuditScreen />, api);
+    const table = await screen.findByRole('table', { name: 'Audit' });
+    const newest = Math.max(...api.data.audit.map((r) => r.seq));
+    expect(within(table).getAllByRole('row')[1]).toHaveTextContent(`#${newest}`);
+
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(audit.mock.lastCall?.[0]).toMatchObject({ page: 2 }));
+    await waitFor(() =>
+      expect(within(table).getAllByRole('row')[1]).toHaveTextContent(`#${newest - 25}`),
+    );
+
+    // Oldest first: the time column asks the server, from the first page again.
+    await user.click(within(table).getByRole('button', { name: /Time/ }));
+    await waitFor(() =>
+      expect(audit.mock.lastCall?.[0]).toMatchObject({ page: 1, sort: 'at', dir: 'asc' }),
+    );
+    await waitFor(() => expect(within(table).getAllByRole('row')[1]).toHaveTextContent('#1'));
   });
 
   it('reports a broken chain with the sequence number', async () => {

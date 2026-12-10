@@ -186,6 +186,7 @@ export const kkPhase2: Record<keyof typeof ruPhase2, string> = {
   'access.granted.by': 'мақұлдаған: {login}',
   'access.filter.status': 'Сұрау күйі',
   'access.filter.any': 'Кез келген күй',
+  'access.search': 'Кім, неге, себеп немесе түсініктеме',
   'access.focused': 'Хабарландырудағы бір сұрау ғана көрсетілген.',
   'access.focused.showAll': 'Барлығын көрсету',
   'access.col.requester': 'Кім сұрайды',

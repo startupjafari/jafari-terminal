@@ -24,6 +24,7 @@ export const kkGateway: Record<keyof typeof ruGateway, string> = {
   'gateways.saved': '{name} шлюзі сақталды',
   'gateways.deleted': '{name} шлюзі жойылды',
   'gateways.focused': 'Сілтеме бойынша бір шлюз көрсетілген.',
+  'gateways.search': 'Атауы, мекенжайы не шығыс мекенжайы',
   'gateways.col.name': 'Шлюз',
   'gateways.col.egress': 'Шығыс мекенжайлары',
   'gateways.col.state': 'Күйі',
@@ -235,7 +236,6 @@ export const kkGateway: Record<keyof typeof ruGateway, string> = {
   'sessions.liveFor': '{duration} бойы жүріп жатыр',
   'sessions.liveCount': 'Қазір белсенді: {n}',
   'sessions.rowLabel': '{member} → {target}, {time}',
-  'sessions.more': 'Тағы көрсету',
   'sessions.empty.title': 'Шлюз арқылы сеанстар болған жоқ',
   'sessions.empty.description':
     'Мұнда шлюз арқылы қосылымдар көрсетіледі — белсенді және өткен, жазбамен және жазбасыз.',

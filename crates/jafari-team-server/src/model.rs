@@ -456,4 +456,8 @@ pub struct AuditFilter {
     /// Only records with a smaller sequence number (the page cursor).
     pub before_seq: Option<i64>,
     pub limit: i64,
+    /// Records to skip first (a numbered page of the web admin).
+    pub offset: i64,
+    /// Oldest first instead of newest first.
+    pub ascending: bool,
 }

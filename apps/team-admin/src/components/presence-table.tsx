@@ -6,6 +6,7 @@ import { formatAgo, formatTime } from '../lib/format';
 import { titleIfTruncated } from '../lib/utils';
 import { EmptyState } from '../ui/empty-state';
 import { EnvBadge } from './badges';
+import type { SortState, TablePaginationProps } from '../ui/table';
 import { DataTable, type Column } from './data-table';
 
 /** `DataTable` inside a `SectionPanel flush`: the panel is the card, the table has none. */
@@ -18,6 +19,10 @@ export const TABLE_IN_PANEL = 'rounded-none bg-transparent ring-0';
  * user the second line of the server. `compact` (half-width panel of the Overview)
  * also folds the last signal under the connection time. `inPanel` drops the card
  * surface: the table and its empty state then live inside a `SectionPanel`.
+ *
+ * `server` (the Presence screen): `entries` is one page the server cut, sorted and
+ * searched there (sort keys = column ids); «nobody is connected» is then the page's
+ * business (`QueryView`), an empty page here is a search that found nothing.
  */
 export function PresenceTable({
   entries,
@@ -27,6 +32,7 @@ export function PresenceTable({
   inPanel = false,
   fill = false,
   onResetFilter,
+  server,
 }: {
   entries: readonly PresenceEntry[];
   /** The entries left by a search (default: all). None left keeps the header. */
@@ -38,8 +44,15 @@ export function PresenceTable({
   fill?: boolean;
   /** Clears the search that produced `shown`. */
   onResetFilter?: () => void;
+  /** Server paging (`useServerTable`): its sort, footer and loading state. */
+  server?: {
+    sort: SortState | null;
+    onSortChange: (sort: SortState | null) => void;
+    pagination: TablePaginationProps | undefined;
+    busy: boolean;
+  };
 }) {
-  if (entries.length === 0) {
+  if (entries.length === 0 && !server) {
     return (
       <EmptyState
         bordered={!inPanel}
@@ -50,12 +63,15 @@ export function PresenceTable({
       />
     );
   }
+  // Sorted by the server when it pages (the column id is the sort key), else here.
+  const sortBy = (value: (p: PresenceEntry) => string | number) =>
+    server ? { sortable: true } : compact ? {} : { sortValue: value };
   const columns: Column<PresenceEntry>[] = [
     {
       id: 'member',
       header: compact ? t('presence.col.member') : t('presence.col.memberDevice'),
       className: compact ? 'w-[24%]' : undefined,
-      sortValue: compact ? undefined : (p) => p.memberLogin,
+      ...sortBy((p) => p.memberLogin),
       cell: (p) => (
         <div className="flex min-w-0 flex-col">
           <span className="truncate font-medium" onMouseEnter={titleIfTruncated}>
@@ -70,7 +86,7 @@ export function PresenceTable({
     {
       id: 'server',
       header: compact ? t('presence.col.server') : t('presence.col.serverUser'),
-      sortValue: compact ? undefined : (p) => p.serverName,
+      ...sortBy((p) => p.serverName),
       cell: (p) => (
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
@@ -87,7 +103,7 @@ export function PresenceTable({
       id: 'since',
       header: t('presence.col.since'),
       className: compact ? 'w-36' : 'w-44',
-      sortValue: compact ? undefined : (p) => p.since,
+      ...sortBy((p) => p.since),
       cell: (p) => (
         <div className="flex flex-col whitespace-nowrap">
           <time title={formatTime(p.since)}>{formatAgo(p.since, now)}</time>
@@ -105,7 +121,7 @@ export function PresenceTable({
       id: 'heartbeat',
       header: t('presence.col.heartbeat'),
       className: 'w-44',
-      sortValue: (p) => p.lastHeartbeatAt,
+      ...sortBy((p) => p.lastHeartbeatAt),
       cell: (p) => (
         <time
           title={formatTime(p.lastHeartbeatAt)}
@@ -120,7 +136,11 @@ export function PresenceTable({
     <DataTable
       caption={t('presence.title')}
       columns={columns}
-      rows={shown}
+      rows={server ? entries : shown}
+      sort={server?.sort}
+      onSortChange={server?.onSortChange}
+      pagination={server?.pagination}
+      busy={server?.busy}
       empty={<EmptyState kind="filtered" onResetFilter={onResetFilter} />}
       rowKey={(p) => `${p.memberId}/${p.deviceName}/${p.serverId}/${p.osUser}/${p.since}`}
       fill={fill}
