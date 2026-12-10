@@ -56,12 +56,11 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
 import { IconButton } from '../ui/icon-button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import { NAV, NAV_SECTIONS, navFor, type NavItem, type ScreenId } from './nav';
@@ -189,7 +188,7 @@ export function useLocale(): Locale {
   return useSyncExternalStore(subscribeLocale, getLocale);
 }
 
-/** Theme (light / dark) and language (a menu of three); also shown on the sign-in page. */
+/** Theme (light / dark) and language (a select of three); also shown on the sign-in page. */
 export function AppearanceControls() {
   const [theme, setTheme] = useState<ThemeChoice>(loadThemeChoice);
   const locale = useLocale();
@@ -197,7 +196,7 @@ export function AppearanceControls() {
   const next: ThemeChoice = theme === 'light' ? 'dark' : 'light';
   const ThemeIcon = THEME_ICON[theme];
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center gap-2">
       <IconButton
         label={t(next === 'dark' ? 'shell.theme.toDark' : 'shell.theme.toLight')}
         icon={<ThemeIcon className="size-5" />}
@@ -206,26 +205,24 @@ export function AppearanceControls() {
           setTheme(next);
         }}
       />
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <IconButton
-            label={t('shell.language', { value: LANGUAGE_NAME[locale] })}
-            icon={<Languages className="size-5" />}
-          />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-40">
-          <DropdownMenuRadioGroup
-            value={locale}
-            onValueChange={(value) => setLocale(value as Locale, true)}
-          >
-            {LOCALES.map((code) => (
-              <DropdownMenuRadioItem key={code} value={code} lang={code}>
-                {LANGUAGE_NAME[code]}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <Select value={locale} onValueChange={(value) => setLocale(value as Locale, true)}>
+        <SelectTrigger
+          aria-label={t('shell.language', { value: LANGUAGE_NAME[locale] })}
+          className="w-36 gap-2"
+        >
+          <Languages className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="min-w-0 flex-1 truncate text-left">
+            <SelectValue />
+          </span>
+        </SelectTrigger>
+        <SelectContent align="end">
+          {LOCALES.map((code) => (
+            <SelectItem key={code} value={code} lang={code}>
+              {LANGUAGE_NAME[code]}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }
