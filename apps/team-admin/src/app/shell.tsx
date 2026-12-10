@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   FolderTree,
   GitPullRequestArrow,
+  Film,
   Hammer,
   IdCard,
   ShieldAlert,
@@ -15,6 +16,7 @@ import {
   LayoutDashboard,
   LogOut,
   MonitorSmartphone,
+  Network,
   Moon,
   ScrollText,
   Server,
@@ -22,6 +24,7 @@ import {
   ShieldCheck,
   Sun,
   SunMoon,
+  TerminalSquare,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -55,6 +58,9 @@ const ICONS: Record<ScreenId, LucideIcon> = {
   security: ShieldAlert,
   breakGlass: Hammer,
   scim: IdCard,
+  gateways: Network,
+  sessions: TerminalSquare,
+  recordings: Film,
 };
 
 /** Which counter a navigation entry shows, if any. */

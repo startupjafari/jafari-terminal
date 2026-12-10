@@ -2,10 +2,12 @@
  * Russian catalog: the source of the key type (`MessageKey`), as in the
  * desktop app. Keys are flat; `{name}` placeholders are filled by `t`.
  */
+import { ruGateway } from './ru-gateway';
 import { ruPhase2 } from './ru-phase2';
 
 export const ru = {
   ...ruPhase2,
+  ...ruGateway,
   'ui.close': 'Закрыть',
   'ui.select.empty': 'Ничего нет',
   'ui.search.placeholder': 'Поиск',

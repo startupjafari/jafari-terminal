@@ -7,11 +7,14 @@ const ids = (role: Parameters<typeof navFor>[0]) => navFor(role).map((item) => i
 const ADMIN_SCREENS = [
   'overview',
   'notifications',
+  'sessions',
+  'recordings',
   'audit',
   'members',
   'devices',
   'servers',
   'groups',
+  'gateways',
   'policies',
   'access',
   'changes',
@@ -35,11 +38,15 @@ describe('role-based navigation', () => {
 
   it('gives the auditor the read-only screens the server lets it read', () => {
     // Exactly the `audit_reader` gates: notifications, access history,
-    // pending changes and the break-glass list — never settings or SCIM.
+    // pending changes, the break-glass list and (phase 3) gateways, gateway
+    // sessions and recordings — never settings or SCIM.
     expect(ids('auditor')).toEqual([
       'presence',
       'notifications',
+      'sessions',
+      'recordings',
       'audit',
+      'gateways',
       'access',
       'changes',
       'breakGlass',
@@ -64,6 +71,10 @@ describe('role-based navigation', () => {
     expect(canManage('member')).toBe(false);
     expect(canOpen('member', 'audit')).toBe(false);
     expect(canOpen('member', 'devices')).toBe(false);
+    // Recordings hold secrets; gateway sessions are other people's.
+    expect(canOpen('member', 'sessions')).toBe(false);
+    expect(canOpen('member', 'recordings')).toBe(false);
+    expect(canOpen('member', 'gateways')).toBe(false);
     expect(homePath('member')).toBe('/my/devices');
   });
 

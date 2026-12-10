@@ -20,7 +20,10 @@ export type ScreenId =
   | 'changes'
   | 'security'
   | 'breakGlass'
-  | 'scim';
+  | 'scim'
+  | 'gateways'
+  | 'sessions'
+  | 'recordings';
 
 export type NavSection = 'monitor' | 'access' | 'security' | 'space' | 'account';
 
@@ -41,7 +44,9 @@ const READERS: readonly Role[] = ['owner', 'admin', 'auditor'];
  * - owner, admin: everything (inside a screen some actions are the owner's
  *   only: security settings, CA rotation, break-glass, SCIM token);
  * - auditor: audit log, presence, notifications, access requests, pending
- *   changes and break-glass certificates, read-only (`Auth::audit_reader`);
+ *   changes, break-glass certificates and (phase 3) gateways, gateway
+ *   sessions and recordings, read-only (`Auth::audit_reader`); terminating a
+ *   session is the admins', the gateway settings of the space the owner's;
  * - member: their own devices, and access requests they were named to decide
  *   (`GET /access/requests?scope=approve` answers any member).
  *
@@ -65,6 +70,20 @@ export const NAV: readonly NavItem[] = [
     roles: READERS,
   },
   {
+    id: 'sessions',
+    path: '/sessions',
+    label: 'nav.sessions',
+    section: 'monitor',
+    roles: READERS,
+  },
+  {
+    id: 'recordings',
+    path: '/recordings',
+    label: 'nav.recordings',
+    section: 'monitor',
+    roles: READERS,
+  },
+  {
     id: 'audit',
     path: '/audit',
     label: 'nav.audit',
@@ -75,6 +94,13 @@ export const NAV: readonly NavItem[] = [
   { id: 'devices', path: '/devices', label: 'nav.devices', section: 'access', roles: ADMINS },
   { id: 'servers', path: '/servers', label: 'nav.servers', section: 'access', roles: ADMINS },
   { id: 'groups', path: '/groups', label: 'nav.groups', section: 'access', roles: ADMINS },
+  {
+    id: 'gateways',
+    path: '/gateways',
+    label: 'nav.gateways',
+    section: 'access',
+    roles: READERS,
+  },
   { id: 'policies', path: '/policies', label: 'nav.policies', section: 'access', roles: ADMINS },
   {
     id: 'access',

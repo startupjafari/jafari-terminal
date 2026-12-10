@@ -20,6 +20,7 @@ import { canManage } from '../app/nav';
 import { useLocation } from '../app/router';
 import { useMe } from '../app/session';
 import { auditColumns, auditRowClass } from '../components/audit-bits';
+import { AuditGatewayLinks } from '../components/gateway-bits';
 import { AuditSourceBadge, EnvBadge } from '../components/badges';
 import { CodeBlock } from '../components/copy';
 import { DataTable } from '../components/data-table';
@@ -602,6 +603,7 @@ function RecordDrawer({
                 )}
               </Row>
             </dl>
+            <AuditGatewayLinks record={record} />
             <div className="flex flex-col gap-1">
               <p className="text-label">{t('audit.col.details')}</p>
               <CodeBlock
