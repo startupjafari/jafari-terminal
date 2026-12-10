@@ -11,10 +11,13 @@ import type {
   ServerGroupInput,
   TeamServer,
   TeamServerInput,
+  WebauthnKey,
+  WebauthnLoginChallenge,
 } from '@jafari-terminal/shared-types/team';
 
 import type { Outcome, TeamApi } from '../api/types';
 import { groupPrincipal, isValidPrincipal } from '../lib/principals';
+import { clientChallenge } from '../lib/webauthn';
 import { createPhase2, privileged, touchesProduction, type Appliers } from './phase2';
 import { appendAudit, createSeed, MOCK_TOTP, MOCK_TOTP_SECRET, type MockData } from './seed';
 import { clone, fail } from './util';
@@ -35,6 +38,13 @@ const MAX_REQUEST_SECS = 7 * 86_400;
 const LOGIN_RE = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 
 const SESSION_KEY = 'jafari-team-admin.mock.session';
+/** `webauthn::MAX_KEYS`. */
+const MAX_WEBAUTHN_KEYS = 10;
+
+/** A security key in the mock: what the owner sees plus the credential id. */
+interface MockKey extends WebauthnKey {
+  credentialId: string;
+}
 
 export interface FakeOptions {
   onUnauthorized?: () => void;
@@ -105,6 +115,35 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
     delayMs > 0 ? new Promise<void>((resolve) => setTimeout(resolve, delayMs)) : Promise.resolve();
 
   const id = (prefix: string) => `${prefix}-${(data.nextId += 1)}`;
+
+  // Phase 3: security keys per member and the open challenges (single use).
+  const webauthnKeys: Record<string, MockKey[]> = {};
+  const challenges = new Map<string, { memberId: string; purpose: 'login' | 'register' }>();
+  const newChallenge = (memberId: string, purpose: 'login' | 'register') => {
+    const challenge = `mock-${purpose}-${(data.nextId += 1)}`;
+    challenges.set(challenge, { memberId, purpose });
+    return challenge;
+  };
+  /** Takes the challenge a client-data JSON answers; a second use finds nothing. */
+  const takeChallenge = (clientDataJSON: string, memberId: string, purpose: string) => {
+    const challenge = clientChallenge(clientDataJSON);
+    const open = challenge === null ? undefined : challenges.get(challenge);
+    if (challenge !== null) challenges.delete(challenge);
+    return open?.memberId === memberId && open.purpose === purpose;
+  };
+  const loginChallenge = (member: Member): WebauthnLoginChallenge => ({
+    publicKey: {
+      challenge: newChallenge(member.id, 'login'),
+      rpId: 'localhost',
+      timeout: 300_000,
+      userVerification: 'preferred',
+      allowCredentials: (webauthnKeys[member.id] ?? []).map((k) => ({
+        type: 'public-key',
+        id: k.credentialId,
+      })),
+    },
+  });
+  const publicKey = ({ credentialId: _, ...key }: MockKey): WebauthnKey => key;
 
   function current(): Member {
     const member = data.members.find((m) => m.id === sessionMemberId && m.active);
@@ -380,15 +419,26 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
         cred.mustChangePassword = true;
         marks.passwordAt = now();
       }
+      let keysRemoved = 0;
       if (resetTotp) {
         cred.totpConfirmed = false;
         marks.totpAt = now();
+        // Security keys are the same second factor: the reset removes them.
+        keysRemoved = webauthnKeys[member.id]?.length ?? 0;
+        delete webauthnKeys[member.id];
+        if (keysRemoved > 0) {
+          log(author, 'member.webauthn.reset', { target: member.login, keysRemoved });
+        }
       }
       cred.failures = 0;
       // Whatever was reset, nobody stays signed in on the old credentials.
       if (sessionMemberId === member.id) setSession(null);
       const details = { password: password !== null, totp: resetTotp, full };
-      log(author, 'member.credentials.reset', { target: member.login, ...details });
+      log(author, 'member.credentials.reset', {
+        target: member.login,
+        ...details,
+        webauthnKeysRemoved: keysRemoved,
+      });
       phase2.raise(
         'member.credentials.reset',
         full ? 'critical' : 'warning',
@@ -563,7 +613,12 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
             },
           };
         }
-        if (!code) return answer('totp_required');
+        if (!code) {
+          const keys = webauthnKeys[member.id] ?? [];
+          return keys.length > 0
+            ? { ...answer('totp_required'), webauthn: loginChallenge(member) }
+            : answer('totp_required');
+        }
         if (code !== MOCK_TOTP) wrongTotp(member);
         if (!cred.totpConfirmed) {
           cred.totpConfirmed = true;
@@ -623,6 +678,110 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       call(() => {
         const member = current();
         return data.devices.filter((d) => d.memberId === member.id);
+      }),
+
+    loginWebauthn: (req) =>
+      call(() => {
+        const member = data.members.find(
+          (m) => m.active && m.email.toLowerCase() === req.email.trim().toLowerCase(),
+        );
+        const cred = member ? data.credentials[member.id] : undefined;
+        if (!member || !cred) fail(401, 'unauthorized', 'wrong email, password or code');
+        if (cred.failures >= ACCOUNT_FREE_FAILURES) {
+          fail(429, 'rate_limited', 'too many attempts, try again later');
+        }
+        const fresh = takeChallenge(req.credential.response.clientDataJSON, member.id, 'login');
+        const key = (webauthnKeys[member.id] ?? []).find(
+          (k) => k.credentialId === req.credential.id,
+        );
+        if (!fresh || !key) {
+          cred.failures += 1;
+          log(member, 'member.login.failed', { method: 'local', reason: 'webauthn' });
+          fail(401, 'unauthorized', 'wrong email, password or code');
+        }
+        key.lastUsedAt = now();
+        cred.failures = 0;
+        member.lastSeenAt = now();
+        log(member, 'member.login', { method: 'local', factor: 'webauthn', client: 'web' });
+        setSession(member.id);
+        return {
+          status: 'ok' as const,
+          totpEnrollment: null,
+          csrfToken: `mock-csrf-${member.login}`,
+        };
+      }),
+
+    myWebauthnKeys: () => call(() => (webauthnKeys[current().id] ?? []).map(publicKey)),
+
+    startWebauthnRegistration: (totp) =>
+      call(() => {
+        const member = current();
+        if (!data.credentials[member.id]?.totpConfirmed) {
+          fail(409, 'conflict', 'set up the authenticator app first');
+        }
+        if ((webauthnKeys[member.id]?.length ?? 0) >= MAX_WEBAUTHN_KEYS) {
+          fail(409, 'conflict', `at most ${MAX_WEBAUTHN_KEYS} security keys: remove one first`);
+        }
+        if (totp.trim() !== MOCK_TOTP) {
+          fail(400, 'invalid', 'the authenticator code is wrong or was used already');
+        }
+        return {
+          publicKey: {
+            challenge: newChallenge(member.id, 'register'),
+            rp: { id: 'localhost', name: data.settings.spaceName },
+            user: { id: member.id, name: member.email, displayName: member.displayName },
+            pubKeyCredParams: [
+              { type: 'public-key', alg: -8 },
+              { type: 'public-key', alg: -7 },
+            ],
+            timeout: 300_000,
+            attestation: 'none',
+            authenticatorSelection: {
+              userVerification: 'preferred',
+              residentKey: 'discouraged',
+              requireResidentKey: false,
+            },
+            excludeCredentials: (webauthnKeys[member.id] ?? []).map((k) => ({
+              type: 'public-key',
+              id: k.credentialId,
+            })),
+          },
+        };
+      }),
+
+    finishWebauthnRegistration: (req) =>
+      call(() => {
+        const member = current();
+        const name = req.name.trim();
+        if (!name || name.length > 64) fail(400, 'invalid', 'name the key: 1-64 characters');
+        if (!takeChallenge(req.credential.response.clientDataJSON, member.id, 'register')) {
+          fail(400, 'invalid', 'the registration expired or was finished already: start again');
+        }
+        const keys = (webauthnKeys[member.id] ??= []);
+        if (keys.some((k) => k.credentialId === req.credential.id)) {
+          fail(409, 'conflict', 'this key is registered already');
+        }
+        const key: MockKey = {
+          id: id('wk'),
+          credentialId: req.credential.id,
+          name,
+          algorithm: 'ES256',
+          userVerified: true,
+          createdAt: now(),
+          lastUsedAt: null,
+        };
+        keys.push(key);
+        log(member, 'member.webauthn.register', { keyId: key.id, name, algorithm: 'ES256' });
+        return publicKey(key);
+      }),
+
+    removeWebauthnKey: (keyId) =>
+      call(() => {
+        const member = current();
+        const keys = webauthnKeys[member.id] ?? [];
+        const key = find(keys, keyId, 'security key');
+        webauthnKeys[member.id] = keys.filter((k) => k !== key);
+        log(member, 'member.webauthn.remove', { keyId: key.id, name: key.name });
       }),
 
     listMembers: () => call(() => (admin(), data.members)),

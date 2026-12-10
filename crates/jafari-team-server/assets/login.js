@@ -45,6 +45,24 @@
       );
     });
   }
+  // WebAuthn: the server sends byte values as base64url.
+  function fromB64url(text) {
+    var b64 = text.replace(/-/g, "+").replace(/_/g, "/");
+    while (b64.length % 4) b64 += "=";
+    var raw = atob(b64);
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out.buffer;
+  }
+  function toB64url(buffer) {
+    var bytes = new Uint8Array(buffer);
+    var raw = "";
+    for (var i = 0; i < bytes.length; i++) raw += String.fromCharCode(bytes[i]);
+    return btoa(raw).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  // The challenge of the last password step, for an account with keys.
+  var keyChallenge = null;
+
   function busy(form, on) {
     Array.prototype.forEach.call(form.querySelectorAll("button"), function (b) { b.disabled = on; });
   }
@@ -78,6 +96,9 @@
           window.location.assign("/");
         } else if (status === "totp_required") {
           document.getElementById("totp-row").hidden = false;
+          keyChallenge = r.data.webauthn || null;
+          var keyButton = document.getElementById("webauthn");
+          if (keyButton) keyButton.hidden = !(keyChallenge && window.PublicKeyCredential);
           signin.elements.totp.focus();
         } else if (status === "totp_enroll_required") {
           document.getElementById("totp-row").hidden = false;
@@ -90,6 +111,59 @@
           document.getElementById("newpassword").elements.next.focus();
         }
       }, function () { busy(signin, false); fail("The server cannot be reached."); });
+    });
+  }
+
+  var keyButton = document.getElementById("webauthn");
+  if (keyButton && signin) {
+    keyButton.addEventListener("click", function () {
+      if (!keyChallenge) return;
+      fail("");
+      var o = keyChallenge.publicKey;
+      var options = {
+        challenge: fromB64url(o.challenge),
+        rpId: o.rpId,
+        timeout: o.timeout,
+        userVerification: o.userVerification,
+        allowCredentials: o.allowCredentials.map(function (c) {
+          return { type: c.type, id: fromB64url(c.id) };
+        }),
+      };
+      // One challenge, one attempt: a new one comes with the next password step.
+      keyChallenge = null;
+      keyButton.hidden = true;
+      busy(signin, true);
+      navigator.credentials.get({ publicKey: options }).then(function (cred) {
+        return post("/api/v1/auth/local/webauthn", {
+          email: signin.elements.email.value.trim(),
+          login: loginId,
+          credential: {
+            id: toB64url(cred.rawId),
+            response: {
+              clientDataJSON: toB64url(cred.response.clientDataJSON),
+              authenticatorData: toB64url(cred.response.authenticatorData),
+              signature: toB64url(cred.response.signature),
+            },
+          },
+        });
+      }).then(function (r) {
+        busy(signin, false);
+        if (!r.ok) return fail((r.data && r.data.message) || "The security key was not accepted.");
+        if (r.data.status === "confirm_required") {
+          approvalToken = r.data.approvalToken;
+          var box = document.getElementById("signin-box");
+          if (box) box.hidden = true;
+          var confirmBox = document.getElementById("approve");
+          if (confirmBox) confirmBox.hidden = false;
+        } else if (r.data.status === "ok") {
+          window.location.assign("/");
+        } else if (r.data.status === "password_change_required") {
+          show("newpassword");
+        }
+      }, function () {
+        busy(signin, false);
+        fail("The security key did not answer. Sign in again, or type the authenticator code.");
+      });
     });
   }
 

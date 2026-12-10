@@ -9,11 +9,16 @@ publish.workspace = true
 
 [dependencies]
 # Same exact version russh pins, so Terminal and Team Server agree on encodings.
-ssh-key = { version = "=0.7.0-rc.12", features = ["ed25519", "std"] }
+ssh-key = { version = "=0.7.0-rc.12", features = ["ed25519", "p256", "p384", "std"] }
 signature = "3.0.0"
 getrandom = "0.4"
 thiserror.workspace = true
 zeroize = "1"
+# HSM-held CA keys (TD-005). Off by default: only the Team Server needs it.
+cryptoki = { version = "0.12.1", optional = true }
+
+[features]
+pkcs11 = ["dep:cryptoki"]
 
 [dev-dependencies]
 tempfile.workspace = true

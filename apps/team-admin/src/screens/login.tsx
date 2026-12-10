@@ -1,5 +1,9 @@
-import { useState, type FormEvent } from 'react';
-import type { TotpEnrollment } from '@jafari-terminal/shared-types/team';
+import { useMemo, useState, type FormEvent } from 'react';
+import type {
+  LocalLoginResponse,
+  TotpEnrollment,
+  WebauthnLoginChallenge,
+} from '@jafari-terminal/shared-types/team';
 
 import { errorMessage, isApiError } from '../api/errors';
 import { MOCK_MODE } from '../api';
@@ -10,6 +14,7 @@ import { AppearanceControls } from '../app/shell';
 import { CodeBlock } from '../components/copy';
 import { Field } from '../components/field';
 import { t } from '../i18n';
+import { defaultAuthenticator, type Authenticator } from '../lib/webauthn';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 
@@ -35,8 +40,19 @@ function redirect(url: string) {
  * shows the request code from the server's database and has Approve and Deny.
  * So `login` in the request is always null here.
  */
-export function LoginScreen({ onRedirect = redirect }: { onRedirect?: (url: string) => void }) {
+export function LoginScreen({
+  onRedirect = redirect,
+  authenticator: givenAuthenticator,
+}: {
+  onRedirect?: (url: string) => void;
+  /** Security keys; tests hand in a fake one. */
+  authenticator?: Authenticator;
+}) {
   const api = useApi();
+  const authenticator = useMemo(
+    () => givenAuthenticator ?? defaultAuthenticator(),
+    [givenAuthenticator],
+  );
   const { state, refresh } = useSession();
   const meta = 'meta' in state ? state.meta : undefined;
 
@@ -50,6 +66,9 @@ export function LoginScreen({ onRedirect = redirect }: { onRedirect?: (url: stri
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  /** The challenge for a security key that came with `totp_required` (single use). */
+  const [keyChallenge, setKeyChallenge] = useState<WebauthnLoginChallenge>();
+  const [keyWaiting, setKeyWaiting] = useState(false);
 
   const showError = (e: unknown, codeStep: boolean) => {
     if (isApiError(e, 'unauthorized')) {
@@ -73,35 +92,70 @@ export function LoginScreen({ onRedirect = redirect }: { onRedirect?: (url: stri
         totp: code,
         login: null,
       });
-      switch (answer.status) {
-        case 'ok':
-          await refresh();
-          break;
-        case 'password_change_required':
-          setNotice(undefined);
-          setStep('newPassword');
-          break;
-        case 'totp_enroll_required':
-          setEnrollment(answer.totpEnrollment ?? undefined);
-          setTotp('');
-          setStep('totpEnroll');
-          break;
-        case 'totp_required':
-          setTotp('');
-          setStep('totp');
-          break;
-        case 'confirm_required':
-        case 'approved':
-          // Both answer the approval of a Terminal/CLI login (`login` set,
-          // the person types the code their app shows): that flow lives on the
-          // Team Server's own /login page, never here.
-          setError(t('login.notHere'));
-          break;
-        default:
-          setError(t('error.unknown'));
-      }
+      await follow(answer);
     } catch (e) {
       showError(e, code !== null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Moves the form to whatever a sign-in answer asks next. */
+  const follow = async (answer: LocalLoginResponse) => {
+    switch (answer.status) {
+      case 'ok':
+        await refresh();
+        break;
+      case 'password_change_required':
+        setNotice(undefined);
+        setStep('newPassword');
+        break;
+      case 'totp_enroll_required':
+        setEnrollment(answer.totpEnrollment ?? undefined);
+        setTotp('');
+        setStep('totpEnroll');
+        break;
+      case 'totp_required':
+        setTotp('');
+        setKeyChallenge(answer.webauthn);
+        setStep('totp');
+        break;
+      case 'confirm_required':
+      case 'approved':
+        // Both answer the approval of a Terminal/CLI login (`login` set,
+        // the person types the code their app shows): that flow lives on the
+        // Team Server's own /login page, never here.
+        setError(t('login.notHere'));
+        break;
+      default:
+        setError(t('error.unknown'));
+    }
+  };
+
+  /** The second factor with a security key instead of the code. */
+  const signInWithKey = async () => {
+    const challenge = keyChallenge;
+    if (!challenge) return;
+    // One challenge, one attempt: the next one comes with «Start over».
+    setKeyChallenge(undefined);
+    setBusy(true);
+    setError(undefined);
+    let credential;
+    setKeyWaiting(true);
+    try {
+      credential = await authenticator.get(challenge.publicKey);
+    } catch {
+      setError(t('login.key.failed'));
+      setBusy(false);
+      return;
+    } finally {
+      setKeyWaiting(false);
+    }
+    try {
+      await follow(await api.loginWebauthn({ email: email.trim(), credential }));
+    } catch (e) {
+      if (isApiError(e, 'unauthorized')) setError(t('login.key.refused'));
+      else showError(e, true);
     } finally {
       setBusy(false);
     }
@@ -171,6 +225,7 @@ export function LoginScreen({ onRedirect = redirect }: { onRedirect?: (url: stri
     setRepeatPassword('');
     setTotp('');
     setEnrollment(undefined);
+    setKeyChallenge(undefined);
     setError(undefined);
     setNotice(undefined);
   };
@@ -361,6 +416,22 @@ export function LoginScreen({ onRedirect = redirect }: { onRedirect?: (url: stri
             <Button type="submit" size="xl" loading={busy}>
               {t('login.submit')}
             </Button>
+            {keyChallenge && authenticator.available() && (
+              <Button
+                type="button"
+                variant="outline"
+                size="xl"
+                disabled={busy}
+                onClick={() => void signInWithKey()}
+              >
+                {t('login.key.use')}
+              </Button>
+            )}
+            {keyWaiting && (
+              <p role="status" className="text-body text-muted-foreground">
+                {t('login.key.waiting')}
+              </p>
+            )}
             {back}
           </form>
         )}

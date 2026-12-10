@@ -142,7 +142,11 @@ pub async fn start(
     }
     // Strictly newer than the CA it replaces, whatever the clock says.
     let created_at = now.max(previous.created_at + 1);
-    let fresh = ca::generate(&state.secrets, kind, &space.slug, created_at)?;
+    // Made by the configured backend: with an HSM the new key is generated
+    // in the token, whatever held the previous one.
+    let fresh = state
+        .signers
+        .generate(&state.secrets, &cas, kind, &space.slug, created_at)?;
     tx.ca_insert(&fresh).await?;
     // Agents and clients must learn the new trust list.
     space.ca_version = domain::next_config_version(space);
@@ -155,6 +159,7 @@ pub async fn start(
                 "fingerprint": fresh.fingerprint,
                 "previousFingerprint": previous.fingerprint,
                 "signer": fresh.signer,
+                "hsmKey": ca::signer_details(&fresh),
             }))
             .by(actor),
     )
@@ -165,7 +170,7 @@ pub async fn start(
                 continue;
             };
             if server.host_public_key.is_some() {
-                domain::issue_host_cert(state, tx, space, &mut server, now).await?;
+                domain::issue_host_cert_for_rotation(state, tx, space, &mut server, now).await?;
                 tx.server_update(&server).await?;
             }
         }

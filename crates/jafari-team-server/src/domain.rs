@@ -396,6 +396,29 @@ pub async fn issue_host_cert(
     server: &mut ServerRow,
     now: i64,
 ) -> ApiResult<()> {
+    issue_host_cert_with(state, tx, space, server, now, true).await
+}
+
+/// Same, outside the per-CA issuance limit: the owner's CA rotation re-signs
+/// every enrolled server at once (and is audited as one action).
+pub async fn issue_host_cert_for_rotation(
+    state: &AppState,
+    tx: &mut dyn Tx,
+    space: &mut SpaceRow,
+    server: &mut ServerRow,
+    now: i64,
+) -> ApiResult<()> {
+    issue_host_cert_with(state, tx, space, server, now, false).await
+}
+
+async fn issue_host_cert_with(
+    state: &AppState,
+    tx: &mut dyn Tx,
+    space: &mut SpaceRow,
+    server: &mut ServerRow,
+    now: i64,
+    guarded: bool,
+) -> ApiResult<()> {
     let Some(host_key) = server.host_public_key.as_deref() else {
         return Ok(());
     };
@@ -404,6 +427,9 @@ pub async fn issue_host_cert(
     let (signer, ca_id) = state
         .signers
         .for_kind(&state.secrets, &cas, ca::KIND_HOST)?;
+    if guarded {
+        ca::issuance_guard(state, tx, &ca_id, ca::KIND_HOST, now).await?;
+    }
     let serial = space.next_serial;
     space.next_serial += 1;
     let cert = issue_host_certificate(

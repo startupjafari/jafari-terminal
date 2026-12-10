@@ -379,7 +379,8 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 **`LocalLoginResponse`** — `status` (`ok`, `confirm_required`, `approved`, `totp_required`,
 `totp_enroll_required`, `password_change_required`; §3.1), `totpEnrollment`
 (`TotpEnrollment` или `null`), `csrfToken` (строка при `ok`, иначе `null`), `approvalToken`
-(необязательно; при `confirm_required`).
+(необязательно; при `confirm_required`), `webauthn` (необязательно, с Ф3: при
+`totp_required`, если у учётки есть ключи безопасности; §8.3).
 
 **`TotpEnrollment`** — `secret` (Base32 для ручного ввода), `otpauthUrl` (`otpauth://totp/…`
 для QR-кода).
@@ -1161,3 +1162,86 @@ chain(n) = hex(SHA-256(chain(n-1) ‖ "\n" ‖ байты куска n))
 
 Выдача сертификата сессии пишет и строку в таблицу сертификатов (как обычная выдача), поэтому
 серийный номер сертификата сессии можно отозвать обычным образом (§2.3).
+
+## 8. Ф3: ключи CA в HSM, собственный TLS, ключи безопасности
+
+### 8.1. Ключи CA в HSM
+
+Маршрутов не добавилось. `CaInfo.signer` — `file` (ключ запечатан в базе) или `pkcs11`
+(ключ в HSM). Записи `ca.create` и `ca.rotate.start` получили в `details` поле `hsmKey`
+(`token`, `label`, `id` — `CKA_ID` в hex, `alg`) или `null` для запечатанного ключа.
+
+**Предел выдачи.** Выпуск сертификата пользователя (`POST /api/v1/certificates`), аварийного
+сертификата и сертификата хоста агенту отвечает `429 rate_limited` с `Retry-After`, если CA
+уже выдал в текущей минуте `JAFARI_TEAM_CA_ISSUE_LIMIT_PER_MINUTE` сертификатов. Перевыпуск
+сертификатов хостов при ротации CA в предел не входит. При первом отказе в минуте — запись
+`ca.issuance.limited` (`details`: `caId`, `kind`, `limitPerMinute`) и критическое
+уведомление с тем же видом.
+
+### 8.2. Собственный TLS
+
+Маршрутов не добавилось. С `JAFARI_TEAM_TLS_CERT`/`_KEY` сервер принимает только HTTPS
+(TLS 1.2/1.3, ALPN `http/1.1`) и всегда отправляет `Strict-Transport-Security`.
+
+### 8.3. Ключи безопасности (WebAuthn)
+
+Контракт — `crates/jafari-team-proto/src/webauthn.rs`. Байты (вызов, id ключа, данные
+клиента, данные аутентификатора, подпись, объект аттестации) передаются в **base64url без
+дополнения**.
+
+| Метод | Путь | Кто | Тело → ответ |
+|---|---|---|---|
+| POST | `/api/v1/auth/local/webauthn` | — | `WebauthnLoginRequest` → `LocalLoginResponse` (как после верного кода TOTP: `ok` с cookie или `confirm_required`; неверно — `401`, блокировка — `429`) |
+| GET | `/api/v1/me/webauthn` | Ус | → `WebauthnKey[]` (свои ключи) |
+| POST | `/api/v1/me/webauthn/register/start` | Ус; только cookie браузера, не сессия пропуска, только локальная учётка с подключённым TOTP | `WebauthnRegisterStart` `{ "totp": "123456" }` → `WebauthnRegistrationChallenge` |
+| POST | `/api/v1/me/webauthn/register/finish` | Как выше | `WebauthnRegisterFinish` → `WebauthnKey` |
+| DELETE | `/api/v1/me/webauthn/{id}` | Ус | → 204 |
+
+**Вход.** `POST /api/v1/auth/local` без `totp` для учётки с ключами отвечает
+`totp_required` и полем `webauthn` (`WebauthnLoginChallenge`: `publicKey` — параметры для
+`navigator.credentials.get()`: `challenge`, `rpId`, `timeout`, `userVerification`,
+`allowCredentials`). Браузер подписывает вызов ключом и отправляет ответ на
+`/api/v1/auth/local/webauthn` с тем же `email` и, если вход подтверждает ожидающий вход
+Terminal/CLI, тем же `login`. Код TOTP продолжает работать вместо ключа.
+
+**Проверки сервера** (любая неудача — `401` и запись `member.login.failed` с
+`reason = "webauthn"`, счётчик неудач учётки растёт как при неверном коде):
+
+- вызов: 32 случайных байта, хранится хешем, **одноразовый** (снимается при первом
+  предъявлении, верном или нет), живёт 5 минут, привязан к цели (`login` или `register`) и
+  к ожидающему входу, для которого выдан; открытых вызовов на участника — не больше 5;
+- данные клиента: `type` (`webauthn.get` / `webauthn.create`), `challenge`, `origin` — ровно
+  источник `JAFARI_TEAM_PUBLIC_URL`; `crossOrigin: true` отклоняется;
+- данные аутентификатора: хеш `rpId` = SHA-256 имени из `JAFARI_TEAM_PUBLIC_URL`, флаг
+  присутствия (UP) обязателен, флаг проверки владельца (UV) — при
+  `JAFARI_TEAM_WEBAUTHN_REQUIRE_UV=true`;
+- подпись: ES256 (COSE −7, P-256) или EdDSA (COSE −8, Ed25519, строгая проверка);
+- счётчик подписей: если ключ сообщает счётчик и он не больше сохранённого — отказ с
+  `reason = "webauthn_counter"`, запись `member.webauthn.counter_regression` и уведомление
+  того же вида (возможна копия ключа).
+
+**Добавление.** `register/start` проверяет текущий код TOTP (неверный — `400`, растит счётчик
+неудач), отказывает при 10 ключах (`409`) и отдаёт параметры для
+`navigator.credentials.create()` (`rp`, `user`, `pubKeyCredParams` −8 и −7, `attestation:
+"none"`, `authenticatorSelection` с `residentKey: "discouraged"`, `excludeCredentials`).
+`register/finish` проверяет те же поля данных клиента и аутентификатора, требует данные
+ключа (AT) и принимает форматы аттестации `none` и `packed`; **сама аттестация не
+проверяется**. Тот же ключ дважды — `409`. Имя ключа — 1–64 символа.
+
+**Сброс.** `POST /api/v1/admin/members/{id}/reset-credentials` с `resetTotp: true` удаляет все
+ключи участника и его открытые вызовы (запись `member.webauthn.reset` с `keysRemoved`;
+`member.credentials.reset` получил `details.webauthnKeysRemoved`). Новый начальный пароль
+ключи не трогает.
+
+**Журнал.** `member.webauthn.register` (`keyId`, `name`, `algorithm`, `userVerified`,
+`attestation`, `sessionId`), `member.webauthn.remove` (`keyId`, `name`, `sessionId`),
+`member.webauthn.counter_regression`, `member.webauthn.reset`. У `member.login` и
+`member.login.verified` в `details` появилось `factor` — `totp` или `webauthn`.
+
+**`WebauthnKey`** — `id`, `name`, `algorithm` (`ES256` или `EdDSA`), `userVerified`,
+`createdAt`, `lastUsedAt` (или `null`).
+**`WebauthnLoginRequest`** — `email`, `credential` (`id`, `response`: `clientDataJSON`,
+`authenticatorData`, `signature`, `userHandle` — необязательно, не используется), `login`
+(необязательно).
+**`WebauthnRegisterFinish`** — `name`, `credential` (`id`, `response`: `clientDataJSON`,
+`attestationObject`).

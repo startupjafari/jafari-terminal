@@ -3,9 +3,11 @@
  * desktop app. Keys are flat; `{name}` placeholders are filled by `t`.
  */
 import { ruPhase2 } from './ru-phase2';
+import { ruPhase3 } from './ru-phase3';
 
 export const ru = {
   ...ruPhase2,
+  ...ruPhase3,
   'ui.close': 'Закрыть',
   'ui.select.empty': 'Ничего нет',
   'ui.search.placeholder': 'Поиск',
