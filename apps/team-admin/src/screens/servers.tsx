@@ -65,14 +65,14 @@ import { MetricTile } from '../ui/metric-tile';
 import { SearchInput } from '../ui/search-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import {
-  Sheet,
-  SheetBody,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '../ui/sheet';
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
 import { Textarea } from '../ui/textarea';
 import { ToggleSwitch } from '../ui/toggle-switch';
 
@@ -423,7 +423,7 @@ export function ServersScreen() {
 }
 
 /**
- * Everything the catalog knows about one server, in a side sheet: the table shows
+ * Everything the catalog knows about one server, in a modal window: the table shows
  * two lines per cell, the rest (notes, principals of every OS user, the agent's
  * versions and all of its problems) is here.
  */
@@ -443,22 +443,22 @@ function ServerDetailsSheet({
   onEdit: (server: TeamServer) => void;
 }) {
   return (
-    <Sheet open={server !== undefined} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={server !== undefined} onOpenChange={(open) => !open && onClose()}>
       {server && (
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle className="flex min-w-0 items-center gap-2">
+        <DialogContent size="lg">
+          <DialogHeader>
+            <DialogTitle className="flex min-w-0 items-center gap-2">
               <EnvBadge env={server.environment} />
               <span className="min-w-0 break-words">{server.name}</span>
-            </SheetTitle>
-            <SheetDescription>
+            </DialogTitle>
+            <DialogDescription>
               {server.notes || t(`env.${server.environment}` as MessageKey)}
-            </SheetDescription>
-          </SheetHeader>
-          <SheetBody className="gap-6">
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody className="flex flex-col gap-6">
             <ServerFacts server={server} group={group} now={now} />
-          </SheetBody>
-          <SheetFooter className="grid grid-cols-2">
+          </DialogBody>
+          <DialogFooter className="grid grid-cols-2">
             <Button variant="outline" onClick={() => onEnroll(server)}>
               <Unplug aria-hidden />
               {t('servers.enroll.action')}
@@ -467,10 +467,10 @@ function ServerDetailsSheet({
               <Pencil aria-hidden />
               {t('servers.details.edit')}
             </Button>
-          </SheetFooter>
-        </SheetContent>
+          </DialogFooter>
+        </DialogContent>
       )}
-    </Sheet>
+    </Dialog>
   );
 }
 

@@ -33,13 +33,13 @@ import { MetricTile } from '../ui/metric-tile';
 import { SearchInput } from '../ui/search-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import {
-  Sheet,
-  SheetBody,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '../ui/sheet';
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
 
 type StatusFilter = 'all' | DeviceStatus;
 const STATUS_FILTERS: readonly StatusFilter[] = ['all', 'pending', 'active', 'disabled'];
@@ -54,7 +54,7 @@ function platformLabel(platform: string): string {
 /**
  * Columns both lists share. Secondary data sits on the second line of a cell (the
  * platform under the name, the registration under the last certificate), so the
- * table fits 1024 px; the whole fingerprint is in the details sheet.
+ * table fits 1024 px; the whole fingerprint is in the details window.
  */
 function deviceColumns(now: number, owner?: (d: Device) => Member | undefined): Column<Device>[] {
   const columns: Column<Device>[] = [
@@ -97,7 +97,7 @@ function deviceColumns(now: number, owner?: (d: Device) => Member | undefined): 
     },
     {
       // The administrator's list has two more columns: on a page narrower than 64 rem
-      // the fingerprint lives in the details sheet only (a container query of `Page`).
+      // the fingerprint lives in the details window only (a container query of `Page`).
       id: 'fingerprint',
       header: t('devices.col.fingerprint'),
       className: owner ? 'hidden @5xl:table-cell' : undefined,
@@ -442,15 +442,15 @@ function DeviceSheet({
   onClose: () => void;
 }) {
   return (
-    <Sheet open={device !== undefined} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent>
+    <Dialog open={device !== undefined} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent size="lg">
         {device && (
           <>
-            <SheetHeader>
-              <SheetTitle>{device.name}</SheetTitle>
-              <SheetDescription>{platformLabel(device.platform)}</SheetDescription>
-            </SheetHeader>
-            <SheetBody>
+            <DialogHeader>
+              <DialogTitle>{device.name}</DialogTitle>
+              <DialogDescription>{platformLabel(device.platform)}</DialogDescription>
+            </DialogHeader>
+            <DialogBody className="flex flex-col gap-4">
               <DetailsList
                 layout="rows"
                 items={[
@@ -499,10 +499,10 @@ function DeviceSheet({
                 </p>
                 <CodeBlock value={device.fingerprint} copyLabel={t('devices.copyFingerprint')} />
               </div>
-            </SheetBody>
+            </DialogBody>
           </>
         )}
-      </SheetContent>
-    </Sheet>
+      </DialogContent>
+    </Dialog>
   );
 }

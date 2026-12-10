@@ -40,13 +40,13 @@ import { IconButton } from '../ui/icon-button';
 import { Input } from '../ui/input';
 import { MetricTile } from '../ui/metric-tile';
 import {
-  Sheet,
-  SheetBody,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '../ui/sheet';
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
 import { Textarea } from '../ui/textarea';
 
 const LABEL_RE = /^[A-Za-z0-9._-]{1,32}$/;
@@ -330,10 +330,11 @@ function DetailsSheet({
   onClose: () => void;
 }) {
   return (
-    <Sheet open={c !== undefined} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent
+    <Dialog open={c !== undefined} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        size="lg"
         tabIndex={-1}
-        // Focus the sheet itself: the first control is a copy button, and focusing
+        // Focus the window itself: the first control is a copy button, and focusing
         // it would open its tooltip over the content.
         onOpenAutoFocus={(e) => {
           e.preventDefault();
@@ -342,11 +343,11 @@ function DetailsSheet({
       >
         {c && (
           <>
-            <SheetHeader>
-              <SheetTitle>{t('breakGlass.issued.title', { label: c.label })}</SheetTitle>
-              <SheetDescription>{t('breakGlass.details.description')}</SheetDescription>
-            </SheetHeader>
-            <SheetBody>
+            <DialogHeader>
+              <DialogTitle>{t('breakGlass.issued.title', { label: c.label })}</DialogTitle>
+              <DialogDescription>{t('breakGlass.details.description')}</DialogDescription>
+            </DialogHeader>
+            <DialogBody className="flex flex-col gap-4">
               <DetailsList
                 layout="rows"
                 items={[
@@ -413,11 +414,11 @@ function DetailsSheet({
                   },
                 ]}
               />
-            </SheetBody>
+            </DialogBody>
           </>
         )}
-      </SheetContent>
-    </Sheet>
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -29,13 +29,13 @@ import { MetricTile } from '../ui/metric-tile';
 import { SearchInput } from '../ui/search-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import {
-  Sheet,
-  SheetBody,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '../ui/sheet';
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
 import { Textarea } from '../ui/textarea';
 
 const KINDS: readonly RevocationKind[] = ['certificate', 'device', 'member'];
@@ -289,22 +289,25 @@ export function RevocationsScreen() {
         )}
       </QueryView>
 
-      <Sheet open={details !== undefined} onOpenChange={(open) => !open && setDetailsId(undefined)}>
+      <Dialog
+        open={details !== undefined}
+        onOpenChange={(open) => !open && setDetailsId(undefined)}
+      >
         {details && (
-          <SheetContent>
-            <SheetHeader>
-              <SheetTitle className="min-w-0 break-words">
+          <DialogContent size="lg">
+            <DialogHeader>
+              <DialogTitle className="min-w-0 break-words">
                 {targetLabel(details, lookup)}
-              </SheetTitle>
-              <SheetDescription asChild>
+              </DialogTitle>
+              <DialogDescription asChild>
                 <div>
                   <Badge variant="destructive">
                     {t(`revocations.kind.${details.kind}` as MessageKey)}
                   </Badge>
                 </div>
-              </SheetDescription>
-            </SheetHeader>
-            <SheetBody>
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody className="flex flex-col gap-4">
               <DetailsList
                 layout="rows"
                 items={[
@@ -321,10 +324,10 @@ export function RevocationsScreen() {
               <p className="text-xs leading-4 text-pretty text-muted-foreground">
                 {t(`revocations.kind.${details.kind}.hint` as MessageKey)}
               </p>
-            </SheetBody>
-          </SheetContent>
+            </DialogBody>
+          </DialogContent>
         )}
-      </Sheet>
+      </Dialog>
 
       {revoking && query.data && (
         <RevokeDialog

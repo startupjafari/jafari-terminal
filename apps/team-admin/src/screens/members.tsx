@@ -39,13 +39,13 @@ import { MetricTile } from '../ui/metric-tile';
 import { SearchInput } from '../ui/search-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import {
-  Sheet,
-  SheetBody,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '../ui/sheet';
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
 
 const ROLES: readonly Role[] = ['owner', 'admin', 'member', 'auditor'];
 type RoleFilter = 'all' | Role;
@@ -823,20 +823,20 @@ function MemberSheet({
   onClose: () => void;
 }) {
   return (
-    <Sheet open={member !== undefined} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent>
+    <Dialog open={member !== undefined} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent size="lg">
         {member && (
           <>
-            <SheetHeader>
-              <SheetTitle>{member.displayName}</SheetTitle>
-              <SheetDescription
+            <DialogHeader>
+              <DialogTitle>{member.displayName}</DialogTitle>
+              <DialogDescription
                 className="truncate font-mono text-mono"
                 onMouseEnter={titleIfTruncated}
               >
                 {member.email}
-              </SheetDescription>
-            </SheetHeader>
-            <SheetBody>
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody className="flex flex-col gap-4">
               <DetailsList
                 layout="rows"
                 items={[
@@ -872,10 +872,10 @@ function MemberSheet({
                   { label: t('members.details.id'), value: member.id, mono: true },
                 ]}
               />
-            </SheetBody>
+            </DialogBody>
           </>
         )}
-      </SheetContent>
-    </Sheet>
+      </DialogContent>
+    </Dialog>
   );
 }

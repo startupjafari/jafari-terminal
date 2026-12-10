@@ -52,13 +52,13 @@ import { IconButton } from '../ui/icon-button';
 import { Input } from '../ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import {
-  Sheet,
-  SheetBody,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '../ui/sheet';
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
 import { TableSkeleton } from '../ui/skeletons';
 
 const PAGE_SIZE = 50;
@@ -552,7 +552,7 @@ function VerificationBanner({
 
 const ID = 'ml-2 font-mono text-xs text-muted-foreground break-all';
 
-/** Full record in a side sheet: every field of `AuditRecord`, the details as JSON, the hash. */
+/** Full record in a modal window: every field of `AuditRecord`, the details as JSON, the hash. */
 function RecordDrawer({
   record,
   onClose,
@@ -561,23 +561,23 @@ function RecordDrawer({
   onClose: () => void;
 }) {
   return (
-    <Sheet open={record !== undefined} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={record !== undefined} onOpenChange={(open) => !open && onClose()}>
       {record && (
-        <SheetContent
-          className="max-w-xl"
-          // Focus the sheet itself, not its first button (whose tooltip would open).
+        <DialogContent
+          size="lg"
+          // Focus the window itself, not its first button (whose tooltip would open).
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             (e.currentTarget as HTMLElement).focus();
           }}
         >
-          <SheetHeader>
-            <SheetTitle>{t('audit.record.title', { seq: record.seq })}</SheetTitle>
-            <SheetDescription className="font-mono text-mono break-all">
+          <DialogHeader>
+            <DialogTitle>{t('audit.record.title', { seq: record.seq })}</DialogTitle>
+            <DialogDescription className="font-mono text-mono break-all">
               {record.kind}
-            </SheetDescription>
-          </SheetHeader>
-          <SheetBody>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody className="flex flex-col gap-4">
             {isBreakGlass(record) && (
               <Alert role="note" variant="destructive" className="shrink-0 border-destructive">
                 <AlertDescription className="font-medium text-foreground">
@@ -668,14 +668,14 @@ function RecordDrawer({
                 {t('audit.record.hashHint')}
               </p>
             </RecordBlock>
-          </SheetBody>
-        </SheetContent>
+          </DialogBody>
+        </DialogContent>
       )}
-    </Sheet>
+    </Dialog>
   );
 }
 
-/** A titled block of the record sheet: the same caption line and 8 px under it. */
+/** A titled block of the record window: the same caption line and 8 px under it. */
 function RecordBlock({
   title,
   hidden,

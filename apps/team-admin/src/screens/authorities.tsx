@@ -35,14 +35,14 @@ import { IconButton } from '../ui/icon-button';
 import { MetricTile } from '../ui/metric-tile';
 import { SectionPanel } from '../ui/section-panel';
 import {
-  Sheet,
-  SheetBody,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '../ui/sheet';
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
 
 /** Paths the agent uses on a target server (ARCHITECTURE §3.3). */
 export const SSHD_CONFIG_LINES = [
@@ -194,7 +194,7 @@ function RetireNotice({ ca }: { ca: CaInfo }) {
   );
 }
 
-/** One CA in full, in a side sheet: its state, what blocks retiring it, its keys. */
+/** One CA in full, in a modal window: its state, what blocks retiring it, its keys. */
 function CaDetailsSheet({
   ca,
   isOwner,
@@ -208,14 +208,14 @@ function CaDetailsSheet({
 }) {
   const state = ca && caState(ca);
   return (
-    <Sheet open={ca !== undefined} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={ca !== undefined} onOpenChange={(open) => !open && onClose()}>
       {ca && state && (
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle>{kindName(ca.kind)}</SheetTitle>
-            <SheetDescription>{t(`cas.state.${state}.hint` as MessageKey)}</SheetDescription>
-          </SheetHeader>
-          <SheetBody>
+        <DialogContent size="lg">
+          <DialogHeader>
+            <DialogTitle>{kindName(ca.kind)}</DialogTitle>
+            <DialogDescription>{t(`cas.state.${state}.hint` as MessageKey)}</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="flex flex-col gap-4">
             <DetailsList
               layout="rows"
               items={[
@@ -244,9 +244,9 @@ function CaDetailsSheet({
                 <AlertDescription>{t('cas.fileWarning')}</AlertDescription>
               </Alert>
             )}
-          </SheetBody>
+          </DialogBody>
           {isOwner && state === 'trust-only' && (
-            <SheetFooter className="grid grid-cols-1">
+            <DialogFooter className="grid grid-cols-1">
               <Button
                 variant="outline"
                 disabled={retireBlockers(ca).length > 0 || !ca.id}
@@ -255,11 +255,11 @@ function CaDetailsSheet({
                 <Archive aria-hidden />
                 {t('cas.retire.action')}
               </Button>
-            </SheetFooter>
+            </DialogFooter>
           )}
-        </SheetContent>
+        </DialogContent>
       )}
-    </Sheet>
+    </Dialog>
   );
 }
 

@@ -63,14 +63,14 @@ import { MetricTile } from '../ui/metric-tile';
 import { SearchInput } from '../ui/search-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import {
-  Sheet,
-  SheetBody,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '../ui/sheet';
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
 import { ToggleSwitch } from '../ui/toggle-switch';
 
 const ROLES: readonly Role[] = ['owner', 'admin', 'member', 'auditor'];
@@ -453,7 +453,7 @@ function ModeBadge({ policy }: { policy: Policy }) {
 }
 
 /**
- * One policy in full, in a side sheet: the plain-language sentence the editor shows,
+ * One policy in full, in a modal window: the plain-language sentence the editor shows,
  * then every part of it as a pair. The table keeps two lines per cell.
  */
 function PolicyDetailsSheet({
@@ -468,29 +468,29 @@ function PolicyDetailsSheet({
   onEdit: (policy: Policy) => void;
 }) {
   return (
-    <Sheet open={policy !== undefined} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={policy !== undefined} onOpenChange={(open) => !open && onClose()}>
       {policy && (
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle className="min-w-0 break-words">{policy.name}</SheetTitle>
-            <SheetDescription asChild>
+        <DialogContent size="lg">
+          <DialogHeader>
+            <DialogTitle className="min-w-0 break-words">{policy.name}</DialogTitle>
+            <DialogDescription asChild>
               <div>
                 <ModeBadge policy={policy} />
               </div>
-            </SheetDescription>
-          </SheetHeader>
-          <SheetBody className="gap-6">
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody className="flex flex-col gap-6">
             <PolicyFacts policy={policy} ctx={ctx} />
-          </SheetBody>
-          <SheetFooter className="grid grid-cols-1">
+          </DialogBody>
+          <DialogFooter className="grid grid-cols-1">
             <Button onClick={() => onEdit(policy)}>
               <Pencil aria-hidden />
               {t('servers.details.edit')}
             </Button>
-          </SheetFooter>
-        </SheetContent>
+          </DialogFooter>
+        </DialogContent>
       )}
-    </Sheet>
+    </Dialog>
   );
 }
 
