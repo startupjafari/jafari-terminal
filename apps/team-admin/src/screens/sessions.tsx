@@ -276,12 +276,15 @@ export function SessionList({ mode }: { mode: ListMode }) {
     {
       id: 'status',
       header: t('sessions.col.status'),
+      // A fixed width: a long end reason (Kazakh ones are) wraps to two lines instead of
+      // widening the column and pushing «Recording» out of a 1024 px window.
+      className: 'w-40',
       cell: (s) => (
         <div className="flex min-w-0 flex-col items-start gap-1">
           <SessionStatusBadge session={s} />
           {s.status !== 'live' && (
             <span
-              className="text-xs leading-4 whitespace-nowrap text-muted-foreground"
+              className="line-clamp-2 text-xs leading-4 text-muted-foreground"
               title={s.endReason}
             >
               {endReasonText(s.endReason)}
