@@ -9,6 +9,8 @@ import { useLayout } from '../../stores/layout';
 import { useSessions } from '../../stores/sessions';
 import { toast } from '../../stores/toasts';
 import { useUi } from '../../stores/ui';
+import { t as tr } from '../../shared/i18n';
+import { sftpBlocked } from '../team/gateway';
 import { findTab, type LayoutState, type Pane, type SftpTab } from '../workspace/layout';
 
 export type SftpTarget = { sessionId: string } | { profileId: string };
@@ -78,6 +80,12 @@ export async function openSftpTab(target: SftpTarget): Promise<void> {
     const session = useSessions.getState().sessions[target.sessionId];
     if (session?.kind.type !== 'ssh') {
       toast.error('SFTP открывается только поверх SSH-сессии');
+      return;
+    }
+    // Through the team's gateway without the right to move files: the core would
+    // refuse (`team.sftp_not_allowed`) — say why instead of opening a dead tab.
+    if (sftpBlocked(session)) {
+      toast.error(tr('team.error.sftp_not_allowed'));
       return;
     }
     const existing = sftpTabs().find((t) => t.sessionId === session.id);

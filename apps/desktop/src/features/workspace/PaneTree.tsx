@@ -30,6 +30,7 @@ import { tabMode } from '../server/mode';
 import { useLayout } from '../../stores/layout';
 import { useSessions } from '../../stores/sessions';
 import { SessionBanner } from '../terminal/SessionBanner';
+import { TeamRecordingBar } from '../team/RecordingBar';
 import { TerminalPane } from '../terminal/TerminalPane';
 import { SearchBar } from '../terminal/SearchBar';
 import { getTerm } from '../terminal/registry';
@@ -319,6 +320,8 @@ function PaneView({ tab, paneId, multi }: { tab: TerminalTab; paneId: string; mu
       {session ? (
         <>
           <SessionBanner session={session} />
+          {/* A session the team's gateway records says so for as long as it lives. */}
+          <TeamRecordingBar session={session} />
           {/* No environment frame around the terminal (ADR-0039: the owner asked for no
               highlight in the workspace; PROD/STAGE badges mark the environment). The
               transparent 1 px border stays: panes keep the geometry they always had. */}

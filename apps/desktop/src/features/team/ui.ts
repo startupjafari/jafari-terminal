@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { TeamVia } from '@jafari-terminal/shared-types';
 import type { AccessibleServer } from '@jafari-terminal/shared-types/team';
 
 /** The parts of the «Команда» page. */
@@ -14,6 +15,8 @@ interface TeamUi {
   signInSeq: number;
   /** The server whose OS user is being picked before connecting. */
   pickUser: AccessibleServer | null;
+  /** The path asked for along with it («Через шлюз»); undefined — the core decides. */
+  pickVia?: TeamVia;
   /** The server whose details are shown. */
   details: AccessibleServer | null;
 }
@@ -38,8 +41,8 @@ export function showTeamServerDetails(server: AccessibleServer | null) {
   useTeamUi.setState({ details: server });
 }
 
-export function pickTeamOsUser(server: AccessibleServer | null) {
-  useTeamUi.setState({ pickUser: server });
+export function pickTeamOsUser(server: AccessibleServer | null, via?: TeamVia) {
+  useTeamUi.setState({ pickUser: server, pickVia: server ? via : undefined });
 }
 
 export function setTeamTab(tab: TeamTab) {

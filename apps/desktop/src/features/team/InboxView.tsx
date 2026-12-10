@@ -11,6 +11,7 @@ import { EmptyState } from '../../shared/ui/empty-state';
 import { ErrorState } from '../../shared/ui/error-state';
 import { ListRow } from '../../shared/ui/list-row';
 import { Panel } from '../../shared/ui/panel';
+import { PanelGrid } from '../../shared/ui/panel-grid';
 import { ListSkeleton } from '../../shared/ui/skeletons';
 import { Textarea } from '../../shared/ui/textarea';
 import { useTeam } from '../../stores/team';
@@ -19,6 +20,7 @@ import { toast } from '../../stores/toasts';
 import { charCount, formatDuration, MAX_COMMENT_CHARS, requestTarget } from './access';
 import { TargetLabel } from './AccessView';
 import { formatTeamTime } from './format';
+import { GrantedPanel } from './GrantedPanel';
 
 type Decision = { request: AccessRequest; approve: boolean };
 
@@ -26,9 +28,19 @@ type Decision = { request: AccessRequest; approve: boolean };
  * «Ожидают моего решения»: requests of others that this member may decide —
  * who, what, for how long and why — with «Одобрить» / «Отклонить». Shown only
  * to approvers (`capabilities.approveAccess`); the Team Server still decides
- * who may, and its refusal is said in plain words.
+ * who may, and its refusal is said in plain words. Next to it (phase 3): the
+ * grants in force this member may end early.
  */
 export function InboxView() {
+  return (
+    <PanelGrid cols={2}>
+      <InboxPanel />
+      <GrantedPanel />
+    </PanelGrid>
+  );
+}
+
+function InboxPanel() {
   useEffect(() => {
     const s = useTeamAccess.getState();
     void s.loadInbox();
@@ -81,7 +93,6 @@ export function InboxView() {
   return (
     <Panel
       aria-label={t('team.inbox.title')}
-      className="flex-1"
       title={t('team.inbox.title')}
       description={t('team.inbox.description')}
       footer={

@@ -313,7 +313,7 @@ export function TargetLabel({
   request,
   offer,
 }: {
-  request: Pick<AccessRequest, 'environment' | 'groupId' | 'principal'>;
+  request: Pick<AccessRequest, 'environment' | 'groupId' | 'principal' | 'groupName'>;
   offer: readonly RequestableAccess[] | null;
 }) {
   return (

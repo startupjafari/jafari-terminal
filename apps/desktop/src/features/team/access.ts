@@ -163,16 +163,21 @@ export const STATE_TONE: Record<RequestState, 'warning' | 'success' | 'secondary
 
 /**
  * What a request asks for, in words: the environment's name, or the group's
- * (from what the member may ask for; the certificate principal when the group
- * is not among them — an approver's inbox holds other people's groups).
+ * (the name the request carries; without one — from what the member may ask
+ * for, else the certificate principal: an approver's inbox holds other
+ * people's groups).
  */
 export function requestTarget(
-  r: Pick<AccessRequest, 'environment' | 'groupId' | 'principal'>,
+  r: Pick<AccessRequest, 'environment' | 'groupId' | 'principal' | 'groupName'>,
   offer: readonly RequestableAccess[] | null,
 ): string {
   if (r.environment) return environmentLabel(teamEnvironment(r.environment));
+  // Phase 3: the request carries the group's name as it was when asked. An older
+  // Team Server does not send it: then as before, from the offer or the principal.
   const group = offer?.flatMap((p) => p.groups).find((g) => g.id === r.groupId);
-  return t('team.access.target.group', { name: group?.name ?? r.principal });
+  return t('team.access.target.group', {
+    name: r.groupName?.trim() || group?.name || r.principal,
+  });
 }
 
 /** Unix seconds now, re-read every `everyMs` (remaining time of grants). */

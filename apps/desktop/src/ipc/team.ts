@@ -1,10 +1,14 @@
 import { Channel } from '@tauri-apps/api/core';
 import type {
   SessionInfo,
+  SudoChoice,
   TeamAdminOpened,
   TeamCatalog,
   TeamLoginInfo,
+  TeamPrepareOutcome,
+  TeamPreparePlan,
   TeamStatus,
+  TeamVia,
 } from '@jafari-terminal/shared-types';
 import type {
   AccessRequest,
@@ -38,17 +42,30 @@ export const teamApi = {
   /** Sync now: member, device, trust, catalog, certificate. */
   refresh: () => call<TeamStatus>('team_refresh'),
   renewCertificate: () => call<TeamStatus>('team_renew_certificate'),
-  /** A terminal on a team server as one of the allowed OS users (as `session_open_ssh`). */
+  /**
+   * A terminal on a team server as one of the allowed OS users (as
+   * `session_open_ssh`). `via` (phase 3) picks the path to a server reachable
+   * both ways; left out, the core decides (`auto`). A gateway-only server is
+   * never dialled directly, whatever is asked.
+   */
   connect: (
     serverId: string,
     osUser: string,
     cols: number,
     rows: number,
     onOutput: (frame: ArrayBuffer) => void,
+    via?: TeamVia,
   ) => {
     const channel = new Channel<ArrayBuffer>();
     channel.onmessage = onOutput;
-    return call<SessionInfo>('team_connect', { serverId, osUser, cols, rows, onOutput: channel });
+    return call<SessionInfo>('team_connect', {
+      serverId,
+      osUser,
+      ...(via ? { via } : {}),
+      cols,
+      rows,
+      onOutput: channel,
+    });
   },
 
   // ---- access on request (phase 2) ----
@@ -66,6 +83,25 @@ export const teamApi = {
   /** Approve or deny; never one's own (`team.forbidden`), never twice (`team.conflict`). */
   accessDecide: (id: string, approve: boolean, comment?: string) =>
     call<AccessRequest>('team_access_decide', { id, approve, comment }),
+
+  // ---- phase 3: ending grants early, preparing a server ----
+  /** Grants of others in force that this member may end early, newest first. */
+  accessGranted: () => call<AccessRequest[]>('team_access_granted'),
+  /** Ends someone else's grant early (`revoked`); never one's own (`team.forbidden`). */
+  accessEndGrant: (id: string, comment?: string) =>
+    call<AccessRequest>('team_access_end_grant', { id, comment }),
+  /**
+   * «Подготовить сервер»: what would be written and done over the SSH session
+   * of a personal profile, and what is in the way. Changes nothing.
+   */
+  preparePlan: (sessionId: string, serverId: string) =>
+    call<TeamPreparePlan>('team_prepare_plan', { sessionId, serverId }),
+  /**
+   * Applies the plan with a rollback; progress comes as `teamPrepareProgress`.
+   * The sudo password goes to the server's stdin only.
+   */
+  prepareApply: (sessionId: string, serverId: string, sudo: SudoChoice, confirmed: boolean) =>
+    call<TeamPrepareOutcome>('team_prepare_apply', { sessionId, serverId, sudo, confirmed }),
 
   /**
    * «Управление командой»: the core opens the browser on the web admin itself
