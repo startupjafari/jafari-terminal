@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { KeyRound, Plus, Trash2 } from 'lucide-react';
+import { Fingerprint, KeyRound, Plus, RotateCcw, Trash2, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import type { WebauthnKey } from '@jafari-terminal/shared-types/team';
 
@@ -9,16 +9,22 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
+import { GuidePanel } from '../components/guide-panel';
+import { ToolbarCount } from '../components/layout';
 import { Page, QueryView } from '../components/page';
 import { t } from '../i18n';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
 import { defaultAuthenticator, type Authenticator } from '../lib/webauthn';
+import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { IconButton } from '../ui/icon-button';
 import { Input } from '../ui/input';
+
+/** The server's limit of keys per member (`myKeys.limit`). */
+const MAX_KEYS = 10;
 
 /** The server's 403 on adding a key says why: a Terminal hand-off session or an SSO account. */
 function forbiddenReason(e: unknown): string {
@@ -42,57 +48,87 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
 
   const columns: Column<WebauthnKey>[] = [
     {
+      // Two lines: the name the member gave, then the key's algorithm.
       id: 'name',
       header: t('myKeys.col.name'),
-      cell: (k) => <span className="font-medium">{k.name}</span>,
+      sortValue: (k) => k.name.toLowerCase(),
+      cell: (k) => (
+        <div className="min-w-0">
+          <p className="font-medium break-words">{k.name}</p>
+          <p className="text-xs leading-4 whitespace-nowrap text-muted-foreground">
+            <span className="sr-only">{t('myKeys.col.algorithm')}: </span>
+            {k.algorithm}
+          </p>
+        </div>
+      ),
     },
-    { id: 'alg', header: t('myKeys.col.algorithm'), cell: (k) => k.algorithm },
     {
       id: 'uv',
       header: t('myKeys.col.verification'),
+      className: 'whitespace-nowrap',
       cell: (k) => (k.userVerified ? t('myKeys.verified') : t('myKeys.presence')),
     },
-    { id: 'added', header: t('myKeys.col.added'), cell: (k) => formatTime(k.createdAt) },
+    {
+      id: 'added',
+      header: t('myKeys.col.added'),
+      className: 'whitespace-nowrap',
+      sortValue: (k) => k.createdAt,
+      cell: (k) => formatTime(k.createdAt),
+    },
     {
       id: 'used',
       header: t('myKeys.col.lastUsed'),
-      cell: (k) => (k.lastUsedAt ? formatAgo(k.lastUsedAt, now) : t('myKeys.never')),
+      className: 'whitespace-nowrap',
+      sortValue: (k) => k.lastUsedAt,
+      cell: (k) =>
+        k.lastUsedAt ? (
+          <time title={formatTime(k.lastUsedAt)}>{formatAgo(k.lastUsedAt, now)}</time>
+        ) : (
+          <span className="text-muted-foreground">{t('myKeys.never')}</span>
+        ),
     },
     {
       id: 'actions',
-      header: '',
+      header: <span className="sr-only">{t('common.actions')}</span>,
+      className: 'w-16',
       actions: true,
       cell: (k) => (
-        <IconButton label={t('myKeys.remove')} icon={<Trash2 />} onClick={() => setRemoving(k)} />
+        <IconButton
+          label={t('myKeys.remove')}
+          icon={<Trash2 />}
+          variant="danger"
+          onClick={() => setRemoving(k)}
+        />
       ),
     },
   ];
 
+  // The guide takes the free height of the page, except under the empty state.
+  const empty = query.data?.length === 0;
+  const addButton = supported && (
+    <Button onClick={() => setAdding(true)}>
+      <Plus aria-hidden />
+      {t('myKeys.add')}
+    </Button>
+  );
+
   return (
-    <Page
-      title={t('nav.myKeys')}
-      subtitle={t('myKeys.subtitle')}
-      actions={
-        supported && (
-          <Button onClick={() => setAdding(true)}>
-            <Plus />
-            {t('myKeys.add')}
-          </Button>
-        )
-      }
-    >
+    <Page title={t('nav.myKeys')} subtitle={t('myKeys.subtitle')} actions={addButton}>
       {!supported && (
-        <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-body">
-          {t('myKeys.unsupported')}
-        </p>
+        <Alert role="status" variant="warning">
+          <TriangleAlert aria-hidden />
+          <AlertDescription>{t('myKeys.unsupported')}</AlertDescription>
+        </Alert>
       )}
       <QueryView
         query={query}
+        fill={false}
+        skeletonRows={2}
+        skeletonColumns={5}
         isEmpty={(keys) => keys.length === 0}
         empty={
           <EmptyState
             bordered
-            fill={false}
             icon={<KeyRound />}
             title={t('myKeys.empty.title')}
             description={t('myKeys.empty.description')}
@@ -103,7 +139,31 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
           <DataTable caption={t('nav.myKeys')} columns={columns} rows={keys} rowKey={(k) => k.id} />
         )}
       </QueryView>
-      <p className="text-caption text-muted-foreground">{t('myKeys.limit')}</p>
+      <GuidePanel
+        fill={!empty}
+        title={t('myKeys.guide.title')}
+        subtitle={t('myKeys.guide.subtitle')}
+        actions={
+          query.data && (
+            <ToolbarCount>
+              {t('myKeys.count', { n: query.data.length, max: MAX_KEYS })}
+            </ToolbarCount>
+          )
+        }
+        steps={[
+          {
+            icon: Fingerprint,
+            title: t('myKeys.guide.signIn.title'),
+            text: t('myKeys.guide.signIn.text'),
+          },
+          { icon: Plus, title: t('myKeys.guide.add.title'), text: t('myKeys.guide.add.text') },
+          {
+            icon: RotateCcw,
+            title: t('myKeys.guide.reset.title'),
+            text: t('myKeys.guide.reset.text'),
+          },
+        ]}
+      />
 
       <AddKeyDialog
         open={adding}
@@ -235,6 +295,7 @@ function AddKeyDialog({
         {({ id, describedBy }) => (
           <Input
             id={id}
+            autoFocus
             maxLength={64}
             aria-describedby={describedBy}
             value={name}
@@ -257,9 +318,10 @@ function AddKeyDialog({
         )}
       </Field>
       {waiting && (
-        <p role="status" className="text-body text-muted-foreground">
-          {t('myKeys.dialog.waiting')}
-        </p>
+        <Alert role="status" variant="info">
+          <Fingerprint aria-hidden />
+          <AlertDescription>{t('myKeys.dialog.waiting')}</AlertDescription>
+        </Alert>
       )}
     </FormDialog>
   );
