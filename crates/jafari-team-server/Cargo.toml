@@ -48,6 +48,10 @@ base64 = "0.23"
 hex = "0.4"
 url = "2.5"
 toml = "1.2"
+# WebAuthn relying party for local accounts (webauthn.rs): CBOR, ES256, EdDSA.
+ciborium = "0.2.2"
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
+ed25519-dalek = { version = "3", default-features = false }
 # Built-in TLS listener: the per-connection service (tls.rs).
 tower = { version = "0.5.3", default-features = false }
 

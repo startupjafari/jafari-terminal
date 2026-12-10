@@ -25,6 +25,7 @@ pub mod setup;
 pub mod siem;
 pub mod store;
 pub mod tls;
+pub mod webauthn;
 
 #[cfg(test)]
 mod tests;
