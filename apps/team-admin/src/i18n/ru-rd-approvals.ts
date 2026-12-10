@@ -13,4 +13,5 @@ export const ruRdApprovals = {
   'settings.siem.off': 'Экспорт журнала выключен',
   'settings.siem.offHint': 'Включите экспорт, чтобы указать приёмник syslog или webhook.',
   'security.webhook.off': 'Webhook выключен',
+  'changes.count': 'Изменений: {n}',
 };

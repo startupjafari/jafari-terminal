@@ -10,4 +10,5 @@ export const enRdApprovals: Record<keyof typeof ruRdApprovals, string> = {
   'settings.siem.off': 'Audit export is off',
   'settings.siem.offHint': 'Enable the export to set a syslog or webhook receiver.',
   'security.webhook.off': 'The webhook is off',
+  'changes.count': 'Changes: {n}',
 };

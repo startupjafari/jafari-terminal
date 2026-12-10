@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, GitPullRequestArrow, Undo2, X } from 'lucide-react';
+import { Check, GitPullRequestArrow, Info, Undo2, X } from 'lucide-react';
 import type { PendingChange, PendingChangeStatus } from '@jafari-terminal/shared-types/team';
 
 import { useApi } from '../app/api-context';
@@ -7,22 +7,27 @@ import { useCounts } from '../app/counts';
 import { canManage } from '../app/nav';
 import { useLocation } from '../app/router';
 import { useMe } from '../app/session';
+import {
+  COMMENT_MAX,
+  ChangeDiffView,
+  CommentField,
+  FocusNotice,
+} from '../components/approvals-bits';
 import { DecisionStatusBadge } from '../components/badges';
 import { ConfirmDialog } from '../components/confirm-dialog';
-import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
+import { PanelGrid, Toolbar, ToolbarCount } from '../components/layout';
 import { Page, QueryView } from '../components/page';
-import { ChangeDiffTable } from '../components/pending';
 import { hasMessage, t, type MessageKey } from '../i18n';
 import { changeActions, type DiffContext } from '../lib/change-diff';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
-import { Badge } from '../ui/badge';
+import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
+import { SectionPanel } from '../ui/section-panel';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
-import { Textarea } from '../ui/textarea';
 
 const STATUSES: readonly PendingChangeStatus[] = [
   'pending',
@@ -38,6 +43,11 @@ function kindLabel(kind: string): string {
   return hasMessage(key) ? t(key) : kind;
 }
 
+/**
+ * One proposed change as a card of the grid: what and who in the header, the
+ * before / after halves in the body, the decision in the footer. Cards of one
+ * row are equally tall, so their footers stand on one line.
+ */
 function ChangeCard({
   change,
   ctx,
@@ -56,62 +66,63 @@ function ChangeCard({
   onCancel: (change: PendingChange) => void;
 }) {
   const can = changeActions(change, { id: meId, role: meRole }, now);
-  const mine = change.authorMemberId === meId;
+  const mine = change.status === 'pending' && change.authorMemberId === meId;
+  const meta = [
+    kindLabel(change.kind),
+    t('changes.proposedBy', { login: change.authorLogin, ago: formatAgo(change.createdAt, now) }),
+    change.status === 'pending' && t('changes.expiresAt', { time: formatTime(change.expiresAt) }),
+    change.decidedByLogin &&
+      t('changes.decidedBy', { login: change.decidedByLogin, time: formatTime(change.decidedAt) }),
+  ].filter(Boolean);
   return (
-    <article
-      aria-label={change.summary}
-      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3"
-    >
-      <header className="flex flex-wrap items-center gap-2">
-        <DecisionStatusBadge status={change.status} />
-        <Badge variant="outline">{kindLabel(change.kind)}</Badge>
-        <h3 className="min-w-0 flex-1 text-heading break-words">{change.summary}</h3>
-      </header>
-      <p className="text-caption text-muted-foreground">
-        {t('changes.proposedBy', {
-          login: change.authorLogin,
-          ago: formatAgo(change.createdAt, now),
-        })}
-        {change.status === 'pending' &&
-          ` · ${t('changes.expiresAt', { time: formatTime(change.expiresAt) })}`}
-        {change.decidedByLogin &&
-          ` · ${t('changes.decidedBy', {
-            login: change.decidedByLogin,
-            time: formatTime(change.decidedAt),
-          })}`}
-      </p>
-      {change.comment && (
-        <p className="rounded-lg bg-muted/50 px-3 py-2 text-body break-words">«{change.comment}»</p>
-      )}
-      <ChangeDiffTable change={change} ctx={ctx} />
-      {change.status === 'pending' && (
-        <footer className="flex flex-wrap items-center justify-end gap-2">
-          {mine && (
-            <p className="mr-auto text-caption text-muted-foreground">{t('changes.mine')}</p>
-          )}
-          {!canManage(meRole) && (
-            <p className="mr-auto text-caption text-muted-foreground">{t('changes.readOnly')}</p>
-          )}
-          {can.cancel && (
-            <Button variant="outline" onClick={() => onCancel(change)}>
-              <Undo2 aria-hidden />
-              {t('changes.cancel')}
-            </Button>
-          )}
-          {can.decide && (
+    <article aria-label={change.summary} className="h-full min-w-0">
+      <SectionPanel
+        title={<span className="break-words">{change.summary}</span>}
+        subtitle={meta.map((part, i) => (
+          <span key={i}>
+            {i > 0 && ' · '}
+            <span className="whitespace-nowrap">{part}</span>
+          </span>
+        ))}
+        actions={<DecisionStatusBadge status={change.status} />}
+        bodyClassName="gap-4"
+        footer={
+          (mine || can.cancel || can.decide) && (
             <>
-              <Button variant="outline" onClick={() => onDecide(change, false)}>
-                <X aria-hidden />
-                {t('changes.reject')}
-              </Button>
-              <Button onClick={() => onDecide(change, true)}>
-                <Check aria-hidden />
-                {t('changes.approve')}
-              </Button>
+              {mine && (
+                <p className="mr-auto min-w-0 text-xs leading-4 text-pretty text-muted-foreground">
+                  {t('changes.mine')}
+                </p>
+              )}
+              {can.cancel && (
+                <Button variant="outline" onClick={() => onCancel(change)}>
+                  <Undo2 aria-hidden />
+                  {t('changes.cancel')}
+                </Button>
+              )}
+              {can.decide && (
+                <>
+                  <Button variant="outline" onClick={() => onDecide(change, false)}>
+                    <X aria-hidden />
+                    {t('changes.reject')}
+                  </Button>
+                  <Button onClick={() => onDecide(change, true)}>
+                    <Check aria-hidden />
+                    {t('changes.approve')}
+                  </Button>
+                </>
+              )}
             </>
-          )}
-        </footer>
-      )}
+          )
+        }
+      >
+        {change.comment && (
+          <p className="rounded-xl bg-muted/50 px-4 py-2.5 text-sm break-words">
+            «{change.comment}»
+          </p>
+        )}
+        <ChangeDiffView change={change} ctx={ctx} />
+      </SectionPanel>
     </article>
   );
 }
@@ -157,16 +168,32 @@ export function ChangesScreen() {
   const shown = (list: readonly PendingChange[]) =>
     focusId ? list.filter((c) => c.id === focusId) : list;
 
+  const list = query.data ? shown(query.data.changes) : undefined;
+
   return (
-    <Page
-      title={t('nav.changes')}
-      subtitle={t('changes.subtitle')}
-      actions={
+    <Page title={t('nav.changes')} subtitle={t('changes.subtitle')}>
+      <Alert role="note" variant="info">
+        <Info aria-hidden />
+        <AlertDescription>
+          <p>{t('changes.rules')}</p>
+          {!manages && <p>{t('changes.readOnly')}</p>}
+        </AlertDescription>
+      </Alert>
+      {focusId && (
+        <FocusNotice
+          text={t('changes.focused')}
+          showAllLabel={t('changes.focused.showAll')}
+          onShowAll={() => setFocusId('')}
+        />
+      )}
+      <Toolbar
+        actions={list && <ToolbarCount>{t('changes.count', { n: list.length })}</ToolbarCount>}
+      >
         <Select
           value={status || ANY}
           onValueChange={(v) => setStatus(v === ANY ? '' : (v as PendingChangeStatus))}
         >
-          <SelectTrigger className="w-44" aria-label={t('changes.filter.status')}>
+          <SelectTrigger className="w-56" aria-label={t('changes.filter.status')}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -178,20 +205,7 @@ export function ChangesScreen() {
             ))}
           </SelectContent>
         </Select>
-      }
-    >
-      <p className="text-caption text-muted-foreground">{t('changes.rules')}</p>
-      {focusId && (
-        <p
-          role="status"
-          className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground"
-        >
-          {t('changes.focused')}
-          <Button variant="link" className="h-auto p-0" onClick={() => setFocusId('')}>
-            {t('changes.focused.showAll')}
-          </Button>
-        </p>
-      )}
+      </Toolbar>
       <QueryView
         query={query}
         isEmpty={(d) => shown(d.changes).length === 0}
@@ -200,7 +214,6 @@ export function ChangesScreen() {
             <EmptyState
               kind="filtered"
               bordered
-              fill={false}
               onResetFilter={() => {
                 setStatus('pending');
                 setFocusId('');
@@ -209,7 +222,6 @@ export function ChangesScreen() {
           ) : (
             <EmptyState
               bordered
-              fill={false}
               icon={<GitPullRequestArrow />}
               title={t('changes.empty')}
               description={t('changes.emptyHint')}
@@ -218,7 +230,7 @@ export function ChangesScreen() {
         }
       >
         {(d) => (
-          <div className="flex flex-col gap-3">
+          <PanelGrid columns={2} minWidth={480} fill>
             {shown(d.changes).map((c) => (
               <ChangeCard
                 key={c.id}
@@ -231,7 +243,7 @@ export function ChangesScreen() {
                 onCancel={setCancelling}
               />
             ))}
-          </div>
+          </PanelGrid>
         )}
       </QueryView>
 
@@ -284,7 +296,7 @@ function DecideChangeDialog({
   const api = useApi();
   const action = useAction({ inlineError: true, withReason: true });
   const [comment, setComment] = useState('');
-  const tooLong = comment.length > 500;
+  const tooLong = comment.length > COMMENT_MAX;
 
   const submit = () => {
     if (tooLong) return;
@@ -302,7 +314,7 @@ function DecideChangeDialog({
   return (
     <FormDialog
       open
-      wide
+      size="lg"
       onOpenChange={(open) => !open && onClose(false)}
       title={approve ? t('changes.approve.title') : t('changes.reject.title')}
       description={change.summary}
@@ -312,29 +324,14 @@ function DecideChangeDialog({
       error={action.error}
       onSubmit={submit}
     >
-      <p className="text-body">
+      <p className="text-sm text-pretty text-muted-foreground">
         {approve
           ? t('changes.approve.effect', { login: change.authorLogin })
           : t('changes.reject.effect')}
       </p>
       {/* What exactly is being decided, right where the decision is made. */}
-      <ChangeDiffTable change={change} ctx={ctx} />
-      <Field
-        label={t('changes.comment')}
-        error={tooLong ? t('access.comment.long', { n: 500 }) : undefined}
-      >
-        {({ id, describedBy, invalid }) => (
-          <Textarea
-            id={id}
-            rows={3}
-            size="sm"
-            value={comment}
-            aria-describedby={describedBy}
-            aria-invalid={invalid || undefined}
-            onChange={(e) => setComment(e.target.value)}
-          />
-        )}
-      </Field>
+      <ChangeDiffView change={change} ctx={ctx} />
+      <CommentField value={comment} onChange={setComment} label={t('changes.comment')} />
     </FormDialog>
   );
 }
