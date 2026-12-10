@@ -174,14 +174,14 @@ export function AuditGatewayLinks({
   const links = gatewayAuditLinks(record);
   if (!links.length) return null;
   return (
-    <p className={cn('flex flex-wrap items-center gap-3', className)}>
+    <p className={cn('flex flex-wrap items-center gap-x-4 gap-y-1', className)}>
       {links.map((link) => (
         <Link
           key={`${link.kind}-${link.id}`}
           to={link.path}
-          className="inline-flex items-center gap-1 text-caption text-primary underline-offset-4 hover:underline"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
         >
-          <ExternalLink aria-hidden className="size-3.5" />
+          <ExternalLink aria-hidden className="size-4" />
           {t(`audit.link.${link.kind}` as MessageKey)}
         </Link>
       ))}
@@ -193,8 +193,8 @@ export function AuditGatewayLinks({
 export function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <>
-      <dt className="text-caption text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 text-body break-words">{children}</dd>
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 text-sm break-words">{children}</dd>
     </>
   );
 }

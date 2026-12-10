@@ -1,5 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Network, Pencil, Plus, RefreshCw, Trash2, Unplug } from 'lucide-react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import {
+  Film,
+  Network,
+  Pencil,
+  Plus,
+  RefreshCw,
+  SatelliteDish,
+  TerminalSquare,
+  Timer,
+  Trash2,
+  TriangleAlert,
+  Unplug,
+} from 'lucide-react';
 import type {
   EnrollmentToken,
   Gateway,
@@ -18,11 +30,13 @@ import { DataTable, type Column } from '../components/data-table';
 import { Field, ToggleRow } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { GatewayHealthBadge, useTicker } from '../components/gateway-bits';
+import { FormGrid, PanelGrid, StatGrid } from '../components/layout';
 import { Page, QueryView, Section } from '../components/page';
 import { t, type MessageKey } from '../i18n';
 import { formatAgo, formatDuration, formatTime } from '../lib/format';
 import {
   formatBytes,
+  gatewayHealth,
   gatewaySettingsErrors,
   GATEWAY_LIMITS,
   isGatewayAddress,
@@ -31,10 +45,14 @@ import {
 } from '../lib/gateway';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { cn } from '../lib/utils';
+import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { IconButton } from '../ui/icon-button';
 import { Input } from '../ui/input';
+import { MetricTile } from '../ui/metric-tile';
+import { SectionPanel } from '../ui/section-panel';
 import { ToggleSwitch } from '../ui/toggle-switch';
 
 const POLL_MS = 15_000;
@@ -61,14 +79,24 @@ export function GatewaysScreen() {
     [query.data, focusId],
   );
 
+  // The tiles count the whole space, whatever a link has narrowed the table to.
+  const all = query.data;
+  const health = all?.map((g) => gatewayHealth(g, now));
+  const online = health?.filter((h) => h === 'online').length;
+  const stale = health?.filter((h) => h === 'stale').length ?? 0;
+  const setup = health?.filter((h) => h === 'notEnrolled' || h === 'noHostCertificate').length ?? 0;
+  const live = all?.reduce((sum, g) => sum + g.liveSessions, 0);
+
   const columns: Column<Gateway>[] = [
     {
       id: 'name',
       header: t('gateways.col.name'),
       cell: (g) => (
-        <div className="min-w-0">
-          <p className="font-medium">{g.name}</p>
-          <p className="font-mono text-caption text-muted-foreground">{g.address}</p>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="font-medium">{g.name}</span>
+          <span className="font-mono text-xs leading-4 whitespace-nowrap text-muted-foreground">
+            {g.address}
+          </span>
         </div>
       ),
     },
@@ -76,7 +104,7 @@ export function GatewaysScreen() {
       id: 'egress',
       header: t('gateways.col.egress'),
       cell: (g) => (
-        <ul className="flex flex-col font-mono text-mono">
+        <ul className="flex flex-col gap-0.5 font-mono text-mono whitespace-nowrap">
           {g.egressAddresses.map((a) => (
             <li key={a}>{a}</li>
           ))}
@@ -87,9 +115,9 @@ export function GatewaysScreen() {
       id: 'state',
       header: t('gateways.col.state'),
       cell: (g) => (
-        <div className="flex flex-col items-start gap-0.5">
+        <div className="flex flex-col items-start gap-1">
           <GatewayHealthBadge gateway={g} now={now} />
-          <span className="text-caption text-muted-foreground">
+          <span className="text-xs leading-4 text-muted-foreground">
             {g.enrolled ? t('gateways.enrolled') : t('gateways.notEnrolled')}
             {' · '}
             {g.hostCertificate ? t('gateways.hostCert.yes') : t('gateways.hostCert.no')}
@@ -100,25 +128,23 @@ export function GatewaysScreen() {
     {
       id: 'seen',
       header: t('gateways.col.lastSeen'),
+      className: 'whitespace-nowrap',
       cell: (g) => (
-        <time title={formatTime(g.lastSeenAt)} className="whitespace-nowrap">
-          {formatAgo(g.lastSeenAt, now)}
-        </time>
+        <div className="flex flex-col gap-0.5">
+          <time title={formatTime(g.lastSeenAt)}>{formatAgo(g.lastSeenAt, now)}</time>
+          {g.version && (
+            <span className="text-xs leading-4 text-muted-foreground">
+              {t('gateways.col.version')} <span className="font-mono">{g.version}</span>
+            </span>
+          )}
+        </div>
       ),
-    },
-    {
-      id: 'version',
-      header: t('gateways.col.version'),
-      cell: (g) =>
-        g.version ? (
-          <span className="font-mono text-mono">{g.version}</span>
-        ) : (
-          <span className="text-subtle-foreground">—</span>
-        ),
     },
     {
       id: 'live',
       header: t('gateways.col.live'),
+      className: 'whitespace-nowrap',
+      numeric: true,
       cell: (g) =>
         g.liveSessions > 0 ? (
           <Link
@@ -136,13 +162,17 @@ export function GatewaysScreen() {
     columns.push({
       id: 'actions',
       header: <span className="sr-only">{t('common.actions')}</span>,
+      className: 'w-32',
       actions: true,
       cell: (g) => (
         <>
-          <Button variant="outline" onClick={() => setEnrolling(g)}>
-            <Unplug aria-hidden />
-            {g.enrolled ? t('gateways.reenroll') : t('gateways.enroll')}
-          </Button>
+          <IconButton
+            label={g.enrolled ? t('gateways.reenroll') : t('gateways.enroll')}
+            icon={<Unplug />}
+            // A gateway that was never enrolled has one thing to do: this.
+            variant={g.enrolled ? 'ghost' : 'primary'}
+            onClick={() => setEnrolling(g)}
+          />
           <IconButton
             label={t('gateways.edit', { name: g.name })}
             icon={<Pencil />}
@@ -180,17 +210,55 @@ export function GatewaysScreen() {
         </>
       }
     >
-      <p className="max-w-3xl text-caption text-muted-foreground">{t('gateways.how')}</p>
+      <StatGrid>
+        <MetricTile
+          icon={Network}
+          label={t('gateways.kpi.total')}
+          value={all?.length}
+          hint={all ? t('gateways.kpi.totalHint', { n: all.filter((g) => g.enrolled).length }) : ''}
+          loading={query.loading}
+        />
+        <MetricTile
+          icon={SatelliteDish}
+          tone="success"
+          label={t('gateways.kpi.online')}
+          value={online}
+          hint={t('gateways.kpi.onlineHint')}
+          loading={query.loading}
+        />
+        <MetricTile
+          icon={TriangleAlert}
+          tone={stale ? 'danger' : setup ? 'warning' : 'default'}
+          label={t('gateways.kpi.attention')}
+          value={all ? stale + setup : undefined}
+          hint={all ? t('gateways.kpi.attentionHint', { stale, setup }) : ''}
+          loading={query.loading}
+        />
+        <MetricTile
+          icon={TerminalSquare}
+          tone="info"
+          label={t('gateways.kpi.live')}
+          value={live}
+          hint={t('gateways.kpi.liveHint')}
+          loading={query.loading}
+        />
+      </StatGrid>
+
       {focusId && (
-        <p role="status" className="flex flex-wrap items-center gap-2 text-caption">
-          {t('gateways.focused')}
-          <Button variant="link" className="h-auto p-0" onClick={() => setFocusId('')}>
-            {t('servers.focused.showAll')}
-          </Button>
-        </p>
+        <Alert variant="info" role="status" className="shrink-0">
+          <AlertDescription className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 text-foreground">
+            <span className="min-w-0 flex-1">{t('gateways.focused')}</span>
+            <Button variant="link" className="h-auto p-0" onClick={() => setFocusId('')}>
+              {t('servers.focused.showAll')}
+            </Button>
+          </AlertDescription>
+        </Alert>
       )}
       <QueryView
         query={query}
+        fill={false}
+        skeletonRows={3}
+        skeletonColumns={manage ? 6 : 5}
         isEmpty={() => rows.length === 0}
         empty={
           focusId ? (
@@ -209,7 +277,10 @@ export function GatewaysScreen() {
               description={t('gateways.empty.description')}
               action={
                 manage ? (
-                  <Button onClick={() => setEditing('new')}>{t('gateways.add')}</Button>
+                  <Button onClick={() => setEditing('new')}>
+                    <Plus aria-hidden />
+                    {t('gateways.add')}
+                  </Button>
                 ) : undefined
               }
             />
@@ -222,6 +293,7 @@ export function GatewaysScreen() {
             columns={columns}
             rows={rows}
             rowKey={(g) => g.id}
+            footer={<p className="text-xs leading-4 text-pretty">{t('gateways.how')}</p>}
           />
         )}
       </QueryView>
@@ -328,7 +400,7 @@ function GatewayDialog({
   return (
     <FormDialog
       open
-      wide
+      size="lg"
       onOpenChange={(open) => !open && onClose(false)}
       title={gateway ? t('gateways.edit', { name: gateway.name }) : t('gateways.add')}
       submitLabel={gateway ? t('common.save') : t('gateways.form.create')}
@@ -336,7 +408,7 @@ function GatewayDialog({
       error={action.error}
       onSubmit={submit}
     >
-      <div className="grid grid-cols-2 gap-3">
+      <FormGrid>
         <Field label={t('gateways.form.name')} error={tried ? errors.name : undefined}>
           {({ id, describedBy, invalid }) => (
             <Input
@@ -369,36 +441,41 @@ function GatewayDialog({
             />
           )}
         </Field>
-      </div>
-      {hostChanged && (
-        <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-caption">
-          {t('gateways.form.hostChanged')}
-        </p>
-      )}
-      <Field
-        label={t('gateways.form.egress')}
-        hint={t('gateways.form.egressHint')}
-        error={tried ? errors.egress : undefined}
-      >
-        {({ id, describedBy }) => (
-          <ChipsInput
-            id={id}
-            describedBy={describedBy}
-            values={egress}
-            onChange={setEgress}
-            placeholder="10.0.5.10"
-            ariaLabel={t('gateways.form.egress')}
-            validate={(v) => (isIpOrCidr(v) ? undefined : t('gateways.form.egressInvalid'))}
-          />
+        {hostChanged && (
+          <Alert variant="warning" role="note" className="col-span-full">
+            <AlertDescription className="text-foreground">
+              {t('gateways.form.hostChanged')}
+            </AlertDescription>
+          </Alert>
         )}
-      </Field>
-      <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-3 text-caption">
-        <p className="text-label">{t('gateways.egress.title')}</p>
-        <p>{t('gateways.egress.what')}</p>
-        <p>{t('gateways.egress.sameNetwork')}</p>
-        <p className="text-warning">{t('gateways.egress.nat')}</p>
-        <p>{t('gateways.egress.several')}</p>
-      </div>
+        <Field
+          className="col-span-full"
+          label={t('gateways.form.egress')}
+          hint={t('gateways.form.egressHint')}
+          error={tried ? errors.egress : undefined}
+        >
+          {({ id, describedBy }) => (
+            <ChipsInput
+              id={id}
+              describedBy={describedBy}
+              values={egress}
+              onChange={setEgress}
+              placeholder="10.0.5.10"
+              ariaLabel={t('gateways.form.egress')}
+              validate={(v) => (isIpOrCidr(v) ? undefined : t('gateways.form.egressInvalid'))}
+            />
+          )}
+        </Field>
+        <div className="col-span-full flex flex-col gap-2 rounded-xl bg-muted/60 p-4 text-xs leading-4 text-pretty text-muted-foreground">
+          <p className="text-sm leading-5 font-medium text-foreground">
+            {t('gateways.egress.title')}
+          </p>
+          <p>{t('gateways.egress.what')}</p>
+          <p>{t('gateways.egress.sameNetwork')}</p>
+          <p className="text-warning">{t('gateways.egress.nat')}</p>
+          <p>{t('gateways.egress.several')}</p>
+        </div>
+      </FormGrid>
     </FormDialog>
   );
 }
@@ -418,7 +495,7 @@ function EnrollGatewayDialog({ gateway, onClose }: { gateway: Gateway; onClose: 
   return (
     <FormDialog
       open
-      wide
+      size="lg"
       onOpenChange={(open) => !open && onClose()}
       title={t('gateways.enrollDialog.title', { name: gateway.name })}
       description={t('gateways.enrollDialog.description')}
@@ -430,34 +507,51 @@ function EnrollGatewayDialog({ gateway, onClose }: { gateway: Gateway; onClose: 
     >
       {token ? (
         <>
-          <p
-            role="status"
-            className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-body"
-          >
-            {t('servers.enroll.once', { time: formatTime(token.expiresAt) })}
-          </p>
-          <div className="flex flex-col gap-1">
-            <p className="text-label">{t('servers.enroll.command')}</p>
+          <Alert variant="warning" role="status">
+            <AlertDescription className="text-foreground">
+              {t('servers.enroll.once', { time: formatTime(token.expiresAt) })}
+            </AlertDescription>
+          </Alert>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <p className="text-sm leading-5 font-medium">{t('servers.enroll.command')}</p>
             <CodeBlock
               value={token.installCommand}
               copyLabel={t('servers.enroll.copyCommand')}
               label={t('servers.enroll.command')}
               wrap={false}
             />
-            <p className="text-caption text-muted-foreground">
+            <p className="text-xs leading-4 text-muted-foreground">
               {t('gateways.enrollDialog.commandHint')}
             </p>
           </div>
         </>
       ) : (
-        <ul className="list-disc pl-5 text-body text-muted-foreground">
-          <li>{t('gateways.enrollDialog.step1')}</li>
-          <li>{t('gateways.enrollDialog.step2')}</li>
-          <li>{t('gateways.enrollDialog.step3')}</li>
+        <ol className="flex flex-col gap-3">
+          {[
+            t('gateways.enrollDialog.step1'),
+            t('gateways.enrollDialog.step2'),
+            t('gateways.enrollDialog.step3'),
+          ].map((step, i) => (
+            <li key={i} className="flex items-start gap-3 text-sm leading-5 text-pretty">
+              <span
+                aria-hidden
+                className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold tabular-nums"
+              >
+                {i + 1}
+              </span>
+              <span className="min-w-0 flex-1 pt-0.5">{step}</span>
+            </li>
+          ))}
           {gateway.enrolled && (
-            <li className="text-warning">{t('gateways.enrollDialog.already')}</li>
+            <li className="list-none">
+              <Alert variant="warning" role="note">
+                <AlertDescription className="text-foreground">
+                  {t('gateways.enrollDialog.already')}
+                </AlertDescription>
+              </Alert>
+            </li>
           )}
-        </ul>
+        </ol>
       )}
     </FormDialog>
   );
@@ -532,7 +626,51 @@ function hintFor(key: (typeof NUMBER_FIELDS)[number]['key'], value: string): str
   }
 }
 
-/** `recordInput`, retention and session limits: the owner edits, admin and auditor read. */
+/** One number of the settings: the label carries the unit, the hint the range. */
+function NumberField({
+  field,
+  form,
+  setForm,
+  owner,
+  error,
+}: {
+  field: (typeof NUMBER_FIELDS)[number];
+  form: SettingsForm;
+  setForm: (next: SettingsForm) => void;
+  owner: boolean;
+  error: string | undefined;
+}) {
+  return (
+    <Field
+      label={`${t(`gwSettings.${field.key}` as MessageKey)}, ${t(field.unit)}`}
+      hint={hintFor(field.key, form[field.key])}
+      error={error}
+    >
+      {({ id, describedBy, invalid }) => (
+        <Input
+          id={id}
+          value={form[field.key]}
+          inputMode="decimal"
+          disabled={!owner}
+          className="font-mono tabular-nums"
+          aria-describedby={describedBy}
+          aria-invalid={invalid || undefined}
+          onChange={(e) => setForm({ ...form, [field.key]: e.target.value.replace(/[^\d.]/g, '') })}
+        />
+      )}
+    </Field>
+  );
+}
+
+const RECORDING_FIELDS = NUMBER_FIELDS.slice(0, 2);
+const LIMIT_FIELDS = NUMBER_FIELDS.slice(2);
+
+/**
+ * `recordInput`, retention and session limits: the owner edits, admin and auditor
+ * read. Two equal panels — what is recorded and kept, when a session is ended —
+ * that reach the bottom of the page; Save / Undo stand in the section's heading
+ * row and belong to the one form both panels are in.
+ */
 function GatewaySettingsSection() {
   const api = useApi();
   const me = useMe();
@@ -542,6 +680,7 @@ function GatewaySettingsSection() {
   const [form, setForm] = useState<SettingsForm>();
   const [confirmInput, setConfirmInput] = useState(false);
   const [tried, setTried] = useState(false);
+  const formId = useId();
 
   const stored = query.data;
   useEffect(() => {
@@ -569,96 +708,119 @@ function GatewaySettingsSection() {
         }
       });
   };
+  const errorOf = (f: (typeof NUMBER_FIELDS)[number]) =>
+    tried && bad.includes(f.setting) ? t('gwSettings.outOfRange') : undefined;
 
   return (
     <Section
+      className="flex-[1_0_auto]"
       title={t('gwSettings.title')}
       description={owner ? t('gwSettings.description') : t('gwSettings.readOnly')}
+      actions={
+        owner &&
+        form && (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!dirty || action.busy}
+              onClick={() => stored && setForm(toForm(stored))}
+            >
+              {t('gwSettings.reset')}
+            </Button>
+            <Button type="submit" form={formId} loading={action.busy} disabled={!dirty}>
+              {t('common.save')}
+            </Button>
+          </>
+        )
+      }
     >
       <QueryView query={query} skeletonRows={3}>
         {() =>
           form ? (
             <form
-              className="flex max-w-3xl flex-col gap-3 rounded-xl border border-border bg-card p-4"
+              id={formId}
+              className="flex min-w-0 flex-[1_0_auto] flex-col gap-4"
               onSubmit={(e) => {
                 e.preventDefault();
                 save();
               }}
               noValidate
             >
-              <div
-                className={
-                  form.recordInput
-                    ? 'flex flex-col gap-2 rounded-lg border-2 border-destructive bg-destructive/10 p-3'
-                    : 'flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3'
-                }
-              >
-                <ToggleRow
-                  htmlFor="gw-record-input"
-                  label={t('gwSettings.recordInput.label')}
-                  description={t('gwSettings.recordInput.description')}
-                  control={
-                    <ToggleSwitch
-                      id="gw-record-input"
-                      checked={form.recordInput}
-                      disabled={!owner}
-                      onChange={(on) =>
-                        on ? setConfirmInput(true) : setForm({ ...form, recordInput: false })
+              {action.error && (
+                <Alert variant="destructive" className="shrink-0">
+                  <AlertDescription>{action.error}</AlertDescription>
+                </Alert>
+              )}
+              <PanelGrid fill>
+                <SectionPanel
+                  icon={<Film />}
+                  title={t('gwSettings.panel.recording')}
+                  subtitle={t('gwSettings.panel.recordingHint')}
+                  bodyClassName="gap-4"
+                >
+                  <div
+                    className={cn(
+                      'flex flex-col gap-1 rounded-xl border px-4 pt-1 pb-3',
+                      form.recordInput
+                        ? 'border-destructive bg-destructive/10'
+                        : 'border-destructive/30 bg-destructive/5',
+                    )}
+                  >
+                    <ToggleRow
+                      htmlFor="gw-record-input"
+                      label={t('gwSettings.recordInput.label')}
+                      description={t('gwSettings.recordInput.description')}
+                      control={
+                        <ToggleSwitch
+                          id="gw-record-input"
+                          checked={form.recordInput}
+                          disabled={!owner}
+                          onChange={(on) =>
+                            on ? setConfirmInput(true) : setForm({ ...form, recordInput: false })
+                          }
+                        />
                       }
                     />
-                  }
-                />
-                <p role="note" className="text-caption font-medium text-destructive">
-                  {t('gwSettings.recordInput.warning')}
-                </p>
-              </div>
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-3">
-                {NUMBER_FIELDS.map((f) => (
-                  <Field
-                    key={f.key}
-                    label={`${t(`gwSettings.${f.key}` as MessageKey)}, ${t(f.unit)}`}
-                    hint={hintFor(f.key, form[f.key])}
-                    error={
-                      tried && bad.includes(f.setting) ? t('gwSettings.outOfRange') : undefined
-                    }
-                  >
-                    {({ id, describedBy, invalid }) => (
-                      <Input
-                        id={id}
-                        value={form[f.key]}
-                        inputMode="decimal"
-                        disabled={!owner}
-                        className="font-mono"
-                        aria-describedby={describedBy}
-                        aria-invalid={invalid || undefined}
-                        onChange={(e) =>
-                          setForm({ ...form, [f.key]: e.target.value.replace(/[^\d.]/g, '') })
-                        }
+                    <p
+                      role="note"
+                      className="text-xs leading-4 font-medium text-pretty text-destructive"
+                    >
+                      {t('gwSettings.recordInput.warning')}
+                    </p>
+                  </div>
+                  <FormGrid>
+                    {RECORDING_FIELDS.map((f) => (
+                      <NumberField
+                        key={f.key}
+                        field={f}
+                        form={form}
+                        setForm={setForm}
+                        owner={owner}
+                        error={errorOf(f)}
                       />
-                    )}
-                  </Field>
-                ))}
-              </div>
-              {action.error && (
-                <p role="alert" className="text-body text-destructive">
-                  {action.error}
-                </p>
-              )}
-              {owner && (
-                <div className="flex justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={!dirty || action.busy}
-                    onClick={() => stored && setForm(toForm(stored))}
-                  >
-                    {t('gwSettings.reset')}
-                  </Button>
-                  <Button type="submit" loading={action.busy} disabled={!dirty}>
-                    {t('common.save')}
-                  </Button>
-                </div>
-              )}
+                    ))}
+                  </FormGrid>
+                </SectionPanel>
+                <SectionPanel
+                  icon={<Timer />}
+                  title={t('gwSettings.panel.limits')}
+                  subtitle={t('gwSettings.panel.limitsHint')}
+                >
+                  <FormGrid columns={1}>
+                    {LIMIT_FIELDS.map((f) => (
+                      <NumberField
+                        key={f.key}
+                        field={f}
+                        form={form}
+                        setForm={setForm}
+                        owner={owner}
+                        error={errorOf(f)}
+                      />
+                    ))}
+                  </FormGrid>
+                </SectionPanel>
+              </PanelGrid>
             </form>
           ) : null
         }
