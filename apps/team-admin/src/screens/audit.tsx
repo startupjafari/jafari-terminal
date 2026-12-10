@@ -23,7 +23,7 @@ import { useMe } from '../app/session';
 import { AuditFacts, auditColumns, auditRowClass } from '../components/audit-bits';
 import { AuditGatewayLinks } from '../components/gateway-bits';
 import { AuditSourceBadge, EnvBadge } from '../components/badges';
-import { CodeBlock } from '../components/copy';
+import { CodeBlock, CopyIconButton } from '../components/copy';
 import { DataTable } from '../components/data-table';
 import { countActive, FilterField, FilterPanel, FilterToggle } from '../components/filter-panel';
 import { DetailsList } from '../components/layout';
@@ -44,7 +44,7 @@ import { ENVIRONMENTS } from '../lib/principals';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
 import { cn } from '../lib/utils';
-import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
+import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { ErrorState } from '../ui/error-state';
@@ -513,40 +513,59 @@ function VerificationBanner({
   result: AuditVerification;
   onClose: () => void;
 }) {
+  const hint = result.ok
+    ? t('audit.verify.okHint')
+    : t('audit.verify.brokenHint', { n: result.records });
+  // One compact strip above the table: the verdict, the explanation in one line (the whole
+  // text on hover) and the head hash with its copy button. It must not push the table
+  // down by a card's height: the table is what the page is for.
   return (
-    <Alert
+    <div
       role="status"
       data-ok={result.ok}
-      variant={result.ok ? 'success' : 'destructive'}
-      className="shrink-0 pr-14"
+      className={cn(
+        'flex min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border px-4 py-2 text-sm',
+        result.ok ? 'border-success/30 bg-success/10' : 'border-destructive/30 bg-destructive/10',
+      )}
     >
-      {result.ok ? <ShieldCheck aria-hidden /> : <ShieldX aria-hidden />}
-      <AlertTitle>
-        {result.ok
-          ? t('audit.verify.ok', { n: result.records })
-          : t('audit.verify.broken', { seq: result.brokenAt ?? '?' })}
-      </AlertTitle>
-      <AlertDescription className="w-full justify-items-stretch gap-3 text-foreground">
-        <p className="text-muted-foreground">
-          {result.ok
-            ? t('audit.verify.okHint')
-            : t('audit.verify.brokenHint', { n: result.records })}
-        </p>
-        {result.headHash && (
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <p className="text-xs leading-4 text-muted-foreground">{t('audit.verify.head')}</p>
-            <CodeBlock value={result.headHash} copyLabel={t('audit.copyHash')} />
-          </div>
+      <div className="flex min-w-0 flex-[1_1_22rem] items-center gap-3">
+        {result.ok ? (
+          <ShieldCheck className="size-4 shrink-0 text-success" aria-hidden />
+        ) : (
+          <ShieldX className="size-4 shrink-0 text-destructive" aria-hidden />
         )}
-      </AlertDescription>
-      <IconButton
-        label={t('common.close')}
-        icon={<X />}
-        size="sm"
-        className="absolute top-2 right-2 text-foreground"
-        onClick={onClose}
-      />
-    </Alert>
+        <div className="min-w-0">
+          <p
+            className={cn(
+              'truncate leading-5 font-semibold',
+              result.ok ? 'text-success' : 'text-destructive',
+            )}
+          >
+            {result.ok
+              ? t('audit.verify.ok', { n: result.records })
+              : t('audit.verify.broken', { seq: result.brokenAt ?? '?' })}
+          </p>
+          <p className="truncate text-xs leading-4 text-muted-foreground" title={hint}>
+            {hint}
+          </p>
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-[0_1_auto] items-center gap-2">
+        {result.headHash && (
+          <>
+            <span className="shrink-0 text-xs text-muted-foreground">{t('audit.verify.head')}</span>
+            <code
+              className="min-w-0 truncate rounded-md bg-background/60 px-2 py-1 font-mono text-xs"
+              title={result.headHash}
+            >
+              {result.headHash}
+            </code>
+            <CopyIconButton value={result.headHash} label={t('audit.copyHash')} />
+          </>
+        )}
+        <IconButton label={t('common.close')} icon={<X />} size="sm" onClick={onClose} />
+      </div>
+    </div>
   );
 }
 
