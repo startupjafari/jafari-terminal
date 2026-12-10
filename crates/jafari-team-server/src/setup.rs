@@ -83,10 +83,14 @@ pub async fn init_space(state: &AppState, p: InitParams) -> Result<InitOutcome, 
         ext: SpaceExt::default(),
     };
     tx.space_insert(&space).await.map_err(|e| e.to_string())?;
-    let user_ca =
-        ca::generate(&state.secrets, ca::KIND_USER, &p.slug, now).map_err(|e| e.message)?;
-    let host_ca =
-        ca::generate(&state.secrets, ca::KIND_HOST, &p.slug, now).map_err(|e| e.message)?;
+    let user_ca = state
+        .signers
+        .generate(&state.secrets, &[], ca::KIND_USER, &p.slug, now)
+        .map_err(|e| e.message)?;
+    let host_ca = state
+        .signers
+        .generate(&state.secrets, &[], ca::KIND_HOST, &p.slug, now)
+        .map_err(|e| e.message)?;
     let owner = MemberRow {
         id: new_id(),
         login: p.owner_login,
@@ -120,9 +124,12 @@ pub async fn init_space(state: &AppState, p: InitParams) -> Result<InitOutcome, 
             audit::append(
                 tx.as_mut(),
                 now,
-                AuditDraft::server("ca.create").details(
-                    json!({"kind": c.kind, "fingerprint": c.fingerprint, "signer": c.signer}),
-                ),
+                AuditDraft::server("ca.create").details(json!({
+                    "kind": c.kind,
+                    "fingerprint": c.fingerprint,
+                    "signer": c.signer,
+                    "hsmKey": ca::signer_details(c),
+                })),
             )
             .await?;
         }

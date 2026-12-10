@@ -10,7 +10,7 @@ use jafari_team_server::config::Config;
 use jafari_team_server::crypto::SecretBox;
 use jafari_team_server::setup::{InitParams, disable_four_eyes, init_space, rotate_secret};
 use jafari_team_server::store::pg::{PgStore, SchemaState};
-use jafari_team_server::{AppState, SERVER_VERSION, http, notify, siem};
+use jafari_team_server::{AppState, SERVER_VERSION, http, notify, siem, tls};
 
 const USAGE: &str = "\
 Jafari Team Server
@@ -52,6 +52,21 @@ CONFIGURATION (environment, or the same keys in lower case in the TOML file):
                                   true accepts an http:// public URL that is not
                                   a loopback address (closed test networks only:
                                   passwords and tokens travel unencrypted)
+    JAFARI_TEAM_TLS_CERT, JAFARI_TEAM_TLS_KEY
+                                  PEM files: serve HTTPS directly (default: plain
+                                  HTTP behind a reverse proxy). Re-read on SIGHUP
+                                  and when the files change
+    JAFARI_TEAM_CA_BACKEND        sealed (default) or pkcs11 (CA keys in an HSM):
+      JAFARI_TEAM_PKCS11_MODULE     path of the PKCS#11 library
+      JAFARI_TEAM_PKCS11_TOKEN_LABEL or JAFARI_TEAM_PKCS11_SLOT
+      JAFARI_TEAM_PKCS11_PIN_FILE   file holding the user PIN (or
+                                    JAFARI_TEAM_PKCS11_PIN); never an argument
+      JAFARI_TEAM_PKCS11_KEY_TYPE   auto | ed25519 | ecdsa-p256 | ecdsa-p384
+      JAFARI_TEAM_PKCS11_USER_CA_LABEL, JAFARI_TEAM_PKCS11_HOST_CA_LABEL
+    JAFARI_TEAM_CA_ISSUE_LIMIT_PER_MINUTE  certificates one CA signs per minute
+                                  at most (default 1000, 0 = no limit)
+    JAFARI_TEAM_WEBAUTHN_REQUIRE_UV  true: security keys must verify the
+                                  person (PIN or biometrics), not only touch
     JAFARI_TEAM_DB_MAX_CONNECTIONS, JAFARI_TEAM_AGENT_POLL_INTERVAL_SECS,
     JAFARI_TEAM_AGENT_INSTALL_COMMAND, JAFARI_TEAM_OIDC_EXTRA_SCOPES,
     JAFARI_TEAM_LOG_FORMAT (text|json), JAFARI_TEAM_LOG (filter, default info)
@@ -156,12 +171,25 @@ async fn serve(config: Config, migrate: bool) -> Result<(), String> {
              only through the proxies, or clients can forge their address"
         );
     }
+    // Fails before anything listens: a missing certificate file is a
+    // configuration error, not something to discover at the first client.
+    let tls = match &config.tls {
+        Some(files) => Some(tls::Resolver::new(files.clone())?),
+        None => None,
+    };
     let state = AppState::new(Arc::new(store), config)?;
     {
         let mut tx = state.store.begin().await.map_err(|e| e.to_string())?;
         if tx.space().await.map_err(|e| e.to_string())?.is_none() {
             return Err("no space yet: run `jafari-team-server init` first".into());
         }
+        // Every trusted CA key must open (right secret, HSM reachable, PIN
+        // right, key present and matching) before the node takes requests.
+        let cas = tx.cas().await.map_err(|e| e.to_string())?;
+        state
+            .signers
+            .check(&state.secrets, &cas)
+            .map_err(|e| format!("CA keys: {}", e.message))?;
     }
 
     tokio::spawn(siem::run(state.clone()));
@@ -185,14 +213,29 @@ async fn serve(config: Config, migrate: bool) -> Result<(), String> {
     let listener = tokio::net::TcpListener::bind(listen)
         .await
         .map_err(|e| format!("cannot listen on {listen}: {e}"))?;
-    tracing::info!(%listen, version = SERVER_VERSION, "jafari-team-server is up");
-    axum::serve(
-        listener,
-        http::router(state).into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(shutdown_signal())
-    .await
-    .map_err(|e| e.to_string())
+    match tls {
+        Some(resolver) => {
+            let server_config = resolver.server_config()?;
+            resolver.spawn_reloader();
+            let listener = tls::TlsListener::new(listener, server_config)
+                .map_err(|e| format!("cannot listen on {listen}: {e}"))?;
+            tracing::info!(%listen, version = SERVER_VERSION, "jafari-team-server is up (TLS)");
+            axum::serve(listener, tls::WithPeer(http::router(state)))
+                .with_graceful_shutdown(shutdown_signal())
+                .await
+                .map_err(|e| e.to_string())
+        }
+        None => {
+            tracing::info!(%listen, version = SERVER_VERSION, "jafari-team-server is up");
+            axum::serve(
+                listener,
+                http::router(state).into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .with_graceful_shutdown(shutdown_signal())
+            .await
+            .map_err(|e| e.to_string())
+        }
+    }
 }
 
 async fn init(config: Config, args: &[String]) -> Result<(), String> {

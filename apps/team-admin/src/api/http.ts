@@ -164,6 +164,22 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
     trust: () => get(routes.TRUST),
     myDevices: () => list(routes.DEVICES),
 
+    loginWebauthn: async (req) => {
+      const answer = await request<LocalLoginResponse>('POST', routes.LOGIN_WEBAUTHN, {
+        body: req,
+        quiet401: true,
+        noSession: true,
+      });
+      if (answer.status === 'ok') csrfToken = answer.csrfToken;
+      return answer;
+    },
+    myWebauthnKeys: () => list(routes.MY_WEBAUTHN_KEYS),
+    startWebauthnRegistration: (totp) =>
+      request('POST', routes.MY_WEBAUTHN_REGISTER_START, { body: { totp } }),
+    finishWebauthnRegistration: (req) =>
+      request('POST', routes.MY_WEBAUTHN_REGISTER_FINISH, { body: req }),
+    removeWebauthnKey: (id) => request('DELETE', withId(routes.MY_WEBAUTHN_KEY, id)),
+
     listMembers: () => list(routes.ADMIN_MEMBERS),
     createMember: (input) => request('POST', routes.ADMIN_MEMBERS, { body: input }),
     patchMember: (id, patch) => gated('PATCH', withId(routes.ADMIN_MEMBER, id), patch),

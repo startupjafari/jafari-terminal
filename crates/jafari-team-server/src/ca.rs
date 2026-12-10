@@ -1,32 +1,103 @@
 //! The space's certificate authorities at rest and in use (TD-004/005).
 //!
-//! Private keys are sealed with the server secret before they reach the
-//! database and are opened only into a [`CaSigner`]; the rest of the server
-//! signs through that trait and never sees key bytes. `signer = "pkcs11"` is
-//! reserved for an HSM-backed implementation of the same trait.
+//! A private key lives either sealed with the server secret in the database
+//! (`signer = "file"`, the default) or inside a PKCS#11 token
+//! (`signer = "pkcs11"`, `JAFARI_TEAM_CA_BACKEND=pkcs11`). Either way it is
+//! used only through a [`CaSigner`]; the rest of the server never sees key
+//! bytes. The configured backend decides where *new* keys are made (at
+//! `init` and on a rotation); existing rows keep the backend they were made
+//! with, so a sealed installation moves into an HSM by one CA rotation.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use base64::Engine;
+use jafari_team_ca::pkcs11::{KeyAlg, KeyRef, Pkcs11Signer, Pkcs11Token, TokenRef};
 use jafari_team_ca::ssh_key::{HashAlg, PublicKey};
 use jafari_team_ca::{CaRevocations, CaSigner, FileSigner, Krl};
 use jafari_team_proto::CaInfo;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 
+use crate::AppState;
+use crate::audit::{self, AuditDraft};
+use crate::config::{CaBackend, Pkcs11Settings};
 use crate::crypto::SecretBox;
 use crate::error::{ApiErr, ApiResult};
-use crate::model::{CaRow, SpaceRow};
+use crate::model::{CaRow, SpaceRow, ThrottleRow};
+use crate::notify::{self, Notice, SEVERITY_CRITICAL};
 use crate::store::Tx;
 
 pub const KIND_USER: &str = "user";
 pub const KIND_HOST: &str = "host";
 pub const SIGNER_FILE: &str = "file";
+pub const SIGNER_PKCS11: &str = "pkcs11";
+
+/// Where an HSM-held CA key is (`cas.signer_ref`). Nothing secret: the
+/// token's PIN is configuration, never stored.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HsmKeyRef {
+    pub v: u32,
+    /// Token label or `slot:<n>`, as configured when the key was made.
+    pub token: String,
+    pub label: String,
+    /// `CKA_ID`, hex.
+    pub id: String,
+    pub alg: String,
+}
+
+impl HsmKeyRef {
+    fn new(token: &TokenRef, key: &KeyRef) -> Self {
+        Self {
+            v: 1,
+            token: match token {
+                TokenRef::Label(l) => l.clone(),
+                TokenRef::Slot(n) => format!("slot:{n}"),
+            },
+            label: key.label.clone(),
+            id: hex::encode(&key.id),
+            alg: key.alg.as_str().to_owned(),
+        }
+    }
+
+    fn key(&self) -> ApiResult<KeyRef> {
+        Ok(KeyRef {
+            label: self.label.clone(),
+            id: hex::decode(&self.id).map_err(ApiErr::internal)?,
+            alg: KeyAlg::parse(&self.alg)
+                .ok_or_else(|| ApiErr::internal(format!("unknown HSM key type `{}`", self.alg)))?,
+        })
+    }
+
+    fn of(row: &CaRow) -> ApiResult<Self> {
+        let text = row
+            .signer_ref
+            .as_deref()
+            .ok_or_else(|| ApiErr::internal("an HSM-held CA without its key reference"))?;
+        let r: Self = serde_json::from_str(text).map_err(ApiErr::internal)?;
+        if r.v != 1 {
+            return Err(ApiErr::internal("unknown HSM key reference version"));
+        }
+        Ok(r)
+    }
+}
+
+/// What the audit log records about where a CA key is.
+pub fn signer_details(row: &CaRow) -> serde_json::Value {
+    match HsmKeyRef::of(row) {
+        Ok(r) if row.signer == SIGNER_PKCS11 => {
+            json!({"token": r.token, "label": r.label, "keyType": r.alg})
+        }
+        _ => serde_json::Value::Null,
+    }
+}
 
 fn seal_purpose(kind: &str, id: &str) -> String {
     format!("ca:{kind}:{id}")
 }
 
-/// Generates a new authority and seals its private key.
+/// Generates a new authority and seals its private key (the default
+/// backend). [`Signers::generate`] picks the configured backend.
 pub fn generate(secrets: &SecretBox, kind: &str, space_slug: &str, now: i64) -> ApiResult<CaRow> {
     let id = uuid::Uuid::new_v4().to_string();
     let signer = FileSigner::generate(&format!("jafari-team {kind} ca ({space_slug})"))?;
@@ -42,6 +113,7 @@ pub fn generate(secrets: &SecretBox, kind: &str, space_slug: &str, now: i64) -> 
         created_at: now,
         active: true,
         retired_at: None,
+        signer_ref: None,
     })
 }
 
@@ -92,11 +164,18 @@ pub fn info(cas: &[CaRow], row: &CaRow) -> CaInfo {
     }
 }
 
-/// Opened signers, by CA id. A cache only: any node can rebuild it from the
-/// database and the server secret.
-#[derive(Default)]
+/// Opened signers, by CA id, and the HSM session pool. A cache only: any
+/// node can rebuild it from the database, the server secret and the token.
 pub struct Signers {
     open: Mutex<HashMap<String, Arc<dyn CaSigner>>>,
+    backend: CaBackend,
+    token: Mutex<Option<Arc<Pkcs11Token>>>,
+}
+
+impl Default for Signers {
+    fn default() -> Self {
+        Self::new(CaBackend::Sealed)
+    }
 }
 
 impl std::fmt::Debug for Signers {
@@ -106,6 +185,126 @@ impl std::fmt::Debug for Signers {
 }
 
 impl Signers {
+    pub fn new(backend: CaBackend) -> Self {
+        Self {
+            open: Mutex::new(HashMap::new()),
+            backend,
+            token: Mutex::new(None),
+        }
+    }
+
+    fn pkcs11(&self) -> ApiResult<&Pkcs11Settings> {
+        match &self.backend {
+            CaBackend::Pkcs11(p) => Ok(p),
+            CaBackend::Sealed => Err(ApiErr::internal(
+                "this CA key is in an HSM, but JAFARI_TEAM_CA_BACKEND is not `pkcs11`",
+            )),
+        }
+    }
+
+    /// The token, opened on first use and kept; a failure is not cached.
+    pub fn token(&self) -> ApiResult<Arc<Pkcs11Token>> {
+        let settings = self.pkcs11()?;
+        let mut slot = self
+            .token
+            .lock()
+            .map_err(|_| ApiErr::internal("HSM state lock poisoned"))?;
+        if let Some(t) = slot.as_ref() {
+            return Ok(t.clone());
+        }
+        let opened = Arc::new(Pkcs11Token::open(&settings.token)?);
+        *slot = Some(opened.clone());
+        Ok(opened)
+    }
+
+    /// Makes the key of a new authority with the configured backend. With an
+    /// HSM, the first CA of a kind uses the key already under the configured
+    /// label if there is one (it must be non-extractable); every later one
+    /// (a rotation) is generated under that label plus a suffix.
+    pub fn generate(
+        &self,
+        secrets: &SecretBox,
+        cas: &[CaRow],
+        kind: &str,
+        space_slug: &str,
+        now: i64,
+    ) -> ApiResult<CaRow> {
+        let settings = match &self.backend {
+            CaBackend::Sealed => return generate(secrets, kind, space_slug, now),
+            CaBackend::Pkcs11(p) => p,
+        };
+        let token = self.token()?;
+        let id = uuid::Uuid::new_v4().to_string();
+        let base = if kind == KIND_USER {
+            &settings.user_ca_label
+        } else {
+            &settings.host_ca_label
+        };
+        let first = !cas.iter().any(|c| c.kind == kind);
+        let existing = if first { token.find(base)? } else { None };
+        let (key, public) = match existing {
+            Some(found) => found,
+            None => {
+                let label = if first {
+                    base.clone()
+                } else {
+                    format!("{base}-{}", &id[..8])
+                };
+                if token.find(&label)?.is_some() {
+                    return Err(ApiErr::conflict(format!(
+                        "the HSM already holds a key labelled `{label}`"
+                    )));
+                }
+                let alg = token.pick_alg(settings.key_type)?;
+                token.generate(&label, alg)?
+            }
+        };
+        let public = PublicKey::new(
+            public.key_data().clone(),
+            format!("jafari-team {kind} ca ({space_slug})"),
+        );
+        let reference = HsmKeyRef::new(&settings.token.token, &key);
+        Ok(CaRow {
+            id,
+            kind: kind.to_owned(),
+            public_key: public.to_openssh().map_err(ApiErr::internal)?,
+            fingerprint: public.fingerprint(HashAlg::Sha256).to_string(),
+            signer: SIGNER_PKCS11.to_owned(),
+            sealed_key: String::new(),
+            created_at: now,
+            active: true,
+            retired_at: None,
+            signer_ref: Some(serde_json::to_string(&reference).map_err(ApiErr::internal)?),
+        })
+    }
+
+    fn open_row(&self, secrets: &SecretBox, row: &CaRow) -> ApiResult<Arc<dyn CaSigner>> {
+        let signer: Arc<dyn CaSigner> = match row.signer.as_str() {
+            SIGNER_FILE => {
+                let pem = secrets
+                    .open(&seal_purpose(&row.kind, &row.id), &row.sealed_key)
+                    .map_err(ApiErr::internal)?;
+                let pem = std::str::from_utf8(&pem).map_err(ApiErr::internal)?;
+                Arc::new(FileSigner::from_openssh(pem)?)
+            }
+            SIGNER_PKCS11 => {
+                let key = HsmKeyRef::of(row)?.key()?;
+                Arc::new(Pkcs11Signer::new(self.token()?, key)?)
+            }
+            other => {
+                return Err(ApiErr::internal(format!(
+                    "CA signer `{other}` is not supported by this build"
+                )));
+            }
+        };
+        // The public key in the row is what clients and agents trust; a key
+        // that does not match it must never sign.
+        if signer.public_key().fingerprint(HashAlg::Sha256).to_string() != row.fingerprint {
+            return Err(ApiErr::internal("CA key does not match its public key"));
+        }
+        Ok(signer)
+    }
+
     /// The signer of the signing authority of `kind`, and that CA's id.
     pub fn for_kind(
         &self,
@@ -120,28 +319,153 @@ impl Signers {
         {
             return Ok((signer.clone(), row.id.clone()));
         }
-        if row.signer != SIGNER_FILE {
-            return Err(ApiErr::internal(format!(
-                "CA signer `{}` is not supported by this build",
-                row.signer
-            )));
-        }
-        let pem = secrets
-            .open(&seal_purpose(&row.kind, &row.id), &row.sealed_key)
-            .map_err(ApiErr::internal)?;
-        let pem = std::str::from_utf8(&pem).map_err(ApiErr::internal)?;
-        let signer = FileSigner::from_openssh(pem)?;
-        // The public key in the row is what clients and agents trust; a sealed
-        // key that does not match it must never sign.
-        if signer.public_key().fingerprint(HashAlg::Sha256).to_string() != row.fingerprint {
-            return Err(ApiErr::internal("CA key does not match its public key"));
-        }
-        let signer: Arc<dyn CaSigner> = Arc::new(signer);
+        let signer = self.open_row(secrets, row)?;
         if let Ok(mut open) = self.open.lock() {
             open.insert(row.id.clone(), signer.clone());
         }
         Ok((signer, row.id.clone()))
     }
+
+    /// Start-up check: every trusted authority's key can be opened and
+    /// matches its public key (a missing HSM key or a wrong PIN stops the
+    /// node instead of failing the first certificate).
+    pub fn check(&self, secrets: &SecretBox, cas: &[CaRow]) -> ApiResult<()> {
+        if matches!(self.backend, CaBackend::Pkcs11(_)) {
+            self.token()?;
+        }
+        for row in cas.iter().filter(|c| c.active) {
+            self.open_row(secrets, row)?;
+        }
+        Ok(())
+    }
+}
+
+// ───────────────────────── issuance limit ─────────────────────────
+
+/// Length of one counting window of the issuance limit.
+pub const ISSUE_WINDOW_SECS: i64 = 60;
+
+fn issue_key(ca_id: &str) -> String {
+    format!("ca-issue:{ca_id}")
+}
+
+/// Counts one signature by `ca_id` against the configured limit per minute,
+/// in the request's transaction (it commits with the certificate). Over the
+/// limit the request is refused with `429`, and the alarm — an audit record
+/// `ca.issuance.limited` and a critical notification, once per window — is
+/// written by a separate task: the refused request's transaction rolls back.
+///
+/// An HSM stops the key from being copied, not from being used by whoever
+/// controls this process; the limit turns mass issuance through the API (a
+/// stolen session in a loop, a runaway script, a bug) into a loud, bounded
+/// event. It does not stop an attacker who runs code inside the server.
+pub async fn issuance_guard(
+    state: &AppState,
+    tx: &mut dyn Tx,
+    ca_id: &str,
+    kind: &str,
+    now: i64,
+) -> ApiResult<()> {
+    let limit = i64::from(state.config.ca_issue_limit_per_minute);
+    if limit == 0 {
+        return Ok(());
+    }
+    let key = issue_key(ca_id);
+    let mut row = tx
+        .throttle_get(&key)
+        .await?
+        .filter(|t| now - t.last_failure_at < ISSUE_WINDOW_SECS)
+        .unwrap_or(ThrottleRow {
+            key,
+            failures: 0,
+            last_failure_at: now,
+            locked_until: 0,
+        });
+    if row.failures >= limit {
+        let window_start = row.last_failure_at;
+        tracing::error!(
+            kind,
+            ca = ca_id,
+            limit,
+            "CA issuance limit reached: certificates are refused until the minute is over"
+        );
+        raise_issuance_alarm(
+            state.clone(),
+            ca_id.to_owned(),
+            kind.to_owned(),
+            limit,
+            window_start,
+            now,
+        );
+        return Err(ApiErr::rate_limited(window_start + ISSUE_WINDOW_SECS - now));
+    }
+    row.failures += 1;
+    // Lets housekeeping drop the row once the window is long over.
+    row.locked_until = row.last_failure_at + ISSUE_WINDOW_SECS;
+    tx.throttle_put(&row).await?;
+    Ok(())
+}
+
+fn raise_issuance_alarm(
+    state: AppState,
+    ca_id: String,
+    kind: String,
+    limit: i64,
+    window_start: i64,
+    now: i64,
+) {
+    tokio::spawn(async move {
+        let written: ApiResult<()> = async {
+            let mut tx = state.store.begin().await?;
+            let flag = format!("ca-issue-alarm:{ca_id}");
+            if tx
+                .throttle_get(&flag)
+                .await?
+                .is_some_and(|t| t.last_failure_at == window_start)
+            {
+                return Ok(());
+            }
+            tx.throttle_put(&ThrottleRow {
+                key: flag,
+                failures: 1,
+                last_failure_at: window_start,
+                locked_until: window_start + ISSUE_WINDOW_SECS,
+            })
+            .await?;
+            let details = json!({
+                "kind": kind,
+                "caId": ca_id,
+                "limitPerMinute": limit,
+                "windowStart": window_start,
+            });
+            audit::append(
+                tx.as_mut(),
+                now,
+                AuditDraft::server("ca.issuance.limited").details(details.clone()),
+            )
+            .await?;
+            notify::raise(
+                tx.as_mut(),
+                now,
+                Notice::new(
+                    "ca.issuance.limited",
+                    SEVERITY_CRITICAL,
+                    format!(
+                        "The {kind} CA reached its limit of {limit} certificates per minute; \
+                         further certificates are refused until the minute is over"
+                    ),
+                )
+                .details(details),
+            )
+            .await?;
+            tx.commit().await?;
+            Ok(())
+        }
+        .await;
+        if let Err(error) = written {
+            tracing::error!(error = %error.message, "cannot record the CA issuance alarm");
+        }
+    });
 }
 
 /// Public key lines of the trusted authorities of one kind: one normally,

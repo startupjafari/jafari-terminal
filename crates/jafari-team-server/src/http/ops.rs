@@ -544,6 +544,7 @@ pub async fn break_glass_issue(
     let (signer, ca_id) = state
         .signers
         .for_kind(&state.secrets, &cas, ca::KIND_USER)?;
+    ca::issuance_guard(&state, tx.as_mut(), &ca_id, ca::KIND_USER, now).await?;
     let certificate = issue_user_certificate_with_limits(
         signer.as_ref() as &dyn CaSigner,
         &key,

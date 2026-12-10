@@ -22,6 +22,7 @@ pub mod handoff;
 pub mod phase2;
 pub mod phase3_client;
 pub mod server_ext;
+pub mod webauthn;
 
 pub const API_VERSION: u32 = 1;
 
