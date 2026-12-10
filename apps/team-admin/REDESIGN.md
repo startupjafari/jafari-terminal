@@ -53,7 +53,7 @@ Same order on every screen. Never write a page wrapper, header, gutter or `max-w
   `DataTable empty={<EmptyState kind="filtered" onResetFilter/>}`.
 - **Text**: RU is ~30 % longer. No `truncate` on titles, buttons, labels; let subtitles wrap
   (`text-pretty`). Truncate only data values, with `onMouseEnter={titleIfTruncated}`.
-- **Type**: page title `text-xl font-bold` (PageHeader), panel title `text-sm font-semibold`,
+- **Type**: page title `text-lg font-bold` in the compact 64 px header strip (PageHeader, one-line subtitle), panel title `text-sm font-semibold`,
   body `text-sm`, captions `text-xs text-muted-foreground`, mono values `font-mono text-mono`.
   Role utilities `text-title/heading/body/label/caption/mono/display` still work.
 - **Colour**: tokens only (`bg-card`, `bg-muted`, `text-muted-foreground`, `border-border`,

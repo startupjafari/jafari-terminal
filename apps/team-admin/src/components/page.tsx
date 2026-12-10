@@ -14,7 +14,7 @@ export const CARD_SURFACE = 'rounded-xl bg-card ring-1 ring-foreground/10';
 /**
  * A screen. One structure for all of them (REDESIGN.md):
  *
- *   PageHeader (title, subtitle, tabs, actions)
+ *   PageHeader — a compact strip across the top (title, subtitle, tabs, actions)
  *   [StatGrid]  [notices]  [Toolbar]
  *   content: DataTable / PanelGrid / SplitView …
  *
@@ -53,20 +53,20 @@ export function Page({
       className="sh-scroll relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
       tabIndex={-1}
     >
+      <PageHeader
+        title={title}
+        subtitle={subtitle}
+        actions={actions}
+        tabs={tabs}
+        onBack={onBack}
+        backLabel={backLabel}
+      />
       <div
         className={cn(
           'mx-auto flex w-full max-w-(--page-max) min-w-0 flex-[1_0_auto] flex-col gap-(--page-gap) p-(--page-gutter)',
           className,
         )}
       >
-        <PageHeader
-          title={title}
-          subtitle={subtitle}
-          actions={actions}
-          tabs={tabs}
-          onBack={onBack}
-          backLabel={backLabel}
-        />
         {children}
       </div>
     </main>
