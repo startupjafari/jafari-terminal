@@ -9,6 +9,18 @@ import { CopyIconButton } from './copy';
  */
 
 /**
+ * The content of a `FormDialog` with Radix checkboxes, selects or switches inside.
+ * Radix keeps a hidden, absolutely positioned native input next to each of them; the
+ * dialog's scrolling body is not a positioned box, so those inputs stay where they
+ * were laid out and stretch the dialog window itself (it then scrolls under its own
+ * header when one of them is focused or submitted). This wrapper is the positioned
+ * box that makes them scroll with the body. Same 16 px gap as the dialog body.
+ */
+export function DialogStack({ children }: { children: ReactNode }) {
+  return <div className="relative flex min-w-0 flex-col gap-4">{children}</div>;
+}
+
+/**
  * A titled block of a dialog form: the look of `SectionPanel` (a header strip with
  * the title and one sentence, the content under it) on a real `fieldset`, so the
  * controls inside are announced as one group. Blocks of one dialog stack with the

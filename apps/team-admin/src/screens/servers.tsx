@@ -29,7 +29,13 @@ import { CodeBlock } from '../components/copy';
 import { DataTable, type Column } from '../components/data-table';
 import { Field, ToggleRow } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
-import { FormSection, LabelledBlock, MonoValue, StepList } from '../components/infra-bits';
+import {
+  DialogStack,
+  FormSection,
+  LabelledBlock,
+  MonoValue,
+  StepList,
+} from '../components/infra-bits';
 import { DetailsList, FormGrid, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
 import { Page, QueryView } from '../components/page';
 import { PendingBadge, PendingChangesNotice, usePendingChanges } from '../components/pending';
@@ -659,144 +665,146 @@ function ServerDialog({
       error={action.error}
       onSubmit={submit}
     >
-      <FormGrid>
-        <Field label={t('servers.form.name')} error={tried ? errors.name : undefined}>
-          {({ id, describedBy, invalid }) => (
-            <Input
-              id={id}
-              value={name}
-              autoFocus
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-              onChange={(e) => setName(e.target.value)}
-            />
-          )}
-        </Field>
-        <Field label={t('servers.form.environment')}>
-          {({ id }) => (
-            <Select value={environment} onValueChange={(v) => setEnvironment(v as Environment)}>
-              <SelectTrigger id={id}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ENVIRONMENTS.map((e) => (
-                  <SelectItem key={e} value={e}>
-                    {t(`env.${e}` as MessageKey)} ({ENV_PRINCIPAL[e]})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
-        <Field
-          label={t('servers.form.host')}
-          hint={t('servers.form.hostHint')}
-          error={tried ? errors.host : undefined}
-        >
-          {({ id, describedBy, invalid }) => (
-            <Input
-              id={id}
-              value={host}
-              autoComplete="off"
-              spellCheck={false}
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-              className="font-mono"
-              onChange={(e) => setHost(e.target.value)}
-            />
-          )}
-        </Field>
-        <Field label={t('servers.form.port')} error={tried ? errors.port : undefined}>
-          {({ id, describedBy, invalid }) => (
-            <Input
-              id={id}
-              value={port}
-              inputMode="numeric"
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-              className="font-mono"
-              onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))}
-            />
-          )}
-        </Field>
-        <Field label={t('servers.form.group')} hint={t('servers.form.groupHint')}>
-          {({ id, describedBy }) => (
-            <Select value={groupId} onValueChange={setGroupId}>
-              <SelectTrigger id={id} aria-describedby={describedBy}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_GROUP}>{t('servers.form.noGroup')}</SelectItem>
-                {groups.map((g) => (
-                  <SelectItem key={g.id} value={g.id}>
-                    {g.name} ({g.principal})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
-        <Field label={t('servers.form.notes')}>
-          {({ id }) => (
-            <Textarea
-              id={id}
-              rows={1}
-              className="min-h-10"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-          )}
-        </Field>
-      </FormGrid>
-      <FormSection title={t('principals.title')} description={t('principals.description')}>
-        <PrincipalsEditor
-          value={osUsers}
-          onChange={setOsUsers}
-          suggestions={knownPrincipals(groups)}
-          showErrors={tried}
-        />
-      </FormSection>
-      <FormSection title={t('servers.enforce.title')}>
-        <div className="-my-2.5">
-          <ToggleRow
-            htmlFor="server-enforce"
-            label={t('servers.enforce.label')}
-            description={t('servers.enforce.description')}
-            control={<ToggleSwitch id="server-enforce" checked={enforce} onChange={setEnforce} />}
+      <DialogStack>
+        <FormGrid>
+          <Field label={t('servers.form.name')} error={tried ? errors.name : undefined}>
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                value={name}
+                autoFocus
+                aria-describedby={describedBy}
+                aria-invalid={invalid || undefined}
+                onChange={(e) => setName(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label={t('servers.form.environment')}>
+            {({ id }) => (
+              <Select value={environment} onValueChange={(v) => setEnvironment(v as Environment)}>
+                <SelectTrigger id={id}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ENVIRONMENTS.map((e) => (
+                    <SelectItem key={e} value={e}>
+                      {t(`env.${e}` as MessageKey)} ({ENV_PRINCIPAL[e]})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+          <Field
+            label={t('servers.form.host')}
+            hint={t('servers.form.hostHint')}
+            error={tried ? errors.host : undefined}
+          >
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                value={host}
+                autoComplete="off"
+                spellCheck={false}
+                aria-describedby={describedBy}
+                aria-invalid={invalid || undefined}
+                className="font-mono"
+                onChange={(e) => setHost(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label={t('servers.form.port')} error={tried ? errors.port : undefined}>
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                value={port}
+                inputMode="numeric"
+                aria-describedby={describedBy}
+                aria-invalid={invalid || undefined}
+                className="font-mono"
+                onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))}
+              />
+            )}
+          </Field>
+          <Field label={t('servers.form.group')} hint={t('servers.form.groupHint')}>
+            {({ id, describedBy }) => (
+              <Select value={groupId} onValueChange={setGroupId}>
+                <SelectTrigger id={id} aria-describedby={describedBy}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_GROUP}>{t('servers.form.noGroup')}</SelectItem>
+                  {groups.map((g) => (
+                    <SelectItem key={g.id} value={g.id}>
+                      {g.name} ({g.principal})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+          <Field label={t('servers.form.notes')}>
+            {({ id }) => (
+              <Textarea
+                id={id}
+                rows={1}
+                className="min-h-10"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            )}
+          </Field>
+        </FormGrid>
+        <FormSection title={t('principals.title')} description={t('principals.description')}>
+          <PrincipalsEditor
+            value={osUsers}
+            onChange={setOsUsers}
+            suggestions={knownPrincipals(groups)}
+            showErrors={tried}
           />
-        </div>
-        <Alert variant="warning" role="note">
-          <TriangleAlert aria-hidden />
-          <AlertDescription>{t('servers.enforce.safety')}</AlertDescription>
-        </Alert>
-        {server && (server.enforceCertificatesOnly ?? false) !== enforce && (
+        </FormSection>
+        <FormSection title={t('servers.enforce.title')}>
+          <div className="-my-2.5">
+            <ToggleRow
+              htmlFor="server-enforce"
+              label={t('servers.enforce.label')}
+              description={t('servers.enforce.description')}
+              control={<ToggleSwitch id="server-enforce" checked={enforce} onChange={setEnforce} />}
+            />
+          </div>
+          <Alert variant="warning" role="note">
+            <TriangleAlert aria-hidden />
+            <AlertDescription>{t('servers.enforce.safety')}</AlertDescription>
+          </Alert>
+          {server && (server.enforceCertificatesOnly ?? false) !== enforce && (
+            <p className="text-xs leading-4 text-pretty text-muted-foreground">
+              {enforce ? t('servers.enforce.willPend') : t('servers.enforce.willOff')}
+            </p>
+          )}
+        </FormSection>
+        <FormSection tone="danger" title={t('servers.breakGlass.title')}>
+          <Field label={t('servers.breakGlass.users')} hint={t('servers.breakGlass.hint')}>
+            {({ id, describedBy }) => (
+              <ChipsInput
+                id={id}
+                describedBy={describedBy}
+                values={breakGlassUsers}
+                onChange={setBreakGlassUsers}
+                placeholder="root"
+                ariaLabel={t('servers.breakGlass.users')}
+                validate={(v) =>
+                  /^[a-z_][a-z0-9_.-]{0,31}$/.test(v) ? undefined : t('servers.breakGlass.invalid')
+                }
+              />
+            )}
+          </Field>
+        </FormSection>
+        {environment === 'production' && server && (
           <p className="text-xs leading-4 text-pretty text-muted-foreground">
-            {enforce ? t('servers.enforce.willPend') : t('servers.enforce.willOff')}
+            {t('servers.fourEyesHint')}
           </p>
         )}
-      </FormSection>
-      <FormSection tone="danger" title={t('servers.breakGlass.title')}>
-        <Field label={t('servers.breakGlass.users')} hint={t('servers.breakGlass.hint')}>
-          {({ id, describedBy }) => (
-            <ChipsInput
-              id={id}
-              describedBy={describedBy}
-              values={breakGlassUsers}
-              onChange={setBreakGlassUsers}
-              placeholder="root"
-              ariaLabel={t('servers.breakGlass.users')}
-              validate={(v) =>
-                /^[a-z_][a-z0-9_.-]{0,31}$/.test(v) ? undefined : t('servers.breakGlass.invalid')
-              }
-            />
-          )}
-        </Field>
-      </FormSection>
-      {environment === 'production' && server && (
-        <p className="text-xs leading-4 text-pretty text-muted-foreground">
-          {t('servers.fourEyesHint')}
-        </p>
-      )}
+      </DialogStack>
     </FormDialog>
   );
 }

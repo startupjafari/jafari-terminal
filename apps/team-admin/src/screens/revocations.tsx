@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Ban } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Ban, FileBadge, Laptop, Info, TriangleAlert, UserX } from 'lucide-react';
 import type {
   Device,
   Member,
@@ -11,16 +11,30 @@ import { useApi } from '../app/api-context';
 import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
+import { DialogStack } from '../components/infra-bits';
+import { DetailsList, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
 import { Page, QueryView } from '../components/page';
 import { t, type MessageKey } from '../i18n';
 import { formatTime } from '../lib/format';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { titleIfTruncated } from '../lib/utils';
+import { Alert, AlertDescription } from '../ui/alert';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { Input } from '../ui/input';
+import { MetricTile } from '../ui/metric-tile';
+import { SearchInput } from '../ui/search-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '../ui/sheet';
 import { Textarea } from '../ui/textarea';
 
 const KINDS: readonly RevocationKind[] = ['certificate', 'device', 'member'];
@@ -44,6 +58,8 @@ export function targetLabel(r: Pick<Revocation, 'kind' | 'target'>, lookup: Look
   return `#${r.target}`;
 }
 
+type KindFilter = 'all' | RevocationKind;
+
 export function RevocationsScreen() {
   const api = useApi();
   const query = useQuery(async () => {
@@ -61,86 +77,236 @@ export function RevocationsScreen() {
     };
   }, 'revocations');
   const [revoking, setRevoking] = useState(false);
-  const lookup: Lookup = { members: query.data?.members ?? [], devices: query.data?.devices ?? [] };
+  const [search, setSearch] = useState('');
+  const [kind, setKind] = useState<KindFilter>('all');
+  const [detailsId, setDetailsId] = useState<string>();
+  const lookup: Lookup = useMemo(
+    () => ({ members: query.data?.members ?? [], devices: query.data?.devices ?? [] }),
+    [query.data],
+  );
+  const byLabel = (r: Revocation) =>
+    r.byMemberId
+      ? (lookup.members.find((m) => m.id === r.byMemberId)?.login ?? r.byMemberId)
+      : t('revocations.bySystem');
+
+  const all = query.data?.revocations;
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (all ?? []).filter((r) => {
+      if (kind !== 'all' && r.kind !== kind) return false;
+      if (!q) return true;
+      return [targetLabel(r, lookup), r.target, r.reason].some((v) => v.toLowerCase().includes(q));
+    });
+  }, [all, search, kind, lookup]);
+  const count = (k: RevocationKind) => all?.filter((r) => r.kind === k).length;
+  const details = all?.find((r) => r.id === detailsId);
 
   const columns: Column<Revocation>[] = [
     {
-      id: 'at',
-      header: t('revocations.col.at'),
-      className: 'whitespace-nowrap',
-      cell: (r) => formatTime(r.at),
-    },
-    {
-      id: 'kind',
-      header: t('revocations.col.kind'),
-      cell: (r) => <Badge variant="outline">{t(`revocations.kind.${r.kind}` as MessageKey)}</Badge>,
-    },
-    {
       id: 'target',
       header: t('revocations.col.target'),
+      className: 'w-[30%]',
+      sortValue: (r) => targetLabel(r, lookup),
       cell: (r) => (
-        <div>
-          <p className="font-medium">{targetLabel(r, lookup)}</p>
-          {r.kind !== 'certificate' && (
-            <p className="font-mono text-mono text-muted-foreground">{r.target}</p>
-          )}
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="truncate font-medium" onMouseEnter={titleIfTruncated}>
+            {targetLabel(r, lookup)}
+          </span>
+          <span className="truncate text-xs text-muted-foreground" onMouseEnter={titleIfTruncated}>
+            {t(`revocations.kind.${r.kind}` as MessageKey)}
+            {r.kind !== 'certificate' && <span className="font-mono"> · {r.target}</span>}
+          </span>
         </div>
       ),
     },
-    { id: 'reason', header: t('revocations.col.reason'), cell: (r) => r.reason || '—' },
     {
-      id: 'by',
-      header: t('revocations.col.by'),
-      cell: (r) =>
-        r.byMemberId
-          ? (lookup.members.find((m) => m.id === r.byMemberId)?.login ?? r.byMemberId)
-          : t('revocations.bySystem'),
+      id: 'reason',
+      header: t('revocations.col.reason'),
+      cell: (r) => (
+        <span className="block truncate" onMouseEnter={titleIfTruncated}>
+          {r.reason || '—'}
+        </span>
+      ),
+    },
+    {
+      id: 'at',
+      header: t('revocations.col.atBy'),
+      className: 'w-52',
+      sortValue: (r) => r.at,
+      cell: (r) => (
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="whitespace-nowrap tabular-nums">{formatTime(r.at)}</span>
+          <span className="truncate text-xs text-muted-foreground" onMouseEnter={titleIfTruncated}>
+            {byLabel(r)}
+          </span>
+        </div>
+      ),
     },
     {
       id: 'krl',
       header: t('revocations.col.krl'),
-      cell: (r) => <span className="font-mono text-mono">{r.krlVersion}</span>,
+      className: 'w-32',
+      numeric: true,
+      sortValue: (r) => r.krlVersion,
+      cell: (r) => r.krlVersion,
     },
   ];
 
+  const resetFilters = () => {
+    setSearch('');
+    setKind('all');
+  };
+  const revokeButton = (
+    <Button variant="destructive" onClick={() => setRevoking(true)} disabled={!query.data}>
+      <Ban aria-hidden />
+      {t('revocations.add')}
+    </Button>
+  );
+
   return (
-    <Page
-      title={t('nav.revocations')}
-      subtitle={
-        query.data
-          ? t('revocations.subtitle.krl', { n: query.data.trust.krlVersion })
-          : t('revocations.subtitle')
-      }
-      actions={
-        <Button variant="destructive" onClick={() => setRevoking(true)} disabled={!query.data}>
-          <Ban aria-hidden />
-          {t('revocations.add')}
-        </Button>
-      }
-    >
-      <p className="text-caption text-muted-foreground">{t('revocations.explain')}</p>
+    <Page title={t('nav.revocations')} subtitle={t('revocations.subtitle')} actions={revokeButton}>
+      <StatGrid>
+        <MetricTile
+          icon={Ban}
+          tone="danger"
+          label={t('revocations.kpi.total')}
+          value={all?.length}
+          hint={
+            query.data ? t('revocations.kpi.totalHint', { n: query.data.trust.krlVersion }) : ''
+          }
+          loading={query.loading}
+        />
+        <MetricTile
+          icon={FileBadge}
+          label={t('revocations.kpi.certificates')}
+          value={count('certificate')}
+          hint={t('revocations.kpi.certificatesHint')}
+          loading={query.loading}
+        />
+        <MetricTile
+          icon={Laptop}
+          label={t('revocations.kpi.devices')}
+          value={count('device')}
+          hint={t('revocations.kpi.devicesHint')}
+          loading={query.loading}
+        />
+        <MetricTile
+          icon={UserX}
+          label={t('revocations.kpi.members')}
+          value={count('member')}
+          hint={t('revocations.kpi.membersHint')}
+          loading={query.loading}
+        />
+      </StatGrid>
+
+      <Alert role="note" className="shrink-0">
+        <Info aria-hidden />
+        <AlertDescription>{t('revocations.explain')}</AlertDescription>
+      </Alert>
+
+      <Toolbar
+        actions={
+          all && (
+            <ToolbarCount>
+              {t('groups.count', { shown: shown.length, total: all.length })}
+            </ToolbarCount>
+          )
+        }
+      >
+        <SearchInput
+          className="w-80 max-w-full"
+          value={search}
+          onValueChange={setSearch}
+          placeholder={t('revocations.search')}
+          disabled={!all?.length}
+        />
+        <Select value={kind} onValueChange={(v) => setKind(v as KindFilter)}>
+          <SelectTrigger
+            className="w-56"
+            aria-label={t('revocations.col.kind')}
+            disabled={!all?.length}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t('revocations.filter.all')}</SelectItem>
+            {KINDS.map((k) => (
+              <SelectItem key={k} value={k}>
+                {t(`revocations.kind.${k}` as MessageKey)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Toolbar>
+
       <QueryView
         query={query}
+        skeletonColumns={4}
         isEmpty={(d) => d.revocations.length === 0}
         empty={
           <EmptyState
             bordered
-            fill={false}
             icon={<Ban />}
             title={t('revocations.empty.title')}
             description={t('revocations.empty.description')}
+            action={revokeButton}
           />
         }
       >
-        {(d) => (
+        {() => (
           <DataTable
+            fill
+            fixed
             caption={t('nav.revocations')}
             columns={columns}
-            rows={d.revocations}
+            rows={shown}
             rowKey={(r) => r.id}
+            onRowClick={(r) => setDetailsId(r.id)}
+            rowLabel={(r) => t('revocations.details.open', { target: targetLabel(r, lookup) })}
+            initialSort={{ key: 'at', dir: 'desc' }}
+            pageSize={25}
+            empty={<EmptyState kind="filtered" onResetFilter={resetFilters} />}
           />
         )}
       </QueryView>
+
+      <Sheet open={details !== undefined} onOpenChange={(open) => !open && setDetailsId(undefined)}>
+        {details && (
+          <SheetContent>
+            <SheetHeader>
+              <SheetTitle className="min-w-0 break-words">
+                {targetLabel(details, lookup)}
+              </SheetTitle>
+              <SheetDescription asChild>
+                <div>
+                  <Badge variant="destructive">
+                    {t(`revocations.kind.${details.kind}` as MessageKey)}
+                  </Badge>
+                </div>
+              </SheetDescription>
+            </SheetHeader>
+            <SheetBody>
+              <DetailsList
+                layout="rows"
+                items={[
+                  { label: t('revocations.col.at'), value: formatTime(details.at) },
+                  { label: t('revocations.col.by'), value: byLabel(details) },
+                  { label: t('revocations.details.id'), value: details.target, mono: true },
+                  {
+                    label: t('revocations.col.krl'),
+                    value: <span className="tabular-nums">{details.krlVersion}</span>,
+                  },
+                  { label: t('revocations.col.reason'), value: details.reason || '—' },
+                ]}
+              />
+              <p className="text-xs leading-4 text-pretty text-muted-foreground">
+                {t(`revocations.kind.${details.kind}.hint` as MessageKey)}
+              </p>
+            </SheetBody>
+          </SheetContent>
+        )}
+      </Sheet>
+
       {revoking && query.data && (
         <RevokeDialog
           lookup={lookup}
@@ -197,100 +363,103 @@ function RevokeDialog({ lookup, onClose }: { lookup: Lookup; onClose: (done: boo
       error={action.error}
       onSubmit={submit}
     >
-      <Field
-        label={t('revocations.form.kind')}
-        hint={t(`revocations.kind.${kind}.hint` as MessageKey)}
-      >
-        {({ id, describedBy }) => (
-          <Select value={kind} onValueChange={(v) => setKind(v as RevocationKind)}>
-            <SelectTrigger id={id} aria-describedby={describedBy}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {KINDS.map((k) => (
-                <SelectItem key={k} value={k}>
-                  {t(`revocations.kind.${k}` as MessageKey)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-      </Field>
-      {kind === 'certificate' && (
+      <DialogStack>
         <Field
-          label={t('revocations.form.serial')}
-          hint={t('revocations.form.serialHint')}
-          error={tried ? errors.target : undefined}
+          label={t('revocations.form.kind')}
+          hint={t(`revocations.kind.${kind}.hint` as MessageKey)}
+        >
+          {({ id, describedBy }) => (
+            <Select value={kind} onValueChange={(v) => setKind(v as RevocationKind)}>
+              <SelectTrigger id={id} aria-describedby={describedBy}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {KINDS.map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {t(`revocations.kind.${k}` as MessageKey)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </Field>
+        {kind === 'certificate' && (
+          <Field
+            label={t('revocations.form.serial')}
+            hint={t('revocations.form.serialHint')}
+            error={tried ? errors.target : undefined}
+          >
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                value={serial}
+                inputMode="numeric"
+                autoComplete="off"
+                aria-describedby={describedBy}
+                aria-invalid={invalid || undefined}
+                className="font-mono"
+                onChange={(e) => setSerial(e.target.value.replace(/\D/g, ''))}
+              />
+            )}
+          </Field>
+        )}
+        {kind === 'device' && (
+          <Field label={t('revocations.form.device')} error={tried ? errors.target : undefined}>
+            {({ id, invalid }) => (
+              <Select value={deviceId} onValueChange={setDeviceId}>
+                <SelectTrigger id={id} aria-invalid={invalid || undefined}>
+                  <SelectValue placeholder={t('revocations.form.pick')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {lookup.devices.map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {targetLabel({ kind: 'device', target: d.id }, lookup)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+        )}
+        {kind === 'member' && (
+          <Field label={t('revocations.form.member')} error={tried ? errors.target : undefined}>
+            {({ id, invalid }) => (
+              <Select value={memberId} onValueChange={setMemberId}>
+                <SelectTrigger id={id} aria-invalid={invalid || undefined}>
+                  <SelectValue placeholder={t('revocations.form.pick')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {lookup.members.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.displayName} ({m.login})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+        )}
+        <Field
+          label={t('revocations.col.reason')}
+          hint={t('revocations.form.reasonHint')}
+          error={tried ? errors.reason : undefined}
         >
           {({ id, describedBy, invalid }) => (
-            <Input
+            <Textarea
               id={id}
-              value={serial}
-              inputMode="numeric"
-              autoComplete="off"
+              rows={3}
+              value={reason}
               aria-describedby={describedBy}
               aria-invalid={invalid || undefined}
-              className="font-mono"
-              onChange={(e) => setSerial(e.target.value.replace(/\D/g, ''))}
+              onChange={(e) => setReason(e.target.value)}
             />
           )}
         </Field>
-      )}
-      {kind === 'device' && (
-        <Field label={t('revocations.form.device')} error={tried ? errors.target : undefined}>
-          {({ id, invalid }) => (
-            <Select value={deviceId} onValueChange={setDeviceId}>
-              <SelectTrigger id={id} aria-invalid={invalid || undefined}>
-                <SelectValue placeholder={t('revocations.form.pick')} />
-              </SelectTrigger>
-              <SelectContent>
-                {lookup.devices.map((d) => (
-                  <SelectItem key={d.id} value={d.id}>
-                    {targetLabel({ kind: 'device', target: d.id }, lookup)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
-      )}
-      {kind === 'member' && (
-        <Field label={t('revocations.form.member')} error={tried ? errors.target : undefined}>
-          {({ id, invalid }) => (
-            <Select value={memberId} onValueChange={setMemberId}>
-              <SelectTrigger id={id} aria-invalid={invalid || undefined}>
-                <SelectValue placeholder={t('revocations.form.pick')} />
-              </SelectTrigger>
-              <SelectContent>
-                {lookup.members.map((m) => (
-                  <SelectItem key={m.id} value={m.id}>
-                    {m.displayName} ({m.login})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
-      )}
-      <Field
-        label={t('revocations.col.reason')}
-        hint={t('revocations.form.reasonHint')}
-        error={tried ? errors.reason : undefined}
-      >
-        {({ id, describedBy, invalid }) => (
-          <Textarea
-            id={id}
-            rows={2}
-            value={reason}
-            aria-describedby={describedBy}
-            aria-invalid={invalid || undefined}
-            onChange={(e) => setReason(e.target.value)}
-          />
-        )}
-      </Field>
-      <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-caption">
-        {t('revocations.form.warning')}
-      </p>
+        <Alert variant="destructive" role="note">
+          <TriangleAlert aria-hidden />
+          <AlertDescription>{t('revocations.form.warning')}</AlertDescription>
+        </Alert>
+      </DialogStack>
     </FormDialog>
   );
 }

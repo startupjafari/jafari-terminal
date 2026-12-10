@@ -43,7 +43,7 @@ import { CodeBlock, DownloadButton } from './copy';
 import { Field, ToggleRow } from './field';
 import { FormDialog } from './form-dialog';
 import { AccessModeBadge } from './gateway-bits';
-import { FormSection, LabelledBlock } from './infra-bits';
+import { DialogStack, FormSection, LabelledBlock } from './infra-bits';
 import { DetailsList } from './layout';
 
 /**
@@ -98,22 +98,24 @@ export function ServerGatewayDialog({
       error={action.error}
       onSubmit={() => (dirty ? save() : onClose())}
     >
-      {query.loading ? (
-        <LoadingState variant="rows" rows={4} columns={2} />
-      ) : !info || !settings ? (
-        <ErrorState
-          message={errorMessage(query.error)}
-          details={errorDetails(query.error)}
-          onRetry={query.reload}
-        />
-      ) : (
-        <>
-          <AccessEditor settings={settings} onChange={setSettings} />
-          <ServerGatewayFacts info={info} access={settings.access} server={server} />
-          <HostCertificateSection server={server} info={info} access={settings.access} />
-          {!info.agent && <ServerPreparationSection server={server} />}
-        </>
-      )}
+      <DialogStack>
+        {query.loading ? (
+          <LoadingState variant="rows" rows={4} columns={2} />
+        ) : !info || !settings ? (
+          <ErrorState
+            message={errorMessage(query.error)}
+            details={errorDetails(query.error)}
+            onRetry={query.reload}
+          />
+        ) : (
+          <>
+            <AccessEditor settings={settings} onChange={setSettings} />
+            <ServerGatewayFacts info={info} access={settings.access} server={server} />
+            <HostCertificateSection server={server} info={info} access={settings.access} />
+            {!info.agent && <ServerPreparationSection server={server} />}
+          </>
+        )}
+      </DialogStack>
     </FormDialog>
   );
 }

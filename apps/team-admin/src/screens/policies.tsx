@@ -24,7 +24,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { DataTable, type Column } from '../components/data-table';
 import { Field, ToggleRow } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
-import { BlockLabel, FormSection, PickList } from '../components/infra-bits';
+import { BlockLabel, DialogStack, FormSection, PickList } from '../components/infra-bits';
 import { DetailsList, FormGrid, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
 import { Page, QueryView } from '../components/page';
 import { PendingBadge, PendingChangesNotice, usePendingChanges } from '../components/pending';
@@ -704,299 +704,305 @@ export function PolicyDialog({
       error={action.error}
       onSubmit={submit}
     >
-      <FormGrid>
-        <Field label={t('policies.col.name')} error={tried ? errors.name : undefined}>
-          {({ id, describedBy, invalid }) => (
-            <Input
-              id={id}
-              value={draft.name}
-              autoFocus
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-              onChange={(e) => set({ name: e.target.value })}
-            />
-          )}
-        </Field>
-        <Choice label={t('policies.form.state')}>
-          <div className="flex h-10 items-center justify-between gap-3 rounded-xl border border-border px-3.5">
-            <label htmlFor="policy-enabled" className="min-w-0 truncate text-sm">
-              {t('policies.form.enabled')}
-            </label>
-            <ToggleSwitch
-              id="policy-enabled"
-              checked={draft.enabled}
-              onChange={(enabled) => set({ enabled })}
-            />
-          </div>
-        </Choice>
-      </FormGrid>
-
-      <FormSection step={1} title={t('policies.form.who')} description={t('policies.form.whoHint')}>
+      <DialogStack>
         <FormGrid>
-          <div className="flex min-w-0 flex-col gap-4">
-            <Choice label={t('policies.form.roles')}>
-              <div className="grid grid-cols-2 gap-x-4">
-                {ROLES.map((role) => (
-                  <CheckRow
-                    key={role}
-                    checked={draft.subjects.roles.includes(role)}
-                    onChange={(on) =>
-                      setSubjects({ roles: toggle(draft.subjects.roles, role, on) })
-                    }
-                  >
-                    {t(`role.${role}` as MessageKey)}
-                  </CheckRow>
-                ))}
-              </div>
-            </Choice>
-            <Field label={t('policies.form.idpGroups')} hint={t('policies.form.idpGroupsHint')}>
-              {({ id, describedBy }) => (
-                <ChipsInput
-                  id={id}
-                  describedBy={describedBy}
-                  values={draft.subjects.idpGroups}
-                  onChange={(idpGroups) => setSubjects({ idpGroups })}
-                  suggestions={idpSuggestions}
-                  ariaLabel={t('policies.form.idpGroups')}
-                  mono={false}
-                />
-              )}
-            </Field>
-          </div>
-          <Choice label={t('policies.form.members', { n: draft.subjects.memberIds.length })}>
-            <SearchInput value={memberSearch} onValueChange={setMemberSearch} />
-            <PickList
-              label={t('policies.form.membersLabel')}
-              empty={shownMembers.length === 0 && t('ui4.states.filtered.title')}
-            >
-              {shownMembers.map((m) => (
-                <CheckRow
-                  key={m.id}
-                  checked={draft.subjects.memberIds.includes(m.id)}
-                  onChange={(on) =>
-                    setSubjects({ memberIds: toggle(draft.subjects.memberIds, m.id, on) })
-                  }
-                >
-                  <span className="truncate">{m.displayName}</span>
-                  <span className="shrink-0 font-mono text-mono text-muted-foreground">
-                    {m.login}
-                  </span>
-                  {!m.active && <Badge variant="secondary">{t('members.status.inactive')}</Badge>}
-                </CheckRow>
-              ))}
-            </PickList>
-          </Choice>
-        </FormGrid>
-      </FormSection>
-
-      <FormSection
-        step={2}
-        title={t('policies.form.what')}
-        description={t('policies.form.whatHint')}
-      >
-        <FormGrid>
-          <Choice label={t('policies.form.environments')}>
-            {ENVIRONMENTS.map((env: Environment) => (
-              <CheckRow
-                key={env}
-                checked={draft.environments.includes(env)}
-                onChange={(on) => set({ environments: toggle(draft.environments, env, on) })}
-              >
-                <EnvBadge env={env} />
-                <span className="truncate">{t(`env.${env}` as MessageKey)}</span>
-                <span className="ml-auto shrink-0 font-mono text-mono text-muted-foreground">
-                  {ENV_PRINCIPAL[env]}
-                </span>
-              </CheckRow>
-            ))}
-          </Choice>
-          <Choice label={t('policies.form.groups')}>
-            {groups.length === 0 && (
-              <p className="text-xs leading-4 text-muted-foreground">
-                {t('policies.form.noGroups')}
-              </p>
-            )}
-            {groups.map((g) => (
-              <CheckRow
-                key={g.id}
-                checked={draft.groupIds.includes(g.id)}
-                onChange={(on) => set({ groupIds: toggle(draft.groupIds, g.id, on) })}
-              >
-                <span className="truncate">{g.name}</span>
-                <span className="ml-auto shrink-0 font-mono text-mono text-muted-foreground">
-                  {g.principal}
-                </span>
-              </CheckRow>
-            ))}
-          </Choice>
-        </FormGrid>
-        {grantsProd && (
-          <Alert variant="destructive" role="note">
-            <TriangleAlert aria-hidden />
-            <AlertDescription>{t('policies.form.prodWarning')}</AlertDescription>
-          </Alert>
-        )}
-      </FormSection>
-
-      <FormSection step={3} title={t('policies.form.howLong')}>
-        <FormGrid>
-          <Field
-            label={t('policies.form.ttl')}
-            hint={t('policies.form.ttlHint')}
-            error={
-              tried ||
-              draft.ttlSecs > TTL_MAX_SECS ||
-              (draft.ttlSecs > 0 && draft.ttlSecs < TTL_MIN_SECS)
-                ? errors.ttl
-                : undefined
-            }
-          >
+          <Field label={t('policies.col.name')} error={tried ? errors.name : undefined}>
             {({ id, describedBy, invalid }) => (
-              <div className="grid grid-cols-2 gap-2">
-                <Input
-                  id={id}
-                  value={ttlText}
-                  inputMode="decimal"
-                  aria-describedby={describedBy}
-                  aria-invalid={invalid || undefined}
-                  onChange={(e) => setTtl(e.target.value.replace(/[^\d.]/g, ''), ttlUnit)}
-                />
-                <Select value={ttlUnit} onValueChange={(v) => setTtl(ttlText, v as TtlUnit)}>
-                  <SelectTrigger className="w-full" aria-label={t('policies.form.ttlUnit')}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="minutes">{t('policies.form.minutes')}</SelectItem>
-                    <SelectItem value="hours">{t('policies.form.hours')}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-          </Field>
-          <Field label={t('policies.form.sources')} hint={t('policies.form.sourcesHint')}>
-            {({ id, describedBy }) => (
-              <ChipsInput
+              <Input
                 id={id}
-                describedBy={describedBy}
-                values={draft.sourceAddresses}
-                onChange={(sourceAddresses) => set({ sourceAddresses })}
-                placeholder="10.0.0.0/8"
-                ariaLabel={t('policies.form.sources')}
-                validate={(v) => (isCidr(v) ? undefined : t('policies.form.cidrInvalid'))}
+                value={draft.name}
+                autoFocus
+                aria-describedby={describedBy}
+                aria-invalid={invalid || undefined}
+                onChange={(e) => set({ name: e.target.value })}
               />
             )}
           </Field>
+          <Choice label={t('policies.form.state')}>
+            <div className="flex h-10 items-center justify-between gap-3 rounded-xl border border-border px-3.5">
+              <label htmlFor="policy-enabled" className="min-w-0 truncate text-sm">
+                {t('policies.form.enabled')}
+              </label>
+              <ToggleSwitch
+                id="policy-enabled"
+                checked={draft.enabled}
+                onChange={(enabled) => set({ enabled })}
+              />
+            </div>
+          </Choice>
         </FormGrid>
-        <ToggleList>
-          <ToggleRow
-            htmlFor="policy-port-fwd"
-            label={t('policies.form.portForwarding')}
-            description={t('policies.form.portForwardingHint')}
-            control={
-              <ToggleSwitch
-                id="policy-port-fwd"
-                checked={draft.permitPortForwarding}
-                onChange={(permitPortForwarding) => set({ permitPortForwarding })}
-              />
-            }
-          />
-          <ToggleRow
-            htmlFor="policy-agent-fwd"
-            label={t('policies.form.agentForwarding')}
-            description={t('policies.form.agentForwardingHint')}
-            control={
-              <ToggleSwitch
-                id="policy-agent-fwd"
-                checked={draft.permitAgentForwarding}
-                onChange={(permitAgentForwarding) => set({ permitAgentForwarding })}
-              />
-            }
-          />
-        </ToggleList>
-      </FormSection>
 
-      <FormSection
-        step={4}
-        title={t('policies.form.approval')}
-        description={t('policies.form.approvalHint')}
-      >
-        <ToggleList>
-          <ToggleRow
-            htmlFor="policy-approval"
-            label={t('policies.form.requiresApproval')}
-            description={t('policies.form.requiresApprovalHint')}
-            control={
-              <ToggleSwitch
-                id="policy-approval"
-                checked={draft.requiresApproval ?? false}
-                onChange={(requiresApproval) => set({ requiresApproval })}
-              />
-            }
-          />
-        </ToggleList>
-        {draft.requiresApproval && (
+        <FormSection
+          step={1}
+          title={t('policies.form.who')}
+          description={t('policies.form.whoHint')}
+        >
           <FormGrid>
-            <Field
-              label={t('policies.form.maxRequest')}
-              hint={t('policies.form.maxRequestHint', {
-                default: formatDuration(DEFAULT_MAX_REQUEST_SECS),
-              })}
-              error={errors.max}
-            >
-              {({ id, describedBy, invalid }) => (
-                <Input
-                  id={id}
-                  value={maxHours}
-                  inputMode="decimal"
-                  placeholder={String(DEFAULT_MAX_REQUEST_SECS / 3600)}
-                  aria-describedby={describedBy}
-                  aria-invalid={invalid || undefined}
-                  onChange={(e) => setMax(e.target.value.replace(/[^\d.]/g, ''))}
-                />
-              )}
-            </Field>
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <BlockLabel>
-                {t('policies.form.approvers', { n: (draft.approverMemberIds ?? []).length })}
-              </BlockLabel>
-              <SearchInput value={approverSearch} onValueChange={setApproverSearch} />
+            <div className="flex min-w-0 flex-col gap-4">
+              <Choice label={t('policies.form.roles')}>
+                <div className="grid grid-cols-2 gap-x-4">
+                  {ROLES.map((role) => (
+                    <CheckRow
+                      key={role}
+                      checked={draft.subjects.roles.includes(role)}
+                      onChange={(on) =>
+                        setSubjects({ roles: toggle(draft.subjects.roles, role, on) })
+                      }
+                    >
+                      {t(`role.${role}` as MessageKey)}
+                    </CheckRow>
+                  ))}
+                </div>
+              </Choice>
+              <Field label={t('policies.form.idpGroups')} hint={t('policies.form.idpGroupsHint')}>
+                {({ id, describedBy }) => (
+                  <ChipsInput
+                    id={id}
+                    describedBy={describedBy}
+                    values={draft.subjects.idpGroups}
+                    onChange={(idpGroups) => setSubjects({ idpGroups })}
+                    suggestions={idpSuggestions}
+                    ariaLabel={t('policies.form.idpGroups')}
+                    mono={false}
+                  />
+                )}
+              </Field>
+            </div>
+            <Choice label={t('policies.form.members', { n: draft.subjects.memberIds.length })}>
+              <SearchInput value={memberSearch} onValueChange={setMemberSearch} />
               <PickList
-                label={t('policies.form.approversLabel')}
-                empty={shownApprovers.length === 0 && t('ui4.states.filtered.title')}
+                label={t('policies.form.membersLabel')}
+                empty={shownMembers.length === 0 && t('ui4.states.filtered.title')}
               >
-                {shownApprovers.map((m) => (
+                {shownMembers.map((m) => (
                   <CheckRow
                     key={m.id}
-                    checked={(draft.approverMemberIds ?? []).includes(m.id)}
+                    checked={draft.subjects.memberIds.includes(m.id)}
                     onChange={(on) =>
-                      set({ approverMemberIds: toggle(draft.approverMemberIds ?? [], m.id, on) })
+                      setSubjects({ memberIds: toggle(draft.subjects.memberIds, m.id, on) })
                     }
                   >
                     <span className="truncate">{m.displayName}</span>
                     <span className="shrink-0 font-mono text-mono text-muted-foreground">
                       {m.login}
                     </span>
+                    {!m.active && <Badge variant="secondary">{t('members.status.inactive')}</Badge>}
                   </CheckRow>
                 ))}
               </PickList>
-              <p className="text-xs leading-4 text-pretty text-muted-foreground">
-                {t('policies.form.approversHint')}
-              </p>
-            </div>
+            </Choice>
           </FormGrid>
-        )}
-      </FormSection>
+        </FormSection>
 
-      <div className="flex shrink-0 flex-col gap-1 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3">
-        <p className="text-xs leading-4 text-muted-foreground">{t('policies.form.summary')}</p>
-        <p
-          aria-live="polite"
-          data-testid="policy-summary"
-          className="text-sm leading-5 font-medium text-pretty"
+        <FormSection
+          step={2}
+          title={t('policies.form.what')}
+          description={t('policies.form.whatHint')}
         >
-          {summary}
-        </p>
-      </div>
+          <FormGrid>
+            <Choice label={t('policies.form.environments')}>
+              {ENVIRONMENTS.map((env: Environment) => (
+                <CheckRow
+                  key={env}
+                  checked={draft.environments.includes(env)}
+                  onChange={(on) => set({ environments: toggle(draft.environments, env, on) })}
+                >
+                  <EnvBadge env={env} />
+                  <span className="truncate">{t(`env.${env}` as MessageKey)}</span>
+                  <span className="ml-auto shrink-0 font-mono text-mono text-muted-foreground">
+                    {ENV_PRINCIPAL[env]}
+                  </span>
+                </CheckRow>
+              ))}
+            </Choice>
+            <Choice label={t('policies.form.groups')}>
+              {groups.length === 0 && (
+                <p className="text-xs leading-4 text-muted-foreground">
+                  {t('policies.form.noGroups')}
+                </p>
+              )}
+              {groups.map((g) => (
+                <CheckRow
+                  key={g.id}
+                  checked={draft.groupIds.includes(g.id)}
+                  onChange={(on) => set({ groupIds: toggle(draft.groupIds, g.id, on) })}
+                >
+                  <span className="truncate">{g.name}</span>
+                  <span className="ml-auto shrink-0 font-mono text-mono text-muted-foreground">
+                    {g.principal}
+                  </span>
+                </CheckRow>
+              ))}
+            </Choice>
+          </FormGrid>
+          {grantsProd && (
+            <Alert variant="destructive" role="note">
+              <TriangleAlert aria-hidden />
+              <AlertDescription>{t('policies.form.prodWarning')}</AlertDescription>
+            </Alert>
+          )}
+        </FormSection>
+
+        <FormSection step={3} title={t('policies.form.howLong')}>
+          <FormGrid>
+            <Field
+              label={t('policies.form.ttl')}
+              hint={t('policies.form.ttlHint')}
+              error={
+                tried ||
+                draft.ttlSecs > TTL_MAX_SECS ||
+                (draft.ttlSecs > 0 && draft.ttlSecs < TTL_MIN_SECS)
+                  ? errors.ttl
+                  : undefined
+              }
+            >
+              {({ id, describedBy, invalid }) => (
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    id={id}
+                    value={ttlText}
+                    inputMode="decimal"
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid || undefined}
+                    onChange={(e) => setTtl(e.target.value.replace(/[^\d.]/g, ''), ttlUnit)}
+                  />
+                  <Select value={ttlUnit} onValueChange={(v) => setTtl(ttlText, v as TtlUnit)}>
+                    <SelectTrigger className="w-full" aria-label={t('policies.form.ttlUnit')}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="minutes">{t('policies.form.minutes')}</SelectItem>
+                      <SelectItem value="hours">{t('policies.form.hours')}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </Field>
+            <Field label={t('policies.form.sources')} hint={t('policies.form.sourcesHint')}>
+              {({ id, describedBy }) => (
+                <ChipsInput
+                  id={id}
+                  describedBy={describedBy}
+                  values={draft.sourceAddresses}
+                  onChange={(sourceAddresses) => set({ sourceAddresses })}
+                  placeholder="10.0.0.0/8"
+                  ariaLabel={t('policies.form.sources')}
+                  validate={(v) => (isCidr(v) ? undefined : t('policies.form.cidrInvalid'))}
+                />
+              )}
+            </Field>
+          </FormGrid>
+          <ToggleList>
+            <ToggleRow
+              htmlFor="policy-port-fwd"
+              label={t('policies.form.portForwarding')}
+              description={t('policies.form.portForwardingHint')}
+              control={
+                <ToggleSwitch
+                  id="policy-port-fwd"
+                  checked={draft.permitPortForwarding}
+                  onChange={(permitPortForwarding) => set({ permitPortForwarding })}
+                />
+              }
+            />
+            <ToggleRow
+              htmlFor="policy-agent-fwd"
+              label={t('policies.form.agentForwarding')}
+              description={t('policies.form.agentForwardingHint')}
+              control={
+                <ToggleSwitch
+                  id="policy-agent-fwd"
+                  checked={draft.permitAgentForwarding}
+                  onChange={(permitAgentForwarding) => set({ permitAgentForwarding })}
+                />
+              }
+            />
+          </ToggleList>
+        </FormSection>
+
+        <FormSection
+          step={4}
+          title={t('policies.form.approval')}
+          description={t('policies.form.approvalHint')}
+        >
+          <ToggleList>
+            <ToggleRow
+              htmlFor="policy-approval"
+              label={t('policies.form.requiresApproval')}
+              description={t('policies.form.requiresApprovalHint')}
+              control={
+                <ToggleSwitch
+                  id="policy-approval"
+                  checked={draft.requiresApproval ?? false}
+                  onChange={(requiresApproval) => set({ requiresApproval })}
+                />
+              }
+            />
+          </ToggleList>
+          {draft.requiresApproval && (
+            <FormGrid>
+              <Field
+                label={t('policies.form.maxRequest')}
+                hint={t('policies.form.maxRequestHint', {
+                  default: formatDuration(DEFAULT_MAX_REQUEST_SECS),
+                })}
+                error={errors.max}
+              >
+                {({ id, describedBy, invalid }) => (
+                  <Input
+                    id={id}
+                    value={maxHours}
+                    inputMode="decimal"
+                    placeholder={String(DEFAULT_MAX_REQUEST_SECS / 3600)}
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid || undefined}
+                    onChange={(e) => setMax(e.target.value.replace(/[^\d.]/g, ''))}
+                  />
+                )}
+              </Field>
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <BlockLabel>
+                  {t('policies.form.approvers', { n: (draft.approverMemberIds ?? []).length })}
+                </BlockLabel>
+                <SearchInput value={approverSearch} onValueChange={setApproverSearch} />
+                <PickList
+                  label={t('policies.form.approversLabel')}
+                  empty={shownApprovers.length === 0 && t('ui4.states.filtered.title')}
+                >
+                  {shownApprovers.map((m) => (
+                    <CheckRow
+                      key={m.id}
+                      checked={(draft.approverMemberIds ?? []).includes(m.id)}
+                      onChange={(on) =>
+                        set({ approverMemberIds: toggle(draft.approverMemberIds ?? [], m.id, on) })
+                      }
+                    >
+                      <span className="truncate">{m.displayName}</span>
+                      <span className="shrink-0 font-mono text-mono text-muted-foreground">
+                        {m.login}
+                      </span>
+                    </CheckRow>
+                  ))}
+                </PickList>
+                <p className="text-xs leading-4 text-pretty text-muted-foreground">
+                  {t('policies.form.approversHint')}
+                </p>
+              </div>
+            </FormGrid>
+          )}
+        </FormSection>
+
+        <div className="flex shrink-0 flex-col gap-1 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3">
+          <p className="text-xs leading-4 text-muted-foreground">{t('policies.form.summary')}</p>
+          <p
+            aria-live="polite"
+            data-testid="policy-summary"
+            className="text-sm leading-5 font-medium text-pretty"
+          >
+            {summary}
+          </p>
+        </div>
+      </DialogStack>
     </FormDialog>
   );
 }
