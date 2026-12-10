@@ -133,6 +133,101 @@ export const KNOWN_AUDIT_KINDS: readonly string[] = [
 export const AUDIT_SOURCES = ['server', 'agent', 'client'] as const;
 
 /**
+ * Who ended a grant early (`access.request.revoked`, `details.via`, TD-040):
+ * an administrator through the admin route, or an approver of the policy.
+ * Undefined for records of a server that did not say.
+ */
+export function revokedVia(
+  record: Pick<AuditRecord, 'kind' | 'details'>,
+): 'admin' | 'approver' | undefined {
+  if (record.kind !== 'access.request.revoked') return undefined;
+  const via = record.details?.via;
+  return via === 'admin' || via === 'approver' ? via : undefined;
+}
+
+/**
+ * Reasons a gateway gives for a login it refused itself
+ * (`GatewayRefusal.reason`) → the key of the console's own words
+ * (`audit.refusal.<slug>`); anything else is shown as the gateway wrote it.
+ */
+const REFUSAL_REASONS: Record<string, string> = {
+  password: 'password',
+  'keyboard-interactive': 'keyboardInteractive',
+  none: 'none',
+  'plain key': 'plainKey',
+  'not a user certificate': 'notUserCertificate',
+  'not signed by a user CA of this space, or not valid now': 'foreignCa',
+  'too many attempts': 'tooManyAttempts',
+  'gateway disabled': 'gatewayDisabled',
+};
+
+export function refusalReasonKey(reason: unknown): string | undefined {
+  const slug = typeof reason === 'string' ? REFUSAL_REASONS[reason] : undefined;
+  return slug ? `audit.refusal.${slug}` : undefined;
+}
+
+/** One readable line of a record's details: a label key and a value, or a time. */
+export interface AuditFact {
+  /** i18n key of the label (`audit.fact.<id>`). */
+  id:
+    | 'via'
+    | 'justification'
+    | 'gateway'
+    | 'clientAddress'
+    | 'username'
+    | 'reason'
+    | 'fingerprint'
+    | 'keyId'
+    | 'count'
+    | 'firstAt'
+    | 'suppressed'
+    | 'windowStart'
+    | 'windowSecs';
+  value: string | number;
+  /** How to print it: as is, a Unix time, seconds as a duration, or an i18n key. */
+  format: 'text' | 'mono' | 'time' | 'duration' | 'message';
+}
+
+/**
+ * The details worth reading without the JSON, for the kinds whose details
+ * the console knows: who ended a grant, why a break-glass certificate was
+ * issued, what a gateway refused. Empty values are left out; unknown kinds
+ * have none (the JSON below stays the whole truth).
+ */
+export function auditFacts(record: Pick<AuditRecord, 'kind' | 'details'>): AuditFact[] {
+  const d = record.details ?? {};
+  const facts: AuditFact[] = [];
+  const text = (id: AuditFact['id'], value: unknown, format: AuditFact['format'] = 'text') => {
+    if (typeof value === 'string' && value !== '') facts.push({ id, value, format });
+  };
+  const number = (id: AuditFact['id'], value: unknown, format: AuditFact['format'] = 'text') => {
+    if (typeof value === 'number' && Number.isFinite(value)) facts.push({ id, value, format });
+  };
+  const via = revokedVia(record);
+  if (via) facts.push({ id: 'via', value: `audit.via.${via}`, format: 'message' });
+  if (record.kind === 'breakglass.issued') text('justification', d.justification);
+  if (record.kind === 'gateway.login.refused') {
+    text('gateway', d.gateway);
+    text('clientAddress', d.clientAddress, 'mono');
+    text('username', d.username, 'mono');
+    const key = refusalReasonKey(d.reason);
+    if (key) facts.push({ id: 'reason', value: key, format: 'message' });
+    else text('reason', d.reason);
+    text('fingerprint', d.fingerprint, 'mono');
+    text('keyId', d.keyId, 'mono');
+    number('count', d.count);
+    number('firstAt', d.firstAt, 'time');
+  }
+  if (record.kind === 'gateway.login.refused.suppressed') {
+    text('gateway', d.gateway);
+    number('suppressed', d.suppressed);
+    number('windowStart', d.windowStart, 'time');
+    number('windowSecs', d.windowSecs, 'duration');
+  }
+  return facts;
+}
+
+/**
  * Whether a record belongs in «Recent security events» of the Overview. The
  * contract has no severity or multi-kind filter, so this is a client-side
  * pick over the latest page: denials, revocations and changes to who may do what.

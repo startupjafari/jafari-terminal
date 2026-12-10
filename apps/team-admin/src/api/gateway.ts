@@ -9,10 +9,11 @@ import type {
   HostCertificateRequest,
   Page,
   ServerGatewayInfo,
+  ServerPreparation,
   ServerGatewaySettings,
 } from '@jafari-terminal/shared-types/team';
 
-import { withId } from './routes';
+import { routes, withId } from './routes';
 
 /**
  * Phase 3 routes (`gateway::routes` in crates/jafari-team-proto/src/gateway.rs;
@@ -83,6 +84,13 @@ export interface GatewayApi {
     req: HostCertificateRequest,
   ): Promise<HostCertificateIssued>;
 
+  /**
+   * What a server without the agent needs to accept team certificates
+   * (`GET /admin/servers/{id}/prepare`, TD-041): public material only; owner
+   * and admin; `409` for a server with an agent, `404` on an older server.
+   */
+  serverPreparation(serverId: string): Promise<ServerPreparation>;
+
   listGatewaySessions(query?: SessionQuery): Promise<Page<GatewaySession>>;
   getGatewaySession(id: string): Promise<GatewaySession>;
   /** Owner, admin; `409` when it has ended already. */
@@ -130,6 +138,7 @@ export function createGatewayHttp(deps: GatewayHttpDeps): GatewayApi {
       request('PUT', withId(r.ADMIN_SERVER_GATEWAY, id), { body: settings }),
     signHostCertificate: (id, req) =>
       request('POST', withId(r.ADMIN_SERVER_HOST_CERTIFICATE, id), { body: req }),
+    serverPreparation: (id) => get(withId(routes.ADMIN_SERVER_PREPARE, id)),
 
     listGatewaySessions: (query) => get(withQuery(r.ADMIN_GATEWAY_SESSIONS, query)),
     getGatewaySession: (id) => get(withId(r.ADMIN_GATEWAY_SESSION, id)),

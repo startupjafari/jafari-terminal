@@ -174,7 +174,24 @@ export const SSHD_PATHS = {
   hostCertificate: '/etc/ssh/ssh_host_ed25519_key-cert.pub',
   userCa: '/etc/ssh/jafari-team/user_ca.pub',
   principalsDir: '/etc/ssh/jafari-team/principals',
+  /** Written by the agent and by «Prepare server» (ADMIN_GUIDE §29, TD-041). */
+  krl: '/etc/ssh/jafari-team/revoked.krl',
+  configDropIn: '/etc/ssh/sshd_config.d/50-jafari-team.conf',
 } as const;
+
+/** Single quotes for a POSIX shell word, only when the value needs them. */
+function shellWord(value: string): string {
+  return /^[A-Za-z0-9._@%+:,/-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * `jafari team prepare … --plan` (ADMIN_GUIDE §29): shows what «Prepare
+ * server» would do and changes nothing. The profile is the administrator's
+ * own SSH profile of that server, which the console cannot know.
+ */
+export function preparePlanCommand(serverName: string): string {
+  return `jafari team prepare <profile> --server ${shellWord(serverName)} --plan`;
+}
 
 /** The `sshd_config` lines of ADMIN_GUIDE §25.4 step 4. */
 export function sshdConfigLines(): string {
@@ -231,6 +248,9 @@ export const GATEWAY_AUDIT_KINDS: readonly string[] = [
   'gateway.session.terminate_requested',
   'gateway.session.ended',
   'gateway.session.terminated',
+  // API.md §9.5: logins the gateway refused itself, before asking the server.
+  'gateway.login.refused',
+  'gateway.login.refused.suppressed',
   'recording.download',
   'recording.purged',
 ];
@@ -239,6 +259,7 @@ export const GATEWAY_AUDIT_KINDS: readonly string[] = [
 export const GATEWAY_AUDIT_FAMILIES: readonly string[] = [
   'gateway.*',
   'gateway.session.*',
+  'gateway.login.*',
   'recording.*',
 ];
 
@@ -247,6 +268,8 @@ export function isGatewaySecurityEvent(kind: string): boolean {
   return (
     kind === 'gateway.session.refused' ||
     kind === 'gateway.session.denied_request' ||
+    kind === 'gateway.login.refused' ||
+    kind === 'gateway.login.refused.suppressed' ||
     kind === 'gateway.session.terminate_requested' ||
     kind === 'gateway.session.terminated' ||
     kind === 'gateway.settings.update' ||

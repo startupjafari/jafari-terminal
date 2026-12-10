@@ -62,6 +62,10 @@ type Phase2Api = Pick<
   | 'listAccessRequests'
   | 'decideAccessRequest'
   | 'revokeAccessGrant'
+  | 'accessCapabilities'
+  | 'accessGrantsToEnd'
+  | 'endAccessGrant'
+  | 'adminCounts'
   | 'listPendingChanges'
   | 'approvePendingChange'
   | 'rejectPendingChange'
@@ -384,6 +388,36 @@ export function createPhase2(ctx: MockContext) {
     privileged(m.role) ||
     (data.policies.find((p) => p.id === policyId)?.approverMemberIds ?? []).includes(m.id);
 
+  /** `access::end_running_grant`: the audit record says who ended it (`via`). */
+  function endRunningGrant(
+    r: AccessRequest,
+    by: Member,
+    via: 'admin' | 'approver',
+    comment: string,
+  ): AccessRequest {
+    if (r.status !== 'approved' || r.grantExpiresAt === null || r.grantExpiresAt <= now()) {
+      fail(409, 'conflict', 'this request has no running grant');
+    }
+    r.status = 'revoked';
+    r.grantExpiresAt = now();
+    if (comment) r.comment = comment;
+    ctx.log(by, 'access.request.revoked', {
+      requestId: r.id,
+      policyId: r.policyId,
+      policy: r.policyName,
+      principal: r.principal,
+      environment: r.environment,
+      groupId: r.groupId,
+      durationSecs: r.durationSecs,
+      reason: r.reason,
+      comment: r.comment,
+      grantExpiresAt: r.grantExpiresAt,
+      requester: r.memberLogin,
+      via,
+    });
+    return r;
+  }
+
   const reachesProduction = (principal: string) =>
     principal === ENV_PRINCIPAL.production ||
     data.servers.some(
@@ -483,19 +517,65 @@ export function createPhase2(ctx: MockContext) {
       const me = ctx.admin();
       const clean = cleanComment(comment);
       const r = find(p2.accessRequests, requestId, 'access request');
-      if (r.status !== 'approved' || r.grantExpiresAt === null || r.grantExpiresAt <= now()) {
-        fail(409, 'conflict', 'this request has no running grant');
+      return endRunningGrant(r, me, 'admin', clean);
+    },
+
+    accessCapabilities: async () => {
+      const me = ctx.current();
+      return {
+        approver:
+          privileged(me.role) ||
+          data.policies.some(
+            (p) => p.enabled && p.requiresApproval && (p.approverMemberIds ?? []).includes(me.id),
+          ),
+      };
+    },
+
+    accessGrantsToEnd: async () => {
+      const me = ctx.current();
+      return p2.accessRequests.filter(
+        (r) =>
+          r.status === 'approved' &&
+          r.grantExpiresAt !== null &&
+          r.grantExpiresAt > now() &&
+          r.memberId !== me.id &&
+          isApprover(me, r.policyId),
+      );
+    },
+
+    // `access::end_grant` (TD-040): the people who decide the policy's
+    // requests now, never the requester; an outsider learns nothing.
+    endAccessGrant: async (requestId, comment) => {
+      const me = ctx.current();
+      const clean = cleanComment(comment);
+      const r = find(p2.accessRequests, requestId, 'access request');
+      if (!isApprover(me, r.policyId) && r.memberId !== me.id) {
+        fail(404, 'not_found', 'access request not found');
       }
-      r.status = 'revoked';
-      r.grantExpiresAt = now();
-      if (clean) r.comment = clean;
-      ctx.log(me, 'access.request.revoked', {
-        requestId: r.id,
-        requester: r.memberLogin,
-        principal: r.principal,
-        comment: clean,
-      });
-      return r;
+      if (r.memberId === me.id) {
+        fail(403, 'forbidden', 'a grant is ended by an approver, not by the requester');
+      }
+      return endRunningGrant(r, me, 'approver', clean);
+    },
+
+    // `client3::counts`: one read-only call for the badges.
+    adminCounts: async () => {
+      const me = ctx.reader();
+      const open = p2.changes.filter((c) => c.status === 'pending' && c.expiresAt > now());
+      return {
+        pendingChanges: open.length,
+        changesAwaitingMe: privileged(me.role)
+          ? open.filter((c) => c.authorMemberId !== me.id).length
+          : 0,
+        unreadNotifications: p2.notifications.filter((n) => !n.read).length,
+        approvalInbox: p2.accessRequests.filter(
+          (r) =>
+            r.status === 'pending' &&
+            r.expiresAt > now() &&
+            r.memberId !== me.id &&
+            isApprover(me, r.policyId),
+        ).length,
+      };
     },
 
     listPendingChanges: async (status) => {

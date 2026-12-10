@@ -483,6 +483,7 @@ export function createGatewaySeed(
     serverName: null,
     environment: null,
   } as const;
+  const gatewayName = (id: string) => gateways.find((g) => g.id === id)?.name ?? id;
   for (const g of gateways) {
     audit.push({
       ...blank,
@@ -590,6 +591,54 @@ export function createGatewaySeed(
         target: 'web-stage',
         clientAddress: '10.8.2.40',
         reason: 'direct_only',
+      },
+    },
+    // API.md §9.5: logins the gateway refused itself, reported with its heartbeat.
+    {
+      ...blank,
+      at: now - 35 * min,
+      source: 'server',
+      kind: 'gateway.login.refused',
+      details: {
+        gatewayId: 'gw-fra',
+        gateway: gatewayName('gw-fra'),
+        clientAddress: '203.0.113.45',
+        username: 'root',
+        reason: 'password',
+        fingerprint: '',
+        keyId: '',
+        count: 14,
+        firstAt: now - 35 * min - 20,
+      },
+    },
+    {
+      ...blank,
+      at: now - 34 * min,
+      source: 'server',
+      kind: 'gateway.login.refused',
+      details: {
+        gatewayId: 'gw-fra',
+        gateway: gatewayName('gw-fra'),
+        clientAddress: '10.8.2.40',
+        username: 'deploy%web-stage',
+        reason: 'not signed by a user CA of this space, or not valid now',
+        fingerprint: 'SHA256:b2xkQ2VydGlmaWNhdGVPZkFsaWNlTGFwdG9wMDAwMDE',
+        keyId: 'alice@acme/laptop-1/1002',
+        count: 1,
+        firstAt: now - 34 * min - 4,
+      },
+    },
+    {
+      ...blank,
+      at: now - 24 * min,
+      source: 'server',
+      kind: 'gateway.login.refused.suppressed',
+      details: {
+        gatewayId: 'gw-fra',
+        gateway: gatewayName('gw-fra'),
+        suppressed: 1730,
+        windowStart: now - 34 * min,
+        windowSecs: 600,
       },
     },
   );
