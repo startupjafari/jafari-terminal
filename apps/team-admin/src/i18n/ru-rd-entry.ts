@@ -51,7 +51,4 @@ export const ruRdEntry = {
   'login.step.newPassword': 'Смена начального пароля',
   'login.step.totpEnroll': 'Настройка аутентификатора',
   'login.step.totp': 'Подтверждение входа',
-  'login.mock.firstSignInShort': 'первый вход',
-  'login.mock.passwords':
-    'Пароль: demo (у erlan начальный: welcome-erlan). Код аутентификатора для всех: 123456',
 };

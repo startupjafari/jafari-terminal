@@ -1,22 +1,7 @@
 import { useRef, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
-import { cn } from '../lib/utils';
-
-/** The product mark of the shell's sidebar: «>_» in a rounded square. */
-function Mark({ inverse = false }: { inverse?: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        'flex size-9 shrink-0 items-center justify-center rounded-xl font-mono text-sm font-semibold',
-        inverse ? 'bg-primary-foreground text-primary' : 'bg-primary text-primary-foreground',
-      )}
-    >
-      &gt;_
-    </span>
-  );
-}
+import { BrandMark } from './brand-mark';
 
 const DOTS = (alpha: number): CSSProperties => ({
   backgroundImage: `radial-gradient(circle, rgb(255 255 255 / ${alpha}) 1px, transparent 1.5px)`,
@@ -83,13 +68,17 @@ function BrandPanel({
       />
 
       <div className="relative flex h-10 items-center gap-3">
-        <Mark inverse />
-        <span className="text-lg leading-6 font-bold">{product}</span>
+        <BrandMark className="size-10" />
+        <span translate="no" className="text-lg leading-6 font-bold">
+          {product}
+        </span>
       </div>
 
       <div className="relative flex max-w-md flex-col gap-6">
         <div className="flex flex-col gap-3">
-          <p className="text-3xl leading-tight font-bold text-balance">{title}</p>
+          <p translate="no" className="text-3xl leading-tight font-bold text-balance">
+            {title}
+          </p>
           <p className="text-base leading-6 text-pretty text-primary-foreground/80">{subtitle}</p>
         </div>
         <ul className="flex flex-col gap-3">
@@ -107,7 +96,12 @@ function BrandPanel({
         </ul>
       </div>
 
-      <p className="relative flex h-10 items-center text-sm text-primary-foreground/60">{footer}</p>
+      <p
+        translate="no"
+        className="relative flex h-10 items-center text-sm text-primary-foreground/60"
+      >
+        {footer}
+      </p>
     </aside>
   );
 }
@@ -133,7 +127,7 @@ export function AuthLayout({
 }: {
   /** The product name next to the mark. */
   product: string;
-  /** The headline of the brand panel (the space name). */
+  /** The headline of the brand panel (the product name). */
   title: string;
   subtitle: string;
   points: readonly AuthPoint[];
@@ -156,8 +150,10 @@ export function AuthLayout({
       <div className="sh-scroll flex min-w-0 flex-1 flex-col overflow-y-auto p-6">
         <div className="flex h-10 shrink-0 items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3 lg:invisible">
-            <Mark />
-            <span className="truncate text-sm leading-5 font-semibold">{product}</span>
+            <BrandMark />
+            <span translate="no" className="truncate text-sm leading-5 font-semibold">
+              {product}
+            </span>
           </div>
           {controls}
         </div>

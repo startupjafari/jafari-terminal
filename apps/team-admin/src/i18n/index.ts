@@ -1,13 +1,14 @@
 import { en } from './en';
+import { kk } from './kk';
 import { ru, type MessageKey } from './ru';
 
 export type { MessageKey };
-export type Locale = 'ru' | 'en';
+export type Locale = 'ru' | 'kk' | 'en';
 
-export const LOCALES: readonly Locale[] = ['ru', 'en'];
+export const LOCALES: readonly Locale[] = ['ru', 'kk', 'en'];
 export const LOCALE_STORAGE_KEY = 'jafari-team-admin.locale';
 
-const CATALOGS: Record<Locale, Record<MessageKey, string>> = { ru, en };
+const CATALOGS: Record<Locale, Record<MessageKey, string>> = { ru, kk, en };
 
 /**
  * Same approach as the desktop app (apps/desktop/src/shared/i18n): flat keys,
@@ -21,12 +22,14 @@ const listeners = new Set<() => void>();
 export function detectLocale(): Locale {
   try {
     const saved = localStorage.getItem(LOCALE_STORAGE_KEY);
-    if (saved === 'ru' || saved === 'en') return saved;
+    if (saved === 'ru' || saved === 'kk' || saved === 'en') return saved;
   } catch {
     // Storage unavailable: fall through to the browser language.
   }
-  const lang = typeof navigator === 'undefined' ? 'ru' : navigator.language;
-  return lang.toLowerCase().startsWith('ru') ? 'ru' : 'en';
+  const lang = typeof navigator === 'undefined' ? 'ru' : navigator.language.toLowerCase();
+  if (lang.startsWith('ru')) return 'ru';
+  if (lang.startsWith('kk')) return 'kk';
+  return 'en';
 }
 
 export function setLocale(next: Locale, persist = false) {

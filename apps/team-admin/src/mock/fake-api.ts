@@ -589,7 +589,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
     meta: () =>
       call(() => ({
         apiVersion: 1,
-        serverVersion: '1.0.0-mock',
+        serverVersion: '1.0.0',
         spaceId: 'sp-acme',
         space: 'acme',
         spaceName: data.settings.spaceName,

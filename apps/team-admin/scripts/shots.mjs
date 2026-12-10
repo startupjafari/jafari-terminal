@@ -17,7 +17,7 @@
  *                                     (auditor), alice (member) …; `none` = signed out
  *   --sizes   1440x900,1024x700
  *   --themes  light,dark
- *   --langs   ru,en
+ *   --langs   ru,en                   ru | kk | en
  *   --sidebar auto                    auto | full | rail
  *   --click   'role=button[name="Add group"]'   a Playwright selector clicked before
  *                                     the shot (to capture a dialog); with several
@@ -89,7 +89,7 @@ try {
           viewport: { width, height },
           deviceScaleFactor: 1,
           colorScheme: theme === 'dark' ? 'dark' : 'light',
-          locale: lang === 'ru' ? 'ru-RU' : 'en-US',
+          locale: { ru: 'ru-RU', kk: 'kk-KZ', en: 'en-US' }[lang] ?? 'en-US',
         });
         // The app reads these before its first frame (app/theme.ts, i18n, app/shell.tsx).
         await context.addInitScript(

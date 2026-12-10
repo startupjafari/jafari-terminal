@@ -718,7 +718,7 @@ export function createPhase2(ctx: MockContext) {
       ctx.admin();
       const servers = data.servers.map(agentView);
       return {
-        serverVersion: '1.0.0-mock',
+        serverVersion: '1.0.0',
         schemaVersion: 23,
         publicUrlHttps: p2.diagnostics.publicUrlHttps,
         insecureHttpOverride: p2.diagnostics.insecureHttpOverride,

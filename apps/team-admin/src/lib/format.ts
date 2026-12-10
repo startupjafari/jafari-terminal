@@ -1,7 +1,10 @@
 import { getLocale, t } from '../i18n';
 
 function tag(): string {
-  return getLocale() === 'ru' ? 'ru-RU' : 'en-GB';
+  const locale = getLocale();
+  if (locale === 'ru') return 'ru-RU';
+  if (locale === 'kk') return 'kk-KZ';
+  return 'en-GB';
 }
 
 /** Unix seconds → «09.12.2026, 14:03:22» in the browser's time zone. */

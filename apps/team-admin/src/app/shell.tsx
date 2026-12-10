@@ -28,14 +28,22 @@ import {
   Settings,
   ShieldCheck,
   Sun,
-  SunMoon,
   TerminalSquare,
   Users,
   type LucideIcon,
 } from 'lucide-react';
 
 import { RoleBadge } from '../components/badges';
-import { getLocale, setLocale, subscribeLocale, t, type Locale, type MessageKey } from '../i18n';
+import { BrandMark } from '../components/brand-mark';
+import {
+  getLocale,
+  LOCALES,
+  setLocale,
+  subscribeLocale,
+  t,
+  type Locale,
+  type MessageKey,
+} from '../i18n';
 import { cn } from '../lib/utils';
 import {
   Breadcrumb,
@@ -48,6 +56,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
@@ -166,39 +176,56 @@ function NotificationBell() {
   );
 }
 
-const THEME_NEXT: Record<ThemeChoice, ThemeChoice> = {
-  system: 'light',
-  light: 'dark',
-  dark: 'system',
+const THEME_ICON: Record<ThemeChoice, LucideIcon> = { light: Sun, dark: Moon };
+
+/** Each language is named in itself, so a reader finds theirs whatever is on screen. */
+const LANGUAGE_NAME: Record<Locale, string> = {
+  ru: 'Русский',
+  kk: 'Қазақша',
+  en: 'English',
 };
-const THEME_ICON: Record<ThemeChoice, LucideIcon> = { system: SunMoon, light: Sun, dark: Moon };
 
 export function useLocale(): Locale {
   return useSyncExternalStore(subscribeLocale, getLocale);
 }
 
-/** Theme and language switches; also shown on the sign-in page. */
+/** Theme (light / dark) and language (a menu of three); also shown on the sign-in page. */
 export function AppearanceControls() {
   const [theme, setTheme] = useState<ThemeChoice>(loadThemeChoice);
   const locale = useLocale();
   useEffect(() => applyTheme(theme), [theme]);
+  const next: ThemeChoice = theme === 'light' ? 'dark' : 'light';
   const ThemeIcon = THEME_ICON[theme];
   return (
     <div className="flex items-center gap-1">
       <IconButton
-        label={t('shell.theme', { value: t(`shell.theme.${theme}` as MessageKey) })}
+        label={t(next === 'dark' ? 'shell.theme.toDark' : 'shell.theme.toLight')}
         icon={<ThemeIcon className="size-5" />}
         onClick={() => {
-          const next = THEME_NEXT[theme];
           applyTheme(next, true);
           setTheme(next);
         }}
       />
-      <IconButton
-        label={t('shell.language', { value: locale === 'ru' ? 'Русский' : 'English' })}
-        icon={<Languages className="size-5" />}
-        onClick={() => setLocale(locale === 'ru' ? 'en' : 'ru', true)}
-      />
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <IconButton
+            label={t('shell.language', { value: LANGUAGE_NAME[locale] })}
+            icon={<Languages className="size-5" />}
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-40">
+          <DropdownMenuRadioGroup
+            value={locale}
+            onValueChange={(value) => setLocale(value as Locale, true)}
+          >
+            {LOCALES.map((code) => (
+              <DropdownMenuRadioItem key={code} value={code} lang={code}>
+                {LANGUAGE_NAME[code]}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }
@@ -230,15 +257,13 @@ function Brand({ rail }: { rail?: boolean }) {
         rail ? 'justify-center px-0' : 'px-5',
       )}
     >
-      <span
-        aria-hidden
-        className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary font-mono text-sm font-semibold text-primary-foreground"
-      >
-        &gt;_
-      </span>
+      <BrandMark />
       <div className={cn('min-w-0 flex-1', rail && 'sr-only')}>
         <p className="truncate text-sm leading-5 font-semibold">{meta.spaceName}</p>
-        <p className="truncate text-xs leading-4 text-muted-foreground">{t('shell.product')}</p>
+        {/* A product name: never machine-translated by the browser. */}
+        <p translate="no" className="truncate text-xs leading-4 text-muted-foreground">
+          {t('shell.product')}
+        </p>
       </div>
     </div>
   );

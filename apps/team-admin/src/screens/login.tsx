@@ -284,7 +284,7 @@ export function LoginScreen({
   return (
     <AuthLayout
       product={product}
-      title={meta ? meta.spaceName : product}
+      title="Jafari Terminal"
       subtitle={t('login.brand.subtitle')}
       points={[
         { icon: KeyRound, text: t('login.brand.point.certs') },
@@ -295,9 +295,6 @@ export function LoginScreen({
       footer={meta ? `Jafari Team Server ${meta.serverVersion}` : ''}
     >
       <header className="flex flex-col items-center gap-2 text-center">
-        <p className="text-xs leading-4 font-medium tracking-wide text-muted-foreground uppercase">
-          {meta ? meta.spaceName : product}
-        </p>
         <h1 className="text-xl leading-7 font-bold text-balance">{heading[step].title}</h1>
         <p className="text-sm leading-5 text-pretty text-muted-foreground">{heading[step].lead}</p>
       </header>
@@ -362,7 +359,6 @@ export function LoginScreen({
               <AlertDescription>{t('login.noMethods')}</AlertDescription>
             </Alert>
           )}
-          {MOCK_MODE && <MockHint />}
         </>
       )}
 
@@ -469,32 +465,3 @@ export function LoginScreen({
 const FORM = 'flex flex-col gap-4';
 /** Buttons of a step: full width, one under another, 8 px apart. */
 const ACTIONS = 'flex flex-col gap-2';
-
-const MOCK_ACCOUNTS = [
-  ['olga@acme.example', 'owner'],
-  ['timur@acme.example', 'admin'],
-  ['aigerim@acme.example', 'auditor'],
-  ['alice@acme.example', 'member'],
-] as const;
-
-function MockHint() {
-  return (
-    <div className="flex flex-col gap-2 rounded-xl border border-dashed border-border bg-muted/40 p-4 text-xs leading-4 text-muted-foreground">
-      <p className="text-center font-medium text-pretty text-foreground">{t('login.mock.title')}</p>
-      <p className="sr-only">{t('login.mock.accounts')}</p>
-      <ul className="flex flex-col gap-1 font-mono">
-        {MOCK_ACCOUNTS.map(([login, role]) => (
-          <li key={login} className="flex items-baseline justify-between gap-3">
-            <span className="min-w-0 truncate text-foreground">{login}</span>
-            <span className="shrink-0">{role}</span>
-          </li>
-        ))}
-        <li className="flex items-baseline justify-between gap-3">
-          <span className="min-w-0 truncate text-foreground">erlan@acme.example</span>
-          <span className="shrink-0 font-sans">{t('login.mock.firstSignInShort')}</span>
-        </li>
-      </ul>
-      <p className="text-center text-pretty">{t('login.mock.passwords')}</p>
-    </div>
-  );
-}

@@ -48,7 +48,4 @@ export const enRdEntry: Record<keyof typeof ruRdEntry, string> = {
   'login.step.newPassword': 'Replace the initial password',
   'login.step.totpEnroll': 'Set up the authenticator',
   'login.step.totp': 'Confirm the sign-in',
-  'login.mock.firstSignInShort': 'first sign-in',
-  'login.mock.passwords':
-    'Password: demo (erlan starts with welcome-erlan). The authenticator code for everyone: 123456',
 };
