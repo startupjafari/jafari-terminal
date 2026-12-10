@@ -1,23 +1,52 @@
 import { useState } from 'react';
-import { Hammer, OctagonX, Plus, Siren } from 'lucide-react';
+import {
+  Eye,
+  Hammer,
+  KeyRound,
+  OctagonX,
+  Plus,
+  ShieldOff,
+  Siren,
+  TimerOff,
+  TriangleAlert,
+} from 'lucide-react';
 import type { BreakGlassCertificate, BreakGlassIssued } from '@jafari-terminal/shared-types/team';
 
 import { useApi } from '../app/api-context';
 import { Link } from '../app/router';
 import { useMe } from '../app/session';
+import {
+  ApprovalsColumn,
+  COMMENT_MAX,
+  CommentField,
+  RowAction,
+} from '../components/approvals-bits';
 import { CodeBlock, CopyButton, DownloadButton } from '../components/copy';
 import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
+import { DetailsList, FormGrid, StatGrid } from '../components/layout';
 import { Page, QueryView } from '../components/page';
 import { t } from '../i18n';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { cn } from '../lib/utils';
+import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
+import { IconButton } from '../ui/icon-button';
 import { Input } from '../ui/input';
+import { MetricTile } from '../ui/metric-tile';
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '../ui/sheet';
 import { Textarea } from '../ui/textarea';
 
 const LABEL_RE = /^[A-Za-z0-9._-]{1,32}$/;
@@ -56,26 +85,35 @@ export function BreakGlassScreen() {
   const query = useQuery(() => api.listBreakGlass(), 'break-glass');
   const [issuing, setIssuing] = useState(false);
   const [revoking, setRevoking] = useState<BreakGlassCertificate>();
+  const [viewing, setViewing] = useState<BreakGlassCertificate>();
   const now = nowUnix();
+
+  const list = query.data;
+  const count = (state: BreakGlassState) =>
+    list?.filter((c) => breakGlassState(c, now) === state).length;
+  const valid = count('valid');
+  const used = list?.filter((c) => c.lastUsedAt !== null).length;
 
   const columns: Column<BreakGlassCertificate>[] = [
     {
       id: 'label',
       header: t('breakGlass.col.label'),
+      className: 'w-[14%]',
       cell: (c) => (
         <div className="flex min-w-0 flex-col">
-          <span className="font-mono font-medium">{c.label}</span>
-          <span className="font-mono text-caption break-all text-muted-foreground">{c.keyId}</span>
+          <span className="font-mono font-medium break-all">{c.label}</span>
+          <span className={cn(CELL_NOTE, 'whitespace-nowrap tabular-nums')}>
+            {t('breakGlass.serialNo', { serial: c.serial })}
+          </span>
         </div>
       ),
     },
     {
       id: 'justification',
       header: t('breakGlass.col.justification'),
-      className: 'max-w-72',
       cell: (c) =>
         c.justification ? (
-          <span className="text-body break-words whitespace-pre-wrap">{c.justification}</span>
+          <span className="break-words whitespace-pre-wrap">{c.justification}</span>
         ) : (
           <span className="text-subtle-foreground" title={t('breakGlass.noJustificationHint')}>
             {t('breakGlass.noJustification')}
@@ -83,87 +121,59 @@ export function BreakGlassScreen() {
         ),
     },
     {
-      id: 'serial',
-      header: t('breakGlass.col.serial'),
-      cell: (c) => <span className="font-mono text-mono">{c.serial}</span>,
-    },
-    {
       id: 'state',
       header: t('breakGlass.col.state'),
-      cell: (c) => {
-        const state = breakGlassState(c, now);
-        return (
-          <div className="flex flex-col items-start gap-0.5">
-            <Badge
-              variant={state === 'valid' ? 'destructive' : 'secondary'}
-              className={state === 'valid' ? 'font-semibold uppercase' : undefined}
-            >
-              {t(`breakGlass.state.${state}`)}
-            </Badge>
-            <span className="text-caption whitespace-nowrap text-muted-foreground">
-              {state === 'revoked'
-                ? t('breakGlass.revokedBy', {
-                    login: c.revokedByLogin ?? '—',
-                    time: formatTime(c.revokedAt),
-                  })
-                : t('breakGlass.validBefore', { time: formatTime(c.validBefore) })}
-            </span>
-          </div>
-        );
-      },
+      className: 'w-px',
+      cell: (c) => (
+        <div className="flex flex-col items-start gap-1">
+          <StateBadge state={breakGlassState(c, now)} />
+          <span className={cn(CELL_NOTE, 'whitespace-nowrap tabular-nums')}>
+            <StateNote certificate={c} now={now} />
+          </span>
+        </div>
+      ),
     },
     {
       id: 'issued',
       header: t('breakGlass.col.issued'),
+      className: 'w-px',
       cell: (c) => (
-        <span className="text-caption whitespace-nowrap">
-          {c.issuedByLogin}
-          <br />
-          <span className="text-muted-foreground">{formatTime(c.issuedAt)}</span>
-        </span>
+        <div className="flex min-w-0 flex-col">
+          <span className="break-words">{c.issuedByLogin}</span>
+          <span className={cn(CELL_NOTE, 'whitespace-nowrap tabular-nums')}>
+            {formatTime(c.issuedAt)}
+          </span>
+        </div>
       ),
     },
     {
       id: 'used',
       header: t('breakGlass.col.lastUsed'),
-      cell: (c) =>
-        c.lastUsedAt === null ? (
-          <span className="text-subtle-foreground">{t('breakGlass.neverUsed')}</span>
-        ) : (
-          <Link
-            to={`/audit?kind=breakglass.used`}
-            className="font-medium text-destructive underline-offset-4 hover:underline"
-            title={formatTime(c.lastUsedAt)}
-          >
-            {t('breakGlass.usedAgo', { ago: formatAgo(c.lastUsedAt, now) })}
-          </Link>
-        ),
+      className: 'w-[14%]',
+      cell: (c) => <LastUsed certificate={c} now={now} />,
     },
     {
-      id: 'fingerprint',
-      header: t('breakGlass.col.fingerprint'),
-      className: 'max-w-56',
-      cell: (c) => (
-        <span className="font-mono text-caption break-all text-muted-foreground">
-          {c.fingerprint}
-        </span>
-      ),
-    },
-  ];
-  if (isOwner) {
-    columns.push({
       id: 'actions',
       header: <span className="sr-only">{t('common.actions')}</span>,
       actions: true,
-      cell: (c) =>
-        c.revokedAt === null ? (
-          <Button variant="outline" onClick={() => setRevoking(c)}>
-            <OctagonX aria-hidden />
-            {t('breakGlass.revoke.action')}
-          </Button>
-        ) : null,
-    });
-  }
+      cell: (c) => (
+        <>
+          <IconButton
+            label={t('breakGlass.details.action', { label: c.label })}
+            icon={<Eye />}
+            onClick={() => setViewing(c)}
+          />
+          {isOwner && c.revokedAt === null && (
+            <RowAction
+              label={t('breakGlass.revoke.action')}
+              icon={<OctagonX aria-hidden />}
+              onClick={() => setRevoking(c)}
+            />
+          )}
+        </>
+      ),
+    },
+  ];
 
   return (
     <Page
@@ -178,43 +188,83 @@ export function BreakGlassScreen() {
         )
       }
     >
-      <div
-        role="note"
-        className="flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-body"
-      >
-        <Siren className="mt-0.5 size-(--icon-lg) shrink-0 text-destructive" aria-hidden />
-        <div className="flex flex-col gap-1">
-          <p className="font-medium">{t('breakGlass.what')}</p>
-          <p className="text-caption">{t('breakGlass.servers')}</p>
-          {!isOwner && <p className="text-caption">{t('breakGlass.ownerOnly')}</p>}
-        </div>
-      </div>
-      <QueryView
-        query={query}
-        isEmpty={(list) => list.length === 0}
-        empty={
-          <EmptyState
-            bordered
-            fill={false}
-            icon={<Hammer />}
-            title={t('breakGlass.empty')}
-            description={t('breakGlass.emptyHint')}
+      <ApprovalsColumn>
+        <StatGrid>
+          <MetricTile
+            icon={KeyRound}
+            tone={valid ? 'danger' : 'default'}
+            label={t('breakGlass.kpi.valid')}
+            value={valid}
+            hint={t('breakGlass.kpi.validHint')}
+            loading={query.loading}
           />
-        }
-      >
-        {(list) => (
-          <DataTable
-            caption={t('nav.breakGlass')}
-            columns={columns}
-            rows={list}
-            rowKey={(c) => c.id}
-            rowClassName={(c) =>
-              breakGlassState(c, now) === 'valid' ? 'bg-destructive/5' : 'opacity-70'
-            }
+          <MetricTile
+            icon={TriangleAlert}
+            tone={used ? 'warning' : 'default'}
+            label={t('breakGlass.kpi.used')}
+            value={used}
+            hint={t('breakGlass.kpi.usedHint')}
+            loading={query.loading}
           />
-        )}
-      </QueryView>
+          <MetricTile
+            icon={TimerOff}
+            label={t('breakGlass.kpi.expired')}
+            value={count('expired')}
+            hint={t('breakGlass.kpi.expiredHint')}
+            loading={query.loading}
+          />
+          <MetricTile
+            icon={ShieldOff}
+            label={t('breakGlass.kpi.revoked')}
+            value={count('revoked')}
+            hint={t('breakGlass.kpi.revokedHint')}
+            loading={query.loading}
+          />
+        </StatGrid>
+        <Alert role="note" variant="destructive">
+          <Siren aria-hidden />
+          <AlertTitle>{t('breakGlass.what')}</AlertTitle>
+          <AlertDescription>
+            <p>{t('breakGlass.servers')}</p>
+            {!isOwner && <p>{t('breakGlass.ownerOnly')}</p>}
+          </AlertDescription>
+        </Alert>
+        <QueryView
+          query={query}
+          skeletonColumns={6}
+          isEmpty={(certificates) => certificates.length === 0}
+          empty={
+            <EmptyState
+              bordered
+              icon={<Hammer />}
+              title={t('breakGlass.empty')}
+              description={t('breakGlass.emptyHint')}
+              action={
+                isOwner && (
+                  <Button variant="destructive" onClick={() => setIssuing(true)}>
+                    <Plus aria-hidden />
+                    {t('breakGlass.issue.action')}
+                  </Button>
+                )
+              }
+            />
+          }
+        >
+          {(certificates) => (
+            <DataTable
+              fill
+              caption={t('nav.breakGlass')}
+              columns={columns}
+              rows={certificates}
+              rowKey={(c) => c.id}
+              onRowClick={setViewing}
+              rowLabel={(c) => t('breakGlass.details.action', { label: c.label })}
+            />
+          )}
+        </QueryView>
+      </ApprovalsColumn>
 
+      <DetailsSheet certificate={viewing} now={now} onClose={() => setViewing(undefined)} />
       {issuing && (
         <IssueDialog
           onClose={(issued) => {
@@ -233,6 +283,141 @@ export function BreakGlassScreen() {
         />
       )}
     </Page>
+  );
+}
+
+/** A second line of a table cell: small and muted. */
+const CELL_NOTE = 'text-xs leading-4 text-muted-foreground';
+
+function StateBadge({ state }: { state: BreakGlassState }) {
+  // A valid break-glass certificate is a live shared secret: it is the alarming state.
+  return (
+    <Badge variant={state === 'valid' ? 'destructive' : 'secondary'}>
+      {t(`breakGlass.state.${state}`)}
+    </Badge>
+  );
+}
+
+/** Under the state: until when it is valid, or who revoked it and when. */
+function StateNote({ certificate: c, now }: { certificate: BreakGlassCertificate; now: number }) {
+  return breakGlassState(c, now) === 'revoked'
+    ? t('breakGlass.revokedBy', { login: c.revokedByLogin ?? '—', time: formatTime(c.revokedAt) })
+    : t('breakGlass.validBefore', { time: formatTime(c.validBefore) });
+}
+
+function LastUsed({ certificate: c, now }: { certificate: BreakGlassCertificate; now: number }) {
+  return c.lastUsedAt === null ? (
+    <span className="text-subtle-foreground">{t('breakGlass.neverUsed')}</span>
+  ) : (
+    <Link
+      to={`/audit?kind=breakglass.used`}
+      className="font-medium text-destructive underline-offset-4 hover:underline"
+      title={formatTime(c.lastUsedAt)}
+    >
+      {t('breakGlass.usedAgo', { ago: formatAgo(c.lastUsedAt, now) })}
+    </Link>
+  );
+}
+
+/** Everything about one certificate, with the long technical values in copyable blocks. */
+function DetailsSheet({
+  certificate: c,
+  now,
+  onClose,
+}: {
+  certificate: BreakGlassCertificate | undefined;
+  now: number;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet open={c !== undefined} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent
+        tabIndex={-1}
+        // Focus the sheet itself: the first control is a copy button, and focusing
+        // it would open its tooltip over the content.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).focus();
+        }}
+      >
+        {c && (
+          <>
+            <SheetHeader>
+              <SheetTitle>{t('breakGlass.issued.title', { label: c.label })}</SheetTitle>
+              <SheetDescription>{t('breakGlass.details.description')}</SheetDescription>
+            </SheetHeader>
+            <SheetBody>
+              <DetailsList
+                layout="rows"
+                items={[
+                  {
+                    label: t('breakGlass.col.state'),
+                    value: (
+                      <div className="flex flex-col items-start gap-1">
+                        <StateBadge state={breakGlassState(c, now)} />
+                        <span className={cn(CELL_NOTE, 'tabular-nums')}>
+                          <StateNote certificate={c} now={now} />
+                        </span>
+                      </div>
+                    ),
+                  },
+                  {
+                    label: t('breakGlass.col.serial'),
+                    value: <span className="tabular-nums">{c.serial}</span>,
+                    mono: true,
+                  },
+                  {
+                    label: t('breakGlass.col.issued'),
+                    value: (
+                      <div className="flex flex-col">
+                        <span>{c.issuedByLogin}</span>
+                        <span className={cn(CELL_NOTE, 'tabular-nums')}>
+                          {formatTime(c.issuedAt)}
+                        </span>
+                      </div>
+                    ),
+                  },
+                  {
+                    label: t('breakGlass.col.lastUsed'),
+                    value: <LastUsed certificate={c} now={now} />,
+                  },
+                  {
+                    label: t('breakGlass.col.justification'),
+                    value: c.justification ? (
+                      <span className="break-words whitespace-pre-wrap">{c.justification}</span>
+                    ) : (
+                      <span className="text-subtle-foreground">
+                        {t('breakGlass.noJustificationHint')}
+                      </span>
+                    ),
+                  },
+                ]}
+              />
+              <DetailsList
+                columns={1}
+                items={[
+                  {
+                    label: t('breakGlass.details.keyId'),
+                    value: (
+                      <CodeBlock value={c.keyId} copyLabel={t('breakGlass.details.copyKeyId')} />
+                    ),
+                  },
+                  {
+                    label: t('breakGlass.col.fingerprint'),
+                    value: (
+                      <CodeBlock
+                        value={c.fingerprint}
+                        copyLabel={t('breakGlass.details.copyFingerprint')}
+                      />
+                    ),
+                  },
+                ]}
+              />
+            </SheetBody>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -280,25 +465,23 @@ function IssueDialog({ onClose }: { onClose: (issued: boolean) => void }) {
     return (
       <FormDialog
         open
-        wide
+        size="lg"
         onOpenChange={(open) => !open && onClose(true)}
         title={t('breakGlass.issued.title', { label: issued.info.label })}
         submitLabel={t('common.close')}
         hideSubmit
         onSubmit={() => onClose(true)}
       >
-        <p
-          role="alert"
-          className="rounded-lg border-2 border-destructive bg-destructive/10 px-3 py-2 text-body font-medium"
-        >
-          {t('breakGlass.issued.once')}
-        </p>
+        <Alert variant="destructive">
+          <Siren aria-hidden />
+          <AlertTitle>{t('breakGlass.issued.once')}</AlertTitle>
+        </Alert>
         <CodeBlock
           value={issued.certificate}
           copyLabel={t('breakGlass.issued.copy')}
           label={t('breakGlass.issued.certificate')}
         />
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 [&>button]:w-full">
           <CopyButton value={issued.certificate} label={t('breakGlass.issued.copy')} />
           <DownloadButton
             value={issued.certificate}
@@ -306,19 +489,30 @@ function IssueDialog({ onClose }: { onClose: (issued: boolean) => void }) {
             label={t('breakGlass.issued.download', { file: filename })}
           />
         </div>
-        <ul className="list-disc pl-5 text-caption text-muted-foreground">
+        <ol className="flex list-decimal flex-col gap-1 pl-5 text-sm text-pretty text-muted-foreground">
           <li>{t('breakGlass.issued.step1', { file: filename })}</li>
           <li>{t('breakGlass.issued.step2')}</li>
           <li>{t('breakGlass.issued.step3', { time: formatTime(issued.info.validBefore) })}</li>
-        </ul>
-        {issued.info.justification && (
-          <p className="text-caption break-words text-muted-foreground">
-            {t('breakGlass.col.justification')}: {issued.info.justification}
-          </p>
-        )}
-        <p className="font-mono text-caption text-muted-foreground">
-          {issued.info.keyId} · {issued.info.fingerprint}
-        </p>
+        </ol>
+        <DetailsList
+          columns={2}
+          className="border-t border-border pt-4"
+          items={[
+            issued.info.justification
+              ? {
+                  label: t('breakGlass.col.justification'),
+                  value: issued.info.justification,
+                  full: true,
+                }
+              : null,
+            { label: t('breakGlass.details.keyId'), value: issued.info.keyId, mono: true },
+            {
+              label: t('breakGlass.col.fingerprint'),
+              value: issued.info.fingerprint,
+              mono: true,
+            },
+          ]}
+        />
       </FormDialog>
     );
   }
@@ -326,7 +520,7 @@ function IssueDialog({ onClose }: { onClose: (issued: boolean) => void }) {
   return (
     <FormDialog
       open
-      wide
+      size="lg"
       onOpenChange={(open) => !open && onClose(false)}
       title={t('breakGlass.issue.title')}
       description={t('breakGlass.issue.description')}
@@ -336,28 +530,28 @@ function IssueDialog({ onClose }: { onClose: (issued: boolean) => void }) {
       error={action.error}
       onSubmit={submit}
     >
-      <Field
-        label={t('breakGlass.form.publicKey')}
-        hint={t('breakGlass.form.publicKeyHint')}
-        error={tried ? errors.publicKey : undefined}
-      >
-        {({ id, describedBy, invalid }) => (
-          <Textarea
-            id={id}
-            rows={3}
-            size="sm"
-            value={publicKey}
-            autoFocus
-            spellCheck={false}
-            placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA… break-glass"
-            className="font-mono"
-            aria-describedby={describedBy}
-            aria-invalid={invalid || undefined}
-            onChange={(e) => setPublicKey(e.target.value)}
-          />
-        )}
-      </Field>
-      <div className="grid grid-cols-2 gap-3">
+      <FormGrid>
+        <Field
+          className="col-span-full"
+          label={t('breakGlass.form.publicKey')}
+          hint={t('breakGlass.form.publicKeyHint')}
+          error={tried ? errors.publicKey : undefined}
+        >
+          {({ id, describedBy, invalid }) => (
+            <Textarea
+              id={id}
+              rows={3}
+              value={publicKey}
+              autoFocus
+              spellCheck={false}
+              placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA… break-glass"
+              className="font-mono"
+              aria-describedby={describedBy}
+              aria-invalid={invalid || undefined}
+              onChange={(e) => setPublicKey(e.target.value)}
+            />
+          )}
+        </Field>
         <Field
           label={t('breakGlass.form.label')}
           hint={t('breakGlass.form.labelHint')}
@@ -388,36 +582,37 @@ function IssueDialog({ onClose }: { onClose: (issued: boolean) => void }) {
               value={days}
               inputMode="numeric"
               placeholder="30"
-              className="w-32"
+              className="tabular-nums"
               aria-describedby={describedBy}
               aria-invalid={invalid || undefined}
               onChange={(e) => setDays(e.target.value.replace(/\D/g, ''))}
             />
           )}
         </Field>
-      </div>
-      <Field
-        label={t('breakGlass.form.justification')}
-        hint={t('breakGlass.form.justificationHint', { max: BREAK_GLASS_JUSTIFICATION_MAX })}
-        error={tried ? errors.justification : undefined}
-      >
-        {({ id, describedBy, invalid }) => (
-          <Textarea
-            id={id}
-            rows={2}
-            size="sm"
-            value={justification}
-            required
-            aria-required
-            aria-describedby={describedBy}
-            aria-invalid={invalid || undefined}
-            onChange={(e) => setJustification(e.target.value)}
-          />
-        )}
-      </Field>
-      <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-caption">
-        {t('breakGlass.issue.privateKey')}
-      </p>
+        <Field
+          className="col-span-full"
+          label={t('breakGlass.form.justification')}
+          hint={t('breakGlass.form.justificationHint', { max: BREAK_GLASS_JUSTIFICATION_MAX })}
+          error={tried ? errors.justification : undefined}
+        >
+          {({ id, describedBy, invalid }) => (
+            <Textarea
+              id={id}
+              rows={2}
+              value={justification}
+              required
+              aria-required
+              aria-describedby={describedBy}
+              aria-invalid={invalid || undefined}
+              onChange={(e) => setJustification(e.target.value)}
+            />
+          )}
+        </Field>
+      </FormGrid>
+      <Alert role="note" variant="warning">
+        <TriangleAlert aria-hidden />
+        <AlertDescription>{t('breakGlass.issue.privateKey')}</AlertDescription>
+      </Alert>
     </FormDialog>
   );
 }
@@ -432,7 +627,7 @@ function RevokeDialog({
   const api = useApi();
   const action = useAction({ inlineError: true, withReason: true });
   const [reason, setReason] = useState('');
-  const tooLong = reason.length > 500;
+  const tooLong = reason.length > COMMENT_MAX;
 
   return (
     <FormDialog
@@ -453,23 +648,8 @@ function RevokeDialog({
           .then((ok) => ok && onClose(true));
       }}
     >
-      <p className="text-body">{t('breakGlass.revoke.effect')}</p>
-      <Field
-        label={t('breakGlass.revoke.reason')}
-        error={tooLong ? t('access.comment.long', { n: 500 }) : undefined}
-      >
-        {({ id, describedBy, invalid }) => (
-          <Textarea
-            id={id}
-            rows={2}
-            size="sm"
-            value={reason}
-            aria-describedby={describedBy}
-            aria-invalid={invalid || undefined}
-            onChange={(e) => setReason(e.target.value)}
-          />
-        )}
-      </Field>
+      <p className="text-sm text-pretty text-muted-foreground">{t('breakGlass.revoke.effect')}</p>
+      <CommentField value={reason} onChange={setReason} label={t('breakGlass.revoke.reason')} />
     </FormDialog>
   );
 }
