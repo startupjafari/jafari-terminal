@@ -185,7 +185,10 @@ export function auditColumns(options: { seq?: boolean } = {}): Column<AuditRecor
       header: t('audit.col.details'),
       className: 'w-[24%]',
       cell: (r) => (
-        <span className="line-clamp-2 text-xs leading-4 break-all text-muted-foreground">
+        <span
+          className="line-clamp-2 text-xs leading-4 break-words text-muted-foreground"
+          title={detailsPreview(r.details)}
+        >
           {detailsPreview(r.details)}
         </span>
       ),

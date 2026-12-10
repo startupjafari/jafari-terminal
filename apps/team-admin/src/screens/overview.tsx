@@ -486,7 +486,10 @@ export function OverviewScreen() {
       header: t('audit.col.details'),
       className: 'w-[30%]',
       cell: (r) => (
-        <span className="line-clamp-2 text-xs break-all text-muted-foreground">
+        <span
+          className="line-clamp-2 text-xs break-words text-muted-foreground"
+          title={detailsPreview(r.details)}
+        >
           {detailsPreview(r.details)}
         </span>
       ),

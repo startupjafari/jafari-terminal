@@ -891,7 +891,10 @@ function EventDetails({ record: r }: { record: AuditRecord }) {
     return <span>{endReasonText(str('reason'))}</span>;
   }
   return (
-    <span className="line-clamp-2 text-xs leading-4 break-all text-muted-foreground">
+    <span
+      className="line-clamp-2 text-xs leading-4 break-words text-muted-foreground"
+      title={detailsPreview(d)}
+    >
       {detailsPreview(d)}
     </span>
   );
