@@ -24,13 +24,20 @@ use crate::store::Tx;
 use crate::{AppState, ca, crypto};
 
 const MAX_EVENTS_PER_REPORT: usize = 2000;
-/// Largest step forward an agent's event numbering may take in one report.
+/// Largest step forward an agent's event numbering may take in one report
+/// when the number is also ahead of the clock (see
+/// [`EVENT_SEQ_CLOCK_SLACK_MS`]).
 /// A number beyond it (a corrupted queue, a hostile agent) is recorded but
 /// not adopted: adopting it would make every later, honestly numbered event
 /// look like a repeat and silence the server's access trail.
 const MAX_EVENT_SEQ_JUMP: i64 = 1_000_000;
-/// Largest first number accepted from an agent that has none on record.
-const MAX_INITIAL_EVENT_SEQ: i64 = 1 << 40;
+/// The agent starts every new queue at its clock in Unix milliseconds
+/// (`jafari-team-agent`, `spool.rs`), so an honest number never runs ahead of
+/// the server's clock by more than clock skew plus the events of the queue.
+/// A number at most this far ahead of the server's clock is plausible: as a
+/// first number, and as a step forward of any size (a new queue after a
+/// reinstall).
+const EVENT_SEQ_CLOCK_SLACK_MS: i64 = 24 * 60 * 60 * 1000;
 /// A report this far behind the recorded number is not a repeat of a recent
 /// one: the agent's queue was reset, and its numbering starts over.
 const MAX_EVENT_SEQ_REPLAY: i64 = 100_000;
@@ -280,9 +287,12 @@ pub async fn events(
     let last = report.events.len().checked_sub(1).and_then(seq_of);
     let mut skip_repeats = true;
     let mut numbering_problem: Option<(&str, i64)> = None;
+    let plausible_until = now
+        .saturating_mul(1000)
+        .saturating_add(EVENT_SEQ_CLOCK_SLACK_MS);
     match (first, last, already) {
         (Some(first), Some(last), Some(seen)) => {
-            if first > seen.saturating_add(MAX_EVENT_SEQ_JUMP) {
+            if first > seen.saturating_add(MAX_EVENT_SEQ_JUMP) && last > plausible_until {
                 // Absurd jump forward: keep our position.
                 numbering_problem = Some(("agent.sequence_jump", first));
                 skip_repeats = false;
@@ -296,7 +306,7 @@ pub async fn events(
             }
         }
         (Some(first), Some(last), None) => {
-            if first > MAX_INITIAL_EVENT_SEQ {
+            if last > plausible_until {
                 numbering_problem = Some(("agent.sequence_jump", first));
             } else {
                 server.agent_event_seq = Some(last);

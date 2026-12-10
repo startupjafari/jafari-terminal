@@ -948,7 +948,8 @@ async fn an_absurd_event_number_does_not_silence_a_server() {
 
     // A number from nowhere: its events are kept, the position is not moved,
     // and the oddity is on record.
-    for absurd in [1_000_000_000_000, u64::MAX] {
+    // (9e12 ms is the year 2255: far ahead of any clock.)
+    for absurd in [9_000_000_000_000, u64::MAX] {
         app.call(send_events(Some(absurd), 1))
             .await
             .expect(StatusCode::NO_CONTENT);
@@ -993,6 +994,21 @@ async fn an_absurd_event_number_does_not_silence_a_server() {
         .await
         .expect(StatusCode::NO_CONTENT);
     assert_eq!(closed().await, 11);
+
+    // A new queue of the agent starts at its clock in milliseconds: a long
+    // step forward, but not ahead of the clock, so it is adopted quietly and
+    // its repeat is skipped.
+    let clock_ms = u64::try_from(app.state.now()).unwrap() * 1000;
+    app.call(send_events(Some(clock_ms), 2))
+        .await
+        .expect(StatusCode::NO_CONTENT);
+    assert_eq!(closed().await, 13);
+    app.call(send_events(Some(clock_ms), 2))
+        .await
+        .expect(StatusCode::NO_CONTENT);
+    assert_eq!(closed().await, 13);
+    let jumps = audit_log(&app, &owner.token, "kind=agent.sequence_jump").await;
+    assert_eq!(jumps.items.len(), 2);
 }
 
 #[tokio::test]
