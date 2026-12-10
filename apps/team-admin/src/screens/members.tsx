@@ -1,5 +1,15 @@
 import { useMemo, useState } from 'react';
-import { KeyRound, Pencil, UserMinus, UserPlus, UserRoundCheck } from 'lucide-react';
+import {
+  KeyRound,
+  Pencil,
+  ShieldCheck,
+  UserMinus,
+  UserPlus,
+  UserRoundCheck,
+  UserRoundX,
+  Users,
+  UserX,
+} from 'lucide-react';
 import type { Member, Role } from '@jafari-terminal/shared-types/team';
 
 import { useApi } from '../app/api-context';
@@ -9,22 +19,38 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
+import { DetailsList, FormGrid, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
 import { Page, QueryView } from '../components/page';
 import { PendingBadge, PendingChangesNotice, usePendingChanges } from '../components/pending';
 import { t, type MessageKey } from '../i18n';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { titleIfTruncated } from '../lib/utils';
+import { Alert, AlertDescription } from '../ui/alert';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
 import { EmptyState } from '../ui/empty-state';
 import { IconButton } from '../ui/icon-button';
 import { Input } from '../ui/input';
+import { MetricTile } from '../ui/metric-tile';
 import { SearchInput } from '../ui/search-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '../ui/sheet';
 
 const ROLES: readonly Role[] = ['owner', 'admin', 'member', 'auditor'];
+type RoleFilter = 'all' | Role;
+type StatusFilter = 'all' | 'active' | 'inactive';
+/** Sort order of the role column: the most powerful first. */
+const ROLE_RANK: Record<Role, number> = { owner: 0, admin: 1, member: 2, auditor: 3 };
 const LOGIN_RE = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** `MIN_INITIAL_PASSWORD_LEN` of the server: the member replaces it at first sign-in. */
@@ -74,6 +100,9 @@ export function MembersScreen() {
     pending.reload();
   };
   const [search, setSearch] = useState('');
+  const [role, setRole] = useState<RoleFilter>('all');
+  const [status, setStatus] = useState<StatusFilter>('all');
+  const [viewing, setViewing] = useState<Member>();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Member>();
   const [offboarding, setOffboarding] = useState<Member>();
@@ -84,55 +113,80 @@ export function MembersScreen() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = query.data ?? [];
-    if (!q) return list;
-    return list.filter((m) =>
-      [m.login, m.email, m.displayName, ...m.idpGroups].some((v) => v.toLowerCase().includes(q)),
-    );
-  }, [query.data, search]);
+    return (query.data ?? []).filter((m) => {
+      if (role !== 'all' && m.role !== role) return false;
+      if (status !== 'all' && m.active !== (status === 'active')) return false;
+      if (!q) return true;
+      return [m.login, m.email, m.displayName, ...m.idpGroups].some((v) =>
+        v.toLowerCase().includes(q),
+      );
+    });
+  }, [query.data, search, role, status]);
+  const all = query.data;
+  const active = all?.filter((m) => m.active);
+  const resetFilters = () => {
+    setSearch('');
+    setRole('all');
+    setStatus('all');
+  };
 
   const columns: Column<Member>[] = [
     {
+      // Two lines: who it is, then the login and the address they sign in with.
       id: 'name',
       header: t('members.col.name'),
+      sortValue: (m) => m.displayName.toLowerCase(),
       cell: (m) => (
         <div className="min-w-0">
-          <p className="flex items-center gap-2 truncate font-medium">
+          <p className="flex h-6 items-center gap-2 font-medium whitespace-nowrap">
             {m.displayName}
-            <PendingBadge changes={pending.data} targetId={m.id} />
             {m.id === me.member.id && (
-              <span className="ml-2 text-caption font-normal text-muted-foreground">
+              <span className="text-caption font-normal text-muted-foreground">
                 {t('members.you')}
               </span>
             )}
+            <PendingBadge changes={pending.data} targetId={m.id} />
           </p>
-          <p className="truncate font-mono text-mono text-muted-foreground">{m.login}</p>
+          <p className="text-xs leading-4 whitespace-nowrap text-muted-foreground">
+            <span className="font-mono">{m.login}</span>
+            <span aria-hidden> · </span>
+            {m.email}
+          </p>
         </div>
       ),
     },
-    { id: 'email', header: t('members.col.email'), cell: (m) => m.email },
-    { id: 'role', header: t('members.col.role'), cell: (m) => <RoleBadge role={m.role} /> },
+    {
+      id: 'role',
+      header: t('members.col.role'),
+      sortValue: (m) => ROLE_RANK[m.role],
+      cell: (m) => <RoleBadge role={m.role} />,
+    },
     {
       id: 'status',
       header: t('members.col.status'),
-      cell: (m) =>
-        m.active ? (
-          <Badge variant="success">{t('members.status.active')}</Badge>
-        ) : (
-          <Badge variant="secondary">{t('members.status.inactive')}</Badge>
-        ),
+      sortValue: (m) => m.active,
+      cell: (m) => <StatusBadge active={m.active} />,
     },
     {
+      // The first group and «+N»: the whole list is in the tooltip and in the details.
       id: 'groups',
       header: t('members.col.idpGroups'),
       cell: (m) =>
         m.idpGroups.length ? (
-          <span className="flex flex-wrap gap-1">
-            {m.idpGroups.map((g) => (
-              <Badge key={g} variant="outline">
-                {g}
+          <span
+            className="flex items-center gap-1 whitespace-nowrap"
+            title={
+              m.idpGroups.length > 1
+                ? t('members.groups.all', { list: m.idpGroups.join(', ') })
+                : undefined
+            }
+          >
+            <Badge variant="outline">{m.idpGroups[0]}</Badge>
+            {m.idpGroups.length > 1 && (
+              <Badge variant="secondary" className="tabular-nums">
+                +{m.idpGroups.length - 1}
               </Badge>
-            ))}
+            )}
           </span>
         ) : (
           <span className="text-subtle-foreground">—</span>
@@ -141,11 +195,14 @@ export function MembersScreen() {
     {
       id: 'seen',
       header: t('members.col.lastSeen'),
+      className: 'whitespace-nowrap',
+      sortValue: (m) => m.lastSeenAt,
       cell: (m) => <time title={formatTime(m.lastSeenAt)}>{formatAgo(m.lastSeenAt, now)}</time>,
     },
     {
       id: 'actions',
       header: <span className="sr-only">{t('common.actions')}</span>,
+      className: 'w-32',
       actions: true,
       cell: (m) => {
         // The server answers 403 to an admin who touches an owner or another admin.
@@ -209,37 +266,115 @@ export function MembersScreen() {
       title={t('nav.members')}
       subtitle={t('members.subtitle')}
       actions={
-        <>
-          <SearchInput value={search} onValueChange={setSearch} className="w-56" />
-          <Button onClick={() => setCreating(true)}>
-            <UserPlus aria-hidden />
-            {t('members.add')}
-          </Button>
-        </>
+        <Button onClick={() => setCreating(true)}>
+          <UserPlus aria-hidden />
+          {t('members.add')}
+        </Button>
       }
     >
+      <StatGrid>
+        <MetricTile
+          icon={Users}
+          label={t('members.kpi.total')}
+          value={all?.length}
+          hint={active ? t('members.kpi.totalHint', { n: active.length }) : ''}
+          loading={query.loading}
+        />
+        <MetricTile
+          icon={ShieldCheck}
+          tone="info"
+          label={t('members.kpi.privileged')}
+          value={active?.filter((m) => privileged(m.role)).length}
+          hint={
+            active
+              ? t('members.kpi.privilegedHint', {
+                  n: active.filter((m) => m.role === 'owner').length,
+                })
+              : ''
+          }
+          loading={query.loading}
+        />
+        <MetricTile
+          icon={UserRoundX}
+          tone="warning"
+          label={t('members.kpi.never')}
+          value={active?.filter((m) => m.lastSeenAt === null).length}
+          hint={t('members.kpi.neverHint')}
+          loading={query.loading}
+        />
+        <MetricTile
+          icon={UserX}
+          label={t('members.kpi.inactive')}
+          value={all && active ? all.length - active.length : undefined}
+          hint={t('members.kpi.inactiveHint')}
+          loading={query.loading}
+        />
+      </StatGrid>
+
       <PendingChangesNotice changes={pending.data} />
-      <QueryView
-        query={query}
-        isEmpty={() => filtered.length === 0}
-        empty={
-          search ? (
-            <EmptyState kind="filtered" bordered fill={false} onResetFilter={() => setSearch('')} />
-          ) : (
-            <EmptyState bordered fill={false} title={t('members.empty')} />
+
+      <Toolbar
+        actions={
+          all && (
+            <ToolbarCount>
+              {t('members.count', { shown: filtered.length, total: all.length })}
+            </ToolbarCount>
           )
         }
       >
+        <SearchInput
+          className="w-80 max-w-full"
+          value={search}
+          onValueChange={setSearch}
+          placeholder={t('members.search')}
+          disabled={!all?.length}
+        />
+        <Select value={role} onValueChange={(v) => setRole(v as RoleFilter)}>
+          <SelectTrigger className="w-48" aria-label={t('members.col.role')}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t('members.filter.allRoles')}</SelectItem>
+            {ROLES.map((r) => (
+              <SelectItem key={r} value={r}>
+                {t(`role.${r}` as MessageKey)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
+          <SelectTrigger className="w-48" aria-label={t('members.col.status')}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t('devices.filter.all')}</SelectItem>
+            <SelectItem value="active">{t('members.status.active')}</SelectItem>
+            <SelectItem value="inactive">{t('members.status.inactive')}</SelectItem>
+          </SelectContent>
+        </Select>
+      </Toolbar>
+
+      <QueryView
+        query={query}
+        skeletonColumns={6}
+        isEmpty={(members) => members.length === 0}
+        empty={<EmptyState bordered icon={<Users />} title={t('members.empty')} />}
+      >
         {() => (
           <DataTable
+            fill
             caption={t('nav.members')}
             columns={columns}
             rows={filtered}
             rowKey={(m) => m.id}
+            onRowClick={setViewing}
+            rowLabel={(m) => t('members.details.open', { name: m.login })}
+            empty={<EmptyState kind="filtered" onResetFilter={resetFilters} />}
           />
         )}
       </QueryView>
 
+      <MemberSheet member={viewing} now={now} onClose={() => setViewing(undefined)} />
       {creating && (
         <CreateMemberDialog
           allowOwner={isOwner}
@@ -362,8 +497,9 @@ function CreateMemberDialog({
       busy={action.busy}
       error={action.error}
       onSubmit={submit}
+      size="lg"
     >
-      <div className="grid grid-cols-2 gap-3">
+      <FormGrid>
         <Field
           label={t('members.form.login')}
           hint={t('members.form.loginHint', { space: meta.space })}
@@ -388,58 +524,65 @@ function CreateMemberDialog({
             <Input id={id} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
           )}
         </Field>
-      </div>
-      <Field label={t('members.col.email')} error={tried ? errors.email : undefined}>
-        {({ id, describedBy, invalid }) => (
-          <Input
-            id={id}
-            type="email"
-            value={email}
-            autoComplete="off"
-            aria-describedby={describedBy}
-            aria-invalid={invalid || undefined}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-        )}
-      </Field>
-      <Field label={t('members.col.role')} hint={t(`role.${role}.hint` as MessageKey)}>
-        {({ id }) => <RoleSelect id={id} value={role} onChange={setRole} allowOwner={allowOwner} />}
-      </Field>
-      <Field
-        label={t('members.form.account')}
-        hint={local ? t('members.form.account.localHint') : t('members.form.account.ssoHint')}
-      >
-        {({ id }) => (
-          <Select value={local ? 'local' : 'sso'} onValueChange={(v) => setLocal(v === 'local')}>
-            <SelectTrigger id={id}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="sso">{t('members.form.account.sso')}</SelectItem>
-              <SelectItem value="local">{t('members.form.account.local')}</SelectItem>
-            </SelectContent>
-          </Select>
-        )}
-      </Field>
-      {local && (
         <Field
-          label={t('members.form.password')}
-          hint={t('members.form.passwordHint')}
-          error={tried ? errors.password : undefined}
+          label={t('members.col.email')}
+          error={tried ? errors.email : undefined}
+          className="col-span-full"
         >
           {({ id, describedBy, invalid }) => (
             <Input
               id={id}
-              type="password"
-              value={password}
-              autoComplete="new-password"
+              type="email"
+              value={email}
+              autoComplete="off"
               aria-describedby={describedBy}
               aria-invalid={invalid || undefined}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => setEmail(e.target.value)}
             />
           )}
         </Field>
-      )}
+        <Field label={t('members.col.role')} hint={t(`role.${role}.hint` as MessageKey)}>
+          {({ id }) => (
+            <RoleSelect id={id} value={role} onChange={setRole} allowOwner={allowOwner} />
+          )}
+        </Field>
+        <Field
+          label={t('members.form.account')}
+          hint={local ? t('members.form.account.localHint') : t('members.form.account.ssoHint')}
+        >
+          {({ id }) => (
+            <Select value={local ? 'local' : 'sso'} onValueChange={(v) => setLocal(v === 'local')}>
+              <SelectTrigger id={id}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="sso">{t('members.form.account.sso')}</SelectItem>
+                <SelectItem value="local">{t('members.form.account.local')}</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+        </Field>
+        {local && (
+          <Field
+            label={t('members.form.password')}
+            hint={t('members.form.passwordHint')}
+            error={tried ? errors.password : undefined}
+            className="col-span-full"
+          >
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                type="password"
+                value={password}
+                autoComplete="new-password"
+                aria-describedby={describedBy}
+                aria-invalid={invalid || undefined}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            )}
+          </Field>
+        )}
+      </FormGrid>
     </FormDialog>
   );
 }
@@ -524,17 +667,16 @@ function ResetCredentialsDialog({
       <CheckLine id="reset-totp" checked={resetTotp} onChange={setResetTotp}>
         {t('members.reset.totp')}
       </CheckLine>
-      <p className="text-caption text-muted-foreground">{t('members.reset.sessions')}</p>
+      <p className="text-xs leading-4 text-muted-foreground">{t('members.reset.sessions')}</p>
       {full && (
-        <p
-          role="note"
-          className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-caption"
-        >
-          {t('members.reset.full')}
-        </p>
+        <Alert role="note" variant="destructive">
+          <AlertDescription>{t('members.reset.full')}</AlertDescription>
+        </Alert>
       )}
       {privileged(member.role) && (
-        <p className="text-caption text-muted-foreground">{t('members.reset.adminFourEyes')}</p>
+        <p className="text-xs leading-4 text-muted-foreground">
+          {t('members.reset.adminFourEyes')}
+        </p>
       )}
     </FormDialog>
   );
@@ -552,9 +694,9 @@ function CheckLine({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-(--h-xs) items-center gap-2">
+    <div className="flex min-h-6 items-center gap-2">
       <Checkbox id={id} checked={checked} onCheckedChange={(v) => onChange(v === true)} />
-      <label htmlFor={id} className="text-body">
+      <label htmlFor={id} className="text-sm leading-5">
         {children}
       </label>
     </div>
@@ -635,8 +777,84 @@ function EditMemberDialog({
         {({ id }) => <RoleSelect id={id} value={role} onChange={setRole} allowOwner={allowOwner} />}
       </Field>
       {role !== member.role && privileged(role) && (
-        <p className="text-caption text-muted-foreground">{t('members.form.roleFourEyes')}</p>
+        <p className="text-xs leading-4 text-muted-foreground">{t('members.form.roleFourEyes')}</p>
       )}
     </FormDialog>
+  );
+}
+
+function StatusBadge({ active }: { active: boolean }) {
+  return active ? (
+    <Badge variant="success">{t('members.status.active')}</Badge>
+  ) : (
+    <Badge variant="secondary">{t('members.status.inactive')}</Badge>
+  );
+}
+
+/** Everything the table has no room for: the whole list of IdP groups, dates, the id. */
+function MemberSheet({
+  member,
+  now,
+  onClose,
+}: {
+  member: Member | undefined;
+  now: number;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet open={member !== undefined} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent>
+        {member && (
+          <>
+            <SheetHeader>
+              <SheetTitle>{member.displayName}</SheetTitle>
+              <SheetDescription
+                className="truncate font-mono text-mono"
+                onMouseEnter={titleIfTruncated}
+              >
+                {member.email}
+              </SheetDescription>
+            </SheetHeader>
+            <SheetBody>
+              <DetailsList
+                layout="rows"
+                items={[
+                  { label: t('members.form.login'), value: member.login, mono: true },
+                  { label: t('members.col.role'), value: <RoleBadge role={member.role} /> },
+                  {
+                    label: t('members.col.status'),
+                    value: <StatusBadge active={member.active} />,
+                  },
+                  {
+                    label: t('members.col.idpGroups'),
+                    value: member.idpGroups.length ? (
+                      <span className="flex flex-wrap gap-1">
+                        {member.idpGroups.map((g) => (
+                          <Badge key={g} variant="outline">
+                            {g}
+                          </Badge>
+                        ))}
+                      </span>
+                    ) : (
+                      <span className="text-subtle-foreground">—</span>
+                    ),
+                  },
+                  {
+                    label: t('members.col.lastSeen'),
+                    value: (
+                      <time title={formatTime(member.lastSeenAt)}>
+                        {formatAgo(member.lastSeenAt, now)}
+                      </time>
+                    ),
+                  },
+                  { label: t('members.details.created'), value: formatTime(member.createdAt) },
+                  { label: t('members.details.id'), value: member.id, mono: true },
+                ]}
+              />
+            </SheetBody>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
   );
 }

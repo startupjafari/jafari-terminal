@@ -1,4 +1,62 @@
 import type { ruRdPeople } from './ru-rd-people';
 
 /** English strings of the «people» redesign agent: the same keys as `ru-rd-people.ts`. */
-export const enRdPeople: Record<keyof typeof ruRdPeople, string> = {};
+export const enRdPeople: Record<keyof typeof ruRdPeople, string> = {
+  'members.kpi.total': 'Members',
+  'members.kpi.totalHint': 'active: {n}',
+  'members.kpi.privileged': 'Administrators',
+  'members.kpi.privilegedHint': 'owners among them: {n}',
+  'members.kpi.never': 'Never seen online',
+  'members.kpi.neverHint': 'among active members',
+  'members.kpi.inactive': 'Deactivated',
+  'members.kpi.inactiveHint': 'access revoked',
+  'members.search': 'Name, login, email or group',
+  'members.filter.allRoles': 'All roles',
+  'members.count': 'Showing {shown} of {total}',
+  'members.groups.all': 'IdP groups: {list}',
+  'members.details.open': 'Details of member {name}',
+  'members.details.created': 'Added',
+  'members.details.id': 'ID',
+  'devices.kpi.total': 'Devices',
+  'devices.kpi.totalHint': 'keys in the space',
+  'devices.kpi.active': 'Active',
+  'devices.kpi.activeHint': 'receive certificates',
+  'devices.kpi.pending': 'Awaiting approval',
+  'devices.kpi.pendingHint': 'need an administrator',
+  'devices.kpi.disabled': 'Disabled',
+  'devices.kpi.disabledHint': 'key is on the revocation list',
+  'devices.search': 'Device, member or fingerprint',
+  'devices.count': 'Showing {shown} of {total}',
+  'devices.col.certificate': 'Certificate',
+  'devices.cert.none': 'not issued yet',
+  'devices.registeredAgo': 'registered {time}',
+  'myDevices.guide.title': 'How a device gets access',
+  'myDevices.guide.subtitle': 'Three steps from sign-in to a certificate',
+  'myDevices.guide.signIn.title': 'Sign-in from Jafari Terminal',
+  'myDevices.guide.signIn.text':
+    'A device appears in the list when you sign in to the space from it.',
+  'myDevices.guide.approve.title': 'Approval',
+  'myDevices.guide.approve.text':
+    'An administrator of the space approves a new device. Until then it gets no certificates.',
+  'myDevices.guide.cert.title': 'Certificates',
+  'myDevices.guide.cert.text':
+    'An active device receives certificates for connecting to team servers.',
+  'myKeys.guide.title': 'How keys work',
+  'myKeys.guide.subtitle': 'A second factor without the app code',
+  'myKeys.guide.signIn.title': 'Sign-in',
+  'myKeys.guide.signIn.text':
+    'After the password you can touch the key instead of typing the code. The app code keeps working.',
+  'myKeys.guide.add.title': 'Adding',
+  'myKeys.guide.add.text':
+    'Needs a password sign-in in this browser and a current code from your app.',
+  'myKeys.guide.reset.title': 'Reset',
+  'myKeys.guide.reset.text': 'If an administrator resets your second factor, all keys are removed.',
+  'myKeys.count': 'Keys: {n} of {max}',
+  'scim.kpi.statusOffHint': 'no token yet',
+  'scim.kpi.usersHint': 'with the Member role',
+  'scim.kpi.groupsHint': 'available in policies',
+  'scim.kpi.neverHint': 'the IdP has not called yet',
+  'devices.details.open': 'Details of device {name}',
+  'devices.details.platform': 'Platform',
+  'scim.setup.subtitle': 'Setup in the IdP console',
+};
