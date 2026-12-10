@@ -1,19 +1,33 @@
-import { useState } from 'react';
-import { AlertTriangle, CheckCircle2, Info } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  Info,
+  Lock,
+  Timer,
+  UsersRound,
+  Webhook,
+} from 'lucide-react';
 import type { SecuritySettings, ServerDiagnostics } from '@jafari-terminal/shared-types/team';
 
 import { useApi } from '../app/api-context';
 import { useCounts } from '../app/counts';
 import { useMe } from '../app/session';
 import { Field, ToggleRow } from '../components/field';
-import { Page, QueryView, Section } from '../components/page';
+import { FormGrid, PanelGrid } from '../components/layout';
+import { Page, QueryView } from '../components/page';
 import { PendingChangesNotice, usePendingChanges } from '../components/pending';
 import { t, type MessageKey } from '../i18n';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
 import { cn } from '../lib/utils';
+import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
+import { EmptyState } from '../ui/empty-state';
 import { Input } from '../ui/input';
+import { SectionPanel } from '../ui/section-panel';
+import { ListSkeleton } from '../ui/skeletons';
 import { ToggleSwitch } from '../ui/toggle-switch';
 
 /** A number of seconds edited in a bigger unit, with the server's bounds (ops.rs `check_security`). */
@@ -90,6 +104,28 @@ export function SecurityScreen() {
             key={JSON.stringify(settings)}
             initial={settings}
             readOnly={readOnly}
+            diagnostics={
+              <SectionPanel
+                icon={<Activity />}
+                title={t('diagnostics.title')}
+                subtitle={
+                  diagnostics.data
+                    ? t('diagnostics.version', {
+                        version: diagnostics.data.serverVersion,
+                        schema: diagnostics.data.schemaVersion,
+                      })
+                    : t('diagnostics.description')
+                }
+              >
+                <QueryView
+                  query={diagnostics}
+                  fill={false}
+                  skeleton={<ListSkeleton rows={8} className="p-0" />}
+                >
+                  {(d) => <DiagnosticsList diagnostics={d} />}
+                </QueryView>
+              </SectionPanel>
+            }
             onDone={() => {
               query.reload();
               pending.reload();
@@ -99,42 +135,29 @@ export function SecurityScreen() {
           />
         )}
       </QueryView>
-      <Section title={t('diagnostics.title')} description={t('diagnostics.description')}>
-        <QueryView query={diagnostics} skeletonRows={4}>
-          {(d) => <DiagnosticsList diagnostics={d} />}
-        </QueryView>
-      </Section>
     </Page>
   );
 }
 
-function Card({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
+/** The controls of one panel: disabled as a whole for a reader, 16 px apart. */
+function PanelFields({ disabled, children }: { disabled: boolean; children: ReactNode }) {
   return (
-    <section className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-4">
-      <div>
-        <h2 className="text-heading">{title}</h2>
-        {description && <p className="text-caption text-muted-foreground">{description}</p>}
-      </div>
+    <fieldset disabled={disabled} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
       {children}
-    </section>
+    </fieldset>
   );
 }
 
 export function SecurityForm({
   initial,
   readOnly,
+  diagnostics,
   onDone,
 }: {
   initial: SecuritySettings;
   readOnly: boolean;
+  /** The diagnostics panel: the fourth card of the grid, beside the webhook. */
+  diagnostics?: ReactNode;
   onDone: () => void;
 }) {
   const api = useApi();
@@ -191,7 +214,7 @@ export function SecurityForm({
 
   return (
     <form
-      className="flex max-w-3xl flex-col gap-4"
+      className="flex min-w-0 flex-[1_0_auto] flex-col gap-(--page-gap)"
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
@@ -199,132 +222,162 @@ export function SecurityForm({
       }}
     >
       {readOnly && (
-        <p
-          role="note"
-          className="rounded-lg border border-info/40 bg-info/10 px-3 py-2 text-caption"
-        >
-          {t('security.ownerOnly')}
-        </p>
+        <Alert role="note" variant="info">
+          <Lock aria-hidden />
+          <AlertDescription>{t('security.ownerOnly')}</AlertDescription>
+        </Alert>
       )}
-      <fieldset disabled={readOnly} className="flex min-w-0 flex-col gap-4">
-        <Card title={t('security.fourEyes.title')} description={t('security.fourEyes.description')}>
-          <ToggleRow
-            htmlFor="security-four-eyes"
-            label={t('security.fourEyes.label')}
-            description={t('security.fourEyes.hint')}
-            control={
-              <ToggleSwitch
-                id="security-four-eyes"
-                checked={fourEyes}
-                disabled={readOnly}
-                onChange={setFourEyes}
-              />
-            }
-          />
-          <ul className="list-disc pl-5 text-caption text-muted-foreground">
-            <li>{t('security.fourEyes.covers.policies')}</li>
-            <li>{t('security.fourEyes.covers.servers')}</li>
-            <li>{t('security.fourEyes.covers.roles')}</li>
-            <li>{t('security.fourEyes.covers.resets')}</li>
-            <li>{t('security.fourEyes.covers.settings')}</li>
-          </ul>
-          {initial.fourEyes && (
-            <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-caption">
-              {switchingOff ? t('security.fourEyes.offPending') : t('security.fourEyes.onPending')}
-            </p>
-          )}
-        </Card>
-
-        <Card
-          title={t('security.thresholds.title')}
-          description={t('security.thresholds.description')}
+      <PanelGrid columns={2} minWidth={400} fill>
+        <SectionPanel
+          icon={<UsersRound />}
+          title={t('security.fourEyes.title')}
+          subtitle={t('security.fourEyes.description')}
         >
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
-            {SECURITY_LIMITS.map((l) => (
-              <Field
-                key={l.key}
-                label={t(`security.field.${l.key}` as MessageKey, { unit: t(l.unitLabel) })}
-                hint={t(`security.field.${l.key}.hint` as MessageKey)}
-                error={show(limitError(l))}
-              >
-                {({ id, describedBy, invalid }) => (
-                  <Input
-                    id={id}
-                    value={texts[l.key]}
-                    inputMode="decimal"
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid || undefined}
-                    className="w-32"
-                    onChange={(e) =>
-                      setTexts((x) => ({ ...x, [l.key]: e.target.value.replace(/[^\d.]/g, '') }))
-                    }
+          <PanelFields disabled={readOnly}>
+            <div className="-my-2.5">
+              <ToggleRow
+                htmlFor="security-four-eyes"
+                label={t('security.fourEyes.label')}
+                description={t('security.fourEyes.hint')}
+                control={
+                  <ToggleSwitch
+                    id="security-four-eyes"
+                    checked={fourEyes}
+                    disabled={readOnly}
+                    onChange={setFourEyes}
                   />
-                )}
-              </Field>
-            ))}
-          </div>
-        </Card>
-
-        <Card title={t('security.webhook.title')} description={t('security.webhook.description')}>
-          <ToggleRow
-            htmlFor="security-webhook"
-            label={t('security.webhook.enabled')}
-            control={
-              <ToggleSwitch
-                id="security-webhook"
-                checked={webhookOn}
-                disabled={readOnly}
-                onChange={setWebhookOn}
-              />
-            }
-          />
-          {webhookOn && (
-            <div className="grid grid-cols-2 gap-3">
-              <Field label={t('security.webhook.url')} error={show(errors.url)}>
-                {({ id, describedBy, invalid }) => (
-                  <Input
-                    id={id}
-                    value={url}
-                    placeholder="https://hooks.example.com/…"
-                    autoComplete="off"
-                    spellCheck={false}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid || undefined}
-                    onChange={(e) => setUrl(e.target.value)}
-                  />
-                )}
-              </Field>
-              <Field
-                label={t('security.webhook.token')}
-                hint={
-                  initial.notifyWebhook && !urlChanged
-                    ? t('security.webhook.tokenKeep')
-                    : t('security.webhook.tokenNew')
                 }
-              >
-                {({ id, describedBy }) => (
-                  <Input
-                    id={id}
-                    type="password"
-                    value={token}
-                    autoComplete="off"
-                    aria-describedby={describedBy}
-                    onChange={(e) => setToken(e.target.value)}
-                  />
-                )}
-              </Field>
+              />
             </div>
+            <ul className="flex list-disc flex-col gap-1 border-t border-border pt-4 pl-5 text-sm text-pretty text-muted-foreground">
+              <li>{t('security.fourEyes.covers.policies')}</li>
+              <li>{t('security.fourEyes.covers.servers')}</li>
+              <li>{t('security.fourEyes.covers.roles')}</li>
+              <li>{t('security.fourEyes.covers.resets')}</li>
+              <li>{t('security.fourEyes.covers.settings')}</li>
+            </ul>
+            {initial.fourEyes && (
+              <Alert role="note" variant="warning">
+                <AlertTriangle aria-hidden />
+                <AlertDescription>
+                  {switchingOff
+                    ? t('security.fourEyes.offPending')
+                    : t('security.fourEyes.onPending')}
+                </AlertDescription>
+              </Alert>
+            )}
+          </PanelFields>
+        </SectionPanel>
+
+        <SectionPanel
+          icon={<Webhook />}
+          title={t('security.webhook.title')}
+          subtitle={t('security.webhook.description')}
+          actions={
+            <ToggleSwitch
+              id="security-webhook"
+              label={t('security.webhook.enabled')}
+              checked={webhookOn}
+              disabled={readOnly}
+              onChange={setWebhookOn}
+            />
+          }
+        >
+          {webhookOn ? (
+            <PanelFields disabled={readOnly}>
+              <FormGrid columns={1}>
+                <Field label={t('security.webhook.url')} error={show(errors.url)}>
+                  {({ id, describedBy, invalid }) => (
+                    <Input
+                      id={id}
+                      value={url}
+                      placeholder="https://hooks.example.com/…"
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid || undefined}
+                      onChange={(e) => setUrl(e.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label={t('security.webhook.token')}
+                  hint={
+                    initial.notifyWebhook && !urlChanged
+                      ? t('security.webhook.tokenKeep')
+                      : t('security.webhook.tokenNew')
+                  }
+                >
+                  {({ id, describedBy }) => (
+                    <Input
+                      id={id}
+                      type="password"
+                      value={token}
+                      autoComplete="off"
+                      aria-describedby={describedBy}
+                      onChange={(e) => setToken(e.target.value)}
+                    />
+                  )}
+                </Field>
+              </FormGrid>
+              <p className="border-t border-border pt-4 text-xs leading-4 text-pretty text-muted-foreground">
+                {t('security.webhook.noEmail')}
+              </p>
+            </PanelFields>
+          ) : (
+            <EmptyState
+              icon={<Webhook />}
+              title={t('security.webhook.off')}
+              description={t('security.webhook.noEmail')}
+              className="min-h-40 p-6"
+            />
           )}
-          <p className="text-caption text-muted-foreground">{t('security.webhook.noEmail')}</p>
-        </Card>
-      </fieldset>
+        </SectionPanel>
+
+        <SectionPanel
+          icon={<Timer />}
+          title={t('security.thresholds.title')}
+          subtitle={t('security.thresholds.description')}
+        >
+          <PanelFields disabled={readOnly}>
+            <FormGrid>
+              {SECURITY_LIMITS.map((l, i) => (
+                <Field
+                  key={l.key}
+                  // Five limits in two columns: the last one takes its row whole.
+                  className={i === SECURITY_LIMITS.length - 1 ? 'col-span-full' : undefined}
+                  label={t(`security.field.${l.key}` as MessageKey, { unit: t(l.unitLabel) })}
+                  hint={t(`security.field.${l.key}.hint` as MessageKey)}
+                  error={show(limitError(l))}
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <Input
+                      id={id}
+                      value={texts[l.key]}
+                      inputMode="decimal"
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid || undefined}
+                      className="tabular-nums"
+                      onChange={(e) =>
+                        setTexts((x) => ({ ...x, [l.key]: e.target.value.replace(/[^\d.]/g, '') }))
+                      }
+                    />
+                  )}
+                </Field>
+              ))}
+            </FormGrid>
+          </PanelFields>
+        </SectionPanel>
+
+        {diagnostics}
+      </PanelGrid>
       {action.error && (
-        <p role="alert" className="text-body text-destructive">
-          {action.error}
-        </p>
+        <Alert variant="destructive">
+          <AlertDescription>{action.error}</AlertDescription>
+        </Alert>
       )}
       {!readOnly && (
-        <div className="flex justify-end">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           <Button type="submit" loading={action.busy}>
             {initial.fourEyes ? t('security.propose') : t('common.save')}
           </Button>
@@ -386,44 +439,36 @@ export function diagnosticChecks(d: ServerDiagnostics): Check[] {
 function DiagnosticsList({ diagnostics: d }: { diagnostics: ServerDiagnostics }) {
   const checks = diagnosticChecks(d);
   return (
-    <div className="flex max-w-3xl flex-col gap-2 rounded-xl border border-border bg-card p-3">
-      <p className="text-caption text-muted-foreground">
-        {t('diagnostics.version', { version: d.serverVersion, schema: d.schemaVersion })}
-      </p>
-      <ul className="flex flex-col gap-2" aria-label={t('diagnostics.title')}>
-        {checks.map((c) => (
-          <li key={c.label} className="flex items-start gap-2">
-            {c.ok === 'info' ? (
-              <Info className="mt-0.5 size-(--icon-lg) shrink-0 text-info" aria-hidden />
-            ) : c.ok ? (
-              <CheckCircle2 className="mt-0.5 size-(--icon-lg) shrink-0 text-success" aria-hidden />
-            ) : (
-              <AlertTriangle
-                className="mt-0.5 size-(--icon-lg) shrink-0 text-warning"
-                aria-hidden
-              />
-            )}
-            <div className="min-w-0">
-              <p className={cn('text-body', c.ok === false && 'font-medium')}>
-                <span className="sr-only">
-                  {c.ok === 'info'
-                    ? t('diagnostics.state.info')
-                    : c.ok
-                      ? t('diagnostics.state.ok')
-                      : t('diagnostics.state.warning')}
-                  :{' '}
-                </span>
-                {c.label}
+    <ul className="-my-2 flex flex-col divide-y divide-border" aria-label={t('diagnostics.title')}>
+      {checks.map((c) => (
+        <li key={c.label} className="flex min-h-10 items-start gap-3 py-2.5">
+          {c.ok === 'info' ? (
+            <Info className="mt-0.5 size-4 shrink-0 text-info" aria-hidden />
+          ) : c.ok ? (
+            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+          ) : (
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+          )}
+          <div className="min-w-0 flex-1">
+            <p className={cn('text-sm leading-5 text-pretty', c.ok === false && 'font-medium')}>
+              <span className="sr-only">
+                {c.ok === 'info'
+                  ? t('diagnostics.state.info')
+                  : c.ok
+                    ? t('diagnostics.state.ok')
+                    : t('diagnostics.state.warning')}
+                :{' '}
+              </span>
+              {c.label}
+            </p>
+            {c.detail && (
+              <p className="text-xs leading-4 break-words whitespace-pre-line text-muted-foreground">
+                {c.detail}
               </p>
-              {c.detail && (
-                <p className="text-caption break-words whitespace-pre-line text-muted-foreground">
-                  {c.detail}
-                </p>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </div>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

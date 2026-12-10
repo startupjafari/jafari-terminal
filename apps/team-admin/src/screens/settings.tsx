@@ -1,15 +1,20 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Building2, DatabaseZap, KeyRound, Lock, MonitorSmartphone } from 'lucide-react';
 import type { OidcSettings, SiemSettings, SpaceSettings } from '@jafari-terminal/shared-types/team';
 
 import { useApi } from '../app/api-context';
 import { useMe, useSession } from '../app/session';
 import { Field, ToggleRow } from '../components/field';
+import { FormGrid, PanelGrid } from '../components/layout';
 import { Page, QueryView } from '../components/page';
 import { t } from '../i18n';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
+import { EmptyState } from '../ui/empty-state';
 import { Input } from '../ui/input';
+import { SectionPanel } from '../ui/section-panel';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { ToggleSwitch } from '../ui/toggle-switch';
 
@@ -46,24 +51,18 @@ export function SettingsScreen() {
   );
 }
 
-function Card({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
+/** The controls of one panel: disabled as a whole for a reader, 16 px apart. */
+function PanelFields({ disabled, children }: { disabled: boolean; children: ReactNode }) {
   return (
-    <section className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-4">
-      <div>
-        <h2 className="text-heading">{title}</h2>
-        {description && <p className="text-caption text-muted-foreground">{description}</p>}
-      </div>
+    <fieldset disabled={disabled} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
       {children}
-    </section>
+    </fieldset>
   );
+}
+
+/** The body of an integration that is switched off: centred in the panel, not a void. */
+function PanelOff({ icon, title, hint }: { icon: ReactNode; title: string; hint: string }) {
+  return <EmptyState icon={icon} title={title} description={hint} className="min-h-40 p-6" />;
 }
 
 export function SettingsForm({
@@ -151,7 +150,7 @@ export function SettingsForm({
 
   return (
     <form
-      className="flex max-w-3xl flex-col gap-4"
+      className="flex min-w-0 flex-[1_0_auto] flex-col gap-(--page-gap)"
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
@@ -159,101 +158,125 @@ export function SettingsForm({
       }}
     >
       {readOnly && (
-        <p
-          role="note"
-          className="rounded-lg border border-border bg-muted px-3 py-2 text-body text-muted-foreground"
-        >
-          {t('settings.ownerOnly')}
-        </p>
+        <Alert role="note" variant="info">
+          <Lock aria-hidden />
+          <AlertDescription>{t('settings.ownerOnly')}</AlertDescription>
+        </Alert>
       )}
-      <fieldset disabled={readOnly} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
-        <Card title={t('settings.space.title')}>
-          <Field label={t('settings.spaceName')} error={show(errors.spaceName)}>
-            {({ id, describedBy, invalid }) => (
-              <Input
-                id={id}
-                value={draft.spaceName}
-                aria-describedby={describedBy}
-                aria-invalid={invalid || undefined}
-                onChange={(e) => set({ spaceName: e.target.value })}
-              />
-            )}
-          </Field>
-          <ToggleRow
-            htmlFor="set-device-approval"
-            label={t('settings.deviceApproval')}
-            description={t('settings.deviceApproval.hint')}
-            control={
-              <ToggleSwitch
-                id="set-device-approval"
-                checked={draft.requireDeviceApproval}
-                onChange={(requireDeviceApproval) => set({ requireDeviceApproval })}
-              />
-            }
-          />
-          <ToggleRow
-            htmlFor="set-personal"
-            label={t('settings.personalServers')}
-            description={t('settings.personalServers.hint')}
-            control={
-              <ToggleSwitch
-                id="set-personal"
-                checked={draft.personalServersAllowed}
-                onChange={(personalServersAllowed) => set({ personalServersAllowed })}
-              />
-            }
-          />
-          <Field
-            label={t('settings.sessionTtl')}
-            hint={t('settings.sessionTtl.hint')}
-            error={show(errors.ttl)}
-          >
-            {({ id, describedBy, invalid }) => (
-              <Input
-                id={id}
-                value={ttlHours}
-                inputMode="decimal"
-                aria-describedby={describedBy}
-                aria-invalid={invalid || undefined}
-                className="w-32"
-                onChange={(e) => setTtlHours(e.target.value.replace(/[^\d.]/g, ''))}
-              />
-            )}
-          </Field>
-        </Card>
-
-        <Card title={t('settings.oidc.title')} description={t('settings.oidc.description')}>
-          <ToggleRow
-            htmlFor="set-oidc"
-            label={t('settings.oidc.enable')}
-            control={
-              <ToggleSwitch
-                id="set-oidc"
-                checked={oidc !== null}
-                onChange={(on) => set({ oidc: on ? (initial.oidc ?? DEFAULT_OIDC) : null })}
-              />
-            }
-          />
-          {oidc && (
-            <>
+      <PanelGrid columns={2} minWidth={400} fill>
+        <SectionPanel
+          icon={<Building2 />}
+          title={t('settings.space.title')}
+          subtitle={t('settings.space.description')}
+        >
+          <PanelFields disabled={readOnly}>
+            <FormGrid>
+              <Field label={t('settings.spaceName')} error={show(errors.spaceName)}>
+                {({ id, describedBy, invalid }) => (
+                  <Input
+                    id={id}
+                    value={draft.spaceName}
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid || undefined}
+                    onChange={(e) => set({ spaceName: e.target.value })}
+                  />
+                )}
+              </Field>
               <Field
-                label={t('settings.oidc.issuer')}
-                hint={t('settings.oidc.issuerHint')}
-                error={show(errors.issuer)}
+                label={t('settings.sessionTtl')}
+                hint={t('settings.sessionTtl.hint')}
+                error={show(errors.ttl)}
               >
                 {({ id, describedBy, invalid }) => (
                   <Input
                     id={id}
-                    type="url"
-                    value={oidc.issuer}
-                    placeholder="https://login.example.com/realms/acme"
+                    value={ttlHours}
+                    inputMode="decimal"
                     aria-describedby={describedBy}
                     aria-invalid={invalid || undefined}
-                    onChange={(e) => setOidc({ issuer: e.target.value })}
+                    className="tabular-nums"
+                    onChange={(e) => setTtlHours(e.target.value.replace(/[^\d.]/g, ''))}
                   />
                 )}
               </Field>
-              <div className="grid grid-cols-2 gap-3">
+            </FormGrid>
+          </PanelFields>
+        </SectionPanel>
+
+        <SectionPanel
+          icon={<MonitorSmartphone />}
+          title={t('settings.devices.title')}
+          subtitle={t('settings.devices.description')}
+          flush
+        >
+          <fieldset
+            disabled={readOnly}
+            className="m-0 flex min-w-0 flex-col divide-y divide-border border-0 px-4 py-1.5"
+          >
+            <ToggleRow
+              htmlFor="set-device-approval"
+              label={t('settings.deviceApproval')}
+              description={t('settings.deviceApproval.hint')}
+              control={
+                <ToggleSwitch
+                  id="set-device-approval"
+                  checked={draft.requireDeviceApproval}
+                  disabled={readOnly}
+                  onChange={(requireDeviceApproval) => set({ requireDeviceApproval })}
+                />
+              }
+            />
+            <ToggleRow
+              htmlFor="set-personal"
+              label={t('settings.personalServers')}
+              description={t('settings.personalServers.hint')}
+              control={
+                <ToggleSwitch
+                  id="set-personal"
+                  checked={draft.personalServersAllowed}
+                  disabled={readOnly}
+                  onChange={(personalServersAllowed) => set({ personalServersAllowed })}
+                />
+              }
+            />
+          </fieldset>
+        </SectionPanel>
+
+        <SectionPanel
+          icon={<KeyRound />}
+          title={t('settings.oidc.title')}
+          subtitle={t('settings.oidc.description')}
+          actions={
+            <ToggleSwitch
+              id="set-oidc"
+              label={t('settings.oidc.enable')}
+              checked={oidc !== null}
+              disabled={readOnly}
+              onChange={(on) => set({ oidc: on ? (initial.oidc ?? DEFAULT_OIDC) : null })}
+            />
+          }
+        >
+          {oidc ? (
+            <PanelFields disabled={readOnly}>
+              <FormGrid>
+                <Field
+                  className="col-span-full"
+                  label={t('settings.oidc.issuer')}
+                  hint={t('settings.oidc.issuerHint')}
+                  error={show(errors.issuer)}
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <Input
+                      id={id}
+                      type="url"
+                      value={oidc.issuer}
+                      placeholder="https://login.example.com/realms/acme"
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid || undefined}
+                      onChange={(e) => setOidc({ issuer: e.target.value })}
+                    />
+                  )}
+                </Field>
                 <Field label={t('settings.oidc.clientId')} error={show(errors.clientId)}>
                   {({ id, describedBy, invalid }) => (
                     <Input
@@ -284,58 +307,70 @@ export function SettingsForm({
                     />
                   )}
                 </Field>
+                <Field
+                  className="col-span-full"
+                  label={t('settings.oidc.groupsClaim')}
+                  hint={t('settings.oidc.groupsClaimHint')}
+                  error={show(errors.groupsClaim)}
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <Input
+                      id={id}
+                      value={oidc.groupsClaim}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid || undefined}
+                      className="font-mono"
+                      onChange={(e) => setOidc({ groupsClaim: e.target.value })}
+                    />
+                  )}
+                </Field>
+              </FormGrid>
+              <div className="border-t border-border">
+                <ToggleRow
+                  htmlFor="set-oidc-auto"
+                  label={t('settings.oidc.autoProvision')}
+                  description={t('settings.oidc.autoProvisionHint')}
+                  control={
+                    <ToggleSwitch
+                      id="set-oidc-auto"
+                      checked={oidc.autoProvision}
+                      disabled={readOnly}
+                      onChange={(autoProvision) => setOidc({ autoProvision })}
+                    />
+                  }
+                />
               </div>
-              <Field
-                label={t('settings.oidc.groupsClaim')}
-                hint={t('settings.oidc.groupsClaimHint')}
-                error={show(errors.groupsClaim)}
-              >
-                {({ id, describedBy, invalid }) => (
-                  <Input
-                    id={id}
-                    value={oidc.groupsClaim}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid || undefined}
-                    className="w-64 font-mono"
-                    onChange={(e) => setOidc({ groupsClaim: e.target.value })}
-                  />
-                )}
-              </Field>
-              <ToggleRow
-                htmlFor="set-oidc-auto"
-                label={t('settings.oidc.autoProvision')}
-                description={t('settings.oidc.autoProvisionHint')}
-                control={
-                  <ToggleSwitch
-                    id="set-oidc-auto"
-                    checked={oidc.autoProvision}
-                    onChange={(autoProvision) => setOidc({ autoProvision })}
-                  />
-                }
-              />
-            </>
+            </PanelFields>
+          ) : (
+            <PanelOff
+              icon={<KeyRound />}
+              title={t('settings.oidc.off')}
+              hint={t('settings.oidc.offHint')}
+            />
           )}
-        </Card>
+        </SectionPanel>
 
-        <Card title={t('settings.siem.title')} description={t('settings.siem.description')}>
-          <ToggleRow
-            htmlFor="set-siem"
-            label={t('settings.siem.enable')}
-            control={
-              <ToggleSwitch
-                id="set-siem"
-                checked={siem !== null}
-                onChange={(on) => set({ siem: on ? (initial.siem ?? DEFAULT_SIEM) : null })}
-              />
-            }
-          />
-          {siem && (
-            <>
-              <div className="grid grid-cols-[12rem_minmax(0,1fr)] gap-3">
+        <SectionPanel
+          icon={<DatabaseZap />}
+          title={t('settings.siem.title')}
+          subtitle={t('settings.siem.description')}
+          actions={
+            <ToggleSwitch
+              id="set-siem"
+              label={t('settings.siem.enable')}
+              checked={siem !== null}
+              disabled={readOnly}
+              onChange={(on) => set({ siem: on ? (initial.siem ?? DEFAULT_SIEM) : null })}
+            />
+          }
+        >
+          {siem ? (
+            <PanelFields disabled={readOnly}>
+              <FormGrid>
                 <Field label={t('settings.siem.kind')}>
                   {({ id }) => (
                     <Select value={siem.kind} onValueChange={(kind) => setSiem({ kind })}>
-                      <SelectTrigger id={id}>
+                      <SelectTrigger id={id} className="w-full">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -369,56 +404,63 @@ export function SettingsForm({
                     />
                   )}
                 </Field>
-              </div>
-              <ToggleRow
-                htmlFor="set-siem-tls"
-                label={t('settings.siem.tls')}
-                description={siem.tls ? undefined : t('settings.siem.tlsOffWarning')}
-                control={
-                  <ToggleSwitch
-                    id="set-siem-tls"
-                    checked={siem.tls}
-                    onChange={(tls) => setSiem({ tls })}
-                  />
-                }
-              />
-              {siem.kind === 'webhook' && (
-                <Field
-                  label={t('settings.siem.token')}
-                  hint={
-                    initial.siem === null
-                      ? t('settings.secret.writeOnly')
-                      : t('settings.secret.keep')
-                  }
-                >
-                  {({ id, describedBy }) => (
-                    <Input
-                      id={id}
-                      type="password"
-                      value={siem.token}
-                      autoComplete="new-password"
-                      placeholder={initial.siem === null ? '' : '••••••••'}
-                      aria-describedby={describedBy}
-                      onChange={(e) => setSiem({ token: e.target.value })}
+                {siem.kind === 'webhook' && (
+                  <Field
+                    className="col-span-full"
+                    label={t('settings.siem.token')}
+                    hint={
+                      initial.siem === null
+                        ? t('settings.secret.writeOnly')
+                        : t('settings.secret.keep')
+                    }
+                  >
+                    {({ id, describedBy }) => (
+                      <Input
+                        id={id}
+                        type="password"
+                        value={siem.token}
+                        autoComplete="new-password"
+                        placeholder={initial.siem === null ? '' : '••••••••'}
+                        aria-describedby={describedBy}
+                        onChange={(e) => setSiem({ token: e.target.value })}
+                      />
+                    )}
+                  </Field>
+                )}
+              </FormGrid>
+              <div className="border-t border-border">
+                <ToggleRow
+                  htmlFor="set-siem-tls"
+                  label={t('settings.siem.tls')}
+                  description={siem.tls ? undefined : t('settings.siem.tlsOffWarning')}
+                  control={
+                    <ToggleSwitch
+                      id="set-siem-tls"
+                      checked={siem.tls}
+                      disabled={readOnly}
+                      onChange={(tls) => setSiem({ tls })}
                     />
-                  )}
-                </Field>
-              )}
-            </>
+                  }
+                />
+              </div>
+            </PanelFields>
+          ) : (
+            <PanelOff
+              icon={<DatabaseZap />}
+              title={t('settings.siem.off')}
+              hint={t('settings.siem.offHint')}
+            />
           )}
-        </Card>
-      </fieldset>
+        </SectionPanel>
+      </PanelGrid>
 
       {action.error && (
-        <p role="alert" className="text-body text-destructive">
-          {action.error}
-        </p>
+        <Alert variant="destructive">
+          <AlertDescription>{action.error}</AlertDescription>
+        </Alert>
       )}
       {!readOnly && (
-        <div className="flex items-center gap-2">
-          <Button type="submit" loading={action.busy}>
-            {t('common.save')}
-          </Button>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           <Button
             type="button"
             variant="outline"
@@ -430,6 +472,9 @@ export function SettingsForm({
             }}
           >
             {t('settings.revert')}
+          </Button>
+          <Button type="submit" loading={action.busy}>
+            {t('common.save')}
           </Button>
         </div>
       )}
