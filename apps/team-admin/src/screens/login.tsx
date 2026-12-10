@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { Fingerprint, KeyRound, ScrollText, UserCheck } from 'lucide-react';
 import type {
   LocalLoginResponse,
   TotpEnrollment,
@@ -11,10 +12,12 @@ import { routes } from '../api/routes';
 import { useApi } from '../app/api-context';
 import { useSession } from '../app/session';
 import { AppearanceControls } from '../app/shell';
+import { AuthLayout } from '../components/auth-layout';
 import { CodeBlock } from '../components/copy';
 import { Field } from '../components/field';
 import { t } from '../i18n';
 import { defaultAuthenticator, type Authenticator } from '../lib/webauthn';
+import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 
@@ -242,9 +245,9 @@ export function LoginScreen({
   const oidcEnabled = meta?.oidcEnabled ?? false;
 
   const alert = error && (
-    <p role="alert" className="text-body text-destructive">
-      {error}
-    </p>
+    <Alert variant="destructive">
+      <AlertDescription>{error}</AlertDescription>
+    </Alert>
   );
   const codeField = (
     <Field label={t('login.totp')} hint={t('login.totpHint')}>
@@ -257,7 +260,7 @@ export function LoginScreen({
           autoFocus
           maxLength={6}
           aria-describedby={describedBy}
-          className="font-mono tracking-widest"
+          className="text-center font-mono tracking-[0.5em]"
           value={totp}
           onChange={(e) => setTotp(e.target.value.replace(/\D/g, ''))}
         />
@@ -265,197 +268,233 @@ export function LoginScreen({
     </Field>
   );
   const back = (
-    <Button type="button" variant="ghost" disabled={busy} onClick={startOver}>
+    <Button type="button" variant="ghost" className="w-full" disabled={busy} onClick={startOver}>
       {t('login.startOver')}
     </Button>
   );
 
+  const product = t('login.brand.product');
+  const heading: Record<Step, { title: string; lead: string }> = {
+    credentials: { title: t('login.title'), lead: t('login.lead') },
+    newPassword: { title: t('login.step.newPassword'), lead: t('login.newPassword.lead') },
+    totpEnroll: { title: t('login.step.totpEnroll'), lead: t('login.enroll.lead') },
+    totp: { title: t('login.step.totp'), lead: t('login.totpRequired') },
+  };
+
   return (
-    <div className="flex h-full min-h-0 w-full flex-col items-center overflow-y-auto bg-background p-4">
-      <div className="flex w-full max-w-md justify-end">
-        <AppearanceControls />
-      </div>
-      <main className="my-auto flex w-full max-w-md flex-col gap-4 rounded-xl border border-border bg-card p-6">
-        <header className="flex flex-col gap-1">
-          <p className="text-caption text-muted-foreground">
-            {meta ? meta.spaceName : 'Jafari Terminal Teams'}
-          </p>
-          <h1 className="text-title">{t('login.title')}</h1>
-        </header>
+    <AuthLayout
+      product={product}
+      title={meta ? meta.spaceName : product}
+      subtitle={t('login.brand.subtitle')}
+      points={[
+        { icon: KeyRound, text: t('login.brand.point.certs') },
+        { icon: UserCheck, text: t('login.brand.point.approvals') },
+        { icon: ScrollText, text: t('login.brand.point.audit') },
+      ]}
+      controls={<AppearanceControls />}
+      footer={meta ? `Jafari Team Server ${meta.serverVersion}` : ''}
+    >
+      <header className="flex flex-col items-center gap-2 text-center">
+        <p className="text-xs leading-4 font-medium tracking-wide text-muted-foreground uppercase">
+          {meta ? meta.spaceName : product}
+        </p>
+        <h1 className="text-xl leading-7 font-bold text-balance">{heading[step].title}</h1>
+        <p className="text-sm leading-5 text-pretty text-muted-foreground">{heading[step].lead}</p>
+      </header>
 
-        {step === 'credentials' && (
-          <>
-            {localEnabled && (
-              <form className="flex flex-col gap-3" onSubmit={onCredentials} noValidate>
-                {notice && (
-                  <p role="status" className="text-body text-muted-foreground">
-                    {notice}
-                  </p>
+      {step === 'credentials' && (
+        <>
+          {localEnabled && (
+            <form className={FORM} onSubmit={onCredentials} noValidate>
+              {notice && (
+                <Alert variant="success" role="status">
+                  <AlertDescription>{notice}</AlertDescription>
+                </Alert>
+              )}
+              <Field label={t('login.email')}>
+                {({ id }) => (
+                  <Input
+                    id={id}
+                    type="email"
+                    name="email"
+                    autoComplete="username"
+                    autoFocus
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
                 )}
-                <Field label={t('login.email')}>
-                  {({ id }) => (
-                    <Input
-                      id={id}
-                      type="email"
-                      name="email"
-                      autoComplete="username"
-                      autoFocus
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                    />
-                  )}
-                </Field>
-                <Field label={t('login.password')}>
-                  {({ id }) => (
-                    <Input
-                      id={id}
-                      type="password"
-                      name="password"
-                      autoComplete="current-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                    />
-                  )}
-                </Field>
-                {alert}
-                <Button type="submit" size="xl" loading={busy}>
-                  {t('login.submit')}
-                </Button>
-              </form>
-            )}
-            {!localEnabled && alert}
-            {oidcEnabled && (
-              <>
-                {localEnabled && (
-                  <div className="flex items-center gap-3 text-caption text-muted-foreground">
-                    <span className="h-px flex-1 bg-border" />
-                    {t('login.or')}
-                    <span className="h-px flex-1 bg-border" />
-                  </div>
+              </Field>
+              <Field label={t('login.password')}>
+                {({ id }) => (
+                  <Input
+                    id={id}
+                    type="password"
+                    name="password"
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
                 )}
-                <Button type="button" variant="outline" size="xl" onClick={startSso}>
-                  {t('login.sso')}
-                </Button>
-              </>
-            )}
-            {!localEnabled && !oidcEnabled && (
-              <p role="alert" className="text-body text-destructive">
-                {t('login.noMethods')}
-              </p>
-            )}
-            {MOCK_MODE && <MockHint />}
-          </>
-        )}
+              </Field>
+              {alert}
+              <Button type="submit" className="w-full" loading={busy}>
+                {t('login.submit')}
+              </Button>
+            </form>
+          )}
+          {!localEnabled && alert}
+          {oidcEnabled && (
+            <>
+              {localEnabled && (
+                <div className="flex items-center gap-3 text-xs leading-4 text-muted-foreground">
+                  <span className="h-px flex-1 bg-border" />
+                  {t('login.or')}
+                  <span className="h-px flex-1 bg-border" />
+                </div>
+              )}
+              <Button type="button" variant="outline" className="w-full" onClick={startSso}>
+                {t('login.sso')}
+              </Button>
+            </>
+          )}
+          {!localEnabled && !oidcEnabled && (
+            <Alert variant="destructive">
+              <AlertDescription>{t('login.noMethods')}</AlertDescription>
+            </Alert>
+          )}
+          {MOCK_MODE && <MockHint />}
+        </>
+      )}
 
-        {step === 'newPassword' && (
-          <form className="flex flex-col gap-3" onSubmit={(e) => void onNewPassword(e)} noValidate>
-            <p className="text-body">{t('login.newPassword.lead')}</p>
-            <Field label={t('login.newPassword.next')} hint={t('login.newPassword.hint')}>
-              {({ id, describedBy }) => (
-                <Input
-                  id={id}
-                  type="password"
-                  name="new-password"
-                  autoComplete="new-password"
-                  autoFocus
-                  aria-describedby={describedBy}
-                  value={nextPassword}
-                  onChange={(e) => setNextPassword(e.target.value)}
-                />
-              )}
-            </Field>
-            <Field label={t('login.newPassword.repeat')}>
-              {({ id }) => (
-                <Input
-                  id={id}
-                  type="password"
-                  name="repeat-password"
-                  autoComplete="new-password"
-                  value={repeatPassword}
-                  onChange={(e) => setRepeatPassword(e.target.value)}
-                />
-              )}
-            </Field>
-            {alert}
-            <Button type="submit" size="xl" loading={busy}>
+      {step === 'newPassword' && (
+        <form className={FORM} onSubmit={(e) => void onNewPassword(e)} noValidate>
+          <Field label={t('login.newPassword.next')} hint={t('login.newPassword.hint')}>
+            {({ id, describedBy }) => (
+              <Input
+                id={id}
+                type="password"
+                name="new-password"
+                autoComplete="new-password"
+                autoFocus
+                aria-describedby={describedBy}
+                value={nextPassword}
+                onChange={(e) => setNextPassword(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label={t('login.newPassword.repeat')}>
+            {({ id }) => (
+              <Input
+                id={id}
+                type="password"
+                name="repeat-password"
+                autoComplete="new-password"
+                value={repeatPassword}
+                onChange={(e) => setRepeatPassword(e.target.value)}
+              />
+            )}
+          </Field>
+          {alert}
+          <div className={ACTIONS}>
+            <Button type="submit" className="w-full" loading={busy}>
               {t('login.newPassword.submit')}
             </Button>
             {back}
-          </form>
-        )}
+          </div>
+        </form>
+      )}
 
-        {step === 'totpEnroll' && (
-          <form className="flex flex-col gap-3" onSubmit={onCode} noValidate>
-            <p className="text-body">{t('login.enroll.lead')}</p>
-            {enrollment && (
-              <section
-                aria-label={t('login.enroll.secret')}
-                className="flex flex-col gap-2 rounded-lg border border-border p-3"
-              >
-                <p className="text-caption text-muted-foreground">{t('login.enroll.secret')}</p>
+      {step === 'totpEnroll' && (
+        <form className={FORM} onSubmit={onCode} noValidate>
+          {enrollment && (
+            <section aria-label={t('login.enroll.secret')} className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <p className="text-sm leading-5 font-medium">{t('login.enroll.secret')}</p>
                 <CodeBlock value={enrollment.secret} copyLabel={t('login.enroll.copySecret')} />
-                <p className="text-caption text-muted-foreground">{t('login.enroll.url')}</p>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <p className="text-sm leading-5 font-medium">{t('login.enroll.url')}</p>
                 <CodeBlock value={enrollment.otpauthUrl} copyLabel={t('login.enroll.copyUrl')} />
-                <p className="text-caption text-muted-foreground">{t('login.enroll.hint')}</p>
-              </section>
-            )}
-            {codeField}
-            {alert}
-            <Button type="submit" size="xl" loading={busy}>
+                <p className="text-xs leading-4 text-pretty text-muted-foreground">
+                  {t('login.enroll.hint')}
+                </p>
+              </div>
+            </section>
+          )}
+          {codeField}
+          {alert}
+          <div className={ACTIONS}>
+            <Button type="submit" className="w-full" loading={busy}>
               {t('login.enroll.submit')}
             </Button>
             {back}
-          </form>
-        )}
+          </div>
+        </form>
+      )}
 
-        {step === 'totp' && (
-          <form className="flex flex-col gap-3" onSubmit={onCode} noValidate>
-            <p className="text-body">{t('login.totpRequired')}</p>
-            {codeField}
-            {alert}
-            <Button type="submit" size="xl" loading={busy}>
+      {step === 'totp' && (
+        <form className={FORM} onSubmit={onCode} noValidate>
+          {codeField}
+          {alert}
+          {keyWaiting && (
+            <Alert variant="info" role="status">
+              <AlertDescription>{t('login.key.waiting')}</AlertDescription>
+            </Alert>
+          )}
+          <div className={ACTIONS}>
+            <Button type="submit" className="w-full" loading={busy}>
               {t('login.submit')}
             </Button>
             {keyChallenge && authenticator.available() && (
               <Button
                 type="button"
                 variant="outline"
-                size="xl"
+                className="w-full"
                 disabled={busy}
                 onClick={() => void signInWithKey()}
               >
+                <Fingerprint aria-hidden />
                 {t('login.key.use')}
               </Button>
             )}
-            {keyWaiting && (
-              <p role="status" className="text-body text-muted-foreground">
-                {t('login.key.waiting')}
-              </p>
-            )}
             {back}
-          </form>
-        )}
-      </main>
-      <p className="mt-4 text-caption text-subtle-foreground">
-        {meta ? `Jafari Team Server ${meta.serverVersion}` : ''}
-      </p>
-    </div>
+          </div>
+        </form>
+      )}
+    </AuthLayout>
   );
 }
 
+/** Fields of a step: 16 px apart, like every form of the console. */
+const FORM = 'flex flex-col gap-4';
+/** Buttons of a step: full width, one under another, 8 px apart. */
+const ACTIONS = 'flex flex-col gap-2';
+
+const MOCK_ACCOUNTS = [
+  ['olga@acme.example', 'owner'],
+  ['timur@acme.example', 'admin'],
+  ['aigerim@acme.example', 'auditor'],
+  ['alice@acme.example', 'member'],
+] as const;
+
 function MockHint() {
   return (
-    <div className="rounded-lg border border-dashed border-border p-3 text-caption text-muted-foreground">
-      <p className="font-medium text-foreground">{t('login.mock.title')}</p>
-      <p>{t('login.mock.accounts')}</p>
-      <ul className="mt-1 font-mono">
-        <li>olga@acme.example — owner</li>
-        <li>timur@acme.example — admin</li>
-        <li>aigerim@acme.example — auditor</li>
-        <li>alice@acme.example — member</li>
-        <li>erlan@acme.example — {t('login.mock.firstSignIn')}</li>
+    <div className="flex flex-col gap-2 rounded-xl border border-dashed border-border bg-muted/40 p-4 text-xs leading-4 text-muted-foreground">
+      <p className="text-center font-medium text-pretty text-foreground">{t('login.mock.title')}</p>
+      <p className="sr-only">{t('login.mock.accounts')}</p>
+      <ul className="flex flex-col gap-1 font-mono">
+        {MOCK_ACCOUNTS.map(([login, role]) => (
+          <li key={login} className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 truncate text-foreground">{login}</span>
+            <span className="shrink-0">{role}</span>
+          </li>
+        ))}
+        <li className="flex items-baseline justify-between gap-3">
+          <span className="min-w-0 truncate text-foreground">erlan@acme.example</span>
+          <span className="shrink-0 font-sans">{t('login.mock.firstSignInShort')}</span>
+        </li>
       </ul>
-      <p className="mt-1">{t('login.mock.password')}</p>
+      <p className="text-center text-pretty">{t('login.mock.passwords')}</p>
     </div>
   );
 }
