@@ -31,7 +31,7 @@ import { DataTable, type Column } from '../components/data-table';
 import { Field, ToggleRow } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { GatewayHealthBadge, useTicker } from '../components/gateway-bits';
-import { FormGrid, PanelGrid, StatGrid, Toolbar } from '../components/layout';
+import { FormGrid, PanelGrid, StatGrid } from '../components/layout';
 import { Page, QueryView, Section } from '../components/page';
 import { t, type MessageKey } from '../i18n';
 import { formatAgo, formatDuration, formatTime } from '../lib/format';
@@ -205,6 +205,15 @@ export function GatewaysScreen() {
 
   return (
     <Page
+      search={
+        <SearchInput
+          className="w-72 max-w-full"
+          value={table.search}
+          onValueChange={table.setSearch}
+          placeholder={t('gateways.search')}
+          disabled={!page?.unfiltered}
+        />
+      }
       title={t('nav.gateways')}
       subtitle={t('gateways.subtitle')}
       actions={
@@ -270,21 +279,13 @@ export function GatewaysScreen() {
           {t('gateways.focused')}
         </Notice>
       )}
-      <Toolbar>
-        <SearchInput
-          className="w-80 max-w-full"
-          value={table.search}
-          onValueChange={table.setSearch}
-          placeholder={t('gateways.search')}
-          disabled={!page?.unfiltered}
-        />
-      </Toolbar>
       <QueryView
         query={query}
         fill={false}
         skeletonRows={3}
         skeletonColumns={manage ? 6 : 5}
         isEmpty={(p) => p.unfiltered === 0}
+        inTable
         empty={
           <EmptyState
             bordered

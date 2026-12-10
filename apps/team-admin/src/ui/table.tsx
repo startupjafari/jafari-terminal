@@ -249,6 +249,9 @@ export function TablePagination({
 }: TablePaginationProps) {
   const pages = Math.max(1, Math.ceil(total / limit));
   const current = Math.min(Math.max(page, 1), pages);
+  // An empty list keeps the footer (the table does not change shape), but nothing in it
+  // can be chosen.
+  const none = total === 0;
 
   // A page beyond the list (the last row of the last page was removed): go to the last one.
   useEffect(() => {
@@ -270,7 +273,11 @@ export function TablePagination({
         {limitOptions && onLimitChange && (
           <label className="flex items-center gap-2">
             <span className="whitespace-nowrap">{t('ui.table.perPage')}</span>
-            <Select value={String(limit)} onValueChange={(v) => onLimitChange(Number(v))}>
+            <Select
+              value={String(limit)}
+              onValueChange={(v) => onLimitChange(Number(v))}
+              disabled={none}
+            >
               <SelectTrigger size="sm" className="w-[4.75rem]">
                 <SelectValue />
               </SelectTrigger>
@@ -312,6 +319,7 @@ export function TablePagination({
               aria-label={t('ui.table.goToPage', { page: item })}
               aria-current={item === current ? 'page' : undefined}
               className="tabular-nums"
+              disabled={none}
               onClick={() => onPageChange(item)}
             >
               {item}

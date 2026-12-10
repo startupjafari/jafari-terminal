@@ -36,7 +36,7 @@ import {
   MonoValue,
   StepList,
 } from '../components/infra-bits';
-import { DetailsList, FormGrid, StatGrid, Toolbar } from '../components/layout';
+import { DetailsList, FormGrid, StatGrid } from '../components/layout';
 import { countActive, FilterField, FilterPanel } from '../components/filter-panel';
 import { Page, QueryView } from '../components/page';
 import { PendingBadge, PendingChangesNotice, usePendingChanges } from '../components/pending';
@@ -249,6 +249,15 @@ export function ServersScreen() {
 
   return (
     <Page
+      search={
+        <SearchInput
+          className="w-72 max-w-full"
+          value={table.search}
+          onValueChange={table.setSearch}
+          placeholder={t('servers.search')}
+          disabled={!page?.unfiltered}
+        />
+      }
       title={t('nav.servers')}
       subtitle={t('servers.subtitle')}
       actions={
@@ -306,20 +315,11 @@ export function ServersScreen() {
         </Notice>
       )}
 
-      <Toolbar>
-        <SearchInput
-          className="w-80 max-w-full"
-          value={table.search}
-          onValueChange={table.setSearch}
-          placeholder={t('servers.search')}
-          disabled={!page?.unfiltered}
-        />
-      </Toolbar>
-
       <QueryView
         query={query}
         skeletonColumns={4}
         isEmpty={(p) => p.unfiltered === 0}
+        inTable
         empty={
           <EmptyState
             bordered

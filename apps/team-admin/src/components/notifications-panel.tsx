@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -20,8 +20,8 @@ import { NotificationLinks } from './notification-bits';
 import { hasMessage, t, type MessageKey } from '../i18n';
 import { formatAgo, formatDay, formatTime, nowUnix } from '../lib/format';
 import {
-  NOTIFICATION_KINDS,
   notificationTitle,
+  notificationType,
   severityOf,
   unreadCount,
   type Severity,
@@ -29,20 +29,24 @@ import {
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
 import { cn } from '../lib/utils';
+import { Badge } from '../ui/badge';
 import { EmptyState } from '../ui/empty-state';
 import { ErrorState } from '../ui/error-state';
 import { IconButton } from '../ui/icon-button';
-import { SegmentedTabs } from '../ui/segmented-tabs';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { ListSkeleton } from '../ui/skeletons';
 
-const ANY = '__any';
 const POLL_MS = 30_000;
 
 const SEVERITY_ICON: Record<Severity, LucideIcon> = {
   critical: ShieldAlert,
   warning: AlertTriangle,
   info: Info,
+};
+
+const SEVERITY_BADGE: Record<Severity, 'destructive' | 'warning' | 'info'> = {
+  critical: 'destructive',
+  warning: 'warning',
+  info: 'info',
 };
 
 const SEVERITY_TEXT: Record<Severity, string> = {
@@ -58,10 +62,6 @@ function severityLabel(severity: Severity): string {
 function deliveryText(delivery: string): string {
   const key = `notifications.delivery.${delivery}`;
   return hasMessage(key) ? t(key) : delivery;
-}
-
-function kindFilterLabel(kind: string): string {
-  return kind.endsWith('*') ? `${kind.slice(0, -1)}…` : notificationTitle({ kind });
 }
 
 /** Local midnight of a unix time, in ms: the key of a day group. */
@@ -105,16 +105,10 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
   const me = useMe().member;
   const manages = canManage(me.role);
   const { refresh: refreshCounts } = useCounts();
-  const [unreadOnly, setUnreadOnly] = useState(false);
-  const [kind, setKind] = useState('');
   const action = useAction();
   const now = nowUnix();
 
-  const query = useQuery(
-    () => api.listNotifications({ unread: unreadOnly || undefined, kind: kind || undefined }),
-    `notifications:${unreadOnly}:${kind}`,
-    POLL_MS,
-  );
+  const query = useQuery(() => api.listNotifications({}), 'notifications', POLL_MS);
   const unread = query.data ? unreadCount(query.data) : 0;
   const groups = useMemo(() => byDay(query.data ?? []), [query.data]);
 
@@ -139,8 +133,6 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
   const markAll = () =>
     void action.run(() => api.readAllNotifications(), t('notifications.readAll.done')).then(done);
 
-  const filtered = unreadOnly || kind !== '';
-
   return (
     <section aria-label={t('nav.notifications')} className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-(--h-topbar) shrink-0 items-center gap-2 px-3">
@@ -162,40 +154,11 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
         )}
       </div>
 
-      <div className="flex shrink-0 flex-col gap-2 border-b border-sidebar-border px-3 pb-3">
-        <SegmentedTabs
-          stretch
-          aria-label={t('notifications.filter.read')}
-          items={[
-            { value: 'all', label: t('notifications.filter.all') },
-            {
-              value: 'unread',
-              label: t('notifications.filter.unreadShort'),
-              count: unreadOnly ? undefined : unread,
-            },
-          ]}
-          value={unreadOnly ? 'unread' : 'all'}
-          onChange={(v) => setUnreadOnly(v === 'unread')}
-        />
-        <Select value={kind || ANY} onValueChange={(v) => setKind(v === ANY ? '' : v)}>
-          <SelectTrigger className="w-full" aria-label={t('notifications.filter.kind')}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ANY}>{t('notifications.filter.anyKind')}</SelectItem>
-            {NOTIFICATION_KINDS.map((k) => (
-              <SelectItem key={k} value={k}>
-                {kindFilterLabel(k)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {!manages && (
-          <p className="px-1 text-xs leading-4 text-muted-foreground">
-            {t('notifications.readOnly')}
-          </p>
-        )}
-      </div>
+      {!manages && (
+        <p className="shrink-0 border-b border-sidebar-border px-4 pb-3 text-xs leading-4 text-muted-foreground">
+          {t('notifications.readOnly')}
+        </p>
+      )}
 
       {/* `relative`: hidden texts stay inside this scrolling list. */}
       <div className="sh-scroll relative flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -209,18 +172,7 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
             onRetry={query.reload}
           />
         ) : groups.length === 0 ? (
-          filtered ? (
-            <EmptyState
-              kind="filtered"
-              className="m-3"
-              onResetFilter={() => {
-                setUnreadOnly(false);
-                setKind('');
-              }}
-            />
-          ) : (
-            <EmptyState className="m-3" icon={<Bell />} title={t('notifications.empty')} />
-          )
+          <EmptyState className="m-3" icon={<Bell />} title={t('notifications.empty')} />
         ) : (
           groups.map((group) => (
             <div key={group.key} className="flex flex-col">
@@ -275,6 +227,15 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
                           >
                             {formatAgo(n.at, now)}
                           </time>
+                        </div>
+                        {/* The type and how serious it is, in words (the chip says it in colour). */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="outline">
+                            {t(`notifications.type.${notificationType(n.kind)}`)}
+                          </Badge>
+                          <Badge variant={SEVERITY_BADGE[severity]}>
+                            {severityLabel(severity)}
+                          </Badge>
                         </div>
                         <p
                           className="line-clamp-2 text-xs leading-4 break-words text-muted-foreground"

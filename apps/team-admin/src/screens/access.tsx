@@ -438,6 +438,7 @@ export function AccessScreen() {
             skeletonRows={3}
             skeletonColumns={5}
             isEmpty={nothingToShow(inbox)}
+            inTable
             empty={
               <EmptyState
                 bordered
@@ -463,6 +464,7 @@ export function AccessScreen() {
               skeletonRows={2}
               skeletonColumns={5}
               isEmpty={nothingToShow(granted)}
+              inTable
               empty={
                 <EmptyState bordered icon={<TimerReset />} title={t('access.granted.empty')} />
               }
@@ -482,6 +484,7 @@ export function AccessScreen() {
               query={history.query}
               skeletonColumns={6}
               isEmpty={(p) => p.unfiltered === 0}
+              inTable
               empty={<EmptyState bordered icon={<History />} title={t('access.history.empty')} />}
             >
               {() =>

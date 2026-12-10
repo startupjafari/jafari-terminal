@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useContext, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { cn } from '../lib/utils';
 import { ControlSizeProvider } from '../ui/control-size-context';
@@ -17,7 +17,7 @@ import {
   type SortState,
   type TablePaginationProps,
 } from '../ui/table';
-import { CARD_SURFACE } from './page';
+import { CARD_SURFACE, TableEmptyContext } from './page';
 
 export interface Column<T> {
   id: string;
@@ -37,6 +37,9 @@ export interface Column<T> {
   sortable?: boolean;
 }
 
+/** Page sizes of a table paged in the browser (the same as the server's). */
+const CLIENT_PAGE_SIZES = [25, 50, 100] as const;
+
 const ALIGN = { left: 'text-left', center: 'text-center', right: 'text-right' } as const;
 
 /**
@@ -50,7 +53,7 @@ const ALIGN = { left: 'text-left', center: 'text-center', right: 'text-right' } 
  * its search; a page-level search goes into `Toolbar` above the table), `footer`,
  * `empty` (shown under the header when there are no rows — the header stays, so
  * filtering a list down to nothing does not collapse the card). `pageSize` turns on
- * client-side paging. Server mode (`useServerTable`): `sort` + `onSortChange` make the
+ * client-side paging (25 rows by default; every table has the page footer). Server mode (`useServerTable`): `sort` + `onSortChange` make the
  * sort controlled (the rows come sorted), `pagination` is the server's page footer, and
  * `busy` dims the rows while the next page loads. `fill` gives the card the free height of the page: the rows scroll
  * inside it under the sticky header row, the page itself does not scroll.
@@ -98,7 +101,7 @@ export function DataTable<T>({
   empty?: ReactNode;
   /** The card takes the free height of the page column; its rows scroll inside it. */
   fill?: boolean;
-  /** Rows per page; more rows than this add the pagination footer. */
+  /** Rows per page at first (the footer's «per page» changes it); 25 by default. */
   pageSize?: number;
   initialSort?: SortState | null;
   /** Fixed layout: widths come from the columns' `className` (`w-*`), values truncate. */
@@ -112,6 +115,9 @@ export function DataTable<T>({
   busy?: boolean;
 }) {
   const server = onSortChange !== undefined || pagination !== undefined;
+  // An empty list from `QueryView inTable`: its message takes the place of the rows.
+  const listEmpty = useContext(TableEmptyContext);
+  const [limit, setLimit] = useState<number>(pageSize ?? CLIENT_PAGE_SIZES[0]);
   const [localSort, setLocalSort] = useState<SortState | null>(initialSort);
   const sort = onSortChange ? (controlledSort ?? null) : localSort;
   const [page, setPage] = useState(1);
@@ -123,10 +129,10 @@ export function DataTable<T>({
     return sortRows(rows, sort, (row) => value(row));
   }, [rows, sort, columns, server]);
 
-  const paged = !server && pageSize !== undefined && sorted.length > pageSize;
-  const pages = paged ? Math.max(1, Math.ceil(sorted.length / pageSize)) : 1;
+  // Every table has a page footer: the server's, or pages cut here.
+  const pages = server ? 1 : Math.max(1, Math.ceil(sorted.length / limit));
   const current = Math.min(page, pages);
-  const visible = paged ? sorted.slice((current - 1) * pageSize, current * pageSize) : sorted;
+  const visible = server ? sorted : sorted.slice((current - 1) * limit, current * limit);
 
   const onKey = (e: KeyboardEvent<HTMLTableRowElement>, row: T) => {
     if (e.target !== e.currentTarget) return;
@@ -232,25 +238,28 @@ export function DataTable<T>({
           </Table>
         </TableScroll>
         {visible.length === 0 && (
-          <div className="flex min-h-48 flex-1 flex-col">
-            {empty ?? <EmptyState kind="filtered" />}
+          // The message sits inside the card, so a dashed frame of its own is dropped.
+          <div className="flex min-h-48 flex-1 flex-col *:flex-1 *:rounded-none *:border-0">
+            {listEmpty ?? empty ?? <EmptyState kind="filtered" />}
           </div>
         )}
-        {paged && (
-          <ControlSizeProvider size="sm">
+        <ControlSizeProvider size="sm">
+          {pagination ? (
+            <TablePagination {...pagination} />
+          ) : (
             <TablePagination
               page={current}
               total={sorted.length}
-              limit={pageSize}
+              limit={limit}
               onPageChange={setPage}
+              limitOptions={CLIENT_PAGE_SIZES}
+              onLimitChange={(n) => {
+                setLimit(n);
+                setPage(1);
+              }}
             />
-          </ControlSizeProvider>
-        )}
-        {pagination && (
-          <ControlSizeProvider size="sm">
-            <TablePagination {...pagination} />
-          </ControlSizeProvider>
-        )}
+          )}
+        </ControlSizeProvider>
         {footer && (
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-sm text-muted-foreground">
             {footer}

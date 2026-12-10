@@ -13,6 +13,8 @@ export interface PageHeaderProps {
   backLabel?: string;
   /** A section switch — usually `SegmentedTabs`. Stands on the right, before the actions. */
   tabs?: ReactNode;
+  /** The search of the page's table: on the right, first, before the actions. */
+  search?: ReactNode;
   /** Actions on the right (buttons; the primary one last). */
   actions?: ReactNode;
   className?: string;
@@ -35,6 +37,7 @@ export function PageHeader({
   onBack,
   backLabel,
   tabs,
+  search,
   actions,
   className,
 }: PageHeaderProps) {
@@ -78,9 +81,10 @@ export function PageHeader({
             )}
           </div>
         </div>
-        {(tabs || actions) && (
+        {(tabs || search || actions) && (
           <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
             {tabs}
+            {search}
             {actions}
           </div>
         )}

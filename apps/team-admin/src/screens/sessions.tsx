@@ -456,6 +456,7 @@ export function SessionList({ mode }: { mode: ListMode }) {
         query={table.query}
         skeletonColumns={5}
         isEmpty={(p) => p.unfiltered === 0}
+        inTable
         empty={
           <EmptyState
             bordered

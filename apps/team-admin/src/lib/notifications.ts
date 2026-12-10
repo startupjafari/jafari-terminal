@@ -30,6 +30,35 @@ export const NOTIFICATION_KINDS: readonly string[] = [
   'settings.four_eyes',
 ];
 
+/** What a notification is about: a short type shown on it (the kind's first part). */
+export type NotificationType =
+  'servers' | 'breakGlass' | 'access' | 'changes' | 'members' | 'ca' | 'settings' | 'other';
+
+export function notificationType(kind: string): NotificationType {
+  const head = kind.split('.')[0];
+  switch (head) {
+    case 'revocation':
+    case 'sshd':
+    case 'agent':
+      return 'servers';
+    case 'breakglass':
+      return 'breakGlass';
+    case 'access':
+      return 'access';
+    case 'approval':
+      return 'changes';
+    case 'login':
+    case 'member':
+      return 'members';
+    case 'ca':
+      return 'ca';
+    case 'settings':
+      return 'settings';
+    default:
+      return 'other';
+  }
+}
+
 export function unreadCount(list: readonly Notification[]): number {
   return list.filter((n) => !n.read).length;
 }

@@ -8,7 +8,7 @@ import { CopyIconButton } from '../components/copy';
 import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
-import { StatGrid, Toolbar } from '../components/layout';
+import { StatGrid } from '../components/layout';
 import { Page, QueryView } from '../components/page';
 import { t } from '../i18n';
 import { ENVIRONMENTS, ENV_PRINCIPAL, groupPrincipal, isValidPrincipal } from '../lib/principals';
@@ -109,6 +109,15 @@ export function GroupsScreen() {
 
   return (
     <Page
+      search={
+        <SearchInput
+          className="w-72 max-w-full"
+          value={table.search}
+          onValueChange={table.setSearch}
+          placeholder={t('groups.search')}
+          disabled={!page?.unfiltered}
+        />
+      }
       title={t('nav.groups')}
       subtitle={t('groups.subtitle')}
       actions={
@@ -152,20 +161,11 @@ export function GroupsScreen() {
         />
       </StatGrid>
 
-      <Toolbar>
-        <SearchInput
-          className="w-80 max-w-full"
-          value={table.search}
-          onValueChange={table.setSearch}
-          placeholder={t('groups.search')}
-          disabled={!page?.unfiltered}
-        />
-      </Toolbar>
-
       <QueryView
         query={query}
         skeletonColumns={5}
         isEmpty={(p) => p.unfiltered === 0}
+        inTable
         empty={
           <EmptyState
             bordered

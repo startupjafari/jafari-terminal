@@ -19,7 +19,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
-import { DetailsList, FormGrid, StatGrid, Toolbar } from '../components/layout';
+import { DetailsList, FormGrid, StatGrid } from '../components/layout';
 import { countActive, FilterField, FilterPanel } from '../components/filter-panel';
 import { Page, QueryView } from '../components/page';
 import { PendingBadge, PendingChangesNotice, usePendingChanges } from '../components/pending';
@@ -296,6 +296,15 @@ export function MembersScreen() {
 
   return (
     <Page
+      search={
+        <SearchInput
+          className="w-72 max-w-full"
+          value={table.search}
+          onValueChange={table.setSearch}
+          placeholder={t('members.search')}
+          disabled={!page?.unfiltered}
+        />
+      }
       title={t('nav.members')}
       subtitle={t('members.subtitle')}
       actions={
@@ -343,20 +352,11 @@ export function MembersScreen() {
 
       <PendingChangesNotice changes={pending.data} />
 
-      <Toolbar>
-        <SearchInput
-          className="w-80 max-w-full"
-          value={table.search}
-          onValueChange={table.setSearch}
-          placeholder={t('members.search')}
-          disabled={!page?.unfiltered}
-        />
-      </Toolbar>
-
       <QueryView
         query={query}
         skeletonColumns={6}
         isEmpty={(p) => p.unfiltered === 0}
+        inTable
         empty={<EmptyState bordered icon={<Users />} title={t('members.empty')} />}
       >
         {() => (

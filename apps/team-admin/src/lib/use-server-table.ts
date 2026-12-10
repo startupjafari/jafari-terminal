@@ -30,7 +30,7 @@ export interface ServerTable<T, F> {
   sort: SortState | null;
   onSortChange: (sort: SortState | null) => void;
   /** For `DataTable`: the footer with the page numbers and «per page». */
-  pagination: TablePaginationProps | undefined;
+  pagination: TablePaginationProps;
   /** Counts over the whole list, by tag (KPI tiles); `undefined` before the first answer. */
   count: (tag: string) => number | undefined;
 }
@@ -125,18 +125,16 @@ export function useServerTable<T, F extends object>({
     narrowed,
     sort,
     onSortChange,
-    pagination:
-      data && data.total > 0
-        ? {
-            // The server's page: it moves a page past the end back to the last one.
-            page: data.page,
-            total: data.total,
-            limit: data.limit,
-            onPageChange: setPage,
-            limitOptions: PAGE_SIZES,
-            onLimitChange,
-          }
-        : undefined,
+    // Always there (an empty list shows it disabled). The server's page: it moves a
+    // page past the end back to the last one.
+    pagination: {
+      page: data?.page ?? page,
+      total: data?.total ?? 0,
+      limit: data?.limit ?? limit,
+      onPageChange: setPage,
+      limitOptions: PAGE_SIZES,
+      onLimitChange,
+    },
     count: (tag) => (data ? (data.counts[tag] ?? 0) : undefined),
   };
 }

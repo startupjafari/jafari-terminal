@@ -134,6 +134,7 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
         skeletonRows={2}
         skeletonColumns={5}
         isEmpty={(p) => p.unfiltered === 0}
+        inTable
         empty={
           <EmptyState
             bordered

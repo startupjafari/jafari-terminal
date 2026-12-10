@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { createContext, type ReactNode } from 'react';
 
 import { errorDetails, errorMessage } from '../api/errors';
 import type { QueryState } from '../lib/use-query';
@@ -30,6 +30,7 @@ export function Page({
   title,
   subtitle,
   actions,
+  search,
   tabs,
   onBack,
   backLabel,
@@ -39,6 +40,11 @@ export function Page({
   title: string;
   subtitle?: ReactNode;
   actions?: ReactNode;
+  /**
+   * The search of a screen whose content is one table: it goes into the header (before
+   * the actions) instead of a toolbar row of its own above the table.
+   */
+  search?: ReactNode;
   /** A section switch in the header (`SegmentedTabs`). */
   tabs?: ReactNode;
   /** A «back» button before the title (detail pages). */
@@ -58,6 +64,7 @@ export function Page({
         title={title}
         subtitle={subtitle}
         actions={actions}
+        search={search}
         tabs={tabs}
         onBack={onBack}
         backLabel={backLabel}
@@ -68,9 +75,10 @@ export function Page({
           // takes exactly the free height and scrolls inside itself: no page scroll on a
           // screen with a table. The other blocks keep their height (`*:shrink-0`); when
           // even the table's minimum does not fit, the page scrolls after all. The empty
-          // last item (`after:`) is the bottom gutter: it comes after the page gap, so the
+          // last item (`after:`, 1 px: an empty box does not count in the scroll area) is the
+          // bottom gutter: it comes after the page gap, so the
           // gutter is there whether the content fits or overflows.
-          "mx-auto flex w-full max-w-(--page-max) min-h-0 min-w-0 flex-1 flex-col gap-(--page-gap) px-(--page-gutter) pt-(--page-gutter) *:shrink-0 after:block after:h-0 after:shrink-0 after:content-['']",
+          "mx-auto flex w-full max-w-(--page-max) min-h-0 min-w-0 flex-1 flex-col gap-(--page-gap) px-(--page-gutter) pt-(--page-gutter) *:shrink-0 after:block after:h-px after:shrink-0 after:content-['']",
           className,
         )}
       >
@@ -119,6 +127,9 @@ export function Section({
  * arrives. A failed reload with older data on screen keeps the data and adds an
  * inline error above it.
  */
+/** What an empty list shows inside its `DataTable` (`QueryView inTable`). */
+export const TableEmptyContext = createContext<ReactNode>(undefined);
+
 export function QueryView<T>({
   query,
   isEmpty,
@@ -128,6 +139,7 @@ export function QueryView<T>({
   skeletonRows = 6,
   skeletonColumns = 4,
   fill = true,
+  inTable = false,
 }: {
   query: QueryState<T>;
   isEmpty?: (data: T) => boolean;
@@ -139,6 +151,11 @@ export function QueryView<T>({
   skeletonColumns?: number;
   /** `false`: the states keep their own height (a block in the middle of a page). */
   fill?: boolean;
+  /**
+   * The content is a `DataTable`: an empty list still renders it, with `empty` in the
+   * place of the rows — so the table keeps its header and its page footer.
+   */
+  inTable?: boolean;
 }) {
   if (query.loading) {
     if (skeleton !== undefined) return <>{skeleton}</>;
@@ -178,7 +195,16 @@ export function QueryView<T>({
           retrying={query.refreshing}
         />
       )}
-      {isEmpty?.(data) ? (empty ?? <EmptyState bordered fill={fill} />) : children(data)}
+      {inTable ? (
+        // One tree for both cases: the table is not remounted when the list fills up.
+        <TableEmptyContext.Provider value={isEmpty?.(data) ? (empty ?? <EmptyState />) : undefined}>
+          {children(data)}
+        </TableEmptyContext.Provider>
+      ) : isEmpty?.(data) ? (
+        (empty ?? <EmptyState bordered fill={fill} />)
+      ) : (
+        children(data)
+      )}
     </>
   );
 }

@@ -26,7 +26,7 @@ import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { FilterField, FilterPanel, countActive } from '../components/filter-panel';
-import { DetailsList, FormGrid, StatGrid, Toolbar } from '../components/layout';
+import { DetailsList, FormGrid, StatGrid } from '../components/layout';
 import { Page, QueryView } from '../components/page';
 import { t } from '../i18n';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
@@ -188,6 +188,15 @@ export function BreakGlassScreen() {
 
   return (
     <Page
+      search={
+        <SearchInput
+          className="w-72 max-w-full"
+          value={table.search}
+          onValueChange={table.setSearch}
+          placeholder={t('breakGlass.search')}
+          disabled={!query.data?.unfiltered}
+        />
+      }
       title={t('nav.breakGlass')}
       subtitle={t('breakGlass.subtitle')}
       actions={
@@ -266,19 +275,11 @@ export function BreakGlassScreen() {
           <span className="font-medium">{t('breakGlass.what')}</span> {t('breakGlass.servers')}
           {!isOwner && ` ${t('breakGlass.ownerOnly')}`}
         </Notice>
-        <Toolbar>
-          <SearchInput
-            className="w-80 max-w-full"
-            value={table.search}
-            onValueChange={table.setSearch}
-            placeholder={t('breakGlass.search')}
-            disabled={!query.data?.unfiltered}
-          />
-        </Toolbar>
         <QueryView
           query={query}
           skeletonColumns={6}
           isEmpty={(p) => p.unfiltered === 0}
+          inTable
           empty={
             <EmptyState
               bordered

@@ -422,6 +422,7 @@ export function AuditScreen() {
         skeletonRows={8}
         skeletonColumns={5}
         isEmpty={(p) => p.unfiltered === 0}
+        inTable
         empty={<EmptyState bordered icon={<ScrollText />} title={t('audit.empty')} />}
       >
         {() => (

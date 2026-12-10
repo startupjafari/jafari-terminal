@@ -29,7 +29,7 @@ import { lagReasonText } from '../components/agent-state';
 import { AuditKind, auditRowClass } from '../components/audit-bits';
 import { AgentHealthBadge, AuditSourceBadge, EnvBadge } from '../components/badges';
 import { DataTable, type Column } from '../components/data-table';
-import { PanelGrid, StatGrid, Toolbar } from '../components/layout';
+import { PanelGrid, StatGrid } from '../components/layout';
 import { NotificationLinks } from '../components/notification-bits';
 import { Page, QueryView } from '../components/page';
 import { PresenceTable, TABLE_IN_PANEL } from '../components/presence-table';
@@ -713,6 +713,16 @@ export function PresenceScreen() {
 
   return (
     <Page
+      search={
+        <SearchInput
+          className="w-72 max-w-full"
+          value={table.search}
+          onValueChange={table.setSearch}
+          placeholder={t('presence.search')}
+          aria-label={t('presence.search')}
+          disabled={!page?.unfiltered}
+        />
+      }
       title={t('nav.presence')}
       subtitle={t('presence.description')}
       actions={
@@ -756,20 +766,11 @@ export function PresenceScreen() {
           loading={presence.loading}
         />
       </StatGrid>
-      <Toolbar>
-        <SearchInput
-          className="w-80 max-w-full"
-          value={table.search}
-          onValueChange={table.setSearch}
-          placeholder={t('presence.search')}
-          aria-label={t('presence.search')}
-          disabled={!page?.unfiltered}
-        />
-      </Toolbar>
       <QueryView
         query={presence}
         skeletonColumns={4}
         isEmpty={(p) => p.unfiltered === 0}
+        inTable
         empty={
           <EmptyState
             bordered

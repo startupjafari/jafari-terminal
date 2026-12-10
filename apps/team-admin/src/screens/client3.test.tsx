@@ -246,7 +246,9 @@ describe('access requests: group name and ending a grant early', () => {
     const api = testApi({ signedInAs: 'm-daniyar' });
     renderScreen(<AccessScreen />, api);
     const table = await screen.findByRole('table', { name: 'Running grants' });
-    const row = within(table).getByText('alice').closest('tr')!;
+    // The section's table shows (empty) as soon as the approver check answers; its
+    // grants come with the next request.
+    const row = (await within(table).findByText('alice')).closest('tr')!;
     await user.click(within(row).getByRole('button', { name: 'End' }));
     const dialog = await screen.findByRole('dialog', { name: /End the grant of alice/ });
     // Nothing is ended until it is confirmed.

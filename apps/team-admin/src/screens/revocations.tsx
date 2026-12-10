@@ -12,7 +12,7 @@ import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { DialogStack } from '../components/infra-bits';
-import { DetailsList, StatGrid, Toolbar } from '../components/layout';
+import { DetailsList, StatGrid } from '../components/layout';
 import { countActive, FilterField, FilterPanel } from '../components/filter-panel';
 import { Page, QueryView } from '../components/page';
 import { t, type MessageKey } from '../i18n';
@@ -186,6 +186,15 @@ export function RevocationsScreen() {
 
   return (
     <Page
+      search={
+        <SearchInput
+          className="w-72 max-w-full"
+          value={table.search}
+          onValueChange={table.setSearch}
+          placeholder={t('revocations.search')}
+          disabled={!page?.unfiltered}
+        />
+      }
       title={t('nav.revocations')}
       subtitle={t('revocations.subtitle')}
       actions={
@@ -232,20 +241,11 @@ export function RevocationsScreen() {
         <AlertDescription>{t('revocations.explain')}</AlertDescription>
       </Alert>
 
-      <Toolbar>
-        <SearchInput
-          className="w-80 max-w-full"
-          value={table.search}
-          onValueChange={table.setSearch}
-          placeholder={t('revocations.search')}
-          disabled={!page?.unfiltered}
-        />
-      </Toolbar>
-
       <QueryView
         query={query}
         skeletonColumns={4}
         isEmpty={(p) => p.unfiltered === 0}
+        inTable
         empty={
           <EmptyState
             bordered
