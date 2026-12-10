@@ -469,6 +469,9 @@ export const enPhase2: Record<keyof typeof ruPhase2, string> = {
   'breakGlass.col.issued': 'Issued by',
   'breakGlass.col.lastUsed': 'Last used',
   'breakGlass.col.fingerprint': 'Key',
+  'breakGlass.col.justification': 'Justification',
+  'breakGlass.noJustification': 'not given',
+  'breakGlass.noJustificationHint': 'Issued before a justification became required.',
   'breakGlass.state.valid': 'Valid',
   'breakGlass.state.expired': 'Expired',
   'breakGlass.state.revoked': 'Revoked',
@@ -492,6 +495,11 @@ export const enPhase2: Record<keyof typeof ruPhase2, string> = {
   'breakGlass.form.days': 'Lifetime, days',
   'breakGlass.form.daysHint': 'Empty — from the security settings; at most {max}.',
   'breakGlass.form.daysInvalid': 'A whole number from 1 to {max}.',
+  'breakGlass.form.justification': 'Justification',
+  'breakGlass.form.justificationHint':
+    'Why the emergency certificate is needed: it goes to the audit log and the list. Required, up to {max} characters.',
+  'breakGlass.form.justificationInvalid':
+    'Give a justification: 1 to {max} characters, no control characters.',
   'breakGlass.issued.title': 'Break-glass certificate {label}',
   'breakGlass.issued.once':
     'The certificate is shown ONCE and is not stored on the server. Save it now and put it in the safe with the private key — it will not be shown again.',

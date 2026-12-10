@@ -734,6 +734,20 @@ export function createPhase2(ctx: MockContext) {
       if (!LABEL_RE.test(label)) {
         fail(400, 'invalid', 'the label must be 1-32 letters, digits, `-`, `_` or `.`');
       }
+      // `admin::clean_text(&input.justification, 500, …)`: required since phase 3.
+      const justification = (input.justification ?? '').trim();
+      if (
+        justification === '' ||
+        [...justification].length > COMMENT_MAX ||
+        // eslint-disable-next-line no-control-regex
+        /[\u0000-\u001f\u007f-\u009f]/.test(justification)
+      ) {
+        fail(
+          400,
+          'invalid',
+          'the justification must be 1–500 characters without control characters',
+        );
+      }
       const key = input.publicKey.trim();
       if (!ED25519_RE.test(key)) fail(400, 'invalid', 'not an OpenSSH ed25519 public key');
       const days = input.ttlDays ?? p2.security.breakGlassTtlDays;
@@ -771,6 +785,7 @@ export function createPhase2(ctx: MockContext) {
         revokedAt: null,
         revokedByLogin: null,
         lastUsedAt: null,
+        justification,
       };
       p2.breakGlass.unshift({ ...info, caId: signing?.id ?? '' });
       const details = {
@@ -778,7 +793,9 @@ export function createPhase2(ctx: MockContext) {
         serial,
         keyId: info.keyId,
         label,
+        fingerprint: info.fingerprint,
         validBefore: info.validBefore,
+        justification,
       };
       ctx.log(me, 'breakglass.issued', details);
       raise(

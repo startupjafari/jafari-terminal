@@ -155,6 +155,8 @@ export function createPhase2Seed(now: number, fourEyes: boolean) {
       revokedAt: null,
       revokedByLogin: null,
       lastUsedAt: null,
+      // Issued before the justification was asked: the server answers it empty.
+      justification: '',
       caId: 'ca-user-2',
     },
     {
@@ -170,6 +172,7 @@ export function createPhase2Seed(now: number, fourEyes: boolean) {
       revokedAt: null,
       revokedByLogin: null,
       lastUsedAt: now - 2 * day,
+      justification: 'User CA rotation: the old safe certificate stops working, ticket OPS-412',
       caId: 'ca-user-3',
     },
     {

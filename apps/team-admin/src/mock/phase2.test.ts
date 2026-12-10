@@ -112,10 +112,17 @@ describe('fake pending changes follow the server', () => {
   });
 });
 
+const WHY = { justification: 'IdP outage, ticket OPS-9' };
+
 describe('fake secrets are shown once', () => {
   it('answers the break-glass certificate only from issue, owner only', async () => {
     const api = testApi({ signedInAs: 'm-olga' });
-    const issued = await api.issueBreakGlass({ publicKey: KEY, label: 'safe-9', ttlDays: 30 });
+    const issued = await api.issueBreakGlass({
+      ...WHY,
+      publicKey: KEY,
+      label: 'safe-9',
+      ttlDays: 30,
+    });
     expect(issued.certificate).toMatch(/^ssh-ed25519-cert-v01@openssh\.com /);
     const listed = (await api.listBreakGlass()).find((c) => c.label === 'safe-9')!;
     expect(listed).toBeDefined();
@@ -123,14 +130,23 @@ describe('fake secrets are shown once', () => {
     expect(listed).not.toHaveProperty('certificate');
 
     await expect(
-      api.issueBreakGlass({ publicKey: KEY, label: 'safe-9', ttlDays: 30 }),
+      api.issueBreakGlass({ ...WHY, publicKey: KEY, label: 'safe-9', ttlDays: 30 }),
     ).rejects.toMatchObject({ status: 409 });
     await expect(
-      api.issueBreakGlass({ publicKey: KEY, label: 'safe-10', ttlDays: 91 }),
+      api.issueBreakGlass({ ...WHY, publicKey: KEY, label: 'safe-10', ttlDays: 91 }),
     ).rejects.toMatchObject({ status: 400 });
+    // Phase 3: the justification is required, 1–500 characters, no control characters.
+    for (const justification of [undefined, '', '   ', 'x'.repeat(501), 'line\nbreak']) {
+      await expect(
+        api.issueBreakGlass({ publicKey: KEY, label: 'safe-11', ttlDays: 30, justification }),
+      ).rejects.toMatchObject({ status: 400, code: 'invalid' });
+    }
+    expect(listed.justification).toBe(WHY.justification);
+    const record = api.data.audit.findLast((r) => r.kind === 'breakglass.issued')!;
+    expect(record.details.justification).toBe(WHY.justification);
     const admin = testApi({ signedInAs: 'm-timur' });
     await expect(
-      admin.issueBreakGlass({ publicKey: KEY, label: 'x', ttlDays: 1 }),
+      admin.issueBreakGlass({ ...WHY, publicKey: KEY, label: 'x', ttlDays: 1 }),
     ).rejects.toMatchObject({ status: 403 });
     expect((await admin.listBreakGlass()).length).toBeGreaterThan(0);
   });

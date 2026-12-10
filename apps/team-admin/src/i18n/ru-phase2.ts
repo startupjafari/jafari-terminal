@@ -470,6 +470,9 @@ export const ruPhase2 = {
   'breakGlass.col.issued': 'Выпустил',
   'breakGlass.col.lastUsed': 'Последнее использование',
   'breakGlass.col.fingerprint': 'Ключ',
+  'breakGlass.col.justification': 'Обоснование',
+  'breakGlass.noJustification': 'не указано',
+  'breakGlass.noJustificationHint': 'Сертификат выдан до того, как обоснование стало обязательным.',
   'breakGlass.state.valid': 'Действует',
   'breakGlass.state.expired': 'Истёк',
   'breakGlass.state.revoked': 'Отозван',
@@ -494,6 +497,11 @@ export const ruPhase2 = {
   'breakGlass.form.days': 'Срок, дней',
   'breakGlass.form.daysHint': 'Пусто — по настройкам безопасности; не больше {max}.',
   'breakGlass.form.daysInvalid': 'Целое число от 1 до {max}.',
+  'breakGlass.form.justification': 'Обоснование',
+  'breakGlass.form.justificationHint':
+    'Зачем нужен аварийный сертификат: попадёт в журнал и в список. Обязательно, до {max} символов.',
+  'breakGlass.form.justificationInvalid':
+    'Укажите обоснование: от 1 до {max} символов, без управляющих символов.',
   'breakGlass.issued.title': 'Аварийный сертификат {label}',
   'breakGlass.issued.once':
     'Сертификат показывается ОДИН РАЗ и на сервере не хранится. Сохраните его сейчас и уберите в сейф вместе с закрытым ключом — больше его не покажут.',

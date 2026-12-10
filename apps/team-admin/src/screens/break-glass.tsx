@@ -23,6 +23,19 @@ import { Textarea } from '../ui/textarea';
 const LABEL_RE = /^[A-Za-z0-9._-]{1,32}$/;
 const KEY_RE = /^ssh-ed25519 [A-Za-z0-9+/=]{40,}( .*)?$/;
 export const BREAK_GLASS_MAX_DAYS = 90;
+/** `admin::clean_text(…, 500, …)` of the server: 1–500 characters, no control characters. */
+export const BREAK_GLASS_JUSTIFICATION_MAX = 500;
+
+/** Whether the server would take this justification (it trims first). */
+export function justificationValid(value: string): boolean {
+  const text = value.trim();
+  return (
+    text !== '' &&
+    [...text].length <= BREAK_GLASS_JUSTIFICATION_MAX &&
+    // eslint-disable-next-line no-control-regex
+    !/[\u0000-\u001f\u007f-\u009f]/.test(text)
+  );
+}
 
 export type BreakGlassState = 'valid' | 'expired' | 'revoked';
 
@@ -55,6 +68,19 @@ export function BreakGlassScreen() {
           <span className="font-mono text-caption break-all text-muted-foreground">{c.keyId}</span>
         </div>
       ),
+    },
+    {
+      id: 'justification',
+      header: t('breakGlass.col.justification'),
+      className: 'max-w-72',
+      cell: (c) =>
+        c.justification ? (
+          <span className="text-body break-words whitespace-pre-wrap">{c.justification}</span>
+        ) : (
+          <span className="text-subtle-foreground" title={t('breakGlass.noJustificationHint')}>
+            {t('breakGlass.noJustification')}
+          </span>
+        ),
     },
     {
       id: 'serial',
@@ -216,6 +242,7 @@ function IssueDialog({ onClose }: { onClose: (issued: boolean) => void }) {
   const [publicKey, setPublicKey] = useState('');
   const [label, setLabel] = useState('');
   const [days, setDays] = useState('');
+  const [justification, setJustification] = useState('');
   const [tried, setTried] = useState(false);
   const [issued, setIssued] = useState<BreakGlassIssued>();
 
@@ -228,17 +255,21 @@ function IssueDialog({ onClose }: { onClose: (issued: boolean) => void }) {
       (Number.isInteger(daysNumber) && daysNumber >= 1 && daysNumber <= BREAK_GLASS_MAX_DAYS)
         ? undefined
         : t('breakGlass.form.daysInvalid', { max: BREAK_GLASS_MAX_DAYS }),
+    justification: justificationValid(justification)
+      ? undefined
+      : t('breakGlass.form.justificationInvalid', { max: BREAK_GLASS_JUSTIFICATION_MAX }),
   };
 
   const submit = () => {
     setTried(true);
-    if (errors.publicKey || errors.label || errors.days) return;
+    if (errors.publicKey || errors.label || errors.days || errors.justification) return;
     void action.run(async () => {
       setIssued(
         await api.issueBreakGlass({
           publicKey: publicKey.trim(),
           label: label.trim(),
           ttlDays: daysNumber ?? null,
+          justification: justification.trim(),
         }),
       );
     });
@@ -280,6 +311,11 @@ function IssueDialog({ onClose }: { onClose: (issued: boolean) => void }) {
           <li>{t('breakGlass.issued.step2')}</li>
           <li>{t('breakGlass.issued.step3', { time: formatTime(issued.info.validBefore) })}</li>
         </ul>
+        {issued.info.justification && (
+          <p className="text-caption break-words text-muted-foreground">
+            {t('breakGlass.col.justification')}: {issued.info.justification}
+          </p>
+        )}
         <p className="font-mono text-caption text-muted-foreground">
           {issued.info.keyId} · {issued.info.fingerprint}
         </p>
@@ -360,6 +396,25 @@ function IssueDialog({ onClose }: { onClose: (issued: boolean) => void }) {
           )}
         </Field>
       </div>
+      <Field
+        label={t('breakGlass.form.justification')}
+        hint={t('breakGlass.form.justificationHint', { max: BREAK_GLASS_JUSTIFICATION_MAX })}
+        error={tried ? errors.justification : undefined}
+      >
+        {({ id, describedBy, invalid }) => (
+          <Textarea
+            id={id}
+            rows={2}
+            size="sm"
+            value={justification}
+            required
+            aria-required
+            aria-describedby={describedBy}
+            aria-invalid={invalid || undefined}
+            onChange={(e) => setJustification(e.target.value)}
+          />
+        )}
+      </Field>
       <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-caption">
         {t('breakGlass.issue.privateKey')}
       </p>
