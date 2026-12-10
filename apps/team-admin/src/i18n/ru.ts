@@ -535,6 +535,10 @@ export const ru = {
   'audit.empty': 'Журнал пока пуст',
   'audit.shown.more': 'Показано записей: {n}. Есть ещё.',
   'audit.shown.all': 'Показано записей: {n}. Это все.',
+  'audit.focus.status':
+    'Журнал открыт с записи № {seq}: она первая в списке, ниже — более ранние. Фильтры не применяются.',
+  'audit.focus.missing': 'Записи № {seq} в журнале нет. Показаны записи до неё.',
+  'audit.focus.leave': 'Показать весь журнал',
   'audit.loadMore': 'Показать ещё',
   'audit.export.action': 'Экспорт в CSV',
   'audit.export.done': 'Выгружено записей: {n}',

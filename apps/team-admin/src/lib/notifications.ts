@@ -40,7 +40,15 @@ export function unreadCritical(list: readonly Notification[]): Notification[] {
 
 export interface NotificationLink {
   /** Which i18n label the link gets. */
-  target: 'audit' | 'server' | 'request' | 'change' | 'authorities' | 'breakGlass' | 'security';
+  target:
+    | 'audit'
+    | 'auditRecord'
+    | 'server'
+    | 'request'
+    | 'change'
+    | 'authorities'
+    | 'breakGlass'
+    | 'security';
   to: string;
 }
 
@@ -51,10 +59,16 @@ function query(path: string, params: Record<string, string | null | undefined>):
   return qs ? `${path}?${qs}` : path;
 }
 
+/** The Audit screen opened on one record (`Notification.auditSeq`, `AuditRecord.seq`). */
+export function auditRecordPath(seq: number): string {
+  return `/audit?seq=${seq}`;
+}
+
 /**
- * Audit kinds behind a notification kind. A notification does not carry the
- * sequence number of its audit record, so the link opens the audit log
- * filtered to the kind and the server or member it is about.
+ * Audit kinds behind a notification kind: the fallback for a notification
+ * without `auditSeq` (a state the server noticed itself, or an older server).
+ * The link then opens the audit log filtered to the kind and the server or
+ * member it is about.
  */
 const AUDIT_KIND: Record<string, string> = {
   'revocation.lag': 'agent.lagging',
@@ -93,6 +107,12 @@ export function notificationLinks(n: Notification): NotificationLink[] {
   if (n.kind.startsWith('breakglass.')) links.push({ target: 'breakGlass', to: '/break-glass' });
   if (n.kind === 'settings.four_eyes') links.push({ target: 'security', to: '/security' });
   if (n.serverId) links.push({ target: 'server', to: query('/servers', { id: n.serverId }) });
+
+  // The exact record when the server says which one it is.
+  if (typeof n.auditSeq === 'number' && Number.isSafeInteger(n.auditSeq) && n.auditSeq > 0) {
+    links.push({ target: 'auditRecord', to: auditRecordPath(n.auditSeq) });
+    return links;
+  }
 
   const policyGrant = n.kind === 'access.production_granted' && !requestId;
   const kind = policyGrant ? 'policy.*' : AUDIT_KIND[n.kind];

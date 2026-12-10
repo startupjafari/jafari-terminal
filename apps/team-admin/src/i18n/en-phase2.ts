@@ -307,6 +307,7 @@ export const enPhase2: Record<keyof typeof ruPhase2, string> = {
   'notifications.delivery.delivered': 'delivered to the webhook',
   'notifications.delivery.failed': 'the webhook refused',
   'notifications.link.audit': 'In the audit log',
+  'notifications.link.auditRecord': 'Audit record',
   'notifications.link.server': 'Server',
   'notifications.link.request': 'Access request',
   'notifications.link.change': 'Change',

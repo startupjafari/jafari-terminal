@@ -307,6 +307,7 @@ export const ruPhase2 = {
   'notifications.delivery.delivered': 'доставлено на webhook',
   'notifications.delivery.failed': 'webhook не принял',
   'notifications.link.audit': 'В журнале',
+  'notifications.link.auditRecord': 'Запись в журнале',
   'notifications.link.server': 'Сервер',
   'notifications.link.request': 'Запрос доступа',
   'notifications.link.change': 'Изменение',

@@ -226,8 +226,8 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
     kind: string,
     details: Record<string, unknown>,
     extra: Partial<AuditRecord> = {},
-  ) {
-    appendAudit(data, {
+  ): AuditRecord {
+    return appendAudit(data, {
       ...blank,
       ...(m ? actor(m) : {}),
       at: now(),
@@ -435,7 +435,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       // Whatever was reset, nobody stays signed in on the old credentials.
       if (sessionMemberId === member.id) setSession(null);
       const details = { password: password !== null, totp: resetTotp, full };
-      log(author, 'member.credentials.reset', {
+      const record = log(author, 'member.credentials.reset', {
         target: member.login,
         ...details,
         webauthnKeysRemoved: keysRemoved,
@@ -449,6 +449,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
         {
           memberId: member.id,
           details: { by: author.login, byMemberId: author.id, reset: details },
+          auditSeq: record.seq,
         },
       );
       return member;
