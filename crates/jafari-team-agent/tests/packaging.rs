@@ -1,5 +1,6 @@
 //! The packaging files next to the agent stay consistent with each other
 //! and with the binary (nothing here builds a package).
+#![cfg(unix)]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

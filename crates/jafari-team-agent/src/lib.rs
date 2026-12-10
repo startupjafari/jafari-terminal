@@ -34,6 +34,10 @@
 //!
 //! [`AgentBundle`]: jafari_team_proto::AgentBundle
 //! [`SshdEvent`]: jafari_team_proto::SshdEvent
+//!
+//! The agent is a Linux service: on other systems this crate is empty, so
+//! workspace-wide builds and tests still pass there.
+#![cfg(unix)]
 
 pub mod apply;
 pub mod bundle;

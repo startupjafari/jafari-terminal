@@ -5,6 +5,7 @@
 //! `fixtures/test-*.pem|key` are test-only TLS material generated with
 //! `openssl` (100 years, `localhost` / `127.0.0.1`); the private key
 //! protects nothing. `other-ca.pem` is an unrelated CA that must be refused.
+#![cfg(unix)]
 
 mod common;
 

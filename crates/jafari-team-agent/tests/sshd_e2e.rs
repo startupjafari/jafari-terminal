@@ -28,6 +28,7 @@
 //! the same path, so the paths in the drop-in are valid on both sides.
 //! Test artefact: the files belong to the developer, not to root, so the
 //! test's sshd_config has `StrictModes no`.
+#![cfg(unix)]
 
 mod common;
 

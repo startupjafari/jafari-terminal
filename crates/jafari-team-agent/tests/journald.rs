@@ -13,6 +13,7 @@
 //! `systemd-journal` or `adm` group) `journalctl` prints nothing for these
 //! matches: the test then proves only that the arguments are accepted and
 //! that following starts, and says so.
+#![cfg(unix)]
 
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
