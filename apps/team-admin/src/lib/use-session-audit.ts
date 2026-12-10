@@ -1,7 +1,6 @@
 import type { AuditRecord, GatewaySession } from '@jafari-terminal/shared-types/team';
 
 import { useApi } from '../app/api-context';
-import { nowUnix } from './format';
 import { recordingIntegrity, type RecordingIntegrity } from './gateway';
 import { useQuery, type QueryState } from './use-query';
 
@@ -32,7 +31,8 @@ export function useSessionAudit(session: GatewaySession | undefined): QueryState
     async () => {
       if (!session) throw new Error('no session');
       const from = session.startedAt - 1;
-      const to = (session.endedAt ?? nowUnix()) + 3600;
+      // Records of a live session can still come; an ended one has them all within the hour.
+      const to = session.endedAt === null ? undefined : session.endedAt + 3600;
       const [own, recording] = await Promise.all([
         api.audit({
           kind: 'gateway.session.*',
