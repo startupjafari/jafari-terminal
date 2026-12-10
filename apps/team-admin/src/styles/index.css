@@ -457,6 +457,7 @@ summary {
   --panel-min-w: 17.5rem; /* below this a grid column wraps to the next row */
   --h-topbar: 4rem; /* top bar and the sidebar's logo row */
   --sidebar-w: 19rem;
+  --sidebar-card-w: 16rem; /* the card over the user strip: email and language */
 
   /* Names the screens were written in (desktop tokens), now at web scale. Prefer
      the Tailwind scale in new code: `h-10`, `size-4`, `size-5`, `p-4`. */

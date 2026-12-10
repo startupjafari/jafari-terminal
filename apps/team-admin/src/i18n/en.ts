@@ -70,6 +70,7 @@ export const en: Record<MessageKey, string> = {
   'shell.signOut': 'Sign out',
   'shell.theme.toLight': 'Switch to light theme',
   'shell.theme.toDark': 'Switch to dark theme',
+  'shell.languages': 'Interface language',
   'shell.language': 'Language: {value}',
   'nav.section.monitor': 'Monitoring',
   'nav.section.access': 'Access',

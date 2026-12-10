@@ -74,6 +74,7 @@ export const kk: Record<MessageKey, string> = {
   'shell.signOut': 'Шығу',
   'shell.theme.toLight': 'Ашық тақырыпты қосу',
   'shell.theme.toDark': 'Қараңғы тақырыпты қосу',
+  'shell.languages': 'Интерфейс тілі',
   'shell.language': 'Тіл: {value}',
   'nav.section.monitor': 'Бақылау',
   'nav.section.access': 'Қолжетімділік',

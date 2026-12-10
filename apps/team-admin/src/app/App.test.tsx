@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { TeamApiError } from '../api/errors';
 import { renderWithApp, testApi } from '../test/render';
 import { App } from './App';
+import { setLocale } from '../i18n';
 import { navigate } from './router';
 import { notifyUnauthorized } from './session';
 
@@ -91,6 +92,22 @@ describe('App', () => {
     await user.click(within(panel).getByRole('button', { name: 'Back to the sections' }));
     expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Notifications' })).not.toBeInTheDocument();
+  });
+
+  it('switches the language from the card of the user strip', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', '/');
+    renderWithApp(<App />, testApi({ signedInAs: 'm-olga' }));
+    await screen.findByRole('navigation', { name: 'Sections' });
+    await user.click(screen.getByRole('button', { name: /Olga Petrova/ }));
+    const languages = await screen.findByRole('group', { name: 'Interface language' });
+    expect(within(languages).getByRole('button', { name: 'English' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await user.click(within(languages).getByRole('button', { name: 'Русский' }));
+    expect(await screen.findByRole('navigation', { name: 'Разделы' })).toBeInTheDocument();
+    act(() => setLocale('en', true));
   });
 
   it('opens the panel on the home screen from the address of the former screen', async () => {

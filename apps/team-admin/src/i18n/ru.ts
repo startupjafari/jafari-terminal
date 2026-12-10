@@ -73,6 +73,7 @@ export const ru = {
   'shell.signOut': 'Выйти',
   'shell.theme.toLight': 'Включить светлую тему',
   'shell.theme.toDark': 'Включить тёмную тему',
+  'shell.languages': 'Язык интерфейса',
   'shell.language': 'Язык: {value}',
   'nav.section.monitor': 'Наблюдение',
   'nav.section.access': 'Доступ',

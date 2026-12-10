@@ -9,6 +9,7 @@ import {
 import {
   Activity,
   Ban,
+  Check,
   Bell,
   ClipboardCheck,
   FolderTree,
@@ -35,6 +36,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
+import { HoverCard } from 'radix-ui';
 
 import { BrandMark } from '../components/brand-mark';
 import { NotificationsPanel } from '../components/notifications-panel';
@@ -183,18 +185,13 @@ export function useLocale(): Locale {
   return useSyncExternalStore(subscribeLocale, getLocale);
 }
 
-/**
- * Theme (light / dark) and language (a select of three). On the sign-in page they sit
- * in its top right corner; in the sidebar (`stretch`) the language select takes the
- * row and the theme button closes it.
- */
-export function AppearanceControls({ stretch }: { stretch?: boolean }) {
+/** Light ⇄ dark: one button, the icon shows the current theme, the name the next one. */
+export function ThemeButton() {
   const [theme, setTheme] = useState<ThemeChoice>(loadThemeChoice);
-  const locale = useLocale();
   useEffect(() => applyTheme(theme), [theme]);
   const next: ThemeChoice = theme === 'light' ? 'dark' : 'light';
   const ThemeIcon = THEME_ICON[theme];
-  const themeButton = (
+  return (
     <IconButton
       label={t(next === 'dark' ? 'shell.theme.toDark' : 'shell.theme.toLight')}
       icon={<ThemeIcon className="size-5" />}
@@ -204,19 +201,24 @@ export function AppearanceControls({ stretch }: { stretch?: boolean }) {
       }}
     />
   );
+}
+
+/** Theme and language (a select of three) in the top right corner of the sign-in page. */
+export function AppearanceControls() {
+  const locale = useLocale();
   return (
     <div className="flex items-center gap-2">
-      {!stretch && themeButton}
+      <ThemeButton />
       <Select value={locale} onValueChange={(value) => setLocale(value as Locale, true)}>
         <SelectTrigger
           aria-label={t('shell.language', { value: LANGUAGE_NAME[locale] })}
-          className={cn('gap-2', stretch ? 'min-w-0 flex-1' : 'w-36')}
+          className="w-36 gap-2"
         >
           <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <SelectValue />
           </span>
         </SelectTrigger>
-        <SelectContent align={stretch ? 'start' : 'end'} side={stretch ? 'top' : undefined}>
+        <SelectContent align="end">
           {LOCALES.map((code) => (
             <SelectItem key={code} value={code} lang={code}>
               <span className="flex items-center gap-2">
@@ -227,7 +229,6 @@ export function AppearanceControls({ stretch }: { stretch?: boolean }) {
           ))}
         </SelectContent>
       </Select>
-      {stretch && themeButton}
     </div>
   );
 }
@@ -332,37 +333,97 @@ function Navigation({
 }
 
 /**
- * The bottom of the sidebar, as in StudentHub's profile strip: theme and language, then
- * the signed-in person (avatar, name, role; the email on hover) and «Sign out».
+ * The bottom of the sidebar, as in StudentHub's profile strip: the signed-in person
+ * (avatar, name, role), the theme button and «Sign out». Hovering the person (or focusing
+ * it, or a tap) opens a card with the email and the language of the interface — the way
+ * StudentHub's logo opens its product switcher.
  */
 function SidebarFooter() {
   const me = useMe();
   const { signOut } = useSession();
+  const locale = useLocale();
+  const [card, setCard] = useState(false);
   const { displayName, email, role } = me.member;
   return (
-    <div className="flex shrink-0 flex-col gap-3 border-t border-sidebar-border px-4 py-3">
-      <AppearanceControls stretch />
-      <div className="flex items-center gap-3">
-        <div className="flex min-w-0 flex-1 items-center gap-3" title={email}>
-          <span
-            aria-hidden
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
+    <div className="flex shrink-0 items-center gap-1 border-t border-sidebar-border px-3 py-3">
+      <HoverCard.Root open={card} onOpenChange={setCard} openDelay={120} closeDelay={160}>
+        <HoverCard.Trigger asChild>
+          <button
+            type="button"
+            // A tap opens it on a touch screen; with a mouse it is already open by now,
+            // and a toggle would close it under the pointer.
+            onClick={() => setCard(true)}
+            className="-ml-1 flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl px-1 py-1 text-left outline-none hover:bg-muted focus-visible:ring-4 focus-visible:ring-ring/20 data-[state=open]:bg-muted"
           >
-            {initials(displayName)}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm leading-5 font-medium">{displayName}</p>
-            <p className="truncate text-xs leading-4 text-muted-foreground">
-              {t(`role.${role}` as MessageKey)}
+            <span
+              aria-hidden
+              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
+            >
+              {initials(displayName)}
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-sm leading-5 font-medium">{displayName}</span>
+              <span className="truncate text-xs leading-4 text-muted-foreground">
+                {t(`role.${role}` as MessageKey)}
+              </span>
+            </span>
+            {/* The visible name stays the button's name; this says what it opens. */}
+            <span className="sr-only">
+              {', '}
+              {t('shell.language', { value: LANGUAGE_NAME[locale] })}
+            </span>
+          </button>
+        </HoverCard.Trigger>
+        <HoverCard.Portal>
+          <HoverCard.Content
+            side="top"
+            align="start"
+            sideOffset={8}
+            collisionPadding={12}
+            className="z-[200] w-(--sidebar-card-w) rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-float outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 motion-reduce:animate-none"
+          >
+            <div className="px-2.5 pt-1.5 pb-2">
+              <p className="truncate text-sm leading-5 font-medium">{displayName}</p>
+              <p className="truncate text-xs leading-4 text-muted-foreground">{email}</p>
+            </div>
+            <div className="mx-1 mb-1.5 h-px bg-border" aria-hidden />
+            <p className="px-2.5 pb-1 text-xs leading-4 font-semibold tracking-wide text-subtle-foreground uppercase">
+              {t('shell.languages')}
             </p>
-          </div>
-        </div>
-        <IconButton
-          label={t('shell.signOut')}
-          icon={<LogOut className="size-5" />}
-          onClick={() => void signOut()}
-        />
-      </div>
+            <div role="group" aria-label={t('shell.languages')} className="flex flex-col gap-0.5">
+              {LOCALES.map((code) => {
+                const current = code === locale;
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    lang={code}
+                    aria-pressed={current}
+                    onClick={() => {
+                      setCard(false);
+                      if (!current) setLocale(code, true);
+                    }}
+                    className={cn(
+                      'flex h-10 w-full cursor-pointer items-center gap-3 rounded-lg px-2.5 text-left text-sm outline-none focus-visible:ring-4 focus-visible:ring-ring/20',
+                      current ? 'bg-primary/10 font-medium text-primary' : 'hover:bg-muted',
+                    )}
+                  >
+                    <Flag code={FLAG[code]} />
+                    <span className="min-w-0 flex-1 truncate">{LANGUAGE_NAME[code]}</span>
+                    {current && <Check className="size-4 shrink-0" aria-hidden />}
+                  </button>
+                );
+              })}
+            </div>
+          </HoverCard.Content>
+        </HoverCard.Portal>
+      </HoverCard.Root>
+      <ThemeButton />
+      <IconButton
+        label={t('shell.signOut')}
+        icon={<LogOut className="size-5" />}
+        onClick={() => void signOut()}
+      />
     </div>
   );
 }
