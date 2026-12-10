@@ -251,7 +251,10 @@ function Navigation({
   const { counts } = useCounts();
   return (
     // `relative`: the visually hidden counters stay inside this scrolling list.
-    <nav aria-label={t('shell.nav')} className="relative min-h-0 flex-1 overflow-y-auto px-3 pt-2 pb-3">
+    <nav
+      aria-label={t('shell.nav')}
+      className="relative min-h-0 flex-1 overflow-y-auto px-3 pt-2 pb-3"
+    >
       {NAV_SECTIONS.map((section, index) => {
         const inSection = items.filter((item) => item.section === section);
         if (inSection.length === 0) return null;
