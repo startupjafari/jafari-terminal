@@ -21,6 +21,7 @@ import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { IconButton } from '../ui/icon-button';
+import { CodeInput } from '../ui/code-input';
 import { Input } from '../ui/input';
 
 /** The server's limit of keys per member (`myKeys.limit`). */
@@ -305,15 +306,14 @@ function AddKeyDialog({
       </Field>
       <Field label={t('login.totp')} hint={t('login.totpHint')}>
         {({ id, describedBy }) => (
-          <Input
+          <CodeInput
             id={id}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
+            length={6}
+            groupSize={3}
+            aria-label={t('login.totp')}
             aria-describedby={describedBy}
-            className="font-mono tracking-widest"
             value={totp}
-            onChange={(e) => setTotp(e.target.value.replace(/\D/g, ''))}
+            onChange={setTotp}
           />
         )}
       </Field>

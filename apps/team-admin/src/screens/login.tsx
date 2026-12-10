@@ -20,6 +20,7 @@ import { t } from '../i18n';
 import { defaultAuthenticator, type Authenticator } from '../lib/webauthn';
 import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
+import { CodeInput } from '../ui/code-input';
 import { Input } from '../ui/input';
 
 /** `MIN_PASSWORD_LEN` of the server. */
@@ -246,20 +247,19 @@ export function LoginScreen({
   const localEnabled = meta?.localLoginEnabled ?? true;
   const oidcEnabled = meta?.oidcEnabled ?? false;
 
+  // Six cells, one per digit: the length of the code is visible before typing.
   const codeField = (
     <Field label={t('login.totp')} hint={t('login.totpHint')}>
       {({ id, describedBy }) => (
-        <Input
+        <CodeInput
           id={id}
-          name="totp"
-          inputMode="numeric"
-          autoComplete="one-time-code"
+          length={6}
+          groupSize={3}
           autoFocus
-          maxLength={6}
+          aria-label={t('login.totp')}
           aria-describedby={describedBy}
-          className="text-center font-mono tracking-[0.5em]"
           value={totp}
-          onChange={(e) => setTotp(e.target.value.replace(/\D/g, ''))}
+          onChange={setTotp}
         />
       )}
     </Field>
