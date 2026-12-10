@@ -1,4 +1,4 @@
-import type { Environment, SessionInfo } from '@jafari-terminal/shared-types';
+import type { Environment, SessionInfo, TeamVia } from '@jafari-terminal/shared-types';
 import type {
   AccessibleServer,
   Environment as TeamEnvironment,
@@ -87,4 +87,26 @@ export function defaultOsUser(server: Pick<AccessibleServer, 'id' | 'osUsers'>):
   if (server.osUsers.length === 1) return server.osUsers[0]!;
   const last = readUsers()[server.id];
   return last && server.osUsers.includes(last) ? last : null;
+}
+
+// ---- the path asked for the next connection ---------------------------------------
+
+/**
+ * A pane's spec is `{ type: 'ssh', profileId }` — the core's own type, with no
+ * room for the path. The explicit «Через шлюз» is therefore left here for the
+ * one `team_connect` that follows; later reconnects are the core's (it keeps
+ * the session's path and never goes around a gateway-only server).
+ */
+const pendingVia = new Map<string, TeamVia>();
+
+export function requestVia(profileId: string, via: TeamVia | undefined) {
+  if (via && via !== 'auto') pendingVia.set(profileId, via);
+  else pendingVia.delete(profileId);
+}
+
+/** The path asked for `profileId`'s next connection, taken once. */
+export function takeVia(profileId: string): TeamVia | undefined {
+  const via = pendingVia.get(profileId);
+  pendingVia.delete(profileId);
+  return via;
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { TeamVia } from '@jafari-terminal/shared-types';
 import type { AccessibleServer } from '@jafari-terminal/shared-types/team';
 
 import { Choice } from '../../components/Choice';
@@ -8,7 +9,9 @@ import { t } from '../../shared/i18n';
 import { useTeam } from '../../stores/team';
 import { EnvironmentBadge, environmentLabel } from '../server/environment';
 import { connectTeamServer } from './connect';
+import { recordedHint, serverAccess } from './gateway';
 import { defaultOsUser, teamAddress, teamEnvironment } from './ids';
+import { PrepareServerDialog } from './PrepareServerDialog';
 import { pickTeamOsUser, showTeamServerDetails, useTeamUi } from './ui';
 
 /** The team dialogs of the main window: «Подключить как…» and a server's details. */
@@ -17,6 +20,7 @@ export function TeamDialogs() {
     <>
       <PickUserDialog />
       <ServerDetailsDialog />
+      <PrepareServerDialog />
     </>
   );
 }
@@ -28,6 +32,7 @@ export function TeamDialogs() {
  */
 function PickUserDialog() {
   const server = useTeamUi((s) => s.pickUser);
+  const via = useTeamUi((s) => s.pickVia);
   const close = () => pickTeamOsUser(null);
   return (
     <Dialog
@@ -36,12 +41,20 @@ function PickUserDialog() {
       onClose={close}
       width={420}
     >
-      {server && <PickUserForm key={server.id} server={server} onClose={close} />}
+      {server && <PickUserForm key={server.id} server={server} via={via} onClose={close} />}
     </Dialog>
   );
 }
 
-function PickUserForm({ server, onClose }: { server: AccessibleServer; onClose: () => void }) {
+function PickUserForm({
+  server,
+  via,
+  onClose,
+}: {
+  server: AccessibleServer;
+  via?: TeamVia;
+  onClose: () => void;
+}) {
   const [user, setUser] = useState(() => defaultOsUser(server) ?? server.osUsers[0] ?? '');
   return (
     <form
@@ -50,7 +63,7 @@ function PickUserForm({ server, onClose }: { server: AccessibleServer; onClose: 
         e.preventDefault();
         if (!user) return;
         onClose();
-        void connectTeamServer(server, user);
+        void connectTeamServer(server, user, via);
       }}
     >
       <Field label={t('team.pickUser.label')} hint={t('team.pickUser.hint')}>
@@ -102,6 +115,11 @@ function ServerDetailsDialog() {
             <dt className="text-caption text-muted-foreground">{t('team.servers.users')}</dt>
             <dd className="font-mono break-words" data-selectable>
               {server.osUsers.length > 0 ? server.osUsers.join(', ') : t('team.servers.noUsers')}
+            </dd>
+            <dt className="text-caption text-muted-foreground">{t('team.gateway.details')}</dt>
+            <dd data-testid="team-details-access">
+              {t(`team.gateway.details.${serverAccess(server)}`)}
+              {server.recorded && ` ${recordedHint(server)}`}
             </dd>
             {server.notes && (
               <>

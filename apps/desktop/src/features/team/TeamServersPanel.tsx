@@ -1,5 +1,16 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Clock, LogIn, MoreHorizontal, RefreshCw, Server, ShieldOff, WifiOff } from 'lucide-react';
+import {
+  CircleDot,
+  Clock,
+  LogIn,
+  MoreHorizontal,
+  RefreshCw,
+  Server,
+  ShieldOff,
+  Waypoints,
+  WifiOff,
+  Wrench,
+} from 'lucide-react';
 import type { TeamStatus } from '@jafari-terminal/shared-types';
 import type { AccessibleServer } from '@jafari-terminal/shared-types/team';
 
@@ -8,6 +19,7 @@ import { Button, IconButton } from '../../components/Button';
 import { describeError } from '../../ipc/errors';
 import { t } from '../../shared/i18n';
 import { cn } from '../../shared/lib/utils';
+import { Badge } from '../../shared/ui/badge';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { ErrorState } from '../../shared/ui/error-state';
 import { ListRow } from '../../shared/ui/list-row';
@@ -18,10 +30,12 @@ import { teamConnectBlock, useTeam } from '../../stores/team';
 import { toast } from '../../stores/toasts';
 import { EnvironmentBadge } from '../server/environment';
 import { groupTeamServers } from './catalog';
-import { connectTeamServer, teamServerMenu } from './connect';
+import { connectTeamServer, gatewayActionLabel, teamServerMenu } from './connect';
 import { describeTeamError } from './errors';
 import { formatTeamTime } from './format';
+import { accessLabel, recordedHint, serverAccess } from './gateway';
 import { defaultOsUser, teamAddress, teamEnvironment } from './ids';
+import { canPrepareServers, openPrepare } from './prepare';
 import { openTeamSignIn } from './ui';
 
 /**
@@ -140,9 +154,21 @@ export function TeamServersPanel({ className }: { className?: string }) {
       description={status.space?.spaceName}
       actions={
         signedIn && (
-          <Button icon={<RefreshCw size={16} />} busy={syncing} onClick={() => void refresh()}>
-            {t('team.servers.refresh')}
-          </Button>
+          <>
+            {/* Owner and administrator only: the Team Server refuses anyone else. */}
+            {canPrepareServers(status) && (
+              <Button
+                icon={<Wrench size={16} />}
+                title={t('team.prepare.hint')}
+                onClick={() => openPrepare()}
+              >
+                {t('team.prepare.action')}
+              </Button>
+            )}
+            <Button icon={<RefreshCw size={16} />} busy={syncing} onClick={() => void refresh()}>
+              {t('team.servers.refresh')}
+            </Button>
+          </>
         )
       }
       toolbar={
@@ -242,11 +268,20 @@ function TeamServerRow({ server, disabled }: { server: AccessibleServer; disable
   const menu = () => teamServerMenu(server);
   const address = teamAddress(server);
   const user = defaultOsUser(server);
+  const access = serverAccess(server);
+  const via = accessLabel(access);
+  const noUsers = server.osUsers.length === 0;
   return (
     <ListRow
       tabIndex={0}
       data-server={server.id}
-      aria-label={t('team.servers.row', { name: server.name, host: address })}
+      aria-label={[
+        t('team.servers.row', { name: server.name, host: address }),
+        via,
+        server.recorded ? recordedHint(server) : null,
+      ]
+        .filter(Boolean)
+        .join('. ')}
       icon={<Server />}
       onDoubleClick={() => void connectTeamServer(server)}
       {...contextMenuHandlers(menu)}
@@ -261,9 +296,28 @@ function TeamServerRow({ server, disabled }: { server: AccessibleServer; disable
       }}
       trailing={
         <>
+          {/* Reachable both ways: «Подключить» goes directly, this one through the gateway.
+              A gateway-only server has the one button — the core never dials it directly. */}
+          {access === 'both' && (
+            <Button
+              disabled={disabled || noUsers}
+              title={t('team.gateway.connectHint')}
+              aria-label={`${gatewayActionLabel(server)}: ${server.name}`}
+              onClick={() => void connectTeamServer(server, undefined, 'gateway')}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              {gatewayActionLabel(server)}
+            </Button>
+          )}
           <Button
-            disabled={disabled || server.osUsers.length === 0}
-            title={server.osUsers.length === 0 ? t('team.servers.noUsers') : undefined}
+            disabled={disabled || noUsers}
+            title={
+              noUsers
+                ? t('team.servers.noUsers')
+                : access === 'gateway'
+                  ? t('team.gateway.onlyHint')
+                  : undefined
+            }
             aria-label={`${t('team.servers.connect')}: ${server.name}`}
             onClick={() => void connectTeamServer(server)}
             onDoubleClick={(e) => e.stopPropagation()}
@@ -285,6 +339,23 @@ function TeamServerRow({ server, disabled }: { server: AccessibleServer; disable
         {server.name}
       </span>
       <EnvironmentBadge env={teamEnvironment(server.environment)} />
+      {via && (
+        <Badge
+          variant="secondary"
+          className="shrink-0"
+          data-access={access}
+          title={t(`team.gateway.details.${access}`)}
+        >
+          <Waypoints aria-hidden className="size-3.5" />
+          {via}
+        </Badge>
+      )}
+      {server.recorded && (
+        <Badge variant="warning" className="shrink-0" data-recorded title={recordedHint(server)}>
+          <CircleDot aria-hidden className="size-3.5" />
+          {t('team.gateway.recorded')}
+        </Badge>
+      )}
       <span
         className="min-w-0 truncate font-mono text-caption text-muted-foreground"
         data-selectable

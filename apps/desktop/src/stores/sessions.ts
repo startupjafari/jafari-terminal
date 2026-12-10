@@ -26,7 +26,7 @@ import { api, type Credentials } from '../ipc/api';
 import { describeError, IpcError } from '../ipc/errors';
 import { teamApi } from '../ipc/team';
 import { PERSONAL_FORBIDDEN } from '../features/team/errors';
-import { parseTeamProfileId } from '../features/team/ids';
+import { parseTeamProfileId, takeVia } from '../features/team/ids';
 import { useSettings } from './settings';
 import { personalServersBlocked } from './team';
 import { toast } from './toasts';
@@ -187,7 +187,16 @@ function openSsh(
   onOutput: (frame: ArrayBuffer) => void,
 ): Promise<SessionInfo> {
   const team = parseTeamProfileId(profileId);
-  if (team) return teamApi.connect(team.serverId, team.osUser, cols, rows, onOutput);
+  if (team)
+    return teamApi.connect(
+      team.serverId,
+      team.osUser,
+      cols,
+      rows,
+      onOutput,
+      // «Через шлюз» asked for this one connection (features/team/connect.ts).
+      takeVia(profileId),
+    );
   if (personalServersBlocked())
     return Promise.reject(
       new IpcError({ code: PERSONAL_FORBIDDEN, message: 'personal servers are not allowed' }),

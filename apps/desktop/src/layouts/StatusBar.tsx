@@ -19,6 +19,7 @@ import type {
 
 import { openAuxWindow } from '../app/auxWindows';
 import { showTransfers } from '../features/files/openSftp';
+import { sessionGatewayText } from '../features/team/RecordingBar';
 import { CHIP_NAMES, chipView, TONE_CLASS, type ChipId } from '../features/metrics/chips';
 import { clock, pct } from '../features/metrics/format';
 import { CHIP_ICONS, StatusChips } from '../features/metrics/StatusChips';
@@ -332,6 +333,7 @@ function showOperations() {
 function SessionLabel({ session }: { session: SessionInfo }) {
   const label = sessionLabel(session);
   const k = session.kind;
+  const gateway = sessionGatewayText(session);
   return (
     <Tip
       text={
@@ -341,6 +343,8 @@ function SessionLabel({ session }: { session: SessionInfo }) {
             {k.type === 'ssh' ? `SSH${k.viaJump ? ' через jump-хост' : ''}` : 'Локальный терминал'}{' '}
             — {SESSION_STATE_TEXT[session.state]}
           </span>
+          {/* A team session through the gateway: which one, and whether it is recorded. */}
+          {gateway && <span className="mt-1 block opacity-80">{gateway}</span>}
         </>
       }
     >

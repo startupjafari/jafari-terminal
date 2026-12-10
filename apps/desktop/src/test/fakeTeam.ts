@@ -1,10 +1,15 @@
 import type {
+  CoreEvent,
   ErrorPayload,
   SessionInfo,
+  SudoChoice,
   TeamAccessSummary,
   TeamAdminOpened,
   TeamCatalog,
   TeamLoginInfo,
+  TeamPrepareOutcome,
+  TeamPreparePlan,
+  TeamPrepareStep,
   TeamStatus,
 } from '@jafari-terminal/shared-types';
 import type {
@@ -12,6 +17,7 @@ import type {
   AccessRequestInput,
   AccessRequestStatus,
   AccessibleServer,
+  GatewayRoute,
   RequestableAccess,
 } from '@jafari-terminal/shared-types/team';
 
@@ -107,6 +113,78 @@ export function teamServer(over: Partial<AccessibleServer> & { id: string }): Ac
   };
 }
 
+/** The member's route to a server behind the gateway «gw-1» (recorded, no SFTP). */
+export function gatewayRoute(
+  server: AccessibleServer,
+  over: Partial<GatewayRoute> = {},
+): GatewayRoute {
+  return {
+    serverId: server.id,
+    serverName: server.name,
+    environment: server.environment,
+    access: server.access ?? 'gateway',
+    recorded: server.recorded ?? false,
+    osUsers: server.osUsers,
+    usernames: server.osUsers.map((u) => `${u}%${server.name}`),
+    gateways: [{ name: 'gw-1', address: 'gw-1.acme.test:2222' }],
+    ...over,
+  };
+}
+
+/** What `team_prepare_plan` answers for a server that can be prepared. */
+export function preparePlan(
+  sessionId: string,
+  server: AccessibleServer,
+  over: Partial<TeamPreparePlan> = {},
+): TeamPreparePlan {
+  return {
+    sessionId,
+    serverId: server.id,
+    serverName: server.name,
+    address: `${server.host}:${server.port}`,
+    access: server.access ?? 'direct',
+    opensshVersion: 'OpenSSH_9.6',
+    hostKeyFingerprint: 'SHA256:hostkeyhostkeyhostkey',
+    alreadyPrepared: false,
+    files: [
+      {
+        path: '/etc/ssh/jafari-team/user_ca.pub',
+        mode: '0644',
+        content: 'ssh-ed25519 AAAAC3Nza… acme user CA',
+        described: false,
+      },
+      {
+        path: '/etc/ssh/sshd_config.d/50-jafari-team.conf',
+        mode: '0600',
+        content: 'TrustedUserCAKeys /etc/ssh/jafari-team/user_ca.pub\n',
+        described: false,
+      },
+      {
+        path: '/etc/ssh/jafari-team/revoked.krl',
+        mode: '0644',
+        content: 'The key revocation list of the space, version 3',
+        described: true,
+      },
+    ],
+    commands: ['save the current files', 'arm the 180 s watchdog', 'sshd -t', 'reload sshd'],
+    verifyOsUser: server.osUsers[0] ?? null,
+    rollbackSecs: 180,
+    warnings: [],
+    blockers: [],
+    ...over,
+  };
+}
+
+/** How the fake's `team_prepare_apply` ends. */
+export type FakePrepareResult =
+  | 'ok'
+  /** `sshd -t` refused the files: rolled back at `apply`. */
+  | 'applyRejected'
+  /** The test login failed: `verify` → `rollback` → `failed`. */
+  | 'verifyFailed'
+  /** The link was lost after the files were written: the server's watchdog rolls back. */
+  | 'linkLost';
+
 /** A request in the shape the Team Server returns (own or someone else's). */
 export function accessRequest(over: Partial<AccessRequest> & { id: string }): AccessRequest {
   return {
@@ -178,6 +256,14 @@ export interface FakeTeamOptions {
   inbox?: AccessRequest[];
   /** `false`: a phase 1 Team Server — every `team_access_*` is `team.access_unsupported`. */
   accessSupported?: boolean;
+  /** Phase 3: the member's gateway routes (`TeamCatalog.routes`). */
+  routes?: GatewayRoute[];
+  /** Phase 3: grants of others in force that this member may end early. */
+  granted?: AccessRequest[];
+  /** `false`: a phase 2 Team Server — ending a grant is `team.end_grant_unsupported`. */
+  endGrantSupported?: boolean;
+  /** Core events of the team client (`teamPrepareProgress`); the fake core wires it. */
+  emit?: (event: CoreEvent) => void;
   /** The console pass: on (default), switched off by the owner, or a Team Server without it. */
   handoff?: 'on' | 'disabled' | 'unsupported';
   /** The browser step approves itself after this many ms (the e2e/dev page). */
@@ -202,6 +288,14 @@ export function createFakeTeam(options: FakeTeamOptions = {}) {
   let accessSupported = options.accessSupported ?? true;
   let handoff = options.handoff ?? 'on';
   let rid = 1;
+  let routes = [...(options.routes ?? [])];
+  let granted = [...(options.granted ?? [])];
+  let endGrantSupported = options.endGrantSupported ?? true;
+  // «Подготовить сервер»: what the plan says, how the login user gets root, how it ends.
+  let planPatch: Partial<TeamPreparePlan> = {};
+  let prepareRoot: 'root' | 'sudo' = 'sudo';
+  let prepareResult: FakePrepareResult = 'ok';
+  let prepareGate: Promise<void> | null = null;
   // Lists given up front: the counts the core would have shown with them.
   if (options.requests || options.inbox) status = { ...status, access: accessSummary(mine, inbox) };
   const failures = new Map<string, ErrorPayload>();
@@ -296,7 +390,7 @@ export function createFakeTeam(options: FakeTeamOptions = {}) {
       case 'team_servers':
         if (status.mode !== 'team') throw err('team.not_signed_in');
         if (status.state !== 'signedIn') throw err('team.signed_out');
-        return { servers: [...servers], syncedAt, routes: [] } satisfies TeamCatalog;
+        return { servers: [...servers], syncedAt, routes: [...routes] } satisfies TeamCatalog;
       case 'team_refresh':
         if (status.mode !== 'team') throw err('team.not_signed_in');
         return status;
@@ -315,6 +409,15 @@ export function createFakeTeam(options: FakeTeamOptions = {}) {
         if (!server) throw err('team.server_not_found');
         const osUser = String(a.osUser);
         if (!server.osUsers.includes(osUser)) throw err('team.os_user_not_allowed');
+        // The path is the core's decision, from the cached catalog (CLIENT_IPC.md).
+        const access = server.access ?? 'direct';
+        const via = (a.via as string | undefined) ?? 'auto';
+        if (access === 'gateway' && via === 'direct') throw err('team.gateway_only');
+        if (access === 'direct' && via === 'gateway') throw err('team.gateway_unavailable');
+        const throughGateway = access === 'gateway' || (access === 'both' && via === 'gateway');
+        const route = routes.find((r) => r.serverId === server.id);
+        // A gateway-only server is never dialled directly: no route, no connection.
+        if (throughGateway && !route?.gateways.length) throw err('team.gateway_unavailable');
         const session: SessionInfo = {
           id: `team-sess-${sid++}`,
           kind: {
@@ -326,6 +429,10 @@ export function createFakeTeam(options: FakeTeamOptions = {}) {
             username: osUser,
             viaJump: false,
             teamServerId: server.id,
+            ...(throughGateway ? { teamGateway: route!.gateways[0]!.name } : {}),
+            ...(throughGateway && (route!.recorded || server.recorded)
+              ? { teamRecorded: true }
+              : {}),
           },
           title: server.name,
           state: 'connecting',
@@ -374,6 +481,40 @@ export function createFakeTeam(options: FakeTeamOptions = {}) {
         recount();
         return decided;
       }
+      case 'team_access_granted':
+        signedIn();
+        if (!endGrantSupported) throw err('team.end_grant_unsupported');
+        return newestFirst(
+          granted.filter(
+            (r) => r.status === 'approved' && (r.grantExpiresAt ?? 0) > Date.now() / 1000,
+          ),
+        );
+      case 'team_access_end_grant': {
+        signedIn();
+        if (!endGrantSupported) throw err('team.end_grant_unsupported');
+        const comment = String(a.comment ?? '').trim();
+        if ([...comment].length > 500) throw err('validation.invalid', { field: 'comment' });
+        const r = granted.find((x) => x.id === a.id) ?? mine.find((x) => x.id === a.id);
+        if (!r) throw err('team.not_found');
+        // One's own grant is not ended this way (`team_access_cancel` is for own requests).
+        if (r.memberId === status.member?.id) throw err('team.forbidden');
+        const now = Math.floor(Date.now() / 1000);
+        if (r.status !== 'approved' || (r.grantExpiresAt ?? 0) <= now) throw err('team.conflict');
+        const ended: AccessRequest = {
+          ...r,
+          status: 'revoked',
+          comment,
+          decidedByMemberId: status.member?.id ?? null,
+          decidedByLogin: status.member?.login ?? null,
+          grantExpiresAt: now,
+        };
+        granted = granted.map((x) => (x.id === r.id ? ended : x));
+        return ended;
+      }
+      case 'team_prepare_plan':
+        return plan(String(a.sessionId), String(a.serverId));
+      case 'team_prepare_apply':
+        return applyPrepare(a);
       case 'team_open_admin': {
         if (status.mode !== 'team') throw err('team.not_signed_in');
         if (!browserWorks) throw err('team.browser_unavailable');
@@ -388,6 +529,80 @@ export function createFakeTeam(options: FakeTeamOptions = {}) {
       default:
         throw `unknown command ${cmd}`;
     }
+  };
+
+  /** `team_prepare_plan`: who may, over which session, for which server. */
+  const plan = (sessionId: string, serverId: string): TeamPreparePlan => {
+    if (status.mode !== 'team') throw err('team.not_signed_in');
+    if (status.state !== 'signedIn') throw err('team.signed_out');
+    if (!['owner', 'admin'].includes(status.member?.role ?? '')) throw err('team.forbidden');
+    // A team session depends on the very files the preparation replaces.
+    if (sessionId.startsWith('team-sess-')) throw err('team.prepare_needs_personal_session');
+    const server = servers.find((s) => s.id === serverId);
+    if (!server) throw err('team.prepare_unsupported');
+    return preparePlan(sessionId, server, planPatch);
+  };
+
+  /**
+   * `team_prepare_apply`: the core's refusals, then the steps as
+   * `teamPrepareProgress` events, one per turn of the event loop, and the end
+   * the test chose (`setPrepareResult`).
+   */
+  const applyPrepare = async (a: Record<string, unknown>): Promise<TeamPrepareOutcome> => {
+    const sessionId = String(a.sessionId);
+    const serverId = String(a.serverId);
+    if (a.confirmed !== true) throw err('team.prepare_not_confirmed');
+    const found = plan(sessionId, serverId);
+    const step = async (s: TeamPrepareStep) => {
+      options.emit?.({ type: 'teamPrepareProgress', progress: { sessionId, serverId, step: s } });
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    const fail = async (e: ErrorPayload, ...steps: TeamPrepareStep[]): Promise<never> => {
+      for (const s of [...steps, 'failed' as const]) await step(s);
+      throw e;
+    };
+    await step('check');
+    if (found.blockers.length > 0)
+      return fail(err('team.prepare_blocked', { blockers: found.blockers }));
+    const sudo = (a.sudo ?? { mode: 'none' }) as SudoChoice;
+    if (prepareRoot === 'sudo' && sudo.mode === 'none') return fail(err('team.prepare_needs_root'));
+    await step('certificate');
+    await step('apply');
+    if (prepareGate) await prepareGate;
+    if (prepareResult === 'applyRejected')
+      return fail(
+        err('team.prepare_rolled_back', {
+          step: 'apply',
+          rollback: 'done',
+          output:
+            'sshd: /etc/ssh/sshd_config.d/50-jafari-team.conf line 1: Bad configuration option',
+        }),
+        'rollback',
+      );
+    await step('verify');
+    if (prepareResult === 'verifyFailed')
+      return fail(
+        err('team.prepare_rolled_back', {
+          step: 'verify',
+          rollback: 'done',
+          reason: 'Permission denied (publickey)',
+          reasonCode: 'ssh.auth_failed',
+        }),
+        'rollback',
+      );
+    if (prepareResult === 'linkLost')
+      return fail(err('team.prepare_rolled_back', { step: 'confirm', rollback: 'pending' }));
+    await step('confirm');
+    await step('done');
+    return {
+      serverId,
+      serverName: found.serverName,
+      verifiedAs: found.verifyOsUser ?? 'root',
+      ...(found.access === 'gateway' ? { verifiedViaGateway: 'gw-1' } : {}),
+      hostCertificateSerial: 41,
+      hostCertificateValidBefore: TEAM_NOW + 30 * 86400,
+      krlVersion: 3,
+    };
   };
 
   /** What every `team_access_*` checks first, as the core does. */
@@ -510,6 +725,40 @@ export function createFakeTeam(options: FakeTeamOptions = {}) {
     },
     requests: () => newestFirst(mine),
     inbox: () => newestFirst(inbox),
+    /** Phase 3: the gateway routes of the catalog. */
+    setRoutes: (list: GatewayRoute[]) => {
+      routes = [...list];
+    },
+    /** Phase 3: grants of others the member may end early. */
+    setGranted: (list: AccessRequest[]) => {
+      granted = [...list];
+    },
+    granted: () => newestFirst(granted),
+    setEndGrantSupported: (supported: boolean) => {
+      endGrantSupported = supported;
+    },
+    /** «Подготовить сервер»: fields of the plan (`blockers`, `warnings`…). */
+    setPreparePlan: (patch: Partial<TeamPreparePlan>) => {
+      planPatch = patch;
+    },
+    /** The session's login user: `root`, or one that needs `sudo`. */
+    setPrepareRoot: (as: 'root' | 'sudo') => {
+      prepareRoot = as;
+    },
+    setPrepareResult: (result: FakePrepareResult) => {
+      prepareResult = result;
+    },
+    /** Holds a run after its `apply` step until the returned function is called. */
+    holdPrepare: () => {
+      let release = () => {};
+      prepareGate = new Promise<void>((r) => {
+        release = () => {
+          prepareGate = null;
+          r();
+        };
+      });
+      return release;
+    },
     setAccessSupported: (supported: boolean) => {
       accessSupported = supported;
     },

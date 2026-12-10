@@ -78,7 +78,9 @@ import { useProfileGroup } from './serverGroup';
 import { tabTitle } from './titles';
 import { WorkspaceMenu } from './WorkspaceMenu';
 import { EnvironmentBadge } from '../server/environment';
-import { isTeamProfileId } from '../team/ids';
+import { sftpBlocked } from '../team/gateway';
+import { isTeamProfileId, teamServerOf } from '../team/ids';
+import { canPrepareServers, openPrepare } from '../team/prepare';
 import { teamEnvironmentOf } from '../team/titles';
 import { useTeam } from '../../stores/team';
 import { activeOn, useOperations } from '../server/operations';
@@ -191,10 +193,12 @@ function terminalItems(store: Store, tab: TerminalTab): CtxItem[] {
         label: 'Переподключить',
         action: () => useSessions.getState().reconnect(ssh.id),
       },
-    ssh?.state === 'connected' && {
-      label: 'Открыть SFTP',
-      action: () => openSftpTab({ sessionId: ssh.id }),
-    },
+    // Not offered where the team's gateway does not let files through.
+    ssh?.state === 'connected' &&
+      !sftpBlocked(ssh) && {
+        label: 'Открыть SFTP',
+        action: () => openSftpTab({ sessionId: ssh.id }),
+      },
     // Server Workspace modes (ТЗ §28): the classic terminal has no section bar,
     // so its way back is here. The SSH connection is not touched.
     ssh && {
@@ -207,6 +211,14 @@ function terminalItems(store: Store, tab: TerminalTab): CtxItem[] {
             : { mode: 'classic', section: 'terminal' },
         ),
     },
+    // «Подготовить сервер» (team owner/administrator): over a connected session of a
+    // personal profile — never over a team session, which depends on those files.
+    ssh?.state === 'connected' &&
+      !teamServerOf(ssh) &&
+      canPrepareServers() && {
+        label: t('team.prepare.menu'),
+        action: () => openPrepare({ sessionId: ssh.id }),
+      },
     session && {
       label: session.logging ? 'Остановить запись лога' : 'Записывать лог сессии…',
       action: () => toggleLogging(session.id),
