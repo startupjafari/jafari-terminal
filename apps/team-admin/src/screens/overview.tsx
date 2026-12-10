@@ -6,6 +6,7 @@ import { Link, navigate } from '../app/router';
 import { lagReasonText } from '../components/agent-state';
 import { auditColumns, auditRowClass } from '../components/audit-bits';
 import { AgentHealthBadge, EnvBadge, SeverityBadge } from '../components/badges';
+import { GatewayTiles } from '../components/gateway-bits';
 import { NotificationLinks } from '../components/notification-bits';
 import { DataTable, type Column } from '../components/data-table';
 import { Page, QueryView, Section } from '../components/page';
@@ -188,6 +189,7 @@ export function OverviewScreen() {
           tone={f?.changes.length ? 'warning' : 'default'}
           onClick={() => navigate('/changes')}
         />
+        <GatewayTiles pollMs={POLL_MS} now={now} />
       </div>
 
       {critical.length > 0 && (

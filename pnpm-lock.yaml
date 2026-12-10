@@ -356,6 +356,9 @@ importers:
       '@jafari-terminal/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@xterm/xterm':
+        specifier: 6.0.0
+        version: 6.0.0
       class-variance-authority:
         specifier: 0.7.1
         version: 0.7.1

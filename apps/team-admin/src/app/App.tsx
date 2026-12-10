@@ -101,6 +101,19 @@ const ScimScreen = lazyScreen(
   (m) => m.ScimScreen,
 );
 
+const GatewaysScreen = lazyScreen(
+  () => import('../screens/gateways'),
+  (m) => m.GatewaysScreen,
+);
+const SessionsScreen = lazyScreen(
+  () => import('../screens/sessions'),
+  (m) => m.SessionsScreen,
+);
+const RecordingsScreen = lazyScreen(
+  () => import('../screens/recordings'),
+  (m) => m.RecordingsScreen,
+);
+
 const SCREENS: Record<ScreenId, () => React.ReactNode> = {
   overview: () => <OverviewScreen />,
   presence: () => <PresenceScreen />,
@@ -121,6 +134,9 @@ const SCREENS: Record<ScreenId, () => React.ReactNode> = {
   security: () => <SecurityScreen />,
   breakGlass: () => <BreakGlassScreen />,
   scim: () => <ScimScreen />,
+  gateways: () => <GatewaysScreen />,
+  sessions: () => <SessionsScreen />,
+  recordings: () => <RecordingsScreen />,
 };
 
 /**
