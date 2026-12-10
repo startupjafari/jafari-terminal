@@ -42,6 +42,8 @@ import type {
   Trust,
 } from '@jafari-terminal/shared-types/team';
 
+import type { GatewayApi } from './gateway';
+
 export type { ServerGroupInput };
 
 /**
@@ -57,8 +59,9 @@ export type Outcome<T> =
  * Everything the admin console asks the Team Server. One interface, two
  * implementations: `HttpTeamApi` (the real API, api/http.ts) and the in-memory
  * fake of mock mode (mock/fake-api.ts). Screens only see this interface.
+ * Phase 3 (gateway, sessions, recordings) is `GatewayApi` (api/gateway.ts).
  */
-export interface TeamApi {
+export interface TeamApi extends GatewayApi {
   meta(): Promise<Meta>;
   me(): Promise<Me>;
   /**

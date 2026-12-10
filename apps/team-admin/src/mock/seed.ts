@@ -12,6 +12,7 @@ import type {
   TeamServer,
 } from '@jafari-terminal/shared-types/team';
 
+import { createGatewaySeed, type MockGatewayState } from './seed-gateway';
 import { createPhase2Seed, phase2AuditSeed, type MockPhase2 } from './seed-phase2';
 
 /**
@@ -38,6 +39,8 @@ export interface MockData {
   nextSerial: number;
   /** Phase 2: access requests, four-eyes, notifications, break-glass, SCIM. */
   phase2: MockPhase2;
+  /** Phase 3: gateways, gateway settings, sessions and their recordings. */
+  gateway: MockGatewayState;
 }
 
 /**
@@ -552,6 +555,7 @@ export function createSeed(now: number, options: { fourEyes?: boolean } = {}): M
     siem: { kind: 'syslog', target: 'siem.acme.example:6514', tls: true, token: '' },
   };
 
+  const gw = createGatewaySeed(now, members, devices, servers);
   const data: MockData = {
     krlVersion,
     members,
@@ -568,6 +572,7 @@ export function createSeed(now: number, options: { fourEyes?: boolean } = {}): M
     nextId: 100,
     nextSerial: 1100,
     phase2: p2.phase2,
+    gateway: gw.state,
   };
 
   // Audit trail, oldest first (the chain is built in order).
@@ -882,7 +887,9 @@ export function createSeed(now: number, options: { fourEyes?: boolean } = {}): M
       },
     },
   ];
-  const all = [...events, ...phase2AuditSeed(now, who, on)].sort((x, y) => x.at - y.at);
+  const all = [...events, ...phase2AuditSeed(now, who, on), ...gw.audit].sort(
+    (x, y) => x.at - y.at,
+  );
   for (const e of all) appendAudit(data, e);
   return data;
 }

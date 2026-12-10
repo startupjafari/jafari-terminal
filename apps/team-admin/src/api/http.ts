@@ -5,6 +5,7 @@ import type {
 } from '@jafari-terminal/shared-types/team';
 
 import { auditQueryString } from './audit-query';
+import { createGatewayHttp, RECORDING_CONTENT_TYPE, type CastDownload } from './gateway';
 import { errorFromResponse, TeamApiError } from './errors';
 import { CSRF_HEADER, routes, withId } from './routes';
 import type { Outcome, TeamApi } from './types';
@@ -127,6 +128,40 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
 
   const get = <T>(path: string) => request<T>('GET', path);
 
+  /**
+   * A GET whose body is streamed to the caller (a recording): errors are
+   * mapped like any other call, the body is not read here.
+   */
+  async function stream(path: string, signal?: AbortSignal): Promise<CastDownload> {
+    let response: Response;
+    try {
+      response = await doFetch(baseUrl + path, {
+        method: 'GET',
+        headers: { Accept: `${RECORDING_CONTENT_TYPE}, application/json` },
+        credentials: baseUrl ? 'include' : 'same-origin',
+        cache: 'no-store',
+        redirect: 'error',
+        signal,
+      });
+    } catch (e) {
+      throw new TeamApiError(0, 'network', e instanceof Error ? e.message : 'network error');
+    }
+    if (!response.ok) {
+      const error = errorFromResponse(response.status, await response.text());
+      if (response.status === 401) {
+        csrfToken = null;
+        options.onUnauthorized?.();
+      }
+      throw error;
+    }
+    if (!response.body) throw new TeamApiError(response.status, 'unknown', 'empty answer');
+    const length = Number(response.headers.get('content-length'));
+    return {
+      stream: response.body,
+      size: Number.isFinite(length) && length > 0 ? length : null,
+    };
+  }
+
   /** `a=1&b=x`, leaving out empty values. */
   const withQuery = (path: string, query: Record<string, unknown> = {}) => {
     const params = new URLSearchParams();
@@ -236,5 +271,12 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
     scimStatus: () => get(routes.ADMIN_SCIM),
     createScimToken: () => request('POST', routes.ADMIN_SCIM_TOKEN),
     deleteScimToken: () => request('DELETE', routes.ADMIN_SCIM_TOKEN),
+
+    ...createGatewayHttp({
+      baseUrl,
+      get,
+      request: (method, path, opts) => request(method, path, opts),
+      stream,
+    }),
   };
 }

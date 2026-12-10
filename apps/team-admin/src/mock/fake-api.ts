@@ -15,6 +15,7 @@ import type {
 
 import type { Outcome, TeamApi } from '../api/types';
 import { groupPrincipal, isValidPrincipal } from '../lib/principals';
+import { createGatewayMock } from './gateway';
 import { createPhase2, privileged, touchesProduction, type Appliers } from './phase2';
 import { appendAudit, createSeed, MOCK_TOTP, MOCK_TOTP_SECRET, type MockData } from './seed';
 import { clone, fail } from './util';
@@ -491,6 +492,18 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       },
     ]),
   ) as typeof phase2.api;
+
+  const gatewayApi = createGatewayMock(
+    {
+      data,
+      now,
+      admin: () => admin(),
+      reader: () => reader(),
+      owner: () => owner(),
+      log: (m, kind, details, extra) => log(m, kind, details, extra),
+    },
+    wait,
+  );
 
   /** `ServerGroupInput` → name and principal, as the server validates them. */
   function checkedGroup(groupId: string, input: ServerGroupInput) {
@@ -1074,5 +1087,6 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       }),
 
     ...phase2Api,
+    ...gatewayApi,
   };
 }
