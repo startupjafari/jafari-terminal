@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, ClipboardCheck, OctagonX, X } from 'lucide-react';
+import { Check, ClipboardCheck, Clock, History, Info, OctagonX, TimerReset, X } from 'lucide-react';
 import type {
   AccessRequest,
   AccessRequestStatus,
@@ -15,20 +15,27 @@ import { useCounts } from '../app/counts';
 import { canManage } from '../app/nav';
 import { useLocation } from '../app/router';
 import { useMe } from '../app/session';
+import {
+  ApprovalsColumn,
+  COMMENT_MAX,
+  CommentField,
+  FocusNotice,
+  RowAction,
+} from '../components/approvals-bits';
 import { DecisionStatusBadge, EnvBadge } from '../components/badges';
 import { DataTable, type Column } from '../components/data-table';
-import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
+import { DetailsList } from '../components/layout';
 import { Page, QueryView, Section } from '../components/page';
 import { t, type MessageKey } from '../i18n';
 import { grantRunning } from '../lib/access';
 import { formatAgo, formatDuration, formatTime, nowUnix } from '../lib/format';
 import { useAction } from '../lib/use-action';
 import { useQuery, type QueryState } from '../lib/use-query';
-import { Button } from '../ui/button';
+import { cn } from '../lib/utils';
+import { Alert, AlertDescription } from '../ui/alert';
 import { EmptyState } from '../ui/empty-state';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
-import { Textarea } from '../ui/textarea';
 
 const STATUSES: readonly AccessRequestStatus[] = [
   'pending',
@@ -39,7 +46,6 @@ const STATUSES: readonly AccessRequestStatus[] = [
   'revoked',
 ];
 const ANY = '__any';
-const COMMENT_MAX = 500;
 
 interface Lookups {
   members: readonly Member[];
@@ -63,22 +69,23 @@ export function requestGroupName(
 
 /** What a request is for: the environment chip, or the server group by name. */
 function Target({ request, lookups }: { request: AccessRequest; lookups: Lookups | undefined }) {
-  if (request.environment) {
-    return (
-      <span className="inline-flex items-center gap-2 whitespace-nowrap">
-        <EnvBadge env={request.environment} />
-        <span className="font-mono text-mono text-muted-foreground">{request.principal}</span>
-      </span>
-    );
-  }
-  const group = requestGroupName(request, lookups?.groups);
+  const group = request.environment ? undefined : requestGroupName(request, lookups?.groups);
   return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap">
-      {group && <span>{group}</span>}
-      <span className="font-mono text-mono text-muted-foreground">{request.principal}</span>
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+      {request.environment ? (
+        <EnvBadge env={request.environment} />
+      ) : (
+        group && <span className="font-medium">{group}</span>
+      )}
+      <span className="font-mono text-mono break-all text-muted-foreground">
+        {request.principal}
+      </span>
     </span>
   );
 }
+
+/** A second line of a table cell: small and muted. */
+const CELL_NOTE = 'text-xs leading-4 text-muted-foreground';
 
 type Deciding = { request: AccessRequest; approve: boolean };
 
@@ -140,76 +147,101 @@ export function AccessScreen() {
   const focused = <T extends AccessRequest>(list: readonly T[]) =>
     focusId ? list.filter((r) => r.id === focusId) : list;
 
+  // Shared by the three tables, with the same widths, so that the columns of
+  // the sections stand on the same vertical lines.
+  const who: Column<AccessRequest> = {
+    id: 'who',
+    header: t('access.col.requester'),
+    className: 'w-[14%]',
+    cell: (r) => (
+      <div className="flex min-w-0 flex-col">
+        <span className="font-medium break-words">{r.memberLogin}</span>
+        <span
+          className={cn(CELL_NOTE, 'whitespace-nowrap')}
+          title={`${t('access.asked', { ago: formatAgo(r.createdAt, now) })} · ${formatTime(r.createdAt)}`}
+        >
+          {formatAgo(r.createdAt, now)}
+        </span>
+      </div>
+    ),
+  };
+  const what: Column<AccessRequest> = {
+    id: 'what',
+    header: t('access.col.what'),
+    className: 'w-[18%]',
+    cell: (r) => (
+      <div className="flex min-w-0 flex-col items-start gap-0.5">
+        <Target request={r} lookups={lookups.data} />
+        <span
+          className={cn(CELL_NOTE, 'inline-flex items-center gap-1 whitespace-nowrap')}
+          title={t('access.col.duration')}
+        >
+          <Clock className="size-3 shrink-0" aria-hidden />
+          <span className="sr-only">{t('access.col.duration')}: </span>
+          {formatDuration(r.durationSecs)}
+        </span>
+      </div>
+    ),
+  };
+  const reason: Column<AccessRequest> = {
+    id: 'reason',
+    header: t('access.col.reason'),
+    cell: (r) => (
+      <div className="flex min-w-0 flex-col">
+        <span className="break-words">{r.reason}</span>
+        <span className={CELL_NOTE}>{r.policyName}</span>
+      </div>
+    ),
+  };
+  const actionsHeader = <span className="sr-only">{t('common.actions')}</span>;
+
   const inboxColumns: Column<AccessRequest>[] = [
-    {
-      id: 'who',
-      header: t('access.col.requester'),
-      cell: (r) => <span className="font-medium">{r.memberLogin}</span>,
-    },
-    {
-      id: 'what',
-      header: t('access.col.what'),
-      cell: (r) => <Target request={r} lookups={lookups.data} />,
-    },
-    {
-      id: 'duration',
-      header: t('access.col.duration'),
-      cell: (r) => <span className="whitespace-nowrap">{formatDuration(r.durationSecs)}</span>,
-    },
-    {
-      id: 'reason',
-      header: t('access.col.reason'),
-      className: 'max-w-sm',
-      cell: (r) => (
-        <div className="flex min-w-0 flex-col">
-          <span className="break-words">{r.reason}</span>
-          <span className="text-caption text-muted-foreground">{r.policyName}</span>
-        </div>
-      ),
-    },
+    who,
+    what,
+    reason,
     {
       id: 'expires',
       header: t('access.col.expires'),
+      className: 'w-[18%]',
       cell: (r) => (
-        <span className="text-caption whitespace-nowrap" title={formatTime(r.expiresAt)}>
-          {t('access.asked', { ago: formatAgo(r.createdAt, now) })}
-          <br />
-          {t('access.expiresAt', { time: formatTime(r.expiresAt) })}
-        </span>
+        <span className="whitespace-nowrap tabular-nums">{formatTime(r.expiresAt)}</span>
       ),
     },
     {
       id: 'actions',
-      header: <span className="sr-only">{t('common.actions')}</span>,
+      header: actionsHeader,
       actions: true,
       cell: (r) => (
         <>
-          <Button variant="outline" onClick={() => setDeciding({ request: r, approve: false })}>
-            <X aria-hidden />
-            {t('access.deny')}
-          </Button>
-          <Button onClick={() => setDeciding({ request: r, approve: true })}>
-            <Check aria-hidden />
-            {t('access.approve')}
-          </Button>
+          <RowAction
+            label={t('access.deny')}
+            icon={<X aria-hidden />}
+            onClick={() => setDeciding({ request: r, approve: false })}
+          />
+          <RowAction
+            variant="default"
+            label={t('access.approve')}
+            icon={<Check aria-hidden />}
+            onClick={() => setDeciding({ request: r, approve: true })}
+          />
         </>
       ),
     },
   ];
 
   const historyColumns: Column<AccessRequest>[] = [
-    inboxColumns[0]!,
-    inboxColumns[1]!,
-    inboxColumns[2]!,
-    inboxColumns[3]!,
+    who,
+    what,
+    reason,
     {
       id: 'status',
       header: t('access.col.status'),
+      className: 'w-[16%]',
       cell: (r) => (
         <div className="flex flex-col items-start gap-1">
           <DecisionStatusBadge status={r.status} />
           {r.status === 'approved' && r.grantExpiresAt !== null && (
-            <span className="text-caption whitespace-nowrap text-muted-foreground">
+            <span className={cn(CELL_NOTE, 'tabular-nums')}>
               {r.grantExpiresAt > now
                 ? t('access.grantUntil', { time: formatTime(r.grantExpiresAt) })
                 : t('access.grantEnded', { time: formatTime(r.grantExpiresAt) })}
@@ -221,188 +253,192 @@ export function AccessScreen() {
     {
       id: 'decision',
       header: t('access.col.decision'),
-      className: 'max-w-xs',
+      className: 'w-[16%]',
       cell: (r) =>
         r.decidedByLogin ? (
-          <div className="flex flex-col">
-            <span>
-              {r.decidedByLogin}{' '}
-              <span className="text-caption text-muted-foreground">{formatTime(r.decidedAt)}</span>
-            </span>
-            {r.comment && (
-              <span className="text-caption break-words text-muted-foreground">{r.comment}</span>
-            )}
+          <div className="flex min-w-0 flex-col">
+            <span className="break-words">{r.decidedByLogin}</span>
+            <span className={cn(CELL_NOTE, 'tabular-nums')}>{formatTime(r.decidedAt)}</span>
+            {r.comment && <span className={cn(CELL_NOTE, 'break-words')}>«{r.comment}»</span>}
           </div>
         ) : r.status === 'pending' && r.memberId === me.id ? (
-          <span className="text-caption text-muted-foreground">{t('access.ownPending')}</span>
+          <span className={CELL_NOTE}>{t('access.ownPending')}</span>
         ) : (
           <span className="text-subtle-foreground">—</span>
         ),
     },
   ];
+  const endAction = (onEnd: (r: AccessRequest) => void): Column<AccessRequest> => ({
+    id: 'actions',
+    header: actionsHeader,
+    actions: true,
+    cell: (r) =>
+      grantRunning(r, now) ? (
+        <RowAction
+          label={t('access.revoke.action')}
+          icon={<OctagonX aria-hidden />}
+          onClick={() => onEnd(r)}
+        />
+      ) : null,
+  });
   const grantedColumns: Column<AccessRequest>[] = [
-    inboxColumns[0]!,
-    inboxColumns[1]!,
-    inboxColumns[3]!,
+    who,
+    what,
+    reason,
     {
       id: 'until',
       header: t('access.col.status'),
+      className: 'w-[18%]',
       cell: (r) => (
-        <span className="text-caption whitespace-nowrap">
-          {r.grantExpiresAt !== null &&
-            t('access.grantUntil', { time: formatTime(r.grantExpiresAt) })}
-          {r.decidedByLogin && (
-            <>
-              <br />
-              <span className="text-muted-foreground">
-                {t('access.granted.by', { login: r.decidedByLogin })}
-              </span>
-            </>
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <DecisionStatusBadge status={r.status} />
+          {r.grantExpiresAt !== null && (
+            <span className={cn(CELL_NOTE, 'tabular-nums')}>
+              {t('access.grantUntil', { time: formatTime(r.grantExpiresAt) })}
+            </span>
           )}
-        </span>
+          {r.decidedByLogin && (
+            <span className={CELL_NOTE}>{t('access.granted.by', { login: r.decidedByLogin })}</span>
+          )}
+        </div>
       ),
     },
-    {
-      id: 'actions',
-      header: <span className="sr-only">{t('common.actions')}</span>,
-      actions: true,
-      cell: (r) =>
-        grantRunning(r, now) ? (
-          <Button variant="outline" onClick={() => setEnding(r)}>
-            <OctagonX aria-hidden />
-            {t('access.revoke.action')}
-          </Button>
-        ) : null,
-    },
+    endAction(setEnding),
   ];
+  if (manages) historyColumns.push(endAction(setRevoking));
 
-  if (manages) {
-    historyColumns.push({
-      id: 'actions',
-      header: <span className="sr-only">{t('common.actions')}</span>,
-      actions: true,
-      cell: (r) =>
-        grantRunning(r, now) ? (
-          <Button variant="outline" onClick={() => setRevoking(r)}>
-            <OctagonX aria-hidden />
-            {t('access.revoke.action')}
-          </Button>
-        ) : null,
-    });
-  }
+  // The last section of the page reaches its bottom gutter.
+  const showGranted = !manages && (Array.isArray(granted.data) || granted.error !== undefined);
+  const last = reads ? 'history' : showGranted ? 'granted' : 'inbox';
+  const FILL = 'flex-[1_0_auto]';
 
   return (
     <Page title={t('nav.access')} subtitle={t('access.subtitle')}>
-      {focusId && (
-        <p
-          role="status"
-          className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground"
-        >
-          {t('access.focused')}
-          <Button variant="link" className="h-auto p-0" onClick={() => setFocusId('')}>
-            {t('access.focused.showAll')}
-          </Button>
-        </p>
-      )}
-      <Section title={t('access.inbox.title')} description={t('access.inbox.description')}>
-        <QueryView
-          query={inbox}
-          skeletonRows={3}
-          isEmpty={(list) => focused(list).length === 0}
-          empty={
-            <EmptyState
-              bordered
-              fill={false}
-              icon={<ClipboardCheck />}
-              title={t('access.inbox.empty')}
-              description={reads ? undefined : t('access.inbox.emptyMember')}
-            />
-          }
-        >
-          {(list) => (
-            <DataTable
-              caption={t('access.inbox.title')}
-              columns={inboxColumns}
-              rows={focused(list)}
-              rowKey={(r) => r.id}
-            />
-          )}
-        </QueryView>
-      </Section>
-
-      {!manages && (Array.isArray(granted.data) || granted.error !== undefined) && (
-        <Section title={t('access.granted.title')} description={t('access.granted.description')}>
-          <QueryView
-            query={granted as QueryState<AccessRequest[]>}
-            skeletonRows={2}
-            isEmpty={(list) => focused(list).length === 0}
-            empty={<EmptyState bordered fill={false} title={t('access.granted.empty')} />}
-          >
-            {(list) => (
-              <DataTable
-                caption={t('access.granted.title')}
-                columns={grantedColumns}
-                rows={focused(list)}
-                rowKey={(r) => r.id}
-              />
-            )}
-          </QueryView>
-        </Section>
-      )}
-
-      {reads && (
+      <ApprovalsColumn>
+        {focusId && (
+          <FocusNotice
+            text={t('access.focused')}
+            showAllLabel={t('access.focused.showAll')}
+            onShowAll={() => setFocusId('')}
+          />
+        )}
         <Section
-          title={t('access.history.title')}
-          description={t('access.history.description')}
-          actions={
-            <Select
-              value={status || ANY}
-              onValueChange={(v) => setStatus(v === ANY ? '' : (v as AccessRequestStatus))}
-            >
-              <SelectTrigger className="w-44" aria-label={t('access.filter.status')}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ANY}>{t('access.filter.any')}</SelectItem>
-                {STATUSES.map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {t(`decision.status.${s}` as MessageKey)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          }
+          title={t('access.inbox.title')}
+          description={t('access.inbox.description')}
+          className={last === 'inbox' ? FILL : undefined}
         >
           <QueryView
-            query={history}
+            query={inbox}
+            fill={last === 'inbox'}
+            skeletonRows={3}
+            skeletonColumns={5}
             isEmpty={(list) => focused(list).length === 0}
             empty={
-              status || focusId ? (
-                <EmptyState
-                  kind="filtered"
-                  bordered
-                  fill={false}
-                  onResetFilter={() => {
-                    setStatus('');
-                    setFocusId('');
-                  }}
-                />
-              ) : (
-                <EmptyState bordered fill={false} title={t('access.history.empty')} />
-              )
+              <EmptyState
+                bordered
+                fill={last === 'inbox'}
+                icon={<ClipboardCheck />}
+                title={t('access.inbox.empty')}
+                description={reads ? undefined : t('access.inbox.emptyMember')}
+              />
             }
           >
             {(list) => (
               <DataTable
-                caption={t('access.history.title')}
-                columns={historyColumns}
+                fill={last === 'inbox'}
+                caption={t('access.inbox.title')}
+                columns={inboxColumns}
                 rows={focused(list)}
                 rowKey={(r) => r.id}
               />
             )}
           </QueryView>
         </Section>
-      )}
+
+        {showGranted && (
+          <Section
+            title={t('access.granted.title')}
+            description={t('access.granted.description')}
+            className={last === 'granted' ? FILL : undefined}
+          >
+            <QueryView
+              query={granted as QueryState<AccessRequest[]>}
+              skeletonRows={2}
+              skeletonColumns={5}
+              isEmpty={(list) => focused(list).length === 0}
+              empty={
+                <EmptyState bordered icon={<TimerReset />} title={t('access.granted.empty')} />
+              }
+            >
+              {(list) => (
+                <DataTable
+                  fill
+                  caption={t('access.granted.title')}
+                  columns={grantedColumns}
+                  rows={focused(list)}
+                  rowKey={(r) => r.id}
+                />
+              )}
+            </QueryView>
+          </Section>
+        )}
+
+        {reads && (
+          <Section
+            title={t('access.history.title')}
+            description={t('access.history.description')}
+            className={FILL}
+            actions={
+              <Select
+                value={status || ANY}
+                onValueChange={(v) => setStatus(v === ANY ? '' : (v as AccessRequestStatus))}
+              >
+                <SelectTrigger className="w-56" aria-label={t('access.filter.status')}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ANY}>{t('access.filter.any')}</SelectItem>
+                  {STATUSES.map((s) => (
+                    <SelectItem key={s} value={s}>
+                      {t(`decision.status.${s}` as MessageKey)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            }
+          >
+            <QueryView
+              query={history}
+              skeletonColumns={6}
+              isEmpty={(list) => focused(list).length === 0}
+              empty={
+                status || focusId ? (
+                  <EmptyState
+                    kind="filtered"
+                    bordered
+                    onResetFilter={() => {
+                      setStatus('');
+                      setFocusId('');
+                    }}
+                  />
+                ) : (
+                  <EmptyState bordered icon={<History />} title={t('access.history.empty')} />
+                )
+              }
+            >
+              {(list) => (
+                <DataTable
+                  fill
+                  caption={t('access.history.title')}
+                  columns={historyColumns}
+                  rows={focused(list)}
+                  rowKey={(r) => r.id}
+                />
+              )}
+            </QueryView>
+          </Section>
+        )}
+      </ApprovalsColumn>
 
       {deciding && (
         <DecideDialog
@@ -436,38 +472,6 @@ export function AccessScreen() {
         />
       )}
     </Page>
-  );
-}
-
-function CommentField({
-  value,
-  onChange,
-  label,
-  hint,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  label: string;
-  hint?: string;
-}) {
-  return (
-    <Field
-      label={label}
-      hint={hint}
-      error={value.length > COMMENT_MAX ? t('access.comment.long', { n: COMMENT_MAX }) : undefined}
-    >
-      {({ id, describedBy, invalid }) => (
-        <Textarea
-          id={id}
-          rows={3}
-          size="sm"
-          value={value}
-          aria-describedby={describedBy}
-          aria-invalid={invalid || undefined}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      )}
-    </Field>
   );
 }
 
@@ -526,25 +530,25 @@ function DecideDialog({
       error={error}
       onSubmit={submit}
     >
-      <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-body">
-        <dt className="text-muted-foreground">{t('access.col.what')}</dt>
-        <dd>
-          <Target request={request} lookups={lookups} />
-        </dd>
-        <dt className="text-muted-foreground">{t('access.col.duration')}</dt>
-        <dd>{formatDuration(request.durationSecs)}</dd>
-        <dt className="text-muted-foreground">{t('access.col.reason')}</dt>
-        <dd className="break-words">{request.reason}</dd>
-        <dt className="text-muted-foreground">{t('access.col.policy')}</dt>
-        <dd>{request.policyName}</dd>
-      </dl>
+      <DetailsList
+        columns={2}
+        items={[
+          { label: t('access.col.what'), value: <Target request={request} lookups={lookups} /> },
+          { label: t('access.col.duration'), value: formatDuration(request.durationSecs) },
+          { label: t('access.col.policy'), value: request.policyName, full: true },
+          { label: t('access.col.reason'), value: request.reason, full: true },
+        ]}
+      />
       {approve && (
-        <p className="rounded-lg border border-info/40 bg-info/10 px-3 py-2 text-caption">
-          {t('access.approve.effect', {
-            duration: formatDuration(request.durationSecs),
-            time: formatTime(now + request.durationSecs),
-          })}
-        </p>
+        <Alert role="note" variant="info">
+          <Info aria-hidden />
+          <AlertDescription>
+            {t('access.approve.effect', {
+              duration: formatDuration(request.durationSecs),
+              time: formatTime(now + request.durationSecs),
+            })}
+          </AlertDescription>
+        </Alert>
       )}
       <CommentField
         value={comment}
@@ -604,12 +608,17 @@ function RevokeGrantDialog({
       error={action.error}
       onSubmit={submit}
     >
-      <p className="text-body">
-        <Target request={request} lookups={lookups} />{' '}
-        {request.grantExpiresAt !== null &&
-          t('access.grantUntil', { time: formatTime(request.grantExpiresAt) })}
-      </p>
-      <ul className="list-disc pl-5 text-body text-muted-foreground">
+      <DetailsList
+        columns={2}
+        items={[
+          { label: t('access.col.what'), value: <Target request={request} lookups={lookups} /> },
+          request.grantExpiresAt !== null && {
+            label: t('access.col.status'),
+            value: t('access.grantUntil', { time: formatTime(request.grantExpiresAt) }),
+          },
+        ]}
+      />
+      <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-pretty text-muted-foreground">
         <li>{t('access.revoke.effect.new')}</li>
         <li>{t('access.revoke.effect.issued')}</li>
         {/* Revoking a device is the administrators' tool. */}
