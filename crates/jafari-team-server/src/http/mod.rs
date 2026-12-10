@@ -13,6 +13,7 @@ pub mod oidc;
 pub mod ops;
 pub mod pages;
 pub mod scim;
+pub mod webauthn;
 
 use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
@@ -234,6 +235,8 @@ pub fn router(state: AppState) -> Router {
         .route(r::AGENT_ENROLL, post(agent::enroll))
         .route(r::AGENT_BUNDLE, get(agent::bundle))
         .route(r::AGENT_EVENTS, post(agent::events))
+        // ── security keys (phase 3) ──
+        .merge(webauthn::routes())
         .fallback(pages::static_or_not_found)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(middleware::from_fn_with_state(state.clone(), common_layer))

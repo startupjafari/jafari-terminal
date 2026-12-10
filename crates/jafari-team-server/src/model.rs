@@ -197,6 +197,42 @@ pub struct MemberExt {
     /// The next successful sign-in is the first after a reset.
     #[serde(default)]
     pub first_login_after_reset: bool,
+    /// Phase 3: security keys (WebAuthn) of a local account.
+    #[serde(default)]
+    pub webauthn: Vec<WebauthnCredRow>,
+    /// Phase 3: WebAuthn challenges handed out and not yet answered.
+    #[serde(default)]
+    pub webauthn_challenges: Vec<WebauthnChallengeRow>,
+}
+
+/// A registered security key (`MemberExt::webauthn`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebauthnCredRow {
+    pub id: String,
+    /// base64url.
+    pub credential_id: String,
+    pub name: String,
+    /// COSE algorithm (−7 ES256, −8 EdDSA).
+    pub alg: i64,
+    /// base64url of the raw key (`x ‖ y`, or the Ed25519 point).
+    pub public_key: String,
+    pub sign_count: u32,
+    pub user_verified: bool,
+    pub created_at: i64,
+    #[serde(default)]
+    pub last_used_at: Option<i64>,
+}
+
+/// An issued challenge, stored hashed; usable once until `expires_at`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebauthnChallengeRow {
+    pub hash: String,
+    /// `login` or `register`.
+    pub purpose: String,
+    pub expires_at: i64,
+    /// For `login`: the pending Terminal/CLI login it was issued for.
+    #[serde(default)]
+    pub login: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

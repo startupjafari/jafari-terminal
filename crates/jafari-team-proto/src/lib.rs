@@ -20,6 +20,7 @@ use ts_rs::TS;
 pub mod handoff;
 pub mod phase2;
 pub mod server_ext;
+pub mod webauthn;
 
 pub const API_VERSION: u32 = 1;
 

@@ -299,3 +299,420 @@ async fn hsm_backed_cas_sign_rotate_and_survive_a_restart() {
     assert_eq!(reused_user.fingerprint, user_ca.fingerprint);
     drop(again);
 }
+
+// ───────────────────────── WebAuthn ─────────────────────────
+
+mod webauthn_flow {
+    use jafari_team_proto::LocalLoginRequest;
+    use jafari_team_proto::server_ext::{
+        LocalLoginResponse, LocalLoginStatus, LocalPasswordChangeRequest, SESSION_COOKIE,
+        routes as x,
+    };
+    use jafari_team_proto::webauthn::{
+        WebauthnAssertionCredential, WebauthnAssertionResponse, WebauthnAttestationResponse,
+        WebauthnKey, WebauthnLoginRequest, WebauthnRegisterFinish, WebauthnRegisterStart,
+        WebauthnRegistrationChallenge, WebauthnRegistrationCredential, routes as w,
+    };
+
+    use super::*;
+    use crate::model::WebauthnCredRow;
+    use crate::webauthn::testkit::Authenticator;
+    use crate::webauthn::{RelyingParty, b64, unb64};
+
+    fn rp() -> RelyingParty {
+        RelyingParty {
+            id: "team.acme.test".into(),
+            origin: "https://team.acme.test".into(),
+            require_uv: false,
+        }
+    }
+
+    struct Browser {
+        cookie: String,
+        csrf: String,
+        totp: Vec<u8>,
+    }
+
+    fn sign_in(password: &str, totp: Option<String>, login: Option<&str>) -> Call {
+        post(
+            routes::LOGIN_LOCAL,
+            &LocalLoginRequest {
+                email: OWNER_EMAIL.into(),
+                password: password.into(),
+                totp,
+                login: login.map(str::to_owned),
+            },
+        )
+    }
+
+    /// The owner changes the initial password, enrols TOTP and is signed in
+    /// in a browser.
+    async fn owner_browser(app: &App) -> Browser {
+        app.call(post(
+            x::LOCAL_PASSWORD,
+            &LocalPasswordChangeRequest {
+                email: OWNER_EMAIL.into(),
+                current_password: OWNER_INITIAL_PASSWORD.into(),
+                new_password: OWNER_PASSWORD.into(),
+                totp: None,
+            },
+        ))
+        .await
+        .expect(StatusCode::NO_CONTENT);
+        let r: LocalLoginResponse = app
+            .call(sign_in(OWNER_PASSWORD, None, None))
+            .await
+            .expect(StatusCode::OK)
+            .json();
+        let totp = base32_decode(&r.totp_enrollment.unwrap().secret);
+        let reply = app
+            .call(sign_in(
+                OWNER_PASSWORD,
+                Some(super::super::login::code_now(app, &totp)),
+                None,
+            ))
+            .await
+            .expect(StatusCode::OK);
+        let cookie = reply.set_cookie(SESSION_COOKIE).unwrap();
+        let body: LocalLoginResponse = reply.json();
+        assert!(body.webauthn.is_none(), "no keys yet: no challenge");
+        app.state.clock.advance(31);
+        Browser {
+            cookie,
+            csrf: body.csrf_token.unwrap(),
+            totp,
+        }
+    }
+
+    fn as_browser(b: &Browser, call: Call) -> Call {
+        call.cookie(SESSION_COOKIE, &b.cookie).csrf(&b.csrf)
+    }
+
+    async fn register(app: &App, b: &Browser, key: &Authenticator, name: &str) -> Reply {
+        let code = super::super::login::code_now(app, &b.totp);
+        let options: WebauthnRegistrationChallenge = app
+            .call(as_browser(
+                b,
+                post(w::REGISTER_START, &WebauthnRegisterStart { totp: code }),
+            ))
+            .await
+            .expect(StatusCode::OK)
+            .json();
+        app.state.clock.advance(31);
+        assert_eq!(options.public_key.rp.id, "team.acme.test");
+        assert_eq!(options.public_key.attestation, "none");
+        let challenge = unb64(&options.public_key.challenge).unwrap();
+        let (cd, att) = key.register(&challenge);
+        let finish = WebauthnRegisterFinish {
+            name: name.into(),
+            credential: WebauthnRegistrationCredential {
+                id: b64(&key.credential_id),
+                response: WebauthnAttestationResponse {
+                    client_data_json: b64(&cd),
+                    attestation_object: b64(&att),
+                },
+            },
+        };
+        let reply = app
+            .call(as_browser(b, post(w::REGISTER_FINISH, &finish)))
+            .await;
+        // The same answer again: its challenge is gone.
+        if reply.status == StatusCode::OK {
+            app.call(as_browser(b, post(w::REGISTER_FINISH, &finish)))
+                .await
+                .expect(StatusCode::BAD_REQUEST);
+        }
+        reply
+    }
+
+    /// Password step; returns the challenge handed out for the key.
+    async fn challenge(app: &App, login: Option<&str>) -> Vec<u8> {
+        let r: LocalLoginResponse = app
+            .call(sign_in(OWNER_PASSWORD, None, login))
+            .await
+            .expect(StatusCode::OK)
+            .json();
+        assert_eq!(r.status, LocalLoginStatus::TotpRequired);
+        let w = r.webauthn.expect("a challenge for an account with keys");
+        assert_eq!(w.public_key.rp_id, "team.acme.test");
+        assert_eq!(w.public_key.allow_credentials.len(), 1);
+        unb64(&w.public_key.challenge).unwrap()
+    }
+
+    fn answer(key: &mut Authenticator, challenge: &[u8], login: Option<&str>) -> Call {
+        let triple = key.assert(challenge);
+        answer_with(&key.credential_id, triple, login)
+    }
+
+    fn answer_with(
+        credential_id: &[u8],
+        (cd, ad, sig): (Vec<u8>, Vec<u8>, Vec<u8>),
+        login: Option<&str>,
+    ) -> Call {
+        post(
+            w::LOGIN_WEBAUTHN,
+            &WebauthnLoginRequest {
+                email: OWNER_EMAIL.into(),
+                credential: WebauthnAssertionCredential {
+                    id: b64(credential_id),
+                    response: WebauthnAssertionResponse {
+                        client_data_json: b64(&cd),
+                        authenticator_data: b64(&ad),
+                        signature: b64(&sig),
+                        user_handle: None,
+                    },
+                },
+                login: login.map(str::to_owned),
+            },
+        )
+    }
+
+    #[tokio::test]
+    async fn register_sign_in_and_remove_a_security_key() {
+        let (app, store) = App::new().await;
+        let b = owner_browser(&app).await;
+        let mut key = Authenticator::es256(21, &rp());
+
+        // Registering needs the browser session and a current TOTP code.
+        let owner = app.owner_session().await;
+        app.call(
+            post(
+                w::REGISTER_START,
+                &WebauthnRegisterStart {
+                    totp: "000000".into(),
+                },
+            )
+            .bearer(&owner.token),
+        )
+        .await
+        .expect(StatusCode::FORBIDDEN);
+        app.call(as_browser(
+            &b,
+            post(
+                w::REGISTER_START,
+                &WebauthnRegisterStart {
+                    totp: "000000".into(),
+                },
+            ),
+        ))
+        .await
+        .expect(StatusCode::BAD_REQUEST);
+        app.call(
+            post(
+                w::REGISTER_START,
+                &WebauthnRegisterStart {
+                    totp: "000000".into(),
+                },
+            )
+            .cookie(SESSION_COOKIE, &b.cookie),
+        )
+        .await
+        .expect(StatusCode::FORBIDDEN);
+
+        let added: WebauthnKey = register(&app, &b, &key, "YubiKey 5C")
+            .await
+            .expect(StatusCode::OK)
+            .json();
+        assert_eq!(
+            (added.name.as_str(), added.algorithm.as_str()),
+            ("YubiKey 5C", "ES256")
+        );
+
+        // Sign-in with the key instead of the code.
+        let c = challenge(&app, None).await;
+        let reply = app
+            .call(answer(&mut key, &c, None))
+            .await
+            .expect(StatusCode::OK);
+        assert!(reply.set_cookie(SESSION_COOKIE).is_some());
+        let body: LocalLoginResponse = reply.json();
+        assert_eq!(body.status, LocalLoginStatus::Ok);
+        let logins = super::super::access::audit_log(&app, &owner.token, "kind=member.login").await;
+        assert_eq!(logins.items[0].details["factor"], json!("webauthn"));
+
+        // The same answer again: refused (the challenge works once).
+        let c = challenge(&app, None).await;
+        let used = key.assert(&c);
+        app.call(answer_with(&key.credential_id, used.clone(), None))
+            .await
+            .expect(StatusCode::OK);
+        app.call(answer_with(&key.credential_id, used, None))
+            .await
+            .expect(StatusCode::UNAUTHORIZED);
+
+        // Another origin (a phishing site relaying the challenge).
+        let c = challenge(&app, None).await;
+        let mut phish = Authenticator::es256(21, &rp());
+        phish.counter = key.counter;
+        phish.origin = "https://team-acme.test".into();
+        app.call(answer(&mut phish, &c, None))
+            .await
+            .expect(StatusCode::UNAUTHORIZED);
+
+        // A cloned key answering with an older counter.
+        let c = challenge(&app, None).await;
+        let mut clone = Authenticator::es256(21, &rp());
+        clone.counter = 0;
+        app.call(answer(&mut clone, &c, None))
+            .await
+            .expect(StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            wait_for_audit(&store, "member.webauthn.counter_regression").await,
+            1
+        );
+
+        // A pending Terminal login: the key verifies, the code is typed on
+        // the confirmation screen as with TOTP; a challenge for one pending
+        // login answers no other.
+        let (_, login_id) = super::super::login::start(&app).await;
+        let c = challenge(&app, Some(&login_id)).await;
+        app.call(answer(&mut key, &c, None))
+            .await
+            .expect(StatusCode::UNAUTHORIZED);
+        let c = challenge(&app, Some(&login_id)).await;
+        let r: LocalLoginResponse = app
+            .call(answer(&mut key, &c, Some(&login_id)))
+            .await
+            .expect(StatusCode::OK)
+            .json();
+        assert_eq!(r.status, LocalLoginStatus::ConfirmRequired);
+        assert!(r.approval_token.is_some());
+
+        // The TOTP code still works in place of the key.
+        app.call(sign_in(
+            OWNER_PASSWORD,
+            Some(super::super::login::code_now(&app, &b.totp)),
+            None,
+        ))
+        .await
+        .expect(StatusCode::OK);
+
+        // Own keys: listed and removed.
+        let keys: Vec<WebauthnKey> = app
+            .call(get(w::MY_KEYS).bearer(&owner.token))
+            .await
+            .expect(StatusCode::OK)
+            .json();
+        assert!(keys[0].last_used_at.is_some());
+        app.call(as_browser(&b, delete(&path(w::MY_KEY, &keys[0].id))))
+            .await
+            .expect(StatusCode::NO_CONTENT);
+        let r: LocalLoginResponse = app
+            .call(sign_in(OWNER_PASSWORD, None, None))
+            .await
+            .expect(StatusCode::OK)
+            .json();
+        assert!(r.webauthn.is_none());
+        let kinds = audit_kinds(&store).await;
+        assert!(kinds.iter().any(|k| k == "member.webauthn.register"));
+        assert!(kinds.iter().any(|k| k == "member.webauthn.remove"));
+    }
+
+    #[tokio::test]
+    async fn eddsa_keys_and_strict_registration() {
+        let (app, _) = App::new().await;
+        let b = owner_browser(&app).await;
+        // A key made for another site is not registered.
+        let mut wrong_rp = Authenticator::ed25519(30, &rp());
+        wrong_rp.rp_id = "evil.example".into();
+        let e = register(&app, &b, &wrong_rp, "evil")
+            .await
+            .expect(StatusCode::BAD_REQUEST);
+        assert!(e.text().contains("relying party"), "{}", e.text());
+        let mut key = Authenticator::ed25519(31, &rp());
+        let added: WebauthnKey = register(&app, &b, &key, "Passkey")
+            .await
+            .expect(StatusCode::OK)
+            .json();
+        assert_eq!(added.algorithm, "EdDSA");
+        // The same key twice is refused.
+        register(&app, &b, &key, "again")
+            .await
+            .expect(StatusCode::CONFLICT);
+        let c = challenge(&app, None).await;
+        app.call(answer(&mut key, &c, None))
+            .await
+            .expect(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn user_verification_when_required() {
+        let mut config = test_config("https://team.acme.test", None);
+        config.webauthn_require_uv = true;
+        let (app, _) = app_with(config).await;
+        let b = owner_browser(&app).await;
+        let mut key = Authenticator::es256(40, &rp());
+        register(&app, &b, &key, "key").await.expect(StatusCode::OK);
+        key.flags = 0x01; // presence only
+        let c = challenge(&app, None).await;
+        app.call(answer(&mut key, &c, None))
+            .await
+            .expect(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn a_reset_of_the_second_factor_removes_security_keys() {
+        let (app, store) = App::new().await;
+        let (bob, _) = app.member("bob", Role::Member).await;
+        store
+            .with(|s| {
+                let m = s.members.iter_mut().find(|m| m.id == bob.id).unwrap();
+                m.password_hash = Some("x".into());
+                m.totp_confirmed = true;
+                m.ext.webauthn.push(WebauthnCredRow {
+                    id: "k1".into(),
+                    credential_id: "AQ".into(),
+                    name: "key".into(),
+                    alg: -7,
+                    public_key: "AA".into(),
+                    sign_count: 3,
+                    user_verified: true,
+                    created_at: 0,
+                    last_used_at: None,
+                });
+            })
+            .await;
+        let owner = app.owner_session().await;
+        // A new password alone keeps the keys (they are the second factor).
+        app.call(
+            post(
+                &path(x::ADMIN_MEMBER_RESET, &bob.id),
+                &json!({"initialPassword": "a new initial password"}),
+            )
+            .bearer(&owner.token),
+        )
+        .await
+        .expect(StatusCode::OK);
+        assert_eq!(
+            store
+                .with(|s| s
+                    .members
+                    .iter()
+                    .find(|m| m.id == bob.id)
+                    .unwrap()
+                    .ext
+                    .webauthn
+                    .len())
+                .await,
+            1
+        );
+        app.state.clock.advance(2 * 86_400);
+        let owner = app.owner_session().await;
+        app.call(
+            post(
+                &path(x::ADMIN_MEMBER_RESET, &bob.id),
+                &json!({"initialPassword": "", "resetTotp": true}),
+            )
+            .bearer(&owner.token),
+        )
+        .await
+        .expect(StatusCode::OK);
+        let bob_row = store
+            .with(|s| s.members.iter().find(|m| m.id == bob.id).cloned().unwrap())
+            .await;
+        assert!(bob_row.ext.webauthn.is_empty() && !bob_row.totp_confirmed);
+        let log =
+            super::super::access::audit_log(&app, &owner.token, "kind=member.webauthn.reset").await;
+        assert_eq!(log.items[0].details["keysRemoved"], json!(1));
+    }
+}

@@ -21,7 +21,7 @@ use super::{Auth, Body, ClientIp, authenticate, check_csrf, csrf_token, session_
 use crate::audit::{self, AuditDraft};
 use crate::domain::{self, LOGIN_POLL_INTERVAL_SECS, LOGIN_TTL_SECS, POLL_PREFIX, new_id};
 use crate::error::{ApiErr, ApiResult};
-use crate::model::{LoginExt, LoginRow, MemberRow, ThrottleRow};
+use crate::model::{LoginExt, LoginRow, MemberRow, SpaceRow, ThrottleRow};
 use crate::notify::{self, Notice, SEVERITY_CRITICAL, SEVERITY_WARNING};
 use crate::store::Tx;
 use crate::{AppState, SERVER_VERSION, crypto, password};
@@ -71,7 +71,7 @@ const MAX_CODE_ATTEMPTS: u32 = 5;
 const CONFIRM_TTL_SECS: i64 = 600;
 const CONFIRM_PREFIX: &str = "jtc_";
 
-fn account_key(email: &str) -> String {
+pub(super) fn account_key(email: &str) -> String {
     format!("login:account:{}", email.trim().to_lowercase())
 }
 
@@ -85,7 +85,7 @@ fn known_key(ip: &str, email: &str) -> String {
 
 /// The address is over its failure budget and this account has not signed in
 /// from it lately.
-async fn ip_refuses(tx: &mut dyn Tx, ip: &str, email: &str, now: i64) -> ApiResult<()> {
+pub(super) async fn ip_refuses(tx: &mut dyn Tx, ip: &str, email: &str, now: i64) -> ApiResult<()> {
     let Some(lock) = tx
         .throttle_get(&ip_key(ip))
         .await?
@@ -126,7 +126,7 @@ pub(super) async fn throttle_check(tx: &mut dyn Tx, key: &str, now: i64) -> ApiR
 /// Counts one failure of an account; from the `ACCOUNT_FREE_FAILURES`-th on
 /// it locks for 30 s, 60 s, 120 s … up to 15 minutes. `true` when this
 /// failure is the one that locked it first.
-async fn account_failure(tx: &mut dyn Tx, key: &str, now: i64) -> ApiResult<bool> {
+pub(super) async fn account_failure(tx: &mut dyn Tx, key: &str, now: i64) -> ApiResult<bool> {
     let mut row = tx
         .throttle_get(key)
         .await?
@@ -469,12 +469,12 @@ async fn check_password(member: Option<&MemberRow>, password: String) -> ApiResu
     Ok(matches && known)
 }
 
-fn totp_purpose(member_id: &str) -> String {
+pub(super) fn totp_purpose(member_id: &str) -> String {
     format!("totp:{member_id}")
 }
 
 /// Records a failed attempt (committing it) and answers 401.
-async fn login_failed(
+pub(super) async fn login_failed(
     mut tx: Box<dyn Tx>,
     now: i64,
     ip: &str,
@@ -608,12 +608,13 @@ fn totp_step(
     )
 }
 
-fn local_answer(status: LocalLoginStatus) -> LocalLoginResponse {
+pub(super) fn local_answer(status: LocalLoginStatus) -> LocalLoginResponse {
     LocalLoginResponse {
         status,
         totp_enrollment: None,
         csrf_token: None,
         approval_token: None,
+        webauthn: None,
     }
 }
 
@@ -651,7 +652,26 @@ pub async fn login_local(
     let was_enrolled = member.totp_confirmed;
     match totp_step(&state, &mut member, req.totp.as_deref(), &space.name, now)? {
         Totp::Required => {
-            return Ok(Json(local_answer(LocalLoginStatus::TotpRequired)).into_response());
+            // A member with security keys may answer with one instead of a
+            // code: hand out a challenge (stored hashed, usable once).
+            let webauthn = if member.ext.webauthn.is_empty() {
+                None
+            } else {
+                let challenge = super::webauthn::issue_login_challenge(
+                    &state,
+                    &mut member,
+                    req.login.as_deref().filter(|l| !l.is_empty()),
+                    now,
+                )?;
+                tx.member_update(&member).await?;
+                tx.commit().await?;
+                Some(challenge)
+            };
+            return Ok(Json(LocalLoginResponse {
+                webauthn,
+                ..local_answer(LocalLoginStatus::TotpRequired)
+            })
+            .into_response());
         }
         Totp::Enroll(enrollment) => {
             tx.member_update(&member).await?;
@@ -667,12 +687,6 @@ pub async fn login_local(
         }
         Totp::Passed => {}
     }
-    // An administrator reset this account's credentials: whoever signs in
-    // first with them is on record, loudly (it should be the member).
-    let after_reset = std::mem::take(&mut member.ext.first_login_after_reset);
-    tx.member_update(&member).await?;
-    tx.throttle_delete(&account_key(&email)).await?;
-    remember_pair(tx.as_mut(), &ip, &email, now).await?;
     if !was_enrolled {
         audit::append(
             tx.as_mut(),
@@ -681,11 +695,50 @@ pub async fn login_local(
         )
         .await?;
     }
+    let login_id = req.login.as_deref().filter(|l| !l.is_empty());
+    complete_local_login(
+        &state,
+        tx,
+        member,
+        &space,
+        &ip,
+        &email,
+        login_id,
+        "totp",
+        !was_enrolled,
+        now,
+    )
+    .await
+}
+
+/// The second factor was right (TOTP or a security key): the rest of a
+/// local sign-in. Saves `member`, then either readies the confirmation of a
+/// pending Terminal/CLI login or opens a browser session.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn complete_local_login(
+    state: &AppState,
+    mut tx: Box<dyn Tx>,
+    mut member: MemberRow,
+    space: &SpaceRow,
+    ip: &str,
+    email: &str,
+    login_id: Option<&str>,
+    factor: &str,
+    totp_enrolled_now: bool,
+    now: i64,
+) -> ApiResult<Response> {
+    // An administrator reset this account's credentials: whoever signs in
+    // first with them is on record, loudly (it should be the member).
+    let after_reset = std::mem::take(&mut member.ext.first_login_after_reset);
+    tx.member_update(&member).await?;
+    tx.throttle_delete(&account_key(email)).await?;
+    remember_pair(tx.as_mut(), ip, email, now).await?;
     if after_reset {
         let details = json!({
             "ip": ip,
             "resetByMemberId": member.ext.reset_by,
-            "totpEnrolledNow": !was_enrolled,
+            "totpEnrolledNow": totp_enrolled_now,
+            "factor": factor,
         });
         audit::append(
             tx.as_mut(),
@@ -712,7 +765,6 @@ pub async fn login_local(
         .await?;
     }
 
-    let login_id = req.login.as_deref().filter(|l| !l.is_empty());
     if let Some(login_id) = login_id {
         // The credentials are right, and that is all: the pending login is
         // answered on the confirmation screen, with the code typed there.
@@ -729,6 +781,7 @@ pub async fn login_local(
                 .member(&member)
                 .details(json!({
                     "method": "local",
+                    "factor": factor,
                     "ip": ip,
                     "requesterIp": login.requester_ip,
                     "client": login.client,
@@ -744,7 +797,7 @@ pub async fn login_local(
         .into_response());
     }
 
-    let session = domain::create_session(tx.as_mut(), &space, &member.id, "web", now).await?;
+    let session = domain::create_session(tx.as_mut(), space, &member.id, "web", now).await?;
     audit::append(
         tx.as_mut(),
         now,
@@ -752,6 +805,7 @@ pub async fn login_local(
             .member(&member)
             .details(json!({
                 "method": "local",
+                "factor": factor,
                 "ip": ip,
                 "client": "web",
                 "sessionId": session.id,
@@ -762,10 +816,10 @@ pub async fn login_local(
     let mut headers = HeaderMap::new();
     headers.insert(
         header::SET_COOKIE,
-        session_cookie(&state, &session.token, space.session_ttl_secs),
+        session_cookie(state, &session.token, space.session_ttl_secs),
     );
     let body = LocalLoginResponse {
-        csrf_token: Some(csrf_token(&state, &session.token)),
+        csrf_token: Some(csrf_token(state, &session.token)),
         ..local_answer(LocalLoginStatus::Ok)
     };
     Ok((headers, Json(body)).into_response())

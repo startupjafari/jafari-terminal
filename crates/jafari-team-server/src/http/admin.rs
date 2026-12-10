@@ -399,6 +399,14 @@ pub async fn apply_credentials_reset(
         member.totp_last_step = 0;
         member.ext.totp_reset_at = Some(now);
     }
+    // Security keys are the same second factor as TOTP (TD-024): a reset of
+    // the second factor removes them too.
+    let keys_removed = if reset_totp {
+        member.ext.webauthn_challenges.clear();
+        std::mem::take(&mut member.ext.webauthn).len()
+    } else {
+        0
+    };
     member.ext.reset_by = Some(actor.id.clone());
     member.ext.first_login_after_reset = true;
     tx.member_update(&member).await?;
@@ -407,8 +415,20 @@ pub async fn apply_credentials_reset(
     let details = json!({
         "password": password_hash.is_some(),
         "totp": reset_totp,
+        "webauthnKeysRemoved": keys_removed,
         "full": full,
     });
+    if keys_removed > 0 {
+        audit::append(
+            tx,
+            now,
+            AuditDraft::server("member.webauthn.reset")
+                .member(&member)
+                .details(json!({"keysRemoved": keys_removed}))
+                .by(actor),
+        )
+        .await?;
+    }
     audit::append(
         tx,
         now,
