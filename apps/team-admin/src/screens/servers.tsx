@@ -37,6 +37,7 @@ import {
   StepList,
 } from '../components/infra-bits';
 import { DetailsList, FormGrid, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
+import { countActive, FilterField, FilterPanel } from '../components/filter-panel';
 import { Page, QueryView } from '../components/page';
 import { PendingBadge, PendingChangesNotice, usePendingChanges } from '../components/pending';
 import { PrincipalsEditor } from '../components/principals-editor';
@@ -225,8 +226,43 @@ export function ServersScreen() {
       {t('servers.add')}
     </Button>
   );
+  const filters = (
+    <FilterPanel
+      label={t('filterPanel.title')}
+      active={countActive({ env })}
+      onReset={() => setEnv('all')}
+    >
+      <FilterField label={t('servers.form.environment')}>
+        {(id) => (
+          <Select value={env} onValueChange={(v) => setEnv(v as EnvFilter)}>
+            <SelectTrigger id={id} disabled={!all?.length}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t('servers.filter.allEnvs')}</SelectItem>
+              {ENVIRONMENTS.map((e) => (
+                <SelectItem key={e} value={e}>
+                  {t(`env.${e}` as MessageKey)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </FilterField>
+    </FilterPanel>
+  );
+
   return (
-    <Page title={t('nav.servers')} subtitle={t('servers.subtitle')} actions={addButton}>
+    <Page
+      title={t('nav.servers')}
+      subtitle={t('servers.subtitle')}
+      actions={
+        <>
+          {filters}
+          {addButton}
+        </>
+      }
+    >
       <StatGrid>
         <MetricTile
           icon={Server}
@@ -297,23 +333,6 @@ export function ServersScreen() {
           placeholder={t('servers.search')}
           disabled={!all?.length}
         />
-        <Select value={env} onValueChange={(v) => setEnv(v as EnvFilter)}>
-          <SelectTrigger
-            className="w-56"
-            aria-label={t('servers.form.environment')}
-            disabled={!all?.length}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t('servers.filter.allEnvs')}</SelectItem>
-            {ENVIRONMENTS.map((e) => (
-              <SelectItem key={e} value={e}>
-                {t(`env.${e}` as MessageKey)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
       </Toolbar>
 
       <QueryView

@@ -13,6 +13,7 @@ import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { DialogStack } from '../components/infra-bits';
 import { DetailsList, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
+import { countActive, FilterField, FilterPanel } from '../components/filter-panel';
 import { Page, QueryView } from '../components/page';
 import { t, type MessageKey } from '../i18n';
 import { formatTime } from '../lib/format';
@@ -163,8 +164,43 @@ export function RevocationsScreen() {
     </Button>
   );
 
+  const filters = (
+    <FilterPanel
+      label={t('filterPanel.title')}
+      active={countActive({ kind })}
+      onReset={() => setKind('all')}
+    >
+      <FilterField label={t('revocations.col.kind')}>
+        {(id) => (
+          <Select value={kind} onValueChange={(v) => setKind(v as KindFilter)}>
+            <SelectTrigger id={id} disabled={!all?.length}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t('revocations.filter.all')}</SelectItem>
+              {KINDS.map((k) => (
+                <SelectItem key={k} value={k}>
+                  {t(`revocations.kind.${k}` as MessageKey)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </FilterField>
+    </FilterPanel>
+  );
+
   return (
-    <Page title={t('nav.revocations')} subtitle={t('revocations.subtitle')} actions={revokeButton}>
+    <Page
+      title={t('nav.revocations')}
+      subtitle={t('revocations.subtitle')}
+      actions={
+        <>
+          {filters}
+          {revokeButton}
+        </>
+      }
+    >
       <StatGrid>
         <MetricTile
           icon={Ban}
@@ -220,23 +256,6 @@ export function RevocationsScreen() {
           placeholder={t('revocations.search')}
           disabled={!all?.length}
         />
-        <Select value={kind} onValueChange={(v) => setKind(v as KindFilter)}>
-          <SelectTrigger
-            className="w-56"
-            aria-label={t('revocations.col.kind')}
-            disabled={!all?.length}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t('revocations.filter.all')}</SelectItem>
-            {KINDS.map((k) => (
-              <SelectItem key={k} value={k}>
-                {t(`revocations.kind.${k}` as MessageKey)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
       </Toolbar>
 
       <QueryView

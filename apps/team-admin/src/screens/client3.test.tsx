@@ -341,6 +341,8 @@ describe('sessions: filters ↔ URL', () => {
     const list = vi.spyOn(api, 'listGatewaySessions');
     open('/sessions?status=terminated&recorded=yes');
     renderScreen(<SessionsScreen />, api);
+    // Two filters come from the address: the header button says so; it opens the panel.
+    await user.click(await screen.findByRole('button', { name: 'Filters, 2 set' }));
     await screen.findByRole('search', { name: 'Session filters' });
     await waitFor(() =>
       expect(list.mock.lastCall?.[0]).toMatchObject({ status: 'terminated', recorded: true }),

@@ -18,7 +18,7 @@ import { EnvBadge } from '../components/badges';
 import { CodeBlock } from '../components/copy';
 import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
-import { FilterField, FilterPanel, FilterToggle } from '../components/filter-panel';
+import { countActive, FilterField, FilterPanel, FilterToggle } from '../components/filter-panel';
 import { FormDialog } from '../components/form-dialog';
 import { endReasonText, SessionDuration, SessionStatusBadge } from '../components/gateway-bits';
 import { DetailsList } from '../components/layout';
@@ -353,12 +353,132 @@ export function SessionList({ mode }: { mode: ListMode }) {
       title={recordings ? t('nav.recordings') : t('nav.sessions')}
       subtitle={recordings ? t('recordings.subtitle') : t('sessions.subtitle')}
       actions={
-        <IconButton
-          label={t('common.refresh')}
-          icon={<RefreshCw />}
-          busy={pages.first.refreshing}
-          onClick={pages.first.reload}
-        />
+        <>
+          <FilterPanel
+            label={t('sessions.filters')}
+            active={countActive(filters)}
+            onReset={reset}
+            status={
+              !recordings &&
+              live > 0 && (
+                <Badge variant="success" role="status">
+                  <Circle aria-hidden className="size-2 fill-current" />
+                  {t('sessions.liveCount', { n: live })}
+                </Badge>
+              )
+            }
+          >
+            {!recordings && (
+              <FilterToggle
+                caption={t('filterPanel.quick')}
+                pressed={filters.status === 'live'}
+                icon={<Circle aria-hidden className="size-2 fill-current" />}
+                onToggle={() => set({ status: filters.status === 'live' ? '' : 'live' })}
+              >
+                {t('sessions.filter.liveOnly')}
+              </FilterToggle>
+            )}
+            <FilterField label={t('sessions.filter.member')}>
+              {(id) => (
+                <OptionSelect
+                  id={id}
+                  value={filters.memberId}
+                  options={options.members}
+                  onChange={(v) => set({ memberId: v })}
+                />
+              )}
+            </FilterField>
+            <FilterField label={t('sessions.filter.server')}>
+              {(id) => (
+                <OptionSelect
+                  id={id}
+                  value={filters.serverId}
+                  options={options.servers}
+                  onChange={(v) => set({ serverId: v })}
+                />
+              )}
+            </FilterField>
+            <FilterField label={t('sessions.filter.gateway')}>
+              {(id) => (
+                <OptionSelect
+                  id={id}
+                  value={filters.gatewayId}
+                  options={options.gateways}
+                  onChange={(v) => set({ gatewayId: v })}
+                />
+              )}
+            </FilterField>
+            <FilterField label={t('sessions.filter.status')}>
+              {(id) => (
+                <Select
+                  value={filters.status || ANY}
+                  onValueChange={(v) =>
+                    set({ status: v === ANY ? '' : (v as GatewaySessionStatus) })
+                  }
+                >
+                  <SelectTrigger id={id}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ANY}>{t('audit.filter.any')}</SelectItem>
+                    {STATUSES.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {t(`sessions.status.${s}` as MessageKey)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </FilterField>
+            {!recordings && (
+              <FilterField label={t('sessions.filter.recorded')}>
+                {(id) => (
+                  <Select
+                    value={filters.recorded || ANY}
+                    onValueChange={(v) =>
+                      set({ recorded: v === ANY ? '' : (v as SessionFilters['recorded']) })
+                    }
+                  >
+                    <SelectTrigger id={id}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ANY}>{t('audit.filter.any')}</SelectItem>
+                      <SelectItem value="yes">{t('sessions.filter.recordedYes')}</SelectItem>
+                      <SelectItem value="no">{t('sessions.filter.recordedNo')}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+              </FilterField>
+            )}
+            <FilterField label={t('sessions.filter.from')}>
+              {(id) => (
+                <Input
+                  id={id}
+                  type="datetime-local"
+                  value={filters.from}
+                  onChange={(e) => set({ from: e.target.value })}
+                />
+              )}
+            </FilterField>
+            <FilterField label={t('sessions.filter.to')}>
+              {(id) => (
+                <Input
+                  id={id}
+                  type="datetime-local"
+                  value={filters.to}
+                  onChange={(e) => set({ to: e.target.value })}
+                />
+              )}
+            </FilterField>
+          </FilterPanel>
+          <IconButton
+            label={t('common.refresh')}
+            icon={<RefreshCw />}
+            busy={pages.first.refreshing}
+            onClick={pages.first.reload}
+          />
+        </>
       }
     >
       {recordings && (
@@ -366,124 +486,6 @@ export function SessionList({ mode }: { mode: ListMode }) {
           <AlertDescription className="text-foreground">{t('recordings.secrets')}</AlertDescription>
         </Alert>
       )}
-      {/* Equal cells: 8 for sessions (4 × 2), 6 for recordings (3 × 2). */}
-      <FilterPanel
-        label={t('sessions.filters')}
-        columns={recordings ? 3 : 4}
-        canReset={filtered}
-        onReset={reset}
-        status={
-          !recordings &&
-          live > 0 && (
-            <Badge variant="success" role="status">
-              <Circle aria-hidden className="size-2 fill-current" />
-              {t('sessions.liveCount', { n: live })}
-            </Badge>
-          )
-        }
-      >
-        <FilterField label={t('sessions.filter.member')}>
-          {(id) => (
-            <OptionSelect
-              id={id}
-              value={filters.memberId}
-              options={options.members}
-              onChange={(v) => set({ memberId: v })}
-            />
-          )}
-        </FilterField>
-        <FilterField label={t('sessions.filter.server')}>
-          {(id) => (
-            <OptionSelect
-              id={id}
-              value={filters.serverId}
-              options={options.servers}
-              onChange={(v) => set({ serverId: v })}
-            />
-          )}
-        </FilterField>
-        <FilterField label={t('sessions.filter.gateway')}>
-          {(id) => (
-            <OptionSelect
-              id={id}
-              value={filters.gatewayId}
-              options={options.gateways}
-              onChange={(v) => set({ gatewayId: v })}
-            />
-          )}
-        </FilterField>
-        <FilterField label={t('sessions.filter.status')}>
-          {(id) => (
-            <Select
-              value={filters.status || ANY}
-              onValueChange={(v) => set({ status: v === ANY ? '' : (v as GatewaySessionStatus) })}
-            >
-              <SelectTrigger id={id}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ANY}>{t('audit.filter.any')}</SelectItem>
-                {STATUSES.map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {t(`sessions.status.${s}` as MessageKey)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </FilterField>
-        {!recordings && (
-          <FilterField label={t('sessions.filter.recorded')}>
-            {(id) => (
-              <Select
-                value={filters.recorded || ANY}
-                onValueChange={(v) =>
-                  set({ recorded: v === ANY ? '' : (v as SessionFilters['recorded']) })
-                }
-              >
-                <SelectTrigger id={id}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ANY}>{t('audit.filter.any')}</SelectItem>
-                  <SelectItem value="yes">{t('sessions.filter.recordedYes')}</SelectItem>
-                  <SelectItem value="no">{t('sessions.filter.recordedNo')}</SelectItem>
-                </SelectContent>
-              </Select>
-            )}
-          </FilterField>
-        )}
-        <FilterField label={t('sessions.filter.from')}>
-          {(id) => (
-            <Input
-              id={id}
-              type="datetime-local"
-              value={filters.from}
-              onChange={(e) => set({ from: e.target.value })}
-            />
-          )}
-        </FilterField>
-        <FilterField label={t('sessions.filter.to')}>
-          {(id) => (
-            <Input
-              id={id}
-              type="datetime-local"
-              value={filters.to}
-              onChange={(e) => set({ to: e.target.value })}
-            />
-          )}
-        </FilterField>
-        {!recordings && (
-          <FilterToggle
-            caption={t('filterPanel.quick')}
-            pressed={filters.status === 'live'}
-            icon={<Circle aria-hidden className="size-2 fill-current" />}
-            onToggle={() => set({ status: filters.status === 'live' ? '' : 'live' })}
-          >
-            {t('sessions.filter.liveOnly')}
-          </FilterToggle>
-        )}
-      </FilterPanel>
       <QueryView
         query={pages.first}
         skeletonColumns={5}

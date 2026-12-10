@@ -30,6 +30,7 @@ describe('AuditFilterBar', () => {
     const user = userEvent.setup();
     const onQuery = vi.fn();
     render(<Bar onQuery={onQuery} />);
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
 
     // Without member/server lists (auditor) these are id fields.
     await user.type(screen.getByLabelText('Member'), 'm-alice');
@@ -67,12 +68,16 @@ describe('AuditScreen', () => {
     renderScreen(<AuditScreen />, api);
     await screen.findByRole('table', { name: 'Audit' });
 
+    // The filters live in the panel opened from the header; «Done» closes it.
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
     await user.type(screen.getByLabelText('Event kind'), 'action');
     await waitFor(() =>
       expect(audit).toHaveBeenLastCalledWith(
         expect.objectContaining({ kind: 'action', limit: 50 }),
       ),
     );
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('button', { name: 'Filters, 1 set' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(3));
 
     const [, firstRow] = screen.getAllByRole('row');
@@ -91,12 +96,14 @@ describe('AuditScreen', () => {
     const table = await screen.findByRole('table', { name: 'Audit' });
     expect(within(table).getByText('Login bypassing team certificates')).toBeInTheDocument();
 
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
     await user.click(screen.getByRole('button', { name: 'Bypass logins only' }));
     await waitFor(() =>
       expect(audit).toHaveBeenLastCalledWith(
         expect.objectContaining({ kind: 'sshd.accepted.bypass' }),
       ),
     );
+    await user.click(screen.getByRole('button', { name: 'Done' }));
     // Header + the one seeded bypass record; plain `sshd.accepted` is not matched.
     await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(2));
     expect(screen.getByText(/no certificate: publickey/)).toBeInTheDocument();

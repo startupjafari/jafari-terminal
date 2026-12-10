@@ -26,6 +26,8 @@ interface SheetContentProps extends React.ComponentProps<typeof SheetPrimitive.C
   side?: keyof typeof SIDE;
   /** No built-in close button (the sheet draws its own header). */
   hideClose?: boolean;
+  /** Classes of the backdrop (a panel that filters the page leaves the page visible). */
+  overlayClassName?: string;
 }
 
 function SheetContent({
@@ -33,11 +35,17 @@ function SheetContent({
   children,
   side = 'right',
   hideClose,
+  overlayClassName,
   ...props
 }: SheetContentProps) {
   return (
     <SheetPrimitive.Portal>
-      <SheetPrimitive.Overlay className="fixed inset-0 z-[190] bg-overlay/30 backdrop-blur-[2px] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:duration-(--motion-panel) data-[state=open]:fade-in-0" />
+      <SheetPrimitive.Overlay
+        className={cn(
+          'fixed inset-0 z-[190] bg-overlay/30 backdrop-blur-[2px] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:duration-(--motion-panel) data-[state=open]:fade-in-0',
+          overlayClassName,
+        )}
+      />
       <SheetPrimitive.Content
         data-slot="sheet-content"
         className={cn(

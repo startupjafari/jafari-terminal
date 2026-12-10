@@ -26,6 +26,7 @@ import { Field, ToggleRow } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { BlockLabel, DialogStack, FormSection, PickList } from '../components/infra-bits';
 import { DetailsList, FormGrid, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
+import { countActive, FilterField, FilterPanel } from '../components/filter-panel';
 import { Page, QueryView } from '../components/page';
 import { PendingBadge, PendingChangesNotice, usePendingChanges } from '../components/pending';
 import { joinList, t, type MessageKey } from '../i18n';
@@ -264,8 +265,42 @@ export function PoliciesScreen() {
     </Button>
   );
 
+  const filters = (
+    <FilterPanel
+      label={t('filterPanel.title')}
+      active={countActive({ state })}
+      onReset={() => setState('all')}
+    >
+      <FilterField label={t('policies.filter.label')}>
+        {(id) => (
+          <Select value={state} onValueChange={(v) => setState(v as StateFilter)}>
+            <SelectTrigger id={id} disabled={!all?.length}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {STATE_FILTERS.map((f) => (
+                <SelectItem key={f} value={f}>
+                  {t(`policies.filter.${f}` as MessageKey)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </FilterField>
+    </FilterPanel>
+  );
+
   return (
-    <Page title={t('nav.policies')} subtitle={t('policies.subtitle')} actions={addButton}>
+    <Page
+      title={t('nav.policies')}
+      subtitle={t('policies.subtitle')}
+      actions={
+        <>
+          {filters}
+          {addButton}
+        </>
+      }
+    >
       <StatGrid>
         <MetricTile
           icon={ShieldCheck}
@@ -320,22 +355,6 @@ export function PoliciesScreen() {
           placeholder={t('policies.search')}
           disabled={!all?.length}
         />
-        <Select value={state} onValueChange={(v) => setState(v as StateFilter)}>
-          <SelectTrigger
-            className="w-56"
-            aria-label={t('policies.filter.label')}
-            disabled={!all?.length}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {STATE_FILTERS.map((f) => (
-              <SelectItem key={f} value={f}>
-                {t(`policies.filter.${f}` as MessageKey)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
       </Toolbar>
 
       <QueryView

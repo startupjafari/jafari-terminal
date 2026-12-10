@@ -25,7 +25,7 @@ import { AuditGatewayLinks } from '../components/gateway-bits';
 import { AuditSourceBadge, EnvBadge } from '../components/badges';
 import { CodeBlock } from '../components/copy';
 import { DataTable } from '../components/data-table';
-import { FilterField, FilterPanel, FilterToggle } from '../components/filter-panel';
+import { countActive, FilterField, FilterPanel, FilterToggle } from '../components/filter-panel';
 import { DetailsList } from '../components/layout';
 import { CARD_SURFACE, Page } from '../components/page';
 import { t, type MessageKey } from '../i18n';
@@ -91,10 +91,20 @@ export function AuditFilterBar({
   return (
     <FilterPanel
       label={t('audit.filters')}
-      canReset={hasAuditFilters(filters)}
+      active={countActive(filters)}
       onReset={() => onChange(EMPTY_AUDIT_FILTERS)}
       note={t('audit.sourceLegend')}
     >
+      <FilterToggle
+        caption={t('filterPanel.quick')}
+        pressed={filters.kind === AUDIT_KIND_BYPASS}
+        icon={<ShieldAlert aria-hidden />}
+        onToggle={() =>
+          set({ kind: filters.kind === AUDIT_KIND_BYPASS ? '' : AUDIT_KIND_BYPASS, source: '' })
+        }
+      >
+        {t('audit.filter.bypass')}
+      </FilterToggle>
       <FilterField label={t('audit.filter.member')}>
         {(id) =>
           members ? (
@@ -235,16 +245,6 @@ export function AuditFilterBar({
           />
         )}
       </FilterField>
-      <FilterToggle
-        caption={t('filterPanel.quick')}
-        pressed={filters.kind === AUDIT_KIND_BYPASS}
-        icon={<ShieldAlert aria-hidden />}
-        onToggle={() =>
-          set({ kind: filters.kind === AUDIT_KIND_BYPASS ? '' : AUDIT_KIND_BYPASS, source: '' })
-        }
-      >
-        {t('audit.filter.bypass')}
-      </FilterToggle>
     </FilterPanel>
   );
 }
@@ -400,6 +400,16 @@ export function AuditScreen() {
       subtitle={t('audit.subtitle')}
       actions={
         <>
+          <AuditFilterBar
+            filters={filters}
+            onChange={(next) => {
+              setFilters(next);
+              // Filtering is about the whole log again.
+              if (focusSeq !== undefined) leaveFocus();
+            }}
+            members={lookups.data?.members}
+            servers={lookups.data?.servers}
+          />
           <Button variant="outline" loading={verify.busy} onClick={runVerify}>
             <ShieldCheck aria-hidden />
             {t('audit.verify.action')}
@@ -414,17 +424,6 @@ export function AuditScreen() {
       {verification && (
         <VerificationBanner result={verification} onClose={() => setVerification(undefined)} />
       )}
-
-      <AuditFilterBar
-        filters={filters}
-        onChange={(next) => {
-          setFilters(next);
-          // Filtering is about the whole log again.
-          if (focusSeq !== undefined) leaveFocus();
-        }}
-        members={lookups.data?.members}
-        servers={lookups.data?.servers}
-      />
 
       {focusSeq !== undefined && loaded && !loading && error === undefined && (
         <Alert variant="info" role="status" className="shrink-0">

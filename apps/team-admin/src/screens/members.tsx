@@ -20,6 +20,7 @@ import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { DetailsList, FormGrid, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
+import { countActive, FilterField, FilterPanel } from '../components/filter-panel';
 import { Page, QueryView } from '../components/page';
 import { PendingBadge, PendingChangesNotice, usePendingChanges } from '../components/pending';
 import { t, type MessageKey } from '../i18n';
@@ -261,15 +262,58 @@ export function MembersScreen() {
     },
   ];
 
+  const filters = (
+    <FilterPanel
+      label={t('filterPanel.title')}
+      active={countActive({ role, status })}
+      onReset={() => (setRole('all'), setStatus('all'))}
+    >
+      <FilterField label={t('members.col.role')}>
+        {(id) => (
+          <Select value={role} onValueChange={(v) => setRole(v as RoleFilter)}>
+            <SelectTrigger id={id}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t('members.filter.allRoles')}</SelectItem>
+              {ROLES.map((r) => (
+                <SelectItem key={r} value={r}>
+                  {t(`role.${r}` as MessageKey)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </FilterField>
+      <FilterField label={t('members.col.status')}>
+        {(id) => (
+          <Select value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
+            <SelectTrigger id={id}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t('devices.filter.all')}</SelectItem>
+              <SelectItem value="active">{t('members.status.active')}</SelectItem>
+              <SelectItem value="inactive">{t('members.status.inactive')}</SelectItem>
+            </SelectContent>
+          </Select>
+        )}
+      </FilterField>
+    </FilterPanel>
+  );
+
   return (
     <Page
       title={t('nav.members')}
       subtitle={t('members.subtitle')}
       actions={
-        <Button onClick={() => setCreating(true)}>
-          <UserPlus aria-hidden />
-          {t('members.add')}
-        </Button>
+        <>
+          {filters}
+          <Button onClick={() => setCreating(true)}>
+            <UserPlus aria-hidden />
+            {t('members.add')}
+          </Button>
+        </>
       }
     >
       <StatGrid>
@@ -329,29 +373,6 @@ export function MembersScreen() {
           placeholder={t('members.search')}
           disabled={!all?.length}
         />
-        <Select value={role} onValueChange={(v) => setRole(v as RoleFilter)}>
-          <SelectTrigger className="w-48" aria-label={t('members.col.role')}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t('members.filter.allRoles')}</SelectItem>
-            {ROLES.map((r) => (
-              <SelectItem key={r} value={r}>
-                {t(`role.${r}` as MessageKey)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
-          <SelectTrigger className="w-48" aria-label={t('members.col.status')}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t('devices.filter.all')}</SelectItem>
-            <SelectItem value="active">{t('members.status.active')}</SelectItem>
-            <SelectItem value="inactive">{t('members.status.inactive')}</SelectItem>
-          </SelectContent>
-        </Select>
       </Toolbar>
 
       <QueryView

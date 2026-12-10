@@ -17,6 +17,7 @@ import { DecisionStatusBadge } from '../components/badges';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { FormDialog } from '../components/form-dialog';
 import { PanelGrid, Toolbar, ToolbarCount } from '../components/layout';
+import { FilterField, FilterPanel } from '../components/filter-panel';
 import { Page, QueryView } from '../components/page';
 import { hasMessage, t, type MessageKey } from '../i18n';
 import { changeActions, type DiffContext } from '../lib/change-diff';
@@ -170,8 +171,37 @@ export function ChangesScreen() {
 
   const list = query.data ? shown(query.data.changes) : undefined;
 
+  const filters = (
+    <FilterPanel
+      label={t('filterPanel.title')}
+      active={status === 'pending' ? 0 : 1}
+      onReset={() => setStatus('pending')}
+    >
+      <FilterField label={t('changes.filter.status')}>
+        {(id) => (
+          <Select
+            value={status || ANY}
+            onValueChange={(v) => setStatus(v === ANY ? '' : (v as PendingChangeStatus))}
+          >
+            <SelectTrigger id={id}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ANY}>{t('changes.filter.any')}</SelectItem>
+              {STATUSES.map((s) => (
+                <SelectItem key={s} value={s}>
+                  {t(`decision.status.${s}` as MessageKey)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </FilterField>
+    </FilterPanel>
+  );
+
   return (
-    <Page title={t('nav.changes')} subtitle={t('changes.subtitle')}>
+    <Page title={t('nav.changes')} subtitle={t('changes.subtitle')} actions={filters}>
       <Alert role="note" variant="info">
         <Info aria-hidden />
         <AlertDescription>
@@ -188,24 +218,7 @@ export function ChangesScreen() {
       )}
       <Toolbar
         actions={list && <ToolbarCount>{t('changes.count', { n: list.length })}</ToolbarCount>}
-      >
-        <Select
-          value={status || ANY}
-          onValueChange={(v) => setStatus(v === ANY ? '' : (v as PendingChangeStatus))}
-        >
-          <SelectTrigger className="w-56" aria-label={t('changes.filter.status')}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ANY}>{t('changes.filter.any')}</SelectItem>
-            {STATUSES.map((s) => (
-              <SelectItem key={s} value={s}>
-                {t(`decision.status.${s}` as MessageKey)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Toolbar>
+      />
       <QueryView
         query={query}
         isEmpty={(d) => shown(d.changes).length === 0}

@@ -1,29 +1,39 @@
-import { useId, type ReactNode } from 'react';
-import { FilterX, SlidersHorizontal } from 'lucide-react';
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { FilterX, SlidersHorizontal, X } from 'lucide-react';
 
 import { t } from '../i18n';
-import { cn } from '../lib/utils';
 import { Button } from '../ui/button';
+import { IconButton } from '../ui/icon-button';
 import { Label } from '../ui/label';
-import { SectionPanel } from '../ui/section-panel';
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+  SheetTrigger,
+} from '../ui/sheet';
 
-const COLUMNS = {
-  3: '@md:grid-cols-2 @3xl:grid-cols-3',
-  4: '@md:grid-cols-2 @3xl:grid-cols-4',
-} as const;
+/** How many filters are set: values other than '' and 'all' (the «any» of a select). */
+export function countActive(values: object): number {
+  return Object.values(values).filter((v) => v !== '' && v !== 'all' && v != null && v !== false)
+    .length;
+}
 
 /**
- * The filter block of a log (audit, sessions, recordings): a panel whose header
- * carries the name, an optional status and «Reset», and whose body is a grid of
- * EQUAL tracks — 4 (or 3) in a row, 2 on a narrow panel, 1 below that — so every
- * control has the same width and the same 40 px height. Give it a number of cells
- * that divides by the column count (8 for 4, 6 for 3): no row ends with a hole.
- * It is a `search` landmark named `label`.
+ * The filters of a screen, the same on every screen: a «Filters» button in the page
+ * header (with the number of filters set) opens them in a panel on the right — an island
+ * that floats over the page with a margin on every side, not a strip glued to the edge.
+ * The fields stand in one column, each with its caption; the list behind applies every
+ * change at once and stays visible (no dark backdrop), «Reset» clears them, «Done» closes.
+ * The form is a `search` landmark named `label`.
+ *
+ * Put it in `Page.actions`, before the screen's own buttons. `status` (how many sessions
+ * are live) stands beside the button, in sight without opening the panel.
  */
 export function FilterPanel({
   label,
-  columns = 4,
-  canReset,
+  active,
   onReset,
   status,
   note,
@@ -31,48 +41,119 @@ export function FilterPanel({
 }: {
   /** Accessible name of the search landmark. */
   label: string;
-  columns?: keyof typeof COLUMNS;
-  /** Something is set: «Reset» is enabled. */
-  canReset: boolean;
+  /** Filters set (`countActive`): the number on the button; «Reset» needs one. */
+  active: number;
   onReset: () => void;
-  /** A badge before «Reset» (how many sessions are live). */
+  /** A badge beside the button (how many sessions are live). */
   status?: ReactNode;
-  /** A caption under the grid, at full width. */
+  /** An explanation under the fields. */
   note?: ReactNode;
   /** `FilterField` / `FilterToggle` cells. */
   children: ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
+  const fieldsRef = useRef<HTMLDivElement>(null);
   return (
-    <form
-      role="search"
-      aria-label={label}
-      className="min-w-0 shrink-0"
-      onSubmit={(e) => e.preventDefault()}
-    >
-      <SectionPanel
-        title={t('filterPanel.title')}
-        icon={<SlidersHorizontal />}
-        actions={
-          <>
-            {status}
-            <Button type="button" variant="outline" disabled={!canReset} onClick={onReset}>
-              <FilterX aria-hidden />
-              {t('audit.filter.reset')}
-            </Button>
-          </>
-        }
-        bodyClassName="gap-4"
-      >
-        <div className="@container min-w-0">
-          <div className={cn('grid grid-cols-1 items-end gap-4', COLUMNS[columns])}>{children}</div>
-        </div>
-        {note && <p className="text-xs leading-4 text-pretty text-muted-foreground">{note}</p>}
-      </SectionPanel>
-    </form>
+    <>
+      {status}
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger asChild>
+          <Button
+            variant="outline"
+            aria-label={
+              active > 0 ? t('filterPanel.buttonActive', { n: active }) : t('filterPanel.title')
+            }
+            className="aria-expanded:border-primary aria-expanded:text-primary"
+          >
+            <SlidersHorizontal aria-hidden />
+            {t('filterPanel.title')}
+            {active > 0 && (
+              <span
+                aria-hidden
+                className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[0.6875rem] font-semibold text-primary-foreground tabular-nums"
+              >
+                {active}
+              </span>
+            )}
+          </Button>
+        </SheetTrigger>
+        <SheetContent
+          side="right"
+          hideClose
+          overlayClassName="bg-transparent backdrop-blur-none"
+          // Focus the first field, not the close button (its tooltip would pop up at once).
+          onOpenAutoFocus={(e) => {
+            const first = fieldsRef.current?.querySelector<HTMLElement>(
+              'button, input, [role="combobox"]',
+            );
+            if (!first) return;
+            e.preventDefault();
+            first.focus();
+          }}
+          className="inset-y-3 right-3 h-auto w-[calc(100vw-1.5rem)] max-w-sm gap-0 overflow-hidden rounded-2xl border p-0 shadow-float"
+        >
+          <form
+            role="search"
+            aria-label={label}
+            className="flex min-h-0 flex-1 flex-col"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setOpen(false);
+            }}
+          >
+            <div className="flex shrink-0 items-start gap-3 border-b border-border px-5 py-4">
+              <span
+                aria-hidden
+                className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"
+              >
+                <SlidersHorizontal className="size-5" />
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <SheetTitle>{t('filterPanel.title')}</SheetTitle>
+                <SheetDescription className="text-xs leading-4">
+                  {active > 0 ? t('filterPanel.leadActive', { n: active }) : t('filterPanel.lead')}
+                </SheetDescription>
+              </div>
+              <SheetClose asChild>
+                <IconButton className="-mt-1 -mr-2" label={t('ui.close')} icon={<X />} />
+              </SheetClose>
+            </div>
+
+            <div
+              ref={fieldsRef}
+              className="sh-scroll relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-5"
+            >
+              {children}
+              {note && (
+                <p className="rounded-xl bg-muted/60 p-3 text-xs leading-4 text-pretty text-muted-foreground">
+                  {note}
+                </p>
+              )}
+            </div>
+
+            <div className="flex shrink-0 gap-2 border-t border-border px-5 py-4">
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1"
+                disabled={active === 0}
+                onClick={onReset}
+              >
+                <FilterX aria-hidden />
+                {t('audit.filter.reset')}
+              </Button>
+              <Button type="submit" className="flex-1">
+                {t('filterPanel.done')}
+              </Button>
+            </div>
+          </form>
+        </SheetContent>
+      </Sheet>
+    </>
   );
 }
 
-/** One cell of a `FilterPanel`: a caption and its control (which takes `id`). */
+/** One field of a `FilterPanel`: a caption and its control (which takes `id`). */
 export function FilterField({
   label,
   children,
@@ -83,17 +164,15 @@ export function FilterField({
   const id = useId();
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <Label htmlFor={id} className="text-xs leading-4 text-muted-foreground">
-        {label}
-      </Label>
+      <Label htmlFor={id}>{label}</Label>
       {children(id)}
     </div>
   );
 }
 
 /**
- * A cell with a one-press preset (a toggle button as wide as its track, under the
- * same caption line as the fields beside it). Pressed it takes the primary tint.
+ * A one-press preset (a toggle button across the panel, under its caption).
+ * Pressed it takes the primary tint.
  */
 export function FilterToggle({
   caption,
@@ -110,7 +189,7 @@ export function FilterToggle({
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-xs leading-4 font-medium text-muted-foreground" aria-hidden>
+      <span className="text-sm leading-5 font-medium" aria-hidden>
         {caption}
       </span>
       <Button

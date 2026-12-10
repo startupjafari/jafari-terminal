@@ -3,6 +3,10 @@ import type { ruRdGateway } from './ru-rd-gateway';
 /** English strings of the «gateway» redesign agent: the same keys as `ru-rd-gateway.ts`. */
 export const enRdGateway: Record<keyof typeof ruRdGateway, string> = {
   'filterPanel.title': 'Filters',
+  'filterPanel.buttonActive': 'Filters, {n} set',
+  'filterPanel.lead': 'The list updates as soon as you change a field.',
+  'filterPanel.leadActive': '{n} filters set. The list updates at once.',
+  'filterPanel.done': 'Done',
   'filterPanel.quick': 'Quick filter',
   'audit.col.who': 'Member and server',
   'gateways.kpi.total': 'Gateways',

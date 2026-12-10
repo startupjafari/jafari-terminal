@@ -6,6 +6,10 @@
  */
 export const ruRdGateway = {
   'filterPanel.title': 'Фильтры',
+  'filterPanel.buttonActive': 'Фильтры, включено: {n}',
+  'filterPanel.lead': 'Список обновляется сразу, как только меняете поле.',
+  'filterPanel.leadActive': 'Включено фильтров: {n}. Список обновляется сразу.',
+  'filterPanel.done': 'Готово',
   'filterPanel.quick': 'Быстрый отбор',
   'audit.col.who': 'Участник и сервер',
   'gateways.kpi.total': 'Шлюзы',

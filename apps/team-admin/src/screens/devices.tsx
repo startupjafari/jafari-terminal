@@ -18,6 +18,7 @@ import { CodeBlock, CopyIconButton } from '../components/copy';
 import { DataTable, type Column } from '../components/data-table';
 import { GuidePanel } from '../components/guide-panel';
 import { DetailsList, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
+import { countActive, FilterField, FilterPanel } from '../components/filter-panel';
 import { Page, QueryView } from '../components/page';
 import { hasMessage, t, type MessageKey } from '../i18n';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
@@ -212,11 +213,37 @@ export function DevicesScreen() {
     setSearch('');
     setStatus('all');
   };
+  const filters = (
+    <FilterPanel
+      label={t('filterPanel.title')}
+      active={countActive({ status })}
+      onReset={() => setStatus('all')}
+    >
+      <FilterField label={t('devices.col.status')}>
+        {(id) => (
+          <Select value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
+            <SelectTrigger id={id}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {STATUS_FILTERS.map((s) => (
+                <SelectItem key={s} value={s}>
+                  {s === 'all' ? t('devices.filter.all') : t(`device.status.${s}` as MessageKey)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </FilterField>
+    </FilterPanel>
+  );
+
   return (
     <Page
       title={t('nav.devices')}
       subtitle={pending ? t('devices.subtitle.pending', { n: pending }) : t('devices.subtitle')}
       className="@container"
+      actions={filters}
     >
       <StatGrid>
         <MetricTile
@@ -267,18 +294,6 @@ export function DevicesScreen() {
           placeholder={t('devices.search')}
           disabled={!all?.length}
         />
-        <Select value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
-          <SelectTrigger className="w-48" aria-label={t('devices.col.status')}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {STATUS_FILTERS.map((s) => (
-              <SelectItem key={s} value={s}>
-                {s === 'all' ? t('devices.filter.all') : t(`device.status.${s}` as MessageKey)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
       </Toolbar>
 
       <QueryView

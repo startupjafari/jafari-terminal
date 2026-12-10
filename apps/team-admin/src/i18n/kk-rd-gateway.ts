@@ -6,6 +6,10 @@ import type { ruRdGateway } from './ru-rd-gateway';
 
 export const kkRdGateway: Record<keyof typeof ruRdGateway, string> = {
   'filterPanel.title': 'Сүзгілер',
+  'filterPanel.buttonActive': 'Сүзгілер, қосулы: {n}',
+  'filterPanel.lead': 'Өрісті өзгерткен бойда тізім жаңарады.',
+  'filterPanel.leadActive': 'Қосулы сүзгілер: {n}. Тізім бірден жаңарады.',
+  'filterPanel.done': 'Дайын',
   'filterPanel.quick': 'Жылдам сүзгі',
   'audit.col.who': 'Қатысушы және сервер',
   'gateways.kpi.total': 'Шлюздер',
