@@ -160,6 +160,42 @@ export function createPhase2(ctx: MockContext) {
     return n;
   }
 
+  /**
+   * `changes::snapshot`: the target as its `GET` answers it when the change
+   * is proposed, secrets left out; `null` for a creation.
+   */
+  function snapshot(action: MockAction): Record<string, unknown> | null {
+    switch (action.kind) {
+      case 'policy.create':
+        return null;
+      case 'policy.update': {
+        const policy = data.policies.find((p) => p.id === action.id);
+        return policy ? structuredClone(policy) : null;
+      }
+      case 'server.update': {
+        const server = data.servers.find((s) => s.id === action.id);
+        return server ? structuredClone(agentView(server)) : null;
+      }
+      case 'member.role': {
+        const member = data.members.find((m) => m.id === action.id);
+        return member ? { login: member.login, role: member.role } : null;
+      }
+      case 'member.credentials.reset': {
+        const member = data.members.find((m) => m.id === action.id);
+        if (!member) return null;
+        const cred = data.credentials[member.id];
+        return {
+          login: member.login,
+          role: member.role,
+          passwordSet: Boolean(cred?.password),
+          totpEnabled: cred?.totpConfirmed ?? false,
+        };
+      }
+      case 'settings.security':
+        return structuredClone(security());
+    }
+  }
+
   /** `changes::propose`: the gated call answers `202` with this. */
   function propose(
     author: Member,
@@ -184,6 +220,7 @@ export function createPhase2(ctx: MockContext) {
       decidedAt: null,
       comment: '',
       change: shown,
+      before: snapshot(action),
     };
     p2.changes.unshift(change);
     p2.changeActions[change.id] = action;

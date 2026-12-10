@@ -239,6 +239,17 @@ export const enPhase2: Record<keyof typeof ruPhase2, string> = {
   'changes.col.before': 'Now',
   'changes.col.after': 'Proposed',
   'changes.noDiff': 'The proposed values equal the current ones.',
+  'changes.col.snapshot': 'When proposed',
+  'changes.noDiff.snapshot':
+    'The proposed values equal what was there when the change was proposed.',
+  'changes.diff.currentNote':
+    'The server sent no “before” snapshot: the left column shows today’s values, which may have changed since the proposal.',
+  'change.password.set': 'set',
+  'change.password.unset': 'not set',
+  'change.password.replaced': 'a new initial password',
+  'change.totp.enabled': 'enabled',
+  'change.totp.notEnabled': 'not enabled',
+  'change.totp.cleared': 'cleared: set up again at sign-in',
   'changes.mine': 'Your proposal: another administrator approves it.',
   'changes.readOnly': 'Auditors see changes but do not decide them.',
   'changes.approve': 'Approve',

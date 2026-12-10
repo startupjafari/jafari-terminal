@@ -12,8 +12,9 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { Page, QueryView } from '../components/page';
+import { ChangeDiffTable } from '../components/pending';
 import { hasMessage, t, type MessageKey } from '../i18n';
-import { changeActions, diffChange, type DiffContext } from '../lib/change-diff';
+import { changeActions, type DiffContext } from '../lib/change-diff';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
@@ -54,10 +55,8 @@ function ChangeCard({
   onDecide: (change: PendingChange, approve: boolean) => void;
   onCancel: (change: PendingChange) => void;
 }) {
-  const rows = diffChange(change, ctx);
   const can = changeActions(change, { id: meId, role: meRole }, now);
   const mine = change.authorMemberId === meId;
-  const hasBefore = rows.some((r) => r.before !== undefined);
   return (
     <article
       aria-label={change.summary}
@@ -84,45 +83,7 @@ function ChangeCard({
       {change.comment && (
         <p className="rounded-lg bg-muted/50 px-3 py-2 text-body break-words">«{change.comment}»</p>
       )}
-      {rows.length > 0 ? (
-        <div className="min-w-0 overflow-x-auto rounded-lg border border-border">
-          <table className="w-full border-collapse text-body">
-            <caption className="sr-only">{t('changes.diff', { summary: change.summary })}</caption>
-            <thead>
-              <tr className="border-b border-border text-caption text-muted-foreground">
-                <th scope="col" className="px-3 py-1 text-left font-medium">
-                  {t('changes.col.field')}
-                </th>
-                {hasBefore && (
-                  <th scope="col" className="px-3 py-1 text-left font-medium">
-                    {t('changes.col.before')}
-                  </th>
-                )}
-                <th scope="col" className="px-3 py-1 text-left font-medium">
-                  {t('changes.col.after')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.field} className="border-b border-border align-top last:border-b-0">
-                  <th scope="row" className="px-3 py-1 text-left font-normal text-muted-foreground">
-                    {r.label}
-                  </th>
-                  {hasBefore && (
-                    <td className="px-3 py-1 break-words text-muted-foreground line-through decoration-destructive/60">
-                      {r.before ?? '—'}
-                    </td>
-                  )}
-                  <td className="px-3 py-1 font-medium break-words">{r.after}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="text-caption text-muted-foreground">{t('changes.noDiff')}</p>
-      )}
+      <ChangeDiffTable change={change} ctx={ctx} />
       {change.status === 'pending' && (
         <footer className="flex flex-wrap items-center justify-end gap-2">
           {mine && (
@@ -278,6 +239,7 @@ export function ChangesScreen() {
         <DecideChangeDialog
           change={deciding.change}
           approve={deciding.approve}
+          ctx={query.data?.ctx ?? {}}
           onClose={(done) => {
             setDeciding(undefined);
             if (done) reloadAll();
@@ -311,10 +273,12 @@ export function ChangesScreen() {
 function DecideChangeDialog({
   change,
   approve,
+  ctx,
   onClose,
 }: {
   change: PendingChange;
   approve: boolean;
+  ctx: DiffContext;
   onClose: (done: boolean) => void;
 }) {
   const api = useApi();
@@ -338,6 +302,7 @@ function DecideChangeDialog({
   return (
     <FormDialog
       open
+      wide
       onOpenChange={(open) => !open && onClose(false)}
       title={approve ? t('changes.approve.title') : t('changes.reject.title')}
       description={change.summary}
@@ -352,6 +317,8 @@ function DecideChangeDialog({
           ? t('changes.approve.effect', { login: change.authorLogin })
           : t('changes.reject.effect')}
       </p>
+      {/* What exactly is being decided, right where the decision is made. */}
+      <ChangeDiffTable change={change} ctx={ctx} />
       <Field
         label={t('changes.comment')}
         error={tooLong ? t('access.comment.long', { n: 500 }) : undefined}
