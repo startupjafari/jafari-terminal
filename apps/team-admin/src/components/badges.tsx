@@ -30,7 +30,7 @@ export function EnvBadge({ env, className }: { env: Environment; className?: str
       title={full}
       data-env={env}
       className={cn(
-        'inline-block shrink-0 rounded-sm px-1 text-caption font-semibold tracking-wide',
+        'inline-flex h-5 shrink-0 items-center rounded-md px-1.5 text-[0.6875rem] leading-none font-semibold tracking-wide',
         ENV_BADGE[env],
         className,
       )}

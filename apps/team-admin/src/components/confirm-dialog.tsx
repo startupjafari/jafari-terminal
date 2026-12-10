@@ -43,14 +43,14 @@ export function ConfirmDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription asChild>
-            <div className="flex flex-col gap-2 text-body text-muted-foreground">{children}</div>
+            <div className="flex flex-col gap-2 text-sm text-muted-foreground">{children}</div>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>{t('common.cancel')}</AlertDialogCancel>
           <AlertDialogAction
             disabled={busy}
-            className={cn(destructive && buttonVariants({ variant: 'destructive', size: 'md' }))}
+            className={cn(destructive && buttonVariants({ variant: 'destructive' }))}
             onClick={(e) => {
               // Keep the dialog open until the request settles; the caller closes it.
               e.preventDefault();

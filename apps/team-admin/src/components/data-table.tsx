@@ -1,23 +1,53 @@
-import type { KeyboardEvent, ReactNode } from 'react';
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { cn } from '../lib/utils';
 import { ControlSizeProvider } from '../ui/control-size-context';
+import { EmptyState } from '../ui/empty-state';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePagination,
+  TableRow,
+  TableScroll,
+  nextSort,
+  sortRows,
+  type SortState,
+} from '../ui/table';
+import { CARD_SURFACE } from './page';
 
 export interface Column<T> {
   id: string;
   header: ReactNode;
   cell: (row: T) => ReactNode;
-  /** Classes of both the header and the body cell (width, alignment). */
+  /** Classes of both the header and the body cell (width: `w-40`, `w-[30%]`). */
   className?: string;
   /** Right-aligned action cell: no truncation, clicks do not open the row. */
   actions?: boolean;
+  /** A numeric column: right-aligned header and cells, tabular figures. */
+  numeric?: boolean;
+  /** Alignment of a non-numeric column (default left). Status badges may be `center`. */
+  align?: 'left' | 'center' | 'right';
+  /** Makes the column sortable: the value rows are compared by. */
+  sortValue?: (row: T) => string | number | boolean | null | undefined;
 }
 
+const ALIGN = { left: 'text-left', center: 'text-center', right: 'text-right' } as const;
+
 /**
- * A plain semantic table in the desktop app's table look: caption-size muted
- * header on the card surface, rows of `--table-row-height` + 8 px separated
- * by hairlines, row controls at the row control height. The wrapper scrolls
- * sideways on narrow windows instead of squeezing columns.
+ * The table of the console, in the StudentHub table look (ui/table): a card with a
+ * `bg-muted` header strip that sticks while the card scrolls, 48 px rows divided by
+ * hairlines, row controls 32 px tall (`ControlSizeProvider sm`), numbers right-aligned
+ * in tabular figures. The table always takes the full width of the page column; it
+ * scrolls sideways inside its card on a narrow window instead of squeezing columns.
+ *
+ * Slots: `toolbar` (a strip inside the card, above the header — for a table that owns
+ * its search; a page-level search goes into `Toolbar` above the table), `footer`,
+ * `empty` (shown under the header when there are no rows — the header stays, so
+ * filtering a list down to nothing does not collapse the card). `pageSize` turns on
+ * client-side paging. `fill` stretches the card to the bottom of the page.
  */
 export function DataTable<T>({
   columns,
@@ -29,6 +59,13 @@ export function DataTable<T>({
   className,
   rowClassName,
   isCurrent,
+  toolbar,
+  footer,
+  empty,
+  fill = false,
+  pageSize,
+  initialSort = null,
+  fixed = false,
 }: {
   columns: readonly Column<T>[];
   rows: readonly T[];
@@ -43,7 +80,35 @@ export function DataTable<T>({
   rowClassName?: (row: T) => string | undefined;
   /** The row a deep link points at (`aria-current`). */
   isCurrent?: (row: T) => boolean;
+  /** A strip inside the card above the header (search, filters of this table only). */
+  toolbar?: ReactNode;
+  /** A strip inside the card under the rows (a total, a «load more» button). */
+  footer?: ReactNode;
+  /** What to show under the header when `rows` is empty (default: the kit's empty state). */
+  empty?: ReactNode;
+  /** The card takes the free height of the page column (reaches the bottom gutter). */
+  fill?: boolean;
+  /** Rows per page; more rows than this add the pagination footer. */
+  pageSize?: number;
+  initialSort?: SortState | null;
+  /** Fixed layout: widths come from the columns' `className` (`w-*`), values truncate. */
+  fixed?: boolean;
 }) {
+  const [sort, setSort] = useState<SortState | null>(initialSort);
+  const [page, setPage] = useState(1);
+
+  const sorted = useMemo(() => {
+    const column = sort && columns.find((c) => c.id === sort.key);
+    if (!sort || !column?.sortValue) return rows;
+    const value = column.sortValue;
+    return sortRows(rows, sort, (row) => value(row));
+  }, [rows, sort, columns]);
+
+  const paged = pageSize !== undefined && sorted.length > pageSize;
+  const pages = paged ? Math.max(1, Math.ceil(sorted.length / pageSize)) : 1;
+  const current = Math.min(page, pages);
+  const visible = paged ? sorted.slice((current - 1) * pageSize, current * pageSize) : sorted;
+
   const onKey = (e: KeyboardEvent<HTMLTableRowElement>, row: T) => {
     if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') {
@@ -51,67 +116,112 @@ export function DataTable<T>({
       onRowClick?.(row);
     }
   };
+  const toggleSort = (key: string) => {
+    setSort((s) => nextSort(s, key));
+    setPage(1);
+  };
+
   return (
     <ControlSizeProvider size="sm">
       <div
-        className={cn('min-w-0 overflow-x-auto rounded-xl border border-border bg-card', className)}
+        data-slot="data-table"
+        className={cn(
+          CARD_SURFACE,
+          'flex min-w-0 shrink-0 flex-col overflow-hidden',
+          fill && 'min-h-64 flex-[1_0_auto]',
+          className,
+        )}
       >
-        <table className="w-full border-collapse text-body">
-          <caption className="sr-only">{caption}</caption>
-          <thead>
-            <tr className="border-b border-border text-caption text-muted-foreground">
-              {columns.map((c) => (
-                <th
-                  key={c.id}
-                  scope="col"
-                  className={cn(
-                    'h-(--h-table-header) px-3 text-left font-medium whitespace-nowrap',
-                    c.actions && 'text-right',
-                    c.className,
-                  )}
-                >
-                  {c.header}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr
-                key={rowKey(row)}
-                tabIndex={onRowClick ? 0 : undefined}
-                aria-label={onRowClick && rowLabel ? rowLabel(row) : undefined}
-                aria-current={isCurrent?.(row) ? 'true' : undefined}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
-                onKeyDown={onRowClick ? (e) => onKey(e, row) : undefined}
-                className={cn(
-                  'border-b border-border last:border-b-0',
-                  rowClassName?.(row),
-                  onRowClick &&
-                    'cursor-pointer outline-none hover:bg-muted/60 focus-visible:bg-selection',
-                )}
-              >
+        {toolbar && (
+          // The strip's own controls are toolbar controls again: 40 px.
+          <ControlSizeProvider size="lg">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+              {toolbar}
+            </div>
+          </ControlSizeProvider>
+        )}
+        <TableScroll className={cn(visible.length > 0 && fill && 'flex-1')}>
+          <Table fixed={fixed}>
+            <caption className="sr-only">{caption}</caption>
+            <TableHeader>
+              <TableRow>
                 {columns.map((c) => (
-                  <td
+                  <TableHead
                     key={c.id}
-                    onClick={c.actions ? (e) => e.stopPropagation() : undefined}
+                    numeric={c.numeric}
+                    sortKey={c.sortValue ? c.id : undefined}
+                    sort={sort}
+                    onSort={toggleSort}
                     className={cn(
-                      'h-10 px-3 py-1 align-middle',
-                      c.actions && 'text-right whitespace-nowrap',
+                      c.align && ALIGN[c.align],
+                      c.actions && 'text-right',
                       c.className,
                     )}
                   >
-                    {c.actions ? (
-                      <div className="flex items-center justify-end gap-1">{c.cell(row)}</div>
-                    ) : (
-                      c.cell(row)
-                    )}
-                  </td>
+                    {c.header}
+                  </TableHead>
                 ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visible.map((row) => (
+                <TableRow
+                  key={rowKey(row)}
+                  tabIndex={onRowClick ? 0 : undefined}
+                  aria-label={onRowClick && rowLabel ? rowLabel(row) : undefined}
+                  aria-current={isCurrent?.(row) ? 'true' : undefined}
+                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  onKeyDown={onRowClick ? (e) => onKey(e, row) : undefined}
+                  className={cn(
+                    'aria-[current=true]:bg-selection',
+                    rowClassName?.(row),
+                    onRowClick &&
+                      'cursor-pointer outline-none hover:bg-muted/50 focus-visible:bg-selection',
+                  )}
+                >
+                  {columns.map((c) => (
+                    <TableCell
+                      key={c.id}
+                      numeric={c.numeric}
+                      onClick={c.actions ? (e) => e.stopPropagation() : undefined}
+                      className={cn(
+                        c.align && ALIGN[c.align],
+                        c.actions && 'text-right whitespace-nowrap',
+                        c.className,
+                      )}
+                    >
+                      {c.actions ? (
+                        <div className="flex items-center justify-end gap-1">{c.cell(row)}</div>
+                      ) : (
+                        c.cell(row)
+                      )}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableScroll>
+        {visible.length === 0 && (
+          <div className="flex min-h-48 flex-1 flex-col">
+            {empty ?? <EmptyState kind="filtered" />}
+          </div>
+        )}
+        {paged && (
+          <ControlSizeProvider size="sm">
+            <TablePagination
+              page={current}
+              total={sorted.length}
+              limit={pageSize}
+              onPageChange={setPage}
+            />
+          </ControlSizeProvider>
+        )}
+        {footer && (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-sm text-muted-foreground">
+            {footer}
+          </div>
+        )}
       </div>
     </ControlSizeProvider>
   );

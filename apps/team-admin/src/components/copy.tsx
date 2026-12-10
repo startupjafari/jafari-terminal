@@ -29,6 +29,7 @@ export function CopyIconButton({ value, label }: { value: string; label: string 
   const { copied, copy } = useCopy(value);
   return (
     <IconButton
+      size="sm"
       label={copied ? t('copy.done') : label}
       icon={copied ? <Check className="text-success" /> : <Copy />}
       onClick={() => void copy()}
@@ -96,7 +97,7 @@ export function CodeBlock({
   return (
     <div
       className={cn(
-        'flex min-w-0 items-start gap-2 rounded-lg border border-border bg-muted/50 py-1 pr-1 pl-3',
+        'flex min-w-0 items-start gap-2 rounded-xl border border-border bg-muted/50 py-1 pr-1 pl-3.5',
         className,
       )}
     >
@@ -104,10 +105,10 @@ export function CodeBlock({
         tabIndex={wrap ? undefined : 0}
         aria-label={label}
         className={cn(
-          'min-w-0 flex-1 py-1 font-mono text-mono',
+          'min-w-0 flex-1 py-1.5 font-mono text-mono',
           wrap
             ? 'break-all whitespace-pre-wrap'
-            : 'overflow-x-auto whitespace-pre outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            : 'overflow-x-auto rounded-md whitespace-pre outline-none focus-visible:ring-4 focus-visible:ring-ring/20',
         )}
       >
         {value}

@@ -72,14 +72,14 @@ export function ChipsInput({
 
   const remaining = suggestions?.filter((s) => !values.includes(s)) ?? [];
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1.5">
       {values.length > 0 && (
-        <ul className="flex flex-wrap gap-1" aria-label={ariaLabel}>
+        <ul className="flex flex-wrap gap-1.5" aria-label={ariaLabel}>
           {values.map((value) => (
             <li
               key={value}
               className={cn(
-                'inline-flex h-(--h-xs) items-center gap-1 rounded-sm bg-muted pr-0.5 pl-2 text-caption',
+                'inline-flex h-7 items-center gap-1 rounded-lg bg-muted pr-1 pl-2.5 text-xs',
                 mono && 'font-mono',
               )}
             >
@@ -88,7 +88,7 @@ export function ChipsInput({
                 type="button"
                 aria-label={t('chips.remove', { value })}
                 onClick={() => onChange(values.filter((v) => v !== value))}
-                className="inline-flex size-5 items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex size-5 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:ring-4 focus-visible:ring-ring/20"
               >
                 <X className="size-3" aria-hidden />
               </button>

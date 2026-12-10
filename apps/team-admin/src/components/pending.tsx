@@ -30,11 +30,14 @@ export function PendingChangesNotice({
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center gap-2 rounded-lg border border-info/40 bg-info/10 px-3 py-2 text-body"
+      className="flex min-h-12 shrink-0 flex-wrap items-center gap-3 rounded-xl border border-info/30 bg-info/10 px-4 py-2.5 text-sm"
     >
-      <GitPullRequestArrow className="size-(--icon-lg) shrink-0 text-info" aria-hidden />
+      <GitPullRequestArrow className="size-4 shrink-0 text-info" aria-hidden />
       <span className="min-w-0 flex-1">{t('fourEyes.notice', { n: changes.length })}</span>
-      <Link to="/changes" className="text-label text-primary underline-offset-4 hover:underline">
+      <Link
+        to="/changes"
+        className="shrink-0 font-medium text-primary underline-offset-4 hover:underline"
+      >
         {t('fourEyes.open')}
       </Link>
     </div>
@@ -76,20 +79,20 @@ export function ChangeDiffTable({ change, ctx }: { change: PendingChange; ctx: D
   const hasBefore = rows.some((r) => r.before !== undefined);
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <div className="min-w-0 overflow-x-auto rounded-lg border border-border">
+      <div className="min-w-0 overflow-x-auto rounded-xl border border-border">
         <table className="w-full border-collapse text-body">
           <caption className="sr-only">{t('changes.diff', { summary: change.summary })}</caption>
           <thead>
-            <tr className="border-b border-border text-caption text-muted-foreground">
-              <th scope="col" className="px-3 py-1 text-left font-medium">
+            <tr className="border-b border-border bg-muted text-caption text-muted-foreground">
+              <th scope="col" className="h-9 px-4 text-left font-semibold">
                 {t('changes.col.field')}
               </th>
               {hasBefore && (
-                <th scope="col" className="px-3 py-1 text-left font-medium">
+                <th scope="col" className="h-9 px-4 text-left font-semibold">
                   {source === 'snapshot' ? t('changes.col.snapshot') : t('changes.col.before')}
                 </th>
               )}
-              <th scope="col" className="px-3 py-1 text-left font-medium">
+              <th scope="col" className="h-9 px-4 text-left font-semibold">
                 {t('changes.col.after')}
               </th>
             </tr>
@@ -97,15 +100,15 @@ export function ChangeDiffTable({ change, ctx }: { change: PendingChange; ctx: D
           <tbody>
             {rows.map((r) => (
               <tr key={r.field} className="border-b border-border align-top last:border-b-0">
-                <th scope="row" className="px-3 py-1 text-left font-normal text-muted-foreground">
+                <th scope="row" className="px-4 py-2 text-left font-normal text-muted-foreground">
                   {r.label}
                 </th>
                 {hasBefore && (
-                  <td className="px-3 py-1 break-words text-muted-foreground line-through decoration-destructive/60">
+                  <td className="px-4 py-2 break-words text-muted-foreground line-through decoration-destructive/60">
                     {r.before ?? '—'}
                   </td>
                 )}
-                <td className="px-3 py-1 font-medium break-words">{r.after}</td>
+                <td className="px-4 py-2 font-medium break-words">{r.after}</td>
               </tr>
             ))}
           </tbody>

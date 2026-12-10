@@ -5,43 +5,79 @@ import type { QueryState } from '../lib/use-query';
 import { cn } from '../lib/utils';
 import { EmptyState } from '../ui/empty-state';
 import { ErrorState } from '../ui/error-state';
-import { LoadingState } from '../ui/loading-state';
 import { PageHeader } from '../ui/page-header';
+import { TableSkeleton } from '../ui/skeletons';
 
-/** A screen: the kit's page header strip and a scrolling body on the 4 px grid. */
+/** The surface of every card of the console: `bg-card`, `rounded-xl`, a 1 px ring. */
+export const CARD_SURFACE = 'rounded-xl bg-card ring-1 ring-foreground/10';
+
+/**
+ * A screen. One structure for all of them (REDESIGN.md):
+ *
+ *   PageHeader (title, subtitle, tabs, actions)
+ *   [StatGrid]  [notices]  [Toolbar]
+ *   content: DataTable / PanelGrid / SplitView …
+ *
+ * The page scrolls as a whole inside `main`. The content column is fluid with the
+ * same gutter on every side (`--page-gutter`, 24 px), the same gap between blocks
+ * (`--page-gap`, 24 px) and one width cap for every screen (`--page-max`, 1600 px,
+ * centred beyond it). The column is at least as tall as the window, so the last
+ * block can stretch to the bottom gutter (`fill` on DataTable / PanelGrid /
+ * SplitView, and EmptyState does it by itself).
+ */
 export function Page({
   title,
   subtitle,
   actions,
+  tabs,
+  onBack,
+  backLabel,
   children,
   className,
 }: {
   title: string;
   subtitle?: ReactNode;
   actions?: ReactNode;
+  /** A section switch in the header (`SegmentedTabs`). */
+  tabs?: ReactNode;
+  /** A «back» button before the title (detail pages). */
+  onBack?: () => void;
+  backLabel?: string;
   children: ReactNode;
+  /** Classes of the content column (rarely needed). */
   className?: string;
 }) {
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <PageHeader
-        title={title}
-        subtitle={subtitle}
-        actions={actions}
-        bleed={false}
-        className="min-h-(--h-header) shrink-0 py-1"
-      />
-      <main
-        className={cn('flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4', className)}
-        tabIndex={-1}
+    <main
+      data-slot="page"
+      className="sh-scroll flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+      tabIndex={-1}
+    >
+      <div
+        className={cn(
+          'mx-auto flex w-full max-w-(--page-max) min-w-0 flex-[1_0_auto] flex-col gap-(--page-gap) p-(--page-gutter)',
+          className,
+        )}
       >
+        <PageHeader
+          title={title}
+          subtitle={subtitle}
+          actions={actions}
+          tabs={tabs}
+          onBack={onBack}
+          backLabel={backLabel}
+        />
         {children}
-      </main>
-    </div>
+      </div>
+    </main>
   );
 }
 
-/** A titled block of a page. */
+/**
+ * A titled block of a page without a card of its own: a heading row (title,
+ * one-line description, actions on the right) and the content under it — a table, a
+ * grid of cards. For a block that IS a card use `SectionPanel` (ui/section-panel).
+ */
 export function Section({
   title,
   description,
@@ -56,13 +92,13 @@ export function Section({
   className?: string;
 }) {
   return (
-    <section className={cn('flex min-w-0 flex-col gap-2', className)}>
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="text-heading">{title}</h2>
-          {description && <p className="text-caption text-muted-foreground">{description}</p>}
+    <section data-slot="section" className={cn('flex min-w-0 shrink-0 flex-col gap-3', className)}>
+      <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base leading-6 font-semibold">{title}</h2>
+          {description && <p className="text-sm text-muted-foreground">{description}</p>}
         </div>
-        {actions && <div className="flex items-center gap-2">{actions}</div>}
+        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>
       {children}
     </section>
@@ -71,25 +107,44 @@ export function Section({
 
 /**
  * The three states every list has before its content: loading, failed, empty.
- * A failed reload with older data on screen keeps the data and adds an inline error.
+ * All three take the box the content will take — a card that stretches to the
+ * bottom of the page (`fill`, default) — so the screen does not jump when the data
+ * arrives. A failed reload with older data on screen keeps the data and adds an
+ * inline error above it.
  */
 export function QueryView<T>({
   query,
   isEmpty,
   empty,
   children,
+  skeleton,
   skeletonRows = 6,
+  skeletonColumns = 4,
+  fill = true,
 }: {
   query: QueryState<T>;
   isEmpty?: (data: T) => boolean;
   empty?: ReactNode;
   children: (data: T) => ReactNode;
+  /** A structural placeholder of this content instead of table rows (tiles, a form…). */
+  skeleton?: ReactNode;
   skeletonRows?: number;
+  skeletonColumns?: number;
+  /** `false`: the states keep their own height (a block in the middle of a page). */
+  fill?: boolean;
 }) {
   if (query.loading) {
+    if (skeleton !== undefined) return <>{skeleton}</>;
     return (
-      <div className="rounded-xl border border-border bg-card p-3">
-        <LoadingState variant="rows" rows={skeletonRows} columns={4} />
+      <div
+        data-slot="query-loading"
+        className={cn(
+          CARD_SURFACE,
+          'flex min-w-0 flex-col overflow-hidden',
+          fill && 'flex-[1_0_auto]',
+        )}
+      >
+        <TableSkeleton rows={skeletonRows} columns={skeletonColumns} className="flex-none" />
       </div>
     );
   }
@@ -100,7 +155,7 @@ export function QueryView<T>({
         details={errorDetails(query.error)}
         onRetry={query.reload}
         retrying={query.refreshing}
-        className="rounded-xl border border-border bg-card"
+        className={cn(CARD_SURFACE, !fill && 'min-h-0 flex-none')}
       />
     );
   }
@@ -116,7 +171,7 @@ export function QueryView<T>({
           retrying={query.refreshing}
         />
       )}
-      {isEmpty?.(data) ? (empty ?? <EmptyState bordered fill={false} />) : children(data)}
+      {isEmpty?.(data) ? (empty ?? <EmptyState bordered fill={fill} />) : children(data)}
     </>
   );
 }
