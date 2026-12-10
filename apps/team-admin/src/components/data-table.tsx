@@ -47,7 +47,8 @@ const ALIGN = { left: 'text-left', center: 'text-center', right: 'text-right' } 
  * its search; a page-level search goes into `Toolbar` above the table), `footer`,
  * `empty` (shown under the header when there are no rows — the header stays, so
  * filtering a list down to nothing does not collapse the card). `pageSize` turns on
- * client-side paging. `fill` stretches the card to the bottom of the page.
+ * client-side paging. `fill` gives the card the free height of the page: the rows scroll
+ * inside it under the sticky header row, the page itself does not scroll.
  */
 export function DataTable<T>({
   columns,
@@ -86,7 +87,7 @@ export function DataTable<T>({
   footer?: ReactNode;
   /** What to show under the header when `rows` is empty (default: the kit's empty state). */
   empty?: ReactNode;
-  /** The card takes the free height of the page column (reaches the bottom gutter). */
+  /** The card takes the free height of the page column; its rows scroll inside it. */
   fill?: boolean;
   /** Rows per page; more rows than this add the pagination footer. */
   pageSize?: number;
@@ -128,7 +129,9 @@ export function DataTable<T>({
         className={cn(
           CARD_SURFACE,
           'flex min-w-0 shrink-0 flex-col overflow-hidden',
-          fill && 'min-h-64 flex-[1_0_auto]',
+          // The free height of the page, no more: the rows scroll inside the card.
+          // `!`: the page column keeps its other blocks from shrinking (`*:shrink-0`).
+          fill && 'min-h-48 flex-[1_1_0]!',
           className,
         )}
       >

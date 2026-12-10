@@ -26,6 +26,7 @@ import { DecisionStatusBadge, EnvBadge } from '../components/badges';
 import { DataTable, type Column } from '../components/data-table';
 import { FormDialog } from '../components/form-dialog';
 import { DetailsList } from '../components/layout';
+import { FilterField, FilterPanel } from '../components/filter-panel';
 import { Page, QueryView, Section } from '../components/page';
 import { t, type MessageKey } from '../i18n';
 import { grantRunning } from '../lib/access';
@@ -307,13 +308,46 @@ export function AccessScreen() {
   ];
   if (manages) historyColumns.push(endAction(setRevoking));
 
-  // The last section of the page reaches its bottom gutter.
+  // The last section takes the rest of the page's height; its table scrolls inside.
   const showGranted = !manages && (Array.isArray(granted.data) || granted.error !== undefined);
   const last = reads ? 'history' : showGranted ? 'granted' : 'inbox';
-  const FILL = 'flex-[1_0_auto]';
+  const FILL = 'min-h-64 flex-[1_1_0]!';
 
   return (
-    <Page title={t('nav.access')} subtitle={t('access.subtitle')}>
+    <Page
+      title={t('nav.access')}
+      subtitle={t('access.subtitle')}
+      actions={
+        reads && (
+          <FilterPanel
+            label={t('filterPanel.title')}
+            active={status ? 1 : 0}
+            onReset={() => setStatus('')}
+          >
+            <FilterField label={t('access.filter.status')}>
+              {(id) => (
+                <Select
+                  value={status || ANY}
+                  onValueChange={(v) => setStatus(v === ANY ? '' : (v as AccessRequestStatus))}
+                >
+                  <SelectTrigger id={id}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ANY}>{t('access.filter.any')}</SelectItem>
+                    {STATUSES.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {t(`decision.status.${s}` as MessageKey)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </FilterField>
+          </FilterPanel>
+        )
+      }
+    >
       <ApprovalsColumn>
         {focusId && (
           <FocusNotice
@@ -388,24 +422,6 @@ export function AccessScreen() {
             title={t('access.history.title')}
             description={t('access.history.description')}
             className={FILL}
-            actions={
-              <Select
-                value={status || ANY}
-                onValueChange={(v) => setStatus(v === ANY ? '' : (v as AccessRequestStatus))}
-              >
-                <SelectTrigger className="w-56" aria-label={t('access.filter.status')}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ANY}>{t('access.filter.any')}</SelectItem>
-                  {STATUSES.map((s) => (
-                    <SelectItem key={s} value={s}>
-                      {t(`decision.status.${s}` as MessageKey)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            }
           >
             <QueryView
               query={history}

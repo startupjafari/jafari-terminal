@@ -21,9 +21,10 @@ export const CARD_SURFACE = 'rounded-xl bg-card ring-1 ring-foreground/10';
  * The page scrolls as a whole inside `main`. The content column is fluid with the
  * same gutter on every side (`--page-gutter`, 24 px), the same gap between blocks
  * (`--page-gap`, 24 px) and one width cap for every screen (`--page-max`, 1600 px,
- * centred beyond it). The column is at least as tall as the window, so the last
- * block can stretch to the bottom gutter (`fill` on DataTable / PanelGrid /
- * SplitView, and EmptyState does it by itself).
+ * centred beyond it). The column is exactly as tall as the window: a `fill` table
+ * takes the free height and scrolls inside its card (its header row stays), so a
+ * screen with a table never scrolls as a page. `fill` on PanelGrid / SplitView and
+ * EmptyState stretch to the bottom gutter; taller content scrolls the page.
  */
 export function Page({
   title,
@@ -63,7 +64,13 @@ export function Page({
       />
       <div
         className={cn(
-          'mx-auto flex w-full max-w-(--page-max) min-w-0 flex-[1_0_auto] flex-col gap-(--page-gap) p-(--page-gutter)',
+          // As tall as the window under the header (`flex-1 min-h-0`), so a `fill` table
+          // takes exactly the free height and scrolls inside itself: no page scroll on a
+          // screen with a table. The other blocks keep their height (`*:shrink-0`); when
+          // even the table's minimum does not fit, the page scrolls after all. The empty
+          // last item (`after:`) is the bottom gutter: it comes after the page gap, so the
+          // gutter is there whether the content fits or overflows.
+          "mx-auto flex w-full max-w-(--page-max) min-h-0 min-w-0 flex-1 flex-col gap-(--page-gap) px-(--page-gutter) pt-(--page-gutter) *:shrink-0 after:block after:h-0 after:shrink-0 after:content-['']",
           className,
         )}
       >

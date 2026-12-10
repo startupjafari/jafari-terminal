@@ -23,7 +23,9 @@ export function TableScroll({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="table-scroll"
-      className={cn('min-h-0 min-w-0 overflow-auto overscroll-contain', className)}
+      // `relative`: visually hidden texts of the rows (`sr-only` is absolute) are placed
+      // inside this scrolling box; otherwise they escape it and make the page scroll.
+      className={cn('relative min-h-0 min-w-0 overflow-auto overscroll-contain', className)}
       {...props}
     />
   );

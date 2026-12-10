@@ -23,7 +23,9 @@ import { Field } from './field';
  */
 export function ApprovalsColumn({ children }: { children: ReactNode }) {
   return (
-    <div className="@container/approvals flex min-w-0 flex-[1_0_auto] flex-col gap-(--page-gap)">
+    // The page's free height, no more (as the page column itself): a `fill` table in
+    // the last section scrolls inside its card.
+    <div className="@container/approvals flex min-h-0 min-w-0 flex-[1_1_0]! flex-col gap-(--page-gap) *:shrink-0">
       {children}
     </div>
   );
