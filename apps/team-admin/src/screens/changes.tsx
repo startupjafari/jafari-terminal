@@ -16,7 +16,7 @@ import {
 import { DecisionStatusBadge } from '../components/badges';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { FormDialog } from '../components/form-dialog';
-import { PanelGrid, Toolbar, ToolbarCount } from '../components/layout';
+import { PanelGrid } from '../components/layout';
 import { FilterField, FilterPanel } from '../components/filter-panel';
 import { Page, QueryView } from '../components/page';
 import { hasMessage, t, type MessageKey } from '../i18n';
@@ -169,8 +169,6 @@ export function ChangesScreen() {
   const shown = (list: readonly PendingChange[]) =>
     focusId ? list.filter((c) => c.id === focusId) : list;
 
-  const list = query.data ? shown(query.data.changes) : undefined;
-
   const filters = (
     <FilterPanel
       label={t('filterPanel.title')}
@@ -213,9 +211,6 @@ export function ChangesScreen() {
           onShowAll={() => setFocusId('')}
         />
       )}
-      <Toolbar
-        actions={list && <ToolbarCount>{t('changes.count', { n: list.length })}</ToolbarCount>}
-      />
       <QueryView
         query={query}
         isEmpty={(d) => shown(d.changes).length === 0}

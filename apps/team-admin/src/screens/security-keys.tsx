@@ -10,7 +10,6 @@ import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { GuidePanel } from '../components/guide-panel';
-import { ToolbarCount } from '../components/layout';
 import { Page, QueryView } from '../components/page';
 import { t } from '../i18n';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
@@ -25,7 +24,6 @@ import { CodeInput } from '../ui/code-input';
 import { Input } from '../ui/input';
 
 /** The server's limit of keys per member (`myKeys.limit`). */
-const MAX_KEYS = 10;
 
 /** The server's 403 on adding a key says why: a Terminal hand-off session or an SSO account. */
 function forbiddenReason(e: unknown): string {
@@ -40,7 +38,7 @@ function forbiddenReason(e: unknown): string {
 export function SecurityKeysScreen({ authenticator: given }: { authenticator?: Authenticator }) {
   const api = useApi();
   const authenticator = useMemo(() => given ?? defaultAuthenticator(), [given]);
-  // The server sorts and pages (at most `MAX_KEYS` keys: one page in practice).
+  // The server sorts and pages (at most 10 keys: one page in practice).
   const table = useServerTable({
     key: 'my-webauthn-keys',
     fetch: (q) => api.pageMyWebauthnKeys(q),
@@ -161,11 +159,6 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
         fill={!empty}
         title={t('myKeys.guide.title')}
         subtitle={t('myKeys.guide.subtitle')}
-        actions={
-          page && (
-            <ToolbarCount>{t('myKeys.count', { n: page.unfiltered, max: MAX_KEYS })}</ToolbarCount>
-          )
-        }
         steps={[
           {
             icon: Fingerprint,
