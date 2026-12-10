@@ -3,6 +3,7 @@
 
 mod access;
 mod agent_siem;
+mod client3;
 mod control;
 mod gateway;
 mod handoff;

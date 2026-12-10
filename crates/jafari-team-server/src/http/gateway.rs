@@ -21,6 +21,9 @@ use jafari_team_proto::gateway::{
     GatewayTarget, MAX_CHUNK_BYTES, MAX_DENIED_EVENTS, RECORDING_CONTENT_TYPE, RecordingChunkAck,
     ServerAccess, ServerGatewayInfo, ServerGatewaySettings, TerminateRequest, routes as g,
 };
+use jafari_team_proto::phase3_client::{
+    GatewayRefusal, MAX_REFUSAL_RECORDS_PER_WINDOW, MAX_REFUSALS_PER_HEARTBEAT, REFUSAL_WINDOW_SECS,
+};
 use jafari_team_proto::{DeviceStatus, EnrollmentToken, OsUser, Page};
 use serde_json::json;
 
@@ -249,6 +252,9 @@ pub async fn gateway_create(
         last_seen_at: None,
         version: None,
         hostname: None,
+        refusal_window_start: 0,
+        refusal_records: 0,
+        refusal_suppressed: 0,
     };
     put_gateway(tx.as_mut(), &row).await?;
     audit::append(
@@ -872,6 +878,7 @@ pub async fn member_routes(
             recorded: settings.record_sessions,
             os_users,
             gateways: gateways.clone(),
+            allow_sftp: settings.allow_sftp,
         });
     }
     Ok(Json(out))
@@ -1682,6 +1689,71 @@ pub async fn session_event(
     Ok(StatusCode::NO_CONTENT)
 }
 
+fn clip_text(s: &str, max: usize) -> String {
+    s.chars().filter(|c| !c.is_control()).take(max).collect()
+}
+
+/// Logins the gateway refused before asking (phase 3): one audit record per
+/// reported entry, at most `MAX_REFUSAL_RECORDS_PER_WINDOW` per gateway and
+/// window; what is over is counted and written as one
+/// `gateway.login.refused.suppressed` record when the window closes. A
+/// hostile client hammering the gateway cannot flood the audit log, and a
+/// gateway cannot either.
+async fn record_refusals(
+    tx: &mut dyn Tx,
+    gateway: &mut GatewayRow,
+    refusals: &[GatewayRefusal],
+    now: i64,
+) -> ApiResult<()> {
+    if now - gateway.refusal_window_start >= REFUSAL_WINDOW_SECS {
+        if gateway.refusal_suppressed > 0 {
+            audit::append(
+                tx,
+                now,
+                AuditDraft::server("gateway.login.refused.suppressed").details(json!({
+                    "gatewayId": gateway.id,
+                    "gateway": gateway.name,
+                    "suppressed": gateway.refusal_suppressed,
+                    "windowStart": gateway.refusal_window_start,
+                    "windowSecs": REFUSAL_WINDOW_SECS,
+                })),
+            )
+            .await?;
+        }
+        gateway.refusal_window_start = now;
+        gateway.refusal_records = 0;
+        gateway.refusal_suppressed = 0;
+    }
+    for (i, r) in refusals.iter().enumerate() {
+        let count = u64::from(r.count.max(1));
+        if i >= MAX_REFUSALS_PER_HEARTBEAT
+            || gateway.refusal_records >= MAX_REFUSAL_RECORDS_PER_WINDOW
+        {
+            gateway.refusal_suppressed = gateway.refusal_suppressed.saturating_add(count);
+            continue;
+        }
+        gateway.refusal_records += 1;
+        audit::append(
+            tx,
+            now,
+            AuditDraft::server("gateway.login.refused").details(json!({
+                "gatewayId": gateway.id,
+                "gateway": gateway.name,
+                "clientAddress": clip_text(&r.client_address, 64),
+                "username": clip_text(&r.username, 200),
+                "reason": clip_text(&r.reason, 120),
+                "fingerprint": clip_text(&r.fingerprint, 100),
+                "keyId": clip_text(&r.key_id, 200),
+                "count": count,
+                // The gateway's clock, kept apart from the record's own time.
+                "firstAt": r.at,
+            })),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// `POST /api/v1/gateway/heartbeat`.
 pub async fn heartbeat(
     State(state): State<AppState>,
@@ -1702,6 +1774,7 @@ pub async fn heartbeat(
             .take(64)
             .collect(),
     );
+    record_refusals(tx.as_mut(), &mut gateway, &req.refusals, now).await?;
     put_gateway(tx.as_mut(), &gateway).await?;
 
     let krl = tx.krl_entries_active(now).await?;

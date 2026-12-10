@@ -7,6 +7,7 @@ pub mod admin;
 pub mod agent;
 pub mod auth;
 pub mod changes;
+pub mod client3;
 pub mod gateway;
 pub mod handoff;
 pub mod member;
@@ -53,6 +54,7 @@ pub const CSP_APP: &str = "default-src 'self'; script-src 'self'; \
     frame-ancestors 'none'";
 
 pub fn router(state: AppState) -> Router {
+    use jafari_team_proto::phase3_client::routes as c3;
     use phase2::routes as p;
     use routes as r;
     use server_ext::routes as x;
@@ -71,6 +73,11 @@ pub fn router(state: AppState) -> Router {
         .route(p::ACCESS_REQUEST_DECIDE, post(access::decide))
         .route(p::ADMIN_ACCESS_REQUESTS, get(access::admin_list))
         .route(p::ADMIN_ACCESS_REQUEST_REVOKE, post(access::admin_revoke))
+        // ── phase 3, client side ──
+        .route(c3::ACCESS_CAPABILITIES, get(access::capabilities))
+        .route(c3::ACCESS_REQUEST_END, post(access::end_grant))
+        .route(c3::ADMIN_COUNTS, get(client3::counts))
+        .route(c3::ADMIN_SERVER_PREPARE, get(client3::server_prepare))
         // ── four-eyes ──
         .route(p::ADMIN_PENDING_CHANGES, get(changes::list))
         .route(p::ADMIN_PENDING_CHANGE_APPROVE, post(changes::approve))

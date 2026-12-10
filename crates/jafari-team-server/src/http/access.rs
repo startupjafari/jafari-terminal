@@ -8,7 +8,9 @@
 //! certificates until the grant ends, and no certificate outlives it
 //! (`member::issue_certificate` clamps the lifetime). Undecided requests
 //! expire (`notify::monitor_tick`); the requester can cancel; an
-//! administrator can end a running grant early.
+//! administrator — or, phase 3, an approver of the policy — can end a running
+//! grant early (`ACCESS_REQUEST_END`, the same people who may decide; never
+//! the requester).
 //!
 //! Audit kinds: `access.request.create`, `.approved`, `.denied`,
 //! `.cancelled`, `.expired`, `.revoked`.
@@ -19,6 +21,7 @@ use jafari_team_proto::phase2::{
     AccessDecision, AccessRequest, AccessRequestInput, AccessRequestQuery, AccessRequestStatus,
     CommentRequest, RequestableAccess,
 };
+use jafari_team_proto::phase3_client::AccessCapabilities;
 use jafari_team_proto::{Environment, Policy};
 use serde_json::json;
 
@@ -121,13 +124,14 @@ pub async fn create(
         .await?
         .filter(|m| m.active)
         .ok_or_else(ApiErr::unauthorized)?;
-    let principal = match (&input.environment, &group_id) {
-        (Some(env), _) => env.principal().to_owned(),
+    let (principal, group_name) = match (&input.environment, &group_id) {
+        (Some(env), _) => (env.principal().to_owned(), None),
         (None, Some(id)) => {
-            tx.group_get(id)
+            let group = tx
+                .group_get(id)
                 .await?
-                .ok_or_else(|| ApiErr::invalid("the group does not exist"))?
-                .principal
+                .ok_or_else(|| ApiErr::invalid("the group does not exist"))?;
+            (group.principal, Some(group.name))
         }
         (None, None) => return Err(ApiErr::invalid("nothing was asked for")),
     };
@@ -188,9 +192,10 @@ pub async fn create(
         decided_at: None,
         comment: String::new(),
         grant_expires_at: None,
+        group_name,
     };
     records::put(tx.as_mut(), KIND_ACCESS_REQUEST, &row.id, &row, now).await?;
-    audit::append(
+    let record = audit::append(
         tx.as_mut(),
         now,
         AuditDraft::server("access.request.create")
@@ -215,7 +220,8 @@ pub async fn create(
         .details(
             json!({"requestId": row.id, "what": "access", "principal": row.principal,
                         "reason": row.reason, "policy": row.policy_name}),
-        ),
+        )
+        .audit(&record),
     )
     .await?;
     tx.commit().await?;
@@ -239,7 +245,7 @@ fn details(r: &AccessRequest) -> serde_json::Value {
 
 /// Whether `member` decides requests of this policy. The requester is ruled
 /// out separately, per request.
-fn is_approver(member: &MemberRow, policy: Option<&Policy>) -> bool {
+pub(crate) fn is_approver(member: &MemberRow, policy: Option<&Policy>) -> bool {
     admin::privileged(member.role)
         || policy.is_some_and(|p| p.approver_member_ids.contains(&member.id))
 }
@@ -397,7 +403,7 @@ pub async fn decide(
     if let Some(m) = &requester {
         draft = draft.member(m);
     }
-    audit::append(tx.as_mut(), now, draft).await?;
+    let record = audit::append(tx.as_mut(), now, draft).await?;
     if decision.approve && reaches_production(tx.as_mut(), &row).await? {
         notify::raise(
             tx.as_mut(),
@@ -416,7 +422,8 @@ pub async fn decide(
             .member(&row.member_id)
             .details(json!({"requestId": row.id, "principal": row.principal,
                             "approvedBy": auth.member.login, "reason": row.reason,
-                            "grantExpiresAt": row.grant_expires_at, "standing": false})),
+                            "grantExpiresAt": row.grant_expires_at, "standing": false}))
+            .audit(&record),
         )
         .await?;
     }
@@ -466,7 +473,23 @@ pub async fn admin_revoke(
     let comment = clean_reason(&req.comment, "the comment", false)?;
     let now = state.now();
     let mut tx = state.store.begin().await?;
-    let mut row = locked(tx.as_mut(), &id).await?;
+    let row = locked(tx.as_mut(), &id).await?;
+    let row = end_running_grant(tx.as_mut(), row, &auth.member, "admin", comment, now).await?;
+    tx.commit().await?;
+    Ok(Json(row))
+}
+
+/// Ends an approved grant now: no new certificate carries its principal
+/// (the certificates already issued live to their own end, never past the
+/// grant's original end).
+async fn end_running_grant(
+    tx: &mut dyn Tx,
+    mut row: AccessRequest,
+    by: &MemberRow,
+    via: &str,
+    comment: String,
+    now: i64,
+) -> ApiResult<AccessRequest> {
     if row.status != AccessRequestStatus::Approved
         || row.grant_expires_at.is_none_or(|end| end <= now)
     {
@@ -477,14 +500,59 @@ pub async fn admin_revoke(
     if !comment.is_empty() {
         row.comment = comment;
     }
-    save(tx.as_mut(), &row).await?;
+    save(tx, &row).await?;
+    let mut details = details(&row);
+    details["via"] = json!(via);
     let mut draft = AuditDraft::server("access.request.revoked")
-        .details(details(&row))
-        .by(&auth.member);
+        .details(details)
+        .by(by);
     if let Some(m) = tx.member_get(&row.member_id).await? {
         draft = draft.member(&m);
     }
-    audit::append(tx.as_mut(), now, draft).await?;
+    audit::append(tx, now, draft).await?;
+    Ok(row)
+}
+
+/// Phase 3: whether the caller decides access requests — the server's truth
+/// for the «Запросы на одобрение» button, before any request has arrived.
+pub async fn capabilities(
+    State(state): State<AppState>,
+    auth: Auth,
+) -> ApiResult<Json<AccessCapabilities>> {
+    if admin::privileged(auth.member.role) {
+        return Ok(Json(AccessCapabilities { approver: true }));
+    }
+    let mut tx = state.store.begin().await?;
+    let approver = tx.policies().await?.iter().any(|p| {
+        p.enabled && p.requires_approval && p.approver_member_ids.contains(&auth.member.id)
+    });
+    Ok(Json(AccessCapabilities { approver }))
+}
+
+/// Phase 3: an approver ends a running grant early. The same people who may
+/// decide requests of the policy (TD-020) — admins, the owner, members the
+/// policy names now — and never the requester, so that a grant is never
+/// "managed" by the person it benefits.
+pub async fn end_grant(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<String>,
+    Body(req): Body<CommentRequest>,
+) -> ApiResult<Json<AccessRequest>> {
+    let comment = clean_reason(&req.comment, "the comment", false)?;
+    let now = state.now();
+    let mut tx = state.store.begin().await?;
+    let row = locked(tx.as_mut(), &id).await?;
+    let policy = tx.policy_get(&row.policy_id).await?;
+    if !is_approver(&auth.member, policy.as_ref()) && row.member_id != auth.member.id {
+        return Err(ApiErr::not_found("access request"));
+    }
+    if row.member_id == auth.member.id {
+        return Err(ApiErr::forbidden(
+            "a grant is ended by an approver, not by the requester",
+        ));
+    }
+    let row = end_running_grant(tx.as_mut(), row, &auth.member, "approver", comment, now).await?;
     tx.commit().await?;
     Ok(Json(row))
 }

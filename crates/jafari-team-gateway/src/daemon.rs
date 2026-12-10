@@ -133,8 +133,14 @@ async fn heartbeat(shared: Arc<Shared>, first_poll: Duration) {
         let beat = GatewayHeartbeat {
             sessions: registry.ids(),
             version: GATEWAY_VERSION.into(),
+            refusals: registry.refusals.take(),
         };
-        match shared.api.heartbeat(&beat).await {
+        let result = shared.api.heartbeat(&beat).await;
+        if result.is_err() {
+            // Delivered with the next heartbeat that gets through.
+            registry.refusals.merge(beat.refusals);
+        }
+        match result {
             Ok(reply) => {
                 last_ok = Instant::now();
                 for t in reply.terminate {

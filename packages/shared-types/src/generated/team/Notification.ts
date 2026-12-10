@@ -31,4 +31,9 @@ read: boolean, readByLogin: string | null, readAt: number | null,
  * Webhook delivery: `none` (no webhook configured), `pending`,
  * `delivered` or `failed`.
  */
-delivery: string, };
+delivery: string, 
+/**
+ * `seq` of the audit record of the event this notification reports;
+ * `null` for states the server noticed itself (e.g. a lagging server).
+ */
+auditSeq?: number | null, };

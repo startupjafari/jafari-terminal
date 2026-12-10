@@ -63,6 +63,8 @@ pub struct Notice {
     pub member_id: Option<String>,
     pub server_id: Option<String>,
     pub details: Value,
+    /// The audit record of the event reported (`Notification::audit_seq`).
+    pub audit_seq: Option<u64>,
 }
 
 impl Notice {
@@ -74,7 +76,13 @@ impl Notice {
             member_id: None,
             server_id: None,
             details: json!({}),
+            audit_seq: None,
         }
+    }
+    /// Links the notification to the audit record of its event.
+    pub fn audit(mut self, record: &jafari_team_proto::AuditRecord) -> Self {
+        self.audit_seq = Some(record.seq);
+        self
     }
     pub fn member(mut self, id: &str) -> Self {
         self.member_id = Some(id.to_owned());
@@ -119,6 +127,7 @@ pub async fn raise(tx: &mut dyn Tx, now: i64, notice: Notice) -> StoreResult<Not
                 DELIVERY_NONE
             }
             .to_owned(),
+            audit_seq: notice.audit_seq,
         },
         attempts: 0,
         next_attempt_at: now,

@@ -318,7 +318,7 @@ pub async fn events(
             "events": report.events.len(),
             "first": first,
         });
-        audit::append(
+        let record = audit::append(
             tx.as_mut(),
             now,
             AuditDraft::server(kind)
@@ -338,7 +338,8 @@ pub async fn events(
                 ),
             )
             .server(&server)
-            .details(details),
+            .details(details)
+            .audit(&record),
         )
         .await?;
     }
@@ -349,7 +350,7 @@ pub async fn events(
     if !server.agent_error.is_empty()
         && same_but_numbers(&server.agent_error) != same_but_numbers(&previous_error)
     {
-        audit::append(
+        let record = audit::append(
             tx.as_mut(),
             now,
             AuditDraft::new(SOURCE_AGENT, "agent.error")
@@ -366,7 +367,8 @@ pub async fn events(
                 format!("Server {}: the agent reports an error", server.name),
             )
             .server(&server)
-            .details(json!({"error": server.agent_error, "sshdOk": report.sshd_ok})),
+            .details(json!({"error": server.agent_error, "sshdOk": report.sshd_ok}))
+            .audit(&record),
         )
         .await?;
     }
@@ -384,7 +386,7 @@ pub async fn events(
         if ev.kind == "enforcement" {
             let said = clip(&ev.reason, 500);
             if said != server.ext.enforcement {
-                audit::append(
+                let record = audit::append(
                     tx.as_mut(),
                     now,
                     AuditDraft::new(SOURCE_AGENT, "agent.enforcement")
@@ -407,7 +409,8 @@ pub async fn events(
                             format!("Server {}: certificates-only is NOT in effect", server.name),
                         )
                         .server(&server)
-                        .details(json!({"state": said})),
+                        .details(json!({"state": said}))
+                        .audit(&record),
                     )
                     .await?;
                 }
@@ -462,7 +465,7 @@ pub async fn events(
                 "revoked": bg.public.revoked_at.is_some(),
                 "unverified": unverified,
             });
-            audit::append(
+            let record = audit::append(
                 tx.as_mut(),
                 now,
                 AuditDraft::new(SOURCE_AGENT, KIND_BREAK_GLASS_USED)
@@ -482,7 +485,8 @@ pub async fn events(
                     ),
                 )
                 .server(&server)
-                .details(details),
+                .details(details)
+                .audit(&record),
             )
             .await?;
             continue;

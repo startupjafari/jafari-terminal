@@ -408,28 +408,33 @@ pub async fn servers(
         return Ok(Json(Vec::new()));
     };
     let groups = tx.groups().await?;
-    let list = tx
-        .servers()
-        .await?
-        .into_iter()
-        .filter_map(|s| {
-            let os_users = policy::reachable_os_users(&s.os_users, &grant.principals);
-            (!os_users.is_empty()).then(|| AccessibleServer {
-                group: s
-                    .group_id
-                    .as_ref()
-                    .and_then(|id| groups.iter().find(|g| &g.id == id))
-                    .map(|g| g.name.clone()),
-                id: s.id,
-                name: s.name,
-                host: s.host,
-                port: s.port,
-                environment: s.environment,
-                os_users,
-                notes: s.notes,
-            })
-        })
-        .collect();
+    let mut list = Vec::new();
+    for s in tx.servers().await? {
+        let os_users = policy::reachable_os_users(&s.os_users, &grant.principals);
+        if os_users.is_empty() {
+            continue;
+        }
+        // Phase 3: the access mode, so that a client never dials a
+        // gateway-only server directly.
+        let gw = crate::gateway::server_settings(tx.as_mut(), &s.id).await?;
+        list.push(AccessibleServer {
+            group: s
+                .group_id
+                .as_ref()
+                .and_then(|id| groups.iter().find(|g| &g.id == id))
+                .map(|g| g.name.clone()),
+            id: s.id,
+            name: s.name,
+            host: s.host,
+            port: s.port,
+            environment: s.environment,
+            os_users,
+            notes: s.notes,
+            access: gw.access,
+            recorded: gw.record_sessions
+                && gw.access != jafari_team_proto::gateway::ServerAccess::Direct,
+        });
+    }
     Ok(Json(list))
 }
 

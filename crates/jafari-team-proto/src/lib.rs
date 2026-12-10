@@ -20,6 +20,7 @@ use ts_rs::TS;
 pub mod gateway;
 pub mod handoff;
 pub mod phase2;
+pub mod phase3_client;
 pub mod server_ext;
 
 pub const API_VERSION: u32 = 1;
@@ -564,6 +565,16 @@ pub struct AccessibleServer {
     /// OS users this member's current policies let them log in as.
     pub os_users: Vec<String>,
     pub notes: String,
+    /// Phase 3: how the server is reached (`direct`, `gateway`, `both`).
+    /// Absent from older servers: `direct`. A client never dials a
+    /// `gateway` server directly.
+    #[serde(default)]
+    #[ts(optional, as = "Option<gateway::ServerAccess>")]
+    pub access: gateway::ServerAccess,
+    /// Phase 3: sessions through the gateway are recorded.
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
+    pub recorded: bool,
 }
 
 /// What a client trusts in this space.

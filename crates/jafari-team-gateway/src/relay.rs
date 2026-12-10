@@ -209,6 +209,34 @@ impl Relay {
         }
     }
 
+    /// A login refused before the Team Server was asked: the local log and
+    /// the next heartbeat (the Team Server audits it, rate-capped).
+    fn refused(&self, user: &str, reason: &str, fingerprint: &str, key_id: &str) {
+        tracing::info!(peer = %self.peer, user, reason, key_id, "login refused at the gateway");
+        self.shared.registry.refusals.note(
+            &self.peer.ip().to_canonical().to_string(),
+            user,
+            reason,
+            fingerprint,
+            key_id,
+        );
+    }
+
+    /// What the gateway decides alone, before asking the Team Server.
+    fn local_refusal(&self, user: &str, cert: &Certificate) -> Option<&'static str> {
+        if username::parse(user).is_none() {
+            return Some("user name is not <os-user>%<server>");
+        }
+        if self.shared.registry.disabled.load(Ordering::Relaxed) {
+            return Some("gateway disabled");
+        }
+        if self.shared.registry.len() >= self.shared.config.max_sessions {
+            return Some("gateway full");
+        }
+        let now = u64::try_from(crate::unix_now()).unwrap_or(0);
+        check_certificate(cert, &self.shared.view().user_cas, now).err()
+    }
+
     /// Authorises the session with the Team Server and logs in on the
     /// target; `Err` is the reason for the local log.
     async fn open_session(&mut self, user: &str, cert: &Certificate) -> Result<(), String> {
@@ -525,7 +553,18 @@ impl server::Handler for Relay {
         Ok(Auth::reject())
     }
 
-    async fn auth_password(&mut self, _user: &str, _password: &str) -> Result<Auth, Self::Error> {
+    async fn auth_password(&mut self, user: &str, _password: &str) -> Result<Auth, Self::Error> {
+        self.refused(user, "password", "", "");
+        Ok(Auth::reject())
+    }
+
+    async fn auth_keyboard_interactive<'a>(
+        &'a mut self,
+        user: &str,
+        _submethods: &str,
+        _response: Option<server::Response<'a>>,
+    ) -> Result<Auth, Self::Error> {
+        self.refused(user, "keyboard-interactive", "", "");
         Ok(Auth::reject())
     }
 
@@ -539,16 +578,18 @@ impl server::Handler for Relay {
         Ok(if username::parse(user).is_some() {
             Auth::Accept
         } else {
+            self.refused(user, "user name is not <os-user>%<server>", "", "");
             Auth::reject()
         })
     }
 
     async fn auth_publickey(
         &mut self,
-        _user: &str,
-        _key: server::VerifiedPublicKey<'_>,
+        user: &str,
+        key: server::VerifiedPublicKey<'_>,
     ) -> Result<Auth, Self::Error> {
-        tracing::info!(peer = %self.peer, "refused: a plain key, not a team certificate");
+        let fingerprint = key.public_key.fingerprint(HashAlg::Sha256).to_string();
+        self.refused(user, "plain key", &fingerprint, "");
         Ok(Auth::reject())
     }
 
@@ -560,10 +601,26 @@ impl server::Handler for Relay {
         // russh has checked the signature over the session and the
         // certificate's own signature and validity; the CA and the rest
         // are checked here and by the Team Server.
+        let fingerprint = || {
+            certificate
+                .public_key()
+                .fingerprint(HashAlg::Sha256)
+                .to_string()
+        };
         if self.live.is_some() || self.attempts >= MAX_CERT_ATTEMPTS {
+            self.refused(
+                user,
+                "too many attempts",
+                &fingerprint(),
+                certificate.key_id(),
+            );
             return Ok(Auth::reject());
         }
         self.attempts += 1;
+        if let Some(reason) = self.local_refusal(user, certificate) {
+            self.refused(user, reason, &fingerprint(), certificate.key_id());
+            return Ok(Auth::reject());
+        }
         match self.open_session(user, certificate).await {
             Ok(()) => Ok(Auth::Accept),
             Err(why) => {

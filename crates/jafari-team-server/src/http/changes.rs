@@ -68,6 +68,45 @@ pub fn accepted(change: PendingChange) -> Response {
     (StatusCode::ACCEPTED, Json(change)).into_response()
 }
 
+/// The target as it is now, shaped like the answer of its `GET` (secrets
+/// left out): what a second administrator compares the proposal with.
+async fn snapshot(
+    tx: &mut dyn Tx,
+    space: &SpaceRow,
+    action: &Action,
+    now: i64,
+) -> ApiResult<Option<Value>> {
+    let value = match action {
+        Action::PolicyCreate { .. } => return Ok(None),
+        Action::PolicyUpdate { id, .. } => match tx.policy_get(id).await? {
+            Some(p) => serde_json::to_value(p).map_err(ApiErr::internal)?,
+            None => return Ok(None),
+        },
+        Action::ServerUpdate { id, .. } => match tx.server_get(id).await? {
+            Some(s) => serde_json::to_value(domain::server_out(space, &s, now))
+                .map_err(ApiErr::internal)?,
+            None => return Ok(None),
+        },
+        Action::MemberRole { id, .. } => match tx.member_get(id).await? {
+            Some(m) => json!({"login": m.login, "role": m.role}),
+            None => return Ok(None),
+        },
+        Action::CredentialsReset { id, .. } => match tx.member_get(id).await? {
+            Some(m) => json!({
+                "login": m.login,
+                "role": m.role,
+                "passwordSet": m.password_hash.is_some(),
+                "totpEnabled": m.totp_confirmed,
+            }),
+            None => return Ok(None),
+        },
+        Action::SecuritySettings { .. } => {
+            serde_json::to_value(ops::security_out(space)).map_err(ApiErr::internal)?
+        }
+    };
+    Ok(Some(value))
+}
+
 /// Records a pending change in the caller's transaction.
 #[allow(clippy::too_many_arguments)]
 pub async fn propose(
@@ -81,6 +120,7 @@ pub async fn propose(
     shown: Value,
     now: i64,
 ) -> ApiResult<PendingChange> {
+    let before = snapshot(tx, space, &action, now).await?;
     let row = ChangeRow {
         public: PendingChange {
             id: new_id(),
@@ -97,11 +137,12 @@ pub async fn propose(
             decided_at: None,
             comment: String::new(),
             change: shown,
+            before,
         },
         action: serde_json::to_value(&action).map_err(ApiErr::internal)?,
     };
     records::put(tx, KIND_PENDING_CHANGE, &row.public.id, &row, now).await?;
-    audit::append(
+    let record = audit::append(
         tx,
         now,
         AuditDraft::server("change.proposed")
@@ -128,7 +169,8 @@ pub async fn propose(
             ),
         )
         .member(&author.id)
-        .details(json!({"changeId": row.public.id, "kind": row.public.kind, "what": "change"})),
+        .details(json!({"changeId": row.public.id, "kind": row.public.kind, "what": "change"}))
+        .audit(&record),
     )
     .await?;
     Ok(row.public)

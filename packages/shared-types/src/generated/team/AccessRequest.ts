@@ -19,4 +19,9 @@ comment: string,
  * End of the grant (`decided_at + duration_secs`). No certificate issued
  * under the grant is valid after it.
  */
-grantExpiresAt: number | null, };
+grantExpiresAt: number | null, 
+/**
+ * Name of the group asked for (`groupId`), as it was when the request
+ * was made; `null` for an environment.
+ */
+groupName?: string, };

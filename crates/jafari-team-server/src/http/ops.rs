@@ -67,7 +67,7 @@ pub async fn readyz(State(state): State<AppState>) -> Response {
 
 // ───────────────────────── security settings ─────────────────────────
 
-fn security_out(space: &SpaceRow) -> SecuritySettings {
+pub(crate) fn security_out(space: &SpaceRow) -> SecuritySettings {
     let e = &space.ext;
     SecuritySettings {
         four_eyes: e.four_eyes,
@@ -202,7 +202,7 @@ pub async fn apply_security_settings(
         != space.ext.notify.as_ref().map(|n| &n.token_sealed);
     space.ext.notify = notify;
     let after = security_out(space);
-    audit::append(
+    let record = audit::append(
         tx,
         now,
         AuditDraft::server("settings.security.update")
@@ -229,7 +229,8 @@ pub async fn apply_security_settings(
                 ),
             )
             .member(&actor.id)
-            .details(json!({"fourEyes": after.four_eyes})),
+            .details(json!({"fourEyes": after.four_eyes}))
+            .audit(&record),
         )
         .await?;
     }
@@ -498,6 +499,8 @@ pub async fn break_glass_issue(
             "the label must be 1-32 letters, digits, `-`, `_` or `.`",
         ));
     }
+    // Phase 3: an emergency certificate always says why it exists (required).
+    let justification = admin::clean_text(&input.justification, 500, "the justification")?;
     let (key, _, fingerprint) = ca::parse_ed25519(&input.public_key).map_err(ApiErr::invalid)?;
     let now = state.now();
     let mut tx = state.store.begin().await?;
@@ -572,6 +575,7 @@ pub async fn break_glass_issue(
             revoked_at: None,
             revoked_by_login: None,
             last_used_at: None,
+            justification,
         },
         ca_id,
     };
@@ -585,8 +589,9 @@ pub async fn break_glass_issue(
         "fingerprint": row.public.fingerprint,
         "validAfter": now - BACKDATE_SECS as i64,
         "validBefore": row.public.valid_before,
+        "justification": row.public.justification,
     });
-    audit::append(
+    let record = audit::append(
         tx.as_mut(),
         now,
         AuditDraft::server("breakglass.issued")
@@ -606,7 +611,8 @@ pub async fn break_glass_issue(
             ),
         )
         .member(&auth.member.id)
-        .details(details),
+        .details(details)
+        .audit(&record),
     )
     .await?;
     tx.commit().await?;
@@ -680,7 +686,7 @@ pub async fn break_glass_revoke(
         "reason": reason,
         "krlVersion": space.krl_version,
     });
-    audit::append(
+    let record = audit::append(
         tx.as_mut(),
         now,
         AuditDraft::server("breakglass.revoked")
@@ -700,7 +706,8 @@ pub async fn break_glass_revoke(
             ),
         )
         .member(&auth.member.id)
-        .details(details),
+        .details(details)
+        .audit(&record),
     )
     .await?;
     tx.commit().await?;

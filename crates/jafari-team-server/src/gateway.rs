@@ -76,6 +76,14 @@ pub struct GatewayRow {
     pub version: Option<String>,
     #[serde(default)]
     pub hostname: Option<String>,
+    /// Phase 3 rate cap of `gateway.login.refused` records: start of the
+    /// current window, records written and refusals left out in it.
+    #[serde(default)]
+    pub refusal_window_start: i64,
+    #[serde(default)]
+    pub refusal_records: u32,
+    #[serde(default)]
+    pub refusal_suppressed: u64,
 }
 
 impl GatewayRow {

@@ -473,6 +473,12 @@ pub struct GatewayHeartbeat {
     /// Ids of the sessions live on the gateway right now.
     pub sessions: Vec<String>,
     pub version: String,
+    /// Logins refused before the Team Server was asked, since the last
+    /// accepted heartbeat (at most
+    /// [`crate::phase3_client::MAX_REFUSALS_PER_HEARTBEAT`]).
+    #[serde(default)]
+    #[ts(optional, as = "Option<Vec<crate::phase3_client::GatewayRefusal>>")]
+    pub refusals: Vec<crate::phase3_client::GatewayRefusal>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -617,6 +623,10 @@ pub struct GatewayRoute {
     /// plain label).
     pub usernames: Vec<String>,
     pub gateways: Vec<GatewayEndpoint>,
+    /// SFTP through the gateway is allowed on this server.
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
+    pub allow_sftp: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]

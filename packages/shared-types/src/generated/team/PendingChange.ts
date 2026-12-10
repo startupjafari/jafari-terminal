@@ -23,4 +23,10 @@ targetId: string | null, authorMemberId: string, authorLogin: string, createdAt:
  * What was proposed, as the body of the original call (secrets and
  * password hashes removed).
  */
-change: Record<string, unknown>, };
+change: Record<string, unknown>, 
+/**
+ * The target as it was when the change was proposed (same shape as the
+ * answer of the target's `GET`, secrets removed); `null` for a creation
+ * or a change proposed by an older server.
+ */
+before?: Record<string, unknown> | null, };

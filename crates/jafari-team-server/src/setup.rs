@@ -284,7 +284,7 @@ pub async fn disable_four_eyes(store: &dyn Store, now: i64) -> Result<bool, Stri
     }
     space.ext.four_eyes = false;
     tx.space_update(&space).await.map_err(err)?;
-    audit::append(
+    let record = audit::append(
         tx.as_mut(),
         now,
         AuditDraft::server("settings.security.update")
@@ -300,7 +300,8 @@ pub async fn disable_four_eyes(store: &dyn Store, now: i64) -> Result<bool, Stri
             SEVERITY_CRITICAL,
             "Four-eyes was switched OFF from the server's command line",
         )
-        .details(json!({"fourEyes": false, "by": "cli"})),
+        .details(json!({"fourEyes": false, "by": "cli"}))
+        .audit(&record),
     )
     .await
     .map_err(err)?;

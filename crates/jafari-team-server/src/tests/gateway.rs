@@ -178,6 +178,7 @@ impl Fixture {
                     &GatewayHeartbeat {
                         sessions: sessions.iter().map(|s| (*s).to_owned()).collect(),
                         version: "test".into(),
+                        refusals: vec![],
                     },
                 )
                 .bearer(&self.gateway_token),
@@ -631,6 +632,7 @@ async fn an_access_request_grant_limits_the_session() {
                 &GatewayHeartbeat {
                     sessions: vec![grant.session_id.clone()],
                     version: "t".into(),
+                    refusals: vec![],
                 },
             )
             .bearer(&token),
@@ -1000,4 +1002,83 @@ async fn refused_requests_inside_a_session_are_audited_up_to_a_cap() {
         )
         .await
         .expect(StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn logins_refused_at_the_gateway_are_audited_with_a_cap() {
+    use jafari_team_proto::phase3_client::{
+        GatewayRefusal, MAX_REFUSAL_RECORDS_PER_WINDOW, MAX_REFUSALS_PER_HEARTBEAT,
+        REFUSAL_WINDOW_SECS,
+    };
+    let f = fixture().await;
+    let refusal = |i: usize, reason: &str| GatewayRefusal {
+        at: 1,
+        client_address: format!("198.51.100.{}", i % 250),
+        username: format!("deploy%web-gw\u{1b}[{i}m"),
+        reason: reason.into(),
+        fingerprint: "SHA256:abc".into(),
+        key_id: String::new(),
+        count: 3,
+    };
+    let beat = |refusals: Vec<GatewayRefusal>| {
+        post(
+            g::GATEWAY_HEARTBEAT,
+            &GatewayHeartbeat {
+                sessions: vec![],
+                version: "t".into(),
+                refusals,
+            },
+        )
+        .bearer(&f.gateway_token)
+    };
+    f.app
+        .call(beat(vec![refusal(1, "plain key"), refusal(2, "password")]))
+        .await
+        .expect(StatusCode::OK);
+    let records = f.audit("gateway.login.refused").await;
+    assert_eq!(records.len(), 2);
+    let plain = records
+        .iter()
+        .find(|r| r.details["reason"] == "plain key")
+        .unwrap();
+    assert_eq!(plain.details["gatewayId"], json!(f.gateway.id));
+    assert_eq!(plain.details["count"], 3);
+    assert_eq!(plain.details["fingerprint"], "SHA256:abc");
+    // Control characters from a hostile client never reach the log.
+    assert_eq!(plain.details["username"], "deploy%web-gw[1m");
+
+    // More than a heartbeat may carry, and more than a window allows: the
+    // rest is counted, then written once when the window closes.
+    let heartbeats = MAX_REFUSAL_RECORDS_PER_WINDOW as usize / MAX_REFUSALS_PER_HEARTBEAT + 2;
+    for _ in 0..heartbeats {
+        f.app
+            .call(beat(
+                (0..MAX_REFUSALS_PER_HEARTBEAT + 5)
+                    .map(|i| refusal(i, "password"))
+                    .collect(),
+            ))
+            .await
+            .expect(StatusCode::OK);
+    }
+    assert_eq!(
+        f.audit("gateway.login.refused&limit=500").await.len(),
+        MAX_REFUSAL_RECORDS_PER_WINDOW as usize
+    );
+    assert!(f.audit("gateway.login.refused.suppressed").await.is_empty());
+    let sent = 2 + heartbeats * (MAX_REFUSALS_PER_HEARTBEAT + 5);
+    let suppressed = (sent - MAX_REFUSAL_RECORDS_PER_WINDOW as usize) * 3;
+    f.app.state.clock.advance(REFUSAL_WINDOW_SECS);
+    f.app.call(beat(vec![])).await.expect(StatusCode::OK);
+    let summary = f.audit("gateway.login.refused.suppressed").await;
+    assert_eq!(summary.len(), 1);
+    assert_eq!(summary[0].details["suppressed"], suppressed as u64);
+    // A new window writes again.
+    f.app
+        .call(beat(vec![refusal(9, "too many attempts")]))
+        .await
+        .expect(StatusCode::OK);
+    assert_eq!(
+        f.audit("gateway.login.refused&limit=500").await.len(),
+        MAX_REFUSAL_RECORDS_PER_WINDOW as usize + 1
+    );
 }

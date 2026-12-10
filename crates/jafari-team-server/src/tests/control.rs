@@ -52,7 +52,7 @@ async fn security(app: &App, owner: &Session) -> SecuritySettings {
 }
 
 /// Switches four-eyes on (the space must have a second administrator).
-async fn four_eyes_on(app: &App, owner: &Session) {
+pub(super) async fn four_eyes_on(app: &App, owner: &Session) {
     let mut s = security(app, owner).await;
     s.four_eyes = true;
     app.call(send(Method::PUT, p::ADMIN_SECURITY_SETTINGS, &s).bearer(&owner.token))
@@ -114,7 +114,7 @@ async fn agent_catches_up(app: &App, agent_token: &str) -> AgentBundle {
     b
 }
 
-fn jit_policy(name: &str, roles: &[Role], approvers: &[&str]) -> PolicyInput {
+pub(super) fn jit_policy(name: &str, roles: &[Role], approvers: &[&str]) -> PolicyInput {
     PolicyInput {
         requires_approval: true,
         approver_member_ids: approvers.iter().map(|a| (*a).to_owned()).collect(),
@@ -123,7 +123,7 @@ fn jit_policy(name: &str, roles: &[Role], approvers: &[&str]) -> PolicyInput {
     }
 }
 
-fn ask(duration_secs: u32, reason: &str) -> AccessRequestInput {
+pub(super) fn ask(duration_secs: u32, reason: &str) -> AccessRequestInput {
     AccessRequestInput {
         environment: Some(Environment::Production),
         group_id: None,
@@ -132,7 +132,7 @@ fn ask(duration_secs: u32, reason: &str) -> AccessRequestInput {
     }
 }
 
-async fn decide(app: &App, who: &Session, id: &str, approve: bool) -> Reply {
+pub(super) async fn decide(app: &App, who: &Session, id: &str, approve: bool) -> Reply {
     app.call(
         post(
             &path(p::ACCESS_REQUEST_DECIDE, id),
@@ -1404,6 +1404,7 @@ async fn notifications_reach_the_webhook_with_retries() {
                 public_key: key.public_key().to_openssh().unwrap(),
                 label: "safe-1".into(),
                 ttl_days: None,
+                justification: "the CA host is down".into(),
             },
         )
         .bearer(&owner.token),
@@ -1469,6 +1470,7 @@ async fn break_glass_certificates_are_issued_once_used_loudly_and_revoked() {
         public_key: key.public_key().to_openssh().unwrap(),
         label: label.into(),
         ttl_days,
+        justification: "the identity provider is down".into(),
     };
     let issue = |who: &Session, input: &BreakGlassInput| {
         post(p::ADMIN_BREAK_GLASS, input).bearer(&who.token)

@@ -16,4 +16,8 @@ osUsers: Array<string>,
  * `<os user>%<server name>` (the server id when the name is not a
  * plain label).
  */
-usernames: Array<string>, gateways: Array<GatewayEndpoint>, };
+usernames: Array<string>, gateways: Array<GatewayEndpoint>, 
+/**
+ * SFTP through the gateway is allowed on this server.
+ */
+allowSftp?: boolean, };

@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jafari_team_proto::gateway::{GatewaySessionEnd, GatewaySessionEvent, GatewaySessionGrant};
+use jafari_team_proto::phase3_client::{GatewayRefusal, MAX_REFUSALS_PER_HEARTBEAT};
 use russh::Disconnect;
 use tokio::sync::{oneshot, watch};
 
@@ -114,6 +115,90 @@ pub struct Registry {
     sessions: Mutex<HashMap<String, Arc<Live>>>,
     /// The Team Server no longer accepts this gateway: no new sessions.
     pub disabled: AtomicBool,
+    /// Logins refused before the Team Server was asked, for the next
+    /// heartbeat.
+    pub refusals: Refusals,
+}
+
+/// Logins refused before the Team Server was asked, folded by (address,
+/// username, reason, key) and handed to the heartbeat (the server audits
+/// them, rate-capped). Bounded: at most
+/// [`MAX_REFUSALS_PER_HEARTBEAT`]` - 1` distinct entries, the rest counted in
+/// one overflow entry, so a client hammering the gateway costs a counter.
+#[derive(Debug, Default)]
+pub struct Refusals {
+    batch: Mutex<Vec<GatewayRefusal>>,
+}
+
+/// Reason of the overflow entry.
+pub const OVERFLOW_REASON: &str = "more refusals (not itemised)";
+
+fn clip(s: &str, max: usize) -> String {
+    s.chars().filter(|c| !c.is_control()).take(max).collect()
+}
+
+impl Refusals {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<GatewayRefusal>> {
+        self.batch.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Notes one refusal.
+    pub fn note(&self, peer: &str, username: &str, reason: &str, fingerprint: &str, key_id: &str) {
+        let entry = GatewayRefusal {
+            at: crate::unix_now(),
+            client_address: clip(peer, 64),
+            username: clip(username, 200),
+            reason: clip(reason, 120),
+            fingerprint: clip(fingerprint, 100),
+            key_id: clip(key_id, 200),
+            count: 1,
+        };
+        self.merge(vec![entry]);
+    }
+
+    /// Adds entries (new ones, or a batch the heartbeat could not deliver).
+    pub fn merge(&self, entries: Vec<GatewayRefusal>) {
+        let mut batch = self.lock();
+        for e in entries {
+            let same = |r: &GatewayRefusal| {
+                r.client_address == e.client_address
+                    && r.username == e.username
+                    && r.reason == e.reason
+                    && r.fingerprint == e.fingerprint
+                    && r.key_id == e.key_id
+            };
+            if let Some(r) = batch.iter_mut().find(|r| same(r)) {
+                r.count = r.count.saturating_add(e.count);
+                continue;
+            }
+            let itemised = batch.iter().filter(|r| r.reason != OVERFLOW_REASON).count();
+            if itemised + 1 < MAX_REFUSALS_PER_HEARTBEAT && e.reason != OVERFLOW_REASON {
+                let at = batch.iter().position(|r| r.reason == OVERFLOW_REASON);
+                match at {
+                    Some(i) => batch.insert(i, e),
+                    None => batch.push(e),
+                }
+                continue;
+            }
+            match batch.iter_mut().find(|r| r.reason == OVERFLOW_REASON) {
+                Some(o) => o.count = o.count.saturating_add(e.count),
+                None => batch.push(GatewayRefusal {
+                    at: e.at,
+                    client_address: String::new(),
+                    username: String::new(),
+                    reason: OVERFLOW_REASON.to_owned(),
+                    fingerprint: String::new(),
+                    key_id: String::new(),
+                    count: e.count,
+                }),
+            }
+        }
+    }
+
+    /// Everything noted so far, for one heartbeat.
+    pub fn take(&self) -> Vec<GatewayRefusal> {
+        std::mem::take(&mut *self.lock())
+    }
 }
 
 impl Registry {
@@ -374,6 +459,41 @@ mod tests {
                 terminated: true
             }
         );
+    }
+
+    #[test]
+    fn refusals_fold_and_stay_bounded() {
+        let r = Refusals::default();
+        r.note("10.0.0.1", "deploy%web", "password", "", "");
+        r.note("10.0.0.1", "deploy%web", "password", "", "");
+        r.note("10.0.0.2", "x\u{1b}[31m", "plain key", "SHA256:abc", "");
+        let batch = r.take();
+        assert_eq!(batch.len(), 2);
+        assert_eq!(batch[0].count, 2);
+        // Control characters never reach the Team Server.
+        assert_eq!(batch[1].username, "x[31m");
+        assert!(r.take().is_empty());
+        for i in 0..500 {
+            r.note(
+                &format!("10.0.{}.{}", i / 250, i % 250),
+                "u",
+                "password",
+                "",
+                "",
+            );
+        }
+        let batch = r.take();
+        assert_eq!(batch.len(), MAX_REFUSALS_PER_HEARTBEAT);
+        let overflow = batch.last().unwrap();
+        assert_eq!(overflow.reason, OVERFLOW_REASON);
+        let total: u32 = batch.iter().map(|e| e.count).sum();
+        assert_eq!(total, 500);
+        // A batch the heartbeat could not deliver goes back, still bounded.
+        r.merge(batch.clone());
+        r.merge(batch);
+        let again = r.take();
+        assert_eq!(again.len(), MAX_REFUSALS_PER_HEARTBEAT);
+        assert_eq!(again.iter().map(|e| e.count).sum::<u32>(), 1000);
     }
 
     fn live_past() -> Live {

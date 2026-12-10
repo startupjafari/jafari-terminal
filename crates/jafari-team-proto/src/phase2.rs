@@ -236,6 +236,11 @@ pub struct AccessRequest {
     /// under the grant is valid after it.
     #[ts(type = "number | null")]
     pub grant_expires_at: Option<i64>,
+    /// Name of the group asked for (`groupId`), as it was when the request
+    /// was made; `null` for an environment.
+    #[serde(default)]
+    #[ts(optional)]
+    pub group_name: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -312,6 +317,12 @@ pub struct PendingChange {
     /// password hashes removed).
     #[ts(type = "Record<string, unknown>")]
     pub change: serde_json::Value,
+    /// The target as it was when the change was proposed (same shape as the
+    /// answer of the target's `GET`, secrets removed); `null` for a creation
+    /// or a change proposed by an older server.
+    #[serde(default)]
+    #[ts(optional, type = "Record<string, unknown> | null")]
+    pub before: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -442,6 +453,11 @@ pub struct Notification {
     /// Webhook delivery: `none` (no webhook configured), `pending`,
     /// `delivered` or `failed`.
     pub delivery: String,
+    /// `seq` of the audit record of the event this notification reports;
+    /// `null` for states the server noticed itself (e.g. a lagging server).
+    #[serde(default)]
+    #[ts(optional, type = "number | null")]
+    pub audit_seq: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -470,6 +486,10 @@ pub struct BreakGlassInput {
     pub label: String,
     /// 1 … 90; absent = the space's `breakGlassTtlDays`.
     pub ttl_days: Option<u32>,
+    /// Why the emergency certificate is needed: 1–500 characters, required
+    /// (an empty one is `400`). Stored, audited, shown in the list.
+    #[serde(default)]
+    pub justification: String,
 }
 
 /// What the server remembers about an emergency certificate (never the
@@ -498,6 +518,10 @@ pub struct BreakGlassCertificate {
     /// Last `sshd.accepted` an agent reported for it.
     #[ts(type = "number | null")]
     pub last_used_at: Option<i64>,
+    /// The owner's reason given when it was issued (empty for certificates
+    /// issued before it was asked).
+    #[serde(default)]
+    pub justification: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]

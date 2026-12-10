@@ -409,7 +409,7 @@ pub async fn apply_credentials_reset(
         "totp": reset_totp,
         "full": full,
     });
-    audit::append(
+    let record = audit::append(
         tx,
         now,
         AuditDraft::server("member.credentials.reset")
@@ -438,7 +438,8 @@ pub async fn apply_credentials_reset(
             },
         )
         .member(&member.id)
-        .details(json!({"by": actor.login, "byMemberId": actor.id, "reset": details})),
+        .details(json!({"by": actor.login, "byMemberId": actor.id, "reset": details}))
+        .audit(&record),
     )
     .await?;
     Ok(member)

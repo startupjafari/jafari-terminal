@@ -16,4 +16,9 @@ fingerprint: string, issuedByMemberId: string, issuedByLogin: string, issuedAt: 
 /**
  * Last `sshd.accepted` an agent reported for it.
  */
-lastUsedAt: number | null, };
+lastUsedAt: number | null, 
+/**
+ * The owner's reason given when it was issued (empty for certificates
+ * issued before it was asked).
+ */
+justification: string, };
