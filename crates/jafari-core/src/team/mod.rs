@@ -28,6 +28,7 @@
 
 pub mod client;
 pub(crate) mod gateway;
+pub mod prepare;
 mod types;
 
 use std::collections::{BTreeSet, HashMap};
@@ -1892,6 +1893,86 @@ impl TeamService {
         self.inner.events.publish(CoreEvent::TeamAccessChanged);
         self.publish_status().await;
         Ok(ended)
+    }
+
+    // ---- phase 3: «Подготовить сервер» (admin, owner) ------------------------------
+
+    /// Refuses unless this member manages the space (the Team Server checks
+    /// again; this only spares a round trip and gives a clear error).
+    pub(crate) async fn require_admin(&self) -> CoreResult<()> {
+        let space = self.signed_in_space().await?;
+        if matches!(
+            unwire::<proto::Role>(&space.member_role),
+            Some(proto::Role::Owner | proto::Role::Admin)
+        ) {
+            Ok(())
+        } else {
+            Err(err(
+                "team.forbidden",
+                "only an owner or an administrator of the space prepares servers",
+            ))
+        }
+    }
+
+    /// Every server of the space, as an administrator sees it.
+    pub async fn admin_servers(&self) -> CoreResult<Vec<proto::TeamServer>> {
+        self.require_admin().await?;
+        let (_, token, client) = self.session_client().await?;
+        Ok(self.seen(client.admin_servers(&token).await).await?)
+    }
+
+    /// What a server without the agent needs to accept team certificates
+    /// (public material only).
+    pub(crate) async fn prepare_material(
+        &self,
+        server_id: &str,
+    ) -> CoreResult<proto::phase3_client::ServerPreparation> {
+        self.require_admin().await?;
+        let (_, token, client) = self.session_client().await?;
+        match self
+            .seen(client.server_preparation(&token, server_id).await)
+            .await
+        {
+            Ok(p) => Ok(p),
+            Err(TeamError::Conflict(_)) => Err(err(
+                "team.prepare_agent_present",
+                "this server has an agent: the agent prepares and maintains it by itself",
+            )),
+            Err(TeamError::NotFound(_)) => Err(err(
+                "team.prepare_unsupported",
+                "no such server in the space, or this Team Server is older than server preparation",
+            )),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Has the space's host CA sign the host key of a server without the
+    /// agent (30 days, for the catalog's address).
+    pub(crate) async fn sign_host_key(
+        &self,
+        server_id: &str,
+        host_public_key: &str,
+    ) -> CoreResult<proto::gateway::HostCertificateIssued> {
+        self.require_admin().await?;
+        let (_, token, client) = self.session_client().await?;
+        let req = proto::gateway::HostCertificateRequest {
+            host_public_key: host_public_key.to_owned(),
+        };
+        Ok(self
+            .seen(client.host_certificate(&token, server_id, &req).await)
+            .await?)
+    }
+
+    /// The catalog entry of `server_id` as this member sees it, if any.
+    pub(crate) async fn catalog_entry(
+        &self,
+        server_id: &str,
+    ) -> CoreResult<Option<proto::AccessibleServer>> {
+        match self.catalog_server(server_id).await {
+            Ok(r) => Ok(Some(accessible_of(r))),
+            Err(e) if e.code() == "team.server_not_found" => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     fn end_unsupported() -> CoreError {

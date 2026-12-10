@@ -248,6 +248,16 @@ impl SessionManager {
         Ok(self.register(id, started))
     }
 
+    /// Phase 3: a one-off test login to a team server on a new connection
+    /// (`ssh::team_probe`). No session is registered.
+    pub(crate) async fn team_probe(
+        &self,
+        server_id: &str,
+        os_user: &str,
+    ) -> CoreResult<Option<String>> {
+        ssh::team_probe(&self.ctx, server_id, os_user).await
+    }
+
     /// Starts or stops logging this session's output.
     pub async fn set_logging(&self, id: &str, enable: bool) -> CoreResult<Option<String>> {
         let (reply, rx) = oneshot::channel();

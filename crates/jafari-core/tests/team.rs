@@ -2097,11 +2097,12 @@ async fn a_gateway_only_server_is_reached_through_the_gateway_and_never_directly
     .await;
     // The servers' own addresses: whoever connects there trips the wire.
     let (vault_port, vault_hits, vault_task) = tripwire().await;
+    let direct_cert = fake.st().pki.host_certificate(HOST_KEY_2, &["127.0.0.1"]);
     let direct = TestServer::start_team(
         HOST_KEY_2,
         "unused",
         TeamSetup {
-            host_certificate: Some(fake.st().pki.host_certificate(HOST_KEY_2, &["127.0.0.1"])),
+            host_certificate: Some(direct_cert),
             user_ca: Some(user_ca),
             principals: vec![("deploy".into(), vec!["env-prod".into()])],
         },

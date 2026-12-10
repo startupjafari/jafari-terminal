@@ -6,6 +6,8 @@ import type { AccessRequestStatus } from "./AccessRequestStatus";
  */
 export type AccessRequestQuery = { status: AccessRequestStatus | null, memberId: string | null, 
 /**
- * Member route only: `mine` (default) or `approve`.
+ * Member route only: `mine` (default), `approve` (pending requests the
+ * caller decides) or, phase 3, `granted` (running grants of others the
+ * caller may end early, `phase3_client::routes::ACCESS_REQUEST_END`).
  */
 scope: string | null, };

@@ -914,6 +914,42 @@ async fn team_plan(
     })
 }
 
+/// Phase 3 («Подготовить сервер»): one login to a team server on its own
+/// connection — the team certificate, the host certificate checked against
+/// the space's host CA, one `true`, then closed. Returns the gateway it went
+/// through, if any.
+pub(crate) async fn team_probe(
+    ctx: &Ctx,
+    server_id: &str,
+    os_user: &str,
+) -> CoreResult<Option<String>> {
+    let profile = ctx.team.server_profile(server_id, os_user).await?;
+    let target = TeamRef {
+        server_id: server_id.to_owned(),
+        os_user: os_user.to_owned(),
+        via: crate::team::TeamVia::Auto,
+        gateway: None,
+    };
+    let fail = |f: ConnectFailure| failure_error(f, &profile, None, &ctx.host_keys);
+    let plan = team_plan(ctx.team.clone(), profile.clone(), target)
+        .await
+        .map_err(fail)?;
+    let gateway = plan.gateway.as_ref().map(|g| g.gateway.clone());
+    let verifier = Arc::new(StorageVerifier(ctx.storage.clone()));
+    let conn = Connection::open(&plan.target, None, &plan.options, verifier)
+        .await
+        .map_err(|e| fail(ConnectFailure::Ssh(e)))?;
+    let ran = conn.exec("true").await;
+    conn.close().await;
+    match ran.map_err(|e| fail(ConnectFailure::Ssh(e)))? {
+        (_, Some(0)) => Ok(gateway),
+        (_, code) => Err(CoreError::domain(
+            "team.prepare_verify_failed",
+            format!("the test login got in, but a command ended with {code:?}"),
+        )),
+    }
+}
+
 /// Error for the UI, with details for host key and credential prompts.
 pub(crate) fn failure_error(
     failure: ConnectFailure,

@@ -67,6 +67,10 @@ pub enum CoreEvent {
     /// awaiting this member's decision changed. Read them again with
     /// `team_access_requests` / `team_access_inbox`.
     TeamAccessChanged,
+    /// «Подготовить сервер» moved to its next step (phase 3).
+    TeamPrepareProgress {
+        progress: Box<crate::team::prepare::TeamPrepareProgress>,
+    },
 }
 
 /// Broadcast bus. A slow subscriber loses old events (and is told how many)
