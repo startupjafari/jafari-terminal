@@ -12,7 +12,6 @@ import {
   IdCard,
   ShieldAlert,
   KeyRound,
-  Languages,
   Laptop,
   LayoutDashboard,
   LogOut,
@@ -59,6 +58,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
+import { Flag, type FlagCode } from '../ui/flag';
 import { IconButton } from '../ui/icon-button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../ui/sheet';
@@ -184,6 +184,9 @@ const LANGUAGE_NAME: Record<Locale, string> = {
   en: 'English',
 };
 
+/** The flag of each language, drawn as in StudentHub (Kazakhstan is `kz` there). */
+const FLAG: Record<Locale, FlagCode> = { ru: 'ru', kk: 'kz', en: 'en' };
+
 export function useLocale(): Locale {
   return useSyncExternalStore(subscribeLocale, getLocale);
 }
@@ -210,15 +213,17 @@ export function AppearanceControls() {
           aria-label={t('shell.language', { value: LANGUAGE_NAME[locale] })}
           className="w-36 gap-2"
         >
-          <Languages className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="min-w-0 flex-1 truncate text-left">
+          <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <SelectValue />
           </span>
         </SelectTrigger>
         <SelectContent align="end">
           {LOCALES.map((code) => (
             <SelectItem key={code} value={code} lang={code}>
-              {LANGUAGE_NAME[code]}
+              <span className="flex items-center gap-2">
+                <Flag code={FLAG[code]} />
+                {LANGUAGE_NAME[code]}
+              </span>
             </SelectItem>
           ))}
         </SelectContent>
