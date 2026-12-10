@@ -269,8 +269,7 @@ export function prepareFailure(error: IpcError, rollbackSecs = 180): PrepareFail
       ? t('team.prepare.state.unchanged')
       : t('team.prepare.state.unknown', { secs: rollbackSecs }),
     output:
-      str(d.output) ??
-      (blockers.length ? blockers.map((b) => issueText(b)).join('\n') : null),
+      str(d.output) ?? (blockers.length ? blockers.map((b) => issueText(b)).join('\n') : null),
     needsSudo,
   };
 }

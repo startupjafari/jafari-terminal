@@ -574,7 +574,8 @@ export function createFakeTeam(options: FakeTeamOptions = {}) {
         err('team.prepare_rolled_back', {
           step: 'apply',
           rollback: 'done',
-          output: 'sshd: /etc/ssh/sshd_config.d/50-jafari-team.conf line 1: Bad configuration option',
+          output:
+            'sshd: /etc/ssh/sshd_config.d/50-jafari-team.conf line 1: Bad configuration option',
         }),
         'rollback',
       );

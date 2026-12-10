@@ -32,11 +32,7 @@ export function teamConnectBlockText(): string | null {
  * explicit «Через шлюз» of a server reachable both ways; without it the core
  * decides (directly when it may, through the gateway when it must).
  */
-export async function connectTeamServer(
-  server: AccessibleServer,
-  osUser?: string,
-  via?: TeamVia,
-) {
+export async function connectTeamServer(server: AccessibleServer, osUser?: string, via?: TeamVia) {
   const blocked = teamConnectBlockText();
   if (blocked) {
     toast.error(blocked);

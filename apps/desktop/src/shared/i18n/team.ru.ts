@@ -461,7 +461,8 @@ export const teamRu = {
     'В вашем каталоге нет серверов. Сначала добавьте сервер в веб-админке и дайте себе к нему доступ.',
   'team.prepare.session': 'Личная сессия',
   'team.prepare.sessionPlaceholder': 'Выберите открытую SSH-сессию',
-  'team.prepare.sessionHint': 'Через неё выполняются команды подготовки. Это должен быть тот же сервер.',
+  'team.prepare.sessionHint':
+    'Через неё выполняются команды подготовки. Это должен быть тот же сервер.',
   'team.prepare.noSessions':
     'Нет подключённых SSH-сессий личных профилей. Подключитесь к серверу своим личным профилем и откройте это окно снова.',
   'team.prepare.showPlan': 'Показать план',
@@ -484,7 +485,8 @@ export const teamRu = {
   'team.prepare.warnings': 'Обратите внимание',
   'team.prepare.issue.no_sshd': 'На сервере не найден sshd.',
   'team.prepare.issue.openssh_unknown': 'Не удалось определить версию OpenSSH.',
-  'team.prepare.issue.openssh_too_old': 'OpenSSH на сервере старше 8.2 — нужна версия 8.2 или новее.',
+  'team.prepare.issue.openssh_too_old':
+    'OpenSSH на сервере старше 8.2 — нужна версия 8.2 или новее.',
   'team.prepare.issue.no_include':
     'В sshd_config нет строки «Include /etc/ssh/sshd_config.d/*.conf». Приложение sshd_config не правит — добавьте строку сами и обновите план.',
   'team.prepare.issue.no_dropin_dir': 'На сервере нет каталога /etc/ssh/sshd_config.d.',

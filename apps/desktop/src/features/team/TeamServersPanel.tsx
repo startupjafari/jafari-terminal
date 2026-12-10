@@ -351,12 +351,7 @@ function TeamServerRow({ server, disabled }: { server: AccessibleServer; disable
         </Badge>
       )}
       {server.recorded && (
-        <Badge
-          variant="warning"
-          className="shrink-0"
-          data-recorded
-          title={recordedHint(server)}
-        >
+        <Badge variant="warning" className="shrink-0" data-recorded title={recordedHint(server)}>
           <CircleDot aria-hidden className="size-3.5" />
           {t('team.gateway.recorded')}
         </Badge>

@@ -196,9 +196,9 @@ function terminalItems(store: Store, tab: TerminalTab): CtxItem[] {
     // Not offered where the team's gateway does not let files through.
     ssh?.state === 'connected' &&
       !sftpBlocked(ssh) && {
-      label: 'Открыть SFTP',
-      action: () => openSftpTab({ sessionId: ssh.id }),
-    },
+        label: 'Открыть SFTP',
+        action: () => openSftpTab({ sessionId: ssh.id }),
+      },
     // Server Workspace modes (ТЗ §28): the classic terminal has no section bar,
     // so its way back is here. The SSH connection is not touched.
     ssh && {

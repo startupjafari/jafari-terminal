@@ -227,7 +227,10 @@ function PlanBody({ plan }: { plan: TeamPreparePlan }) {
         ? t('team.prepare.plan.verifyAs', { user: plan.verifyOsUser })
         : t('team.prepare.plan.verifyNone'),
     ],
-    [t('team.prepare.plan.rollback'), t('team.prepare.plan.rollbackIn', { secs: plan.rollbackSecs })],
+    [
+      t('team.prepare.plan.rollback'),
+      t('team.prepare.plan.rollbackIn', { secs: plan.rollbackSecs }),
+    ],
   ];
   return (
     <>
@@ -381,7 +384,9 @@ function ConfirmStep({ onClose }: { onClose: () => void }) {
         )}
       </div>
       <div className="rounded-xl bg-muted px-4 py-3 text-caption text-muted-foreground">
-        <p>{t('team.prepare.confirm.what', { server: plan.serverName, count: plan.files.length })}</p>
+        <p>
+          {t('team.prepare.confirm.what', { server: plan.serverName, count: plan.files.length })}
+        </p>
         <p className="mt-1">{t('team.prepare.confirm.safety', { secs: plan.rollbackSecs })}</p>
       </div>
       <label className="flex items-start gap-2">
@@ -500,7 +505,9 @@ function RunStep({
         >
           <CircleCheck size={16} aria-hidden className="mt-0.5 shrink-0 text-success" />
           <div className="flex min-w-0 flex-col gap-1">
-            <p className="text-label">{t('team.prepare.done.title', { server: outcome.serverName })}</p>
+            <p className="text-label">
+              {t('team.prepare.done.title', { server: outcome.serverName })}
+            </p>
             <p>
               {outcome.verifiedViaGateway
                 ? t('team.prepare.done.verifiedGateway', {

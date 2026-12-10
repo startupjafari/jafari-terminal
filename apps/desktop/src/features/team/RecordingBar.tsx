@@ -44,7 +44,9 @@ export function TeamRecordingBar({ session }: { session: SessionInfo }) {
       ) : (
         <Waypoints size={14} aria-hidden className="shrink-0" />
       )}
-      {via.recorded && <span className="shrink-0 font-medium">{t('team.gateway.session.recorded')}</span>}
+      {via.recorded && (
+        <span className="shrink-0 font-medium">{t('team.gateway.session.recorded')}</span>
+      )}
       <span className="min-w-0 truncate">
         {via.recorded ? `${through} · ${t('team.gateway.session.recordedWhat')}` : through}
         {noFiles && ` · ${t('team.gateway.session.noFiles')}`}

@@ -243,11 +243,7 @@ function EndForm({
         </dd>
       </dl>
       <p className="text-caption text-muted-foreground">{t('team.granted.dialog.note')}</p>
-      <Field
-        label={t('team.inbox.comment')}
-        hint={t('team.granted.commentHint')}
-        error={error}
-      >
+      <Field label={t('team.inbox.comment')} hint={t('team.granted.commentHint')} error={error}>
         {(id) => (
           <Textarea
             id={id}
