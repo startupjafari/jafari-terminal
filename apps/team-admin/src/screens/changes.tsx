@@ -24,11 +24,11 @@ import { changeActions, type DiffContext } from '../lib/change-diff';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
-import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { SectionPanel } from '../ui/section-panel';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import { Notice } from '../ui/notice';
 
 const STATUSES: readonly PendingChangeStatus[] = [
   'pending',
@@ -202,13 +202,10 @@ export function ChangesScreen() {
 
   return (
     <Page title={t('nav.changes')} subtitle={t('changes.subtitle')} actions={filters}>
-      <Alert role="note" variant="info">
-        <Info aria-hidden />
-        <AlertDescription>
-          <p>{t('changes.rules')}</p>
-          {!manages && <p>{t('changes.readOnly')}</p>}
-        </AlertDescription>
-      </Alert>
+      <Notice role="note" icon={<Info />}>
+        {t('changes.rules')}
+        {!manages && ` ${t('changes.readOnly')}`}
+      </Notice>
       {focusId && (
         <FocusNotice
           text={t('changes.focused')}

@@ -26,7 +26,7 @@ import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { FilterField, FilterPanel, countActive } from '../components/filter-panel';
-import { DetailsList, FormGrid, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
+import { DetailsList, FormGrid, StatGrid, Toolbar } from '../components/layout';
 import { Page, QueryView } from '../components/page';
 import { t } from '../i18n';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
@@ -51,6 +51,7 @@ import {
 import { SearchInput } from '../ui/search-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Textarea } from '../ui/textarea';
+import { Notice } from '../ui/notice';
 
 const LABEL_RE = /^[A-Za-z0-9._-]{1,32}$/;
 const KEY_RE = /^ssh-ed25519 [A-Za-z0-9+/=]{40,}( .*)?$/;
@@ -261,23 +262,11 @@ export function BreakGlassScreen() {
             loading={query.loading}
           />
         </StatGrid>
-        <Alert role="note" variant="destructive">
-          <Siren aria-hidden />
-          <AlertTitle>{t('breakGlass.what')}</AlertTitle>
-          <AlertDescription>
-            <p>{t('breakGlass.servers')}</p>
-            {!isOwner && <p>{t('breakGlass.ownerOnly')}</p>}
-          </AlertDescription>
-        </Alert>
-        <Toolbar
-          actions={
-            query.data && (
-              <ToolbarCount>
-                {t('members.count', { shown: query.data.total, total: query.data.unfiltered })}
-              </ToolbarCount>
-            )
-          }
-        >
+        <Notice role="note" tone="danger" icon={<Siren />}>
+          <span className="font-medium">{t('breakGlass.what')}</span> {t('breakGlass.servers')}
+          {!isOwner && ` ${t('breakGlass.ownerOnly')}`}
+        </Notice>
+        <Toolbar>
           <SearchInput
             className="w-80 max-w-full"
             value={table.search}

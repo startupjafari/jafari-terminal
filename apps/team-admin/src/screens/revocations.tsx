@@ -12,7 +12,7 @@ import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { DialogStack } from '../components/infra-bits';
-import { DetailsList, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
+import { DetailsList, StatGrid, Toolbar } from '../components/layout';
 import { countActive, FilterField, FilterPanel } from '../components/filter-panel';
 import { Page, QueryView } from '../components/page';
 import { t, type MessageKey } from '../i18n';
@@ -232,15 +232,7 @@ export function RevocationsScreen() {
         <AlertDescription>{t('revocations.explain')}</AlertDescription>
       </Alert>
 
-      <Toolbar
-        actions={
-          page && (
-            <ToolbarCount>
-              {t('groups.count', { shown: page.total, total: page.unfiltered })}
-            </ToolbarCount>
-          )
-        }
-      >
+      <Toolbar>
         <SearchInput
           className="w-80 max-w-full"
           value={table.search}

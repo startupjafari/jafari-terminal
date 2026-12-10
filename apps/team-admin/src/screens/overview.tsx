@@ -29,7 +29,7 @@ import { lagReasonText } from '../components/agent-state';
 import { AuditKind, auditRowClass } from '../components/audit-bits';
 import { AgentHealthBadge, AuditSourceBadge, EnvBadge } from '../components/badges';
 import { DataTable, type Column } from '../components/data-table';
-import { PanelGrid, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
+import { PanelGrid, StatGrid, Toolbar } from '../components/layout';
 import { NotificationLinks } from '../components/notification-bits';
 import { Page, QueryView } from '../components/page';
 import { PresenceTable, TABLE_IN_PANEL } from '../components/presence-table';
@@ -756,17 +756,7 @@ export function PresenceScreen() {
           loading={presence.loading}
         />
       </StatGrid>
-      <Toolbar
-        actions={
-          page && (
-            <ToolbarCount>
-              {table.narrowed
-                ? t('presence.shown', { shown: page.total, total: page.unfiltered })
-                : t('overview.presence.count', { n: page.unfiltered })}
-            </ToolbarCount>
-          )
-        }
-      >
+      <Toolbar>
         <SearchInput
           className="w-80 max-w-full"
           value={table.search}

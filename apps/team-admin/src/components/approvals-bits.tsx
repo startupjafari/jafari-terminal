@@ -8,6 +8,7 @@ import { cn } from '../lib/utils';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
 import { Field } from './field';
+import { Notice } from '../ui/notice';
 
 /*
  * Pieces shared by the approval screens (access requests, pending changes,
@@ -73,16 +74,16 @@ export function FocusNotice({
   onShowAll: () => void;
 }) {
   return (
-    <div
-      role="status"
-      className="flex min-h-12 shrink-0 flex-wrap items-center gap-3 rounded-xl border border-info/30 bg-info/10 px-4 py-2.5 text-sm"
+    <Notice
+      icon={<Crosshair />}
+      action={
+        <Button variant="link" className="h-auto p-0" onClick={onShowAll}>
+          {showAllLabel}
+        </Button>
+      }
     >
-      <Crosshair className="size-4 shrink-0 text-info" aria-hidden />
-      <span className="min-w-0 flex-1">{text}</span>
-      <Button variant="link" className="h-auto shrink-0 p-0" onClick={onShowAll}>
-        {showAllLabel}
-      </Button>
-    </div>
+      {text}
+    </Notice>
   );
 }
 

@@ -36,7 +36,7 @@ import {
   MonoValue,
   StepList,
 } from '../components/infra-bits';
-import { DetailsList, FormGrid, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
+import { DetailsList, FormGrid, StatGrid, Toolbar } from '../components/layout';
 import { countActive, FilterField, FilterPanel } from '../components/filter-panel';
 import { Page, QueryView } from '../components/page';
 import { PendingBadge, PendingChangesNotice, usePendingChanges } from '../components/pending';
@@ -76,6 +76,7 @@ import {
 } from '../ui/dialog';
 import { Textarea } from '../ui/textarea';
 import { ToggleSwitch } from '../ui/toggle-switch';
+import { Notice } from '../ui/notice';
 
 const NO_GROUP = '__none';
 const HOST_RE = /^[A-Za-z0-9]([A-Za-z0-9.:-]{0,252}[A-Za-z0-9])?$/;
@@ -293,27 +294,19 @@ export function ServersScreen() {
 
       <PendingChangesNotice changes={pending.data} />
       {focusId && (
-        <div
-          role="status"
-          className="flex min-h-12 shrink-0 flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/50 px-4 py-2.5 text-sm"
+        <Notice
+          icon={<Crosshair />}
+          action={
+            <Button variant="link" className="h-auto p-0" onClick={() => setFocusId(null)}>
+              {t('servers.focused.showAll')}
+            </Button>
+          }
         >
-          <Crosshair className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="min-w-0 flex-1">{t('servers.focused')}</span>
-          <Button variant="link" className="h-auto shrink-0 p-0" onClick={() => setFocusId(null)}>
-            {t('servers.focused.showAll')}
-          </Button>
-        </div>
+          {t('servers.focused')}
+        </Notice>
       )}
 
-      <Toolbar
-        actions={
-          page && (
-            <ToolbarCount>
-              {t('groups.count', { shown: page.total, total: page.unfiltered })}
-            </ToolbarCount>
-          )
-        }
-      >
+      <Toolbar>
         <SearchInput
           className="w-80 max-w-full"
           value={table.search}

@@ -7,6 +7,7 @@ import { t } from '../i18n';
 import { changeDiff, type DiffContext } from '../lib/change-diff';
 import { useQuery, type QueryState } from '../lib/use-query';
 import { Badge } from '../ui/badge';
+import { Notice } from '../ui/notice';
 
 /**
  * Pending (four-eyes) changes of the given kinds. A screen whose saves may be
@@ -28,19 +29,9 @@ export function PendingChangesNotice({
 }) {
   if (!changes?.length) return null;
   return (
-    <div
-      role="status"
-      className="flex min-h-12 shrink-0 flex-wrap items-center gap-3 rounded-xl border border-info/30 bg-info/10 px-4 py-2.5 text-sm"
-    >
-      <GitPullRequestArrow className="size-4 shrink-0 text-info" aria-hidden />
-      <span className="min-w-0 flex-1">{t('fourEyes.notice', { n: changes.length })}</span>
-      <Link
-        to="/changes"
-        className="shrink-0 font-medium text-primary underline-offset-4 hover:underline"
-      >
-        {t('fourEyes.open')}
-      </Link>
-    </div>
+    <Notice icon={<GitPullRequestArrow />} action={<Link to="/changes">{t('fourEyes.open')}</Link>}>
+      {t('fourEyes.notice', { n: changes.length })}
+    </Notice>
   );
 }
 

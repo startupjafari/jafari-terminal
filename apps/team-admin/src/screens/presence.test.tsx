@@ -35,7 +35,8 @@ describe('PresenceScreen', () => {
     await waitFor(() =>
       expect(within(table).getAllByRole('row')).toHaveLength(matching.length + 1),
     );
-    expect(screen.getByText(`Shown ${matching.length} of ${all.length}`)).toBeInTheDocument();
+    // The footer carries the total of the search (the toolbar has no «shown» count).
+    expect(screen.getByText(new RegExp(`Rows: ${matching.length}`))).toBeInTheDocument();
 
     await user.click(within(table).getByRole('button', { name: /Connected/ }));
     await waitFor(() =>

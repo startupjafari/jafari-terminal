@@ -17,7 +17,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { CodeBlock, CopyIconButton } from '../components/copy';
 import { DataTable, type Column } from '../components/data-table';
 import { GuidePanel } from '../components/guide-panel';
-import { DetailsList, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
+import { DetailsList, StatGrid, Toolbar } from '../components/layout';
 import { countActive, FilterField, FilterPanel } from '../components/filter-panel';
 import { Page, QueryView } from '../components/page';
 import { hasMessage, t, type MessageKey } from '../i18n';
@@ -26,7 +26,6 @@ import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
 import { useServerTable } from '../lib/use-server-table';
 import { titleIfTruncated } from '../lib/utils';
-import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { IconButton } from '../ui/icon-button';
@@ -41,6 +40,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../ui/dialog';
+import { Notice } from '../ui/notice';
 
 type StatusFilter = 'all' | DeviceStatus;
 const STATUS_FILTERS: readonly StatusFilter[] = ['all', 'pending', 'active', 'disabled'];
@@ -286,15 +286,7 @@ export function DevicesScreen() {
         />
       </StatGrid>
 
-      <Toolbar
-        actions={
-          page && (
-            <ToolbarCount>
-              {t('devices.count', { shown: page.total, total: page.unfiltered })}
-            </ToolbarCount>
-          )
-        }
-      >
+      <Toolbar>
         <SearchInput
           className="w-80 max-w-full"
           value={table.search}
@@ -399,21 +391,12 @@ export function MyDevicesScreen() {
       }
     >
       {(table.count('pending') ?? 0) > 0 && (
-        <Alert role="status" variant="warning">
-          <Hourglass aria-hidden />
-          <AlertDescription>{t('myDevices.pendingNote')}</AlertDescription>
-        </Alert>
+        <Notice tone="warning" icon={<Hourglass />}>
+          {t('myDevices.pendingNote')}
+        </Notice>
       )}
       {!empty && (
-        <Toolbar
-          actions={
-            page && (
-              <ToolbarCount>
-                {t('devices.count', { shown: page.total, total: page.unfiltered })}
-              </ToolbarCount>
-            )
-          }
-        >
+        <Toolbar>
           <SearchInput
             className="w-80 max-w-full"
             value={table.search}

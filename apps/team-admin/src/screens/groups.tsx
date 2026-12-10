@@ -8,7 +8,7 @@ import { CopyIconButton } from '../components/copy';
 import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
-import { StatGrid, Toolbar, ToolbarCount } from '../components/layout';
+import { StatGrid, Toolbar } from '../components/layout';
 import { Page, QueryView } from '../components/page';
 import { t } from '../i18n';
 import { ENVIRONMENTS, ENV_PRINCIPAL, groupPrincipal, isValidPrincipal } from '../lib/principals';
@@ -152,15 +152,7 @@ export function GroupsScreen() {
         />
       </StatGrid>
 
-      <Toolbar
-        actions={
-          page && (
-            <ToolbarCount>
-              {t('groups.count', { shown: page.total, total: page.unfiltered })}
-            </ToolbarCount>
-          )
-        }
-      >
+      <Toolbar>
         <SearchInput
           className="w-80 max-w-full"
           value={table.search}

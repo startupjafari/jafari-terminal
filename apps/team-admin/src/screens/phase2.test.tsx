@@ -107,7 +107,7 @@ describe('pending changes screen', () => {
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel mine' })).not.toBeInTheDocument();
     expect(
-      screen.getAllByText('Auditors see changes but do not decide them.').length,
+      screen.getAllByText(/Auditors see changes but do not decide them\./).length,
     ).toBeGreaterThan(0);
   });
 });

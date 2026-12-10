@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Download, ScrollText, ShieldAlert, ShieldCheck, ShieldX, X } from 'lucide-react';
+import {
+  Crosshair,
+  Download,
+  ScrollText,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldX,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import type {
   AuditQuery,
@@ -54,6 +62,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../ui/dialog';
+import { Notice } from '../ui/notice';
 
 const EXPORT_PAGE_SIZE = 500;
 /** Export stops here and says so: a browser tab is not the tool for millions of rows. */
@@ -394,18 +403,18 @@ export function AuditScreen() {
       )}
 
       {focusShown && (
-        <Alert variant="info" role="status" className="shrink-0">
-          <AlertDescription className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 text-foreground">
-            <span className="min-w-0 flex-1">
-              {focusFound
-                ? t('audit.focus.status', { seq: focusSeq })
-                : t('audit.focus.missing', { seq: focusSeq })}
-            </span>
+        <Notice
+          icon={<Crosshair />}
+          action={
             <Button variant="link" className="h-auto p-0" onClick={leaveFocus}>
               {t('audit.focus.leave')}
             </Button>
-          </AlertDescription>
-        </Alert>
+          }
+        >
+          {focusFound
+            ? t('audit.focus.status', { seq: focusSeq })
+            : t('audit.focus.missing', { seq: focusSeq })}
+        </Notice>
       )}
 
       <QueryView

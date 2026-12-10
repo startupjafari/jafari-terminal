@@ -11,6 +11,7 @@ import {
   Trash2,
   TriangleAlert,
   Unplug,
+  Crosshair,
 } from 'lucide-react';
 import type {
   EnrollmentToken,
@@ -30,7 +31,7 @@ import { DataTable, type Column } from '../components/data-table';
 import { Field, ToggleRow } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { GatewayHealthBadge, useTicker } from '../components/gateway-bits';
-import { FormGrid, PanelGrid, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
+import { FormGrid, PanelGrid, StatGrid, Toolbar } from '../components/layout';
 import { Page, QueryView, Section } from '../components/page';
 import { t, type MessageKey } from '../i18n';
 import { formatAgo, formatDuration, formatTime } from '../lib/format';
@@ -55,6 +56,7 @@ import { MetricTile } from '../ui/metric-tile';
 import { SearchInput } from '../ui/search-input';
 import { SectionPanel } from '../ui/section-panel';
 import { ToggleSwitch } from '../ui/toggle-switch';
+import { Notice } from '../ui/notice';
 
 const POLL_MS = 15_000;
 
@@ -257,24 +259,18 @@ export function GatewaysScreen() {
       </StatGrid>
 
       {focusId && (
-        <Alert variant="info" role="status" className="shrink-0">
-          <AlertDescription className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 text-foreground">
-            <span className="min-w-0 flex-1">{t('gateways.focused')}</span>
+        <Notice
+          icon={<Crosshair />}
+          action={
             <Button variant="link" className="h-auto p-0" onClick={() => setFocusId(null)}>
               {t('servers.focused.showAll')}
             </Button>
-          </AlertDescription>
-        </Alert>
+          }
+        >
+          {t('gateways.focused')}
+        </Notice>
       )}
-      <Toolbar
-        actions={
-          page && (
-            <ToolbarCount>
-              {t('groups.count', { shown: page.total, total: page.unfiltered })}
-            </ToolbarCount>
-          )
-        }
-      >
+      <Toolbar>
         <SearchInput
           className="w-80 max-w-full"
           value={table.search}

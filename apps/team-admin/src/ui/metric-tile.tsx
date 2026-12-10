@@ -66,8 +66,9 @@ export interface MetricTileProps {
 }
 
 /**
- * A KPI tile (StudentHub metric-tile): the icon in a chip on the left, the number and
- * its label on the right. One scale for every summary of the console.
+ * A KPI tile (StudentHub metric-tile), compact: the icon in a small chip on the left,
+ * the number and its label on one line, the hint under them — 64 px, so a row of
+ * tiles does not push the table down. One scale for every summary of the console.
  *
  * Always inside a `StatGrid`: the tile is `h-full`, so tiles of a row are equally wide
  * AND equally tall, whatever their hints. Every tile reserves the hint line (so a row
@@ -99,7 +100,7 @@ export function MetricTile({
       data-slot="metric-tile"
       data-missing={missing || undefined}
       className={cn(
-        'h-full justify-center gap-2 px-4 py-3.5',
+        'h-full justify-center gap-2 px-4 py-2.5',
         interactive && 'transition-colors group-hover/tile:bg-muted/50',
         !interactive && className,
       )}
@@ -108,33 +109,34 @@ export function MetricTile({
         {Icon && (
           <span
             className={cn(
-              'flex size-10 shrink-0 items-center justify-center rounded-xl bg-current/10',
+              'flex size-8 shrink-0 items-center justify-center rounded-lg bg-current/10',
               CHIP_TONE[tone],
             )}
           >
-            <Icon className="size-5" aria-hidden />
+            <Icon className="size-4" aria-hidden />
           </span>
         )}
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="flex min-w-0 items-baseline gap-1.5">
+          {/* The number and what it counts on one line: the tile stays one compact row. */}
+          <span className="flex min-w-0 items-baseline gap-2">
             <span
               className={cn(
-                'block truncate text-2xl leading-8 font-semibold tabular-nums',
+                'block shrink-0 text-xl leading-7 font-semibold tabular-nums',
                 missing ? 'text-subtle-foreground' : VALUE_TONE[valueTone ?? 'default'],
               )}
               aria-label={missing && !loading ? t('ui.value.unknown') : undefined}
             >
-              {loading ? <Skeleton className="my-1.5 h-5 w-12" /> : missing ? '—' : value}
+              {loading ? <Skeleton className="my-1 h-5 w-10" /> : missing ? '—' : value}
             </span>
             {!missing && !loading && unit && (
               <span className="shrink-0 text-xs text-muted-foreground">{unit}</span>
             )}
-          </span>
-          <span
-            className="block truncate text-sm leading-5 text-muted-foreground"
-            onMouseEnter={titleIfTruncated}
-          >
-            {label}
+            <span
+              className="block min-w-0 truncate text-sm leading-5 font-medium text-muted-foreground"
+              onMouseEnter={titleIfTruncated}
+            >
+              {label}
+            </span>
           </span>
           {hint !== undefined && (
             <span
