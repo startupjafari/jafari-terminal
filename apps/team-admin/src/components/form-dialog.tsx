@@ -1,5 +1,4 @@
-import { useEffect, useId, type FormEvent, type ReactNode } from 'react';
-import { toast } from 'sonner';
+import { useEffect, useRef, type FormEvent, type ReactNode } from 'react';
 
 import { t } from '../i18n';
 import { showError } from '../lib/error-toast';
@@ -54,10 +53,15 @@ export function FormDialog({
   /** A dialog that only shows a result (a generated token): just «Close». */
   hideSubmit?: boolean;
 }) {
-  const toastId = useId();
-  // Only an open dialog speaks: a stale error of a closed one stays quiet.
-  useEffect(() => showError(toastId, open ? error : undefined), [toastId, open, error]);
-  useEffect(() => () => void toast.dismiss(toastId), [toastId]);
+  // A toast for a new error, and again when a submit ends with the same error still
+  // set (the server refused twice with the same words): each attempt shows its own.
+  const last = useRef({ error, busy });
+  useEffect(() => {
+    const prev = last.current;
+    last.current = { error, busy };
+    if (!open || !error) return;
+    if (error !== prev.error || (prev.busy && !busy)) showError(error);
+  }, [open, error, busy]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

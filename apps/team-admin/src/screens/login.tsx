@@ -69,7 +69,7 @@ export function LoginScreen({
   const [enrollment, setEnrollment] = useState<TotpEnrollment>();
   const [busy, setBusy] = useState(false);
   // Refusals go to the bottom right toast (lib/error-toast.ts), not into the card.
-  const setError = (text?: string) => toastError(LOGIN_TOAST, text);
+  const setError = (text?: string) => toastError(text);
   const [notice, setNotice] = useState<string>();
   /** The challenge for a security key that came with `totp_required` (single use). */
   const [keyChallenge, setKeyChallenge] = useState<WebauthnLoginChallenge>();
@@ -458,6 +458,3 @@ export function LoginScreen({
 const FORM = 'flex flex-col gap-4';
 /** Buttons of a step: full width, one under another, 8 px apart. */
 const ACTIONS = 'flex flex-col gap-2';
-
-/** One toast for every refusal of the sign-in flow: a new one replaces the last. */
-const LOGIN_TOAST = 'login-error';

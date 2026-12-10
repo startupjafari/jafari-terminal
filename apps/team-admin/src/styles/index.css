@@ -270,8 +270,9 @@ html[data-theme='dark'] {
 [data-sonner-toast] {
   box-shadow: none;
 }
+/* No `position` here: sonner places each toast with `position: absolute` to stack them,
+   and that already anchors the strip below. `relative` (as in StudentHub) breaks the stack. */
 .cn-toast {
-  position: relative;
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;

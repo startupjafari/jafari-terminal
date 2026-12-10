@@ -8,10 +8,9 @@ import { toast } from 'sonner';
  * form it sits above the fold where the person who pressed «Save» at the bottom never
  * sees it. Errors of one field stay under that field.
  *
- * `id` is per form: a repeated refusal replaces the same toast instead of stacking
- * copies; `undefined` removes it (the form was corrected or submitted again).
+ * Every refusal is its own toast: two failed attempts leave two toasts stacked, so the
+ * person sees that the second press did something. `undefined` shows nothing.
  */
-export function showError(id: string, text: string | undefined) {
-  if (text) toast.error(text, { id });
-  else toast.dismiss(id);
+export function showError(text: string | undefined) {
+  if (text) toast.error(text);
 }
