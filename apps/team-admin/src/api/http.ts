@@ -1,6 +1,7 @@
 import type {
   CsrfToken,
   LocalLoginResponse,
+  Paged,
   PendingChange,
 } from '@jafari-terminal/shared-types/team';
 
@@ -174,6 +175,9 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
 
   /** List endpoints answer a bare JSON array (only the audit log is a `Page`). */
   const list = <T>(path: string) => get<T[]>(path);
+  /** The same list route with `?page=`: one `Paged` page cut by the server. */
+  const paged = <T>(path: string, query: object) =>
+    get<Paged<T>>(withQuery(path, query as Record<string, unknown>));
 
   return {
     meta: () => get(routes.META),
@@ -216,6 +220,7 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
     removeWebauthnKey: (id) => request('DELETE', withId(routes.MY_WEBAUTHN_KEY, id)),
 
     listMembers: () => list(routes.ADMIN_MEMBERS),
+    pageMembers: (query) => paged(routes.ADMIN_MEMBERS, query),
     createMember: (input) => request('POST', routes.ADMIN_MEMBERS, { body: input }),
     patchMember: (id, patch) => gated('PATCH', withId(routes.ADMIN_MEMBER, id), patch),
     resetMemberCredentials: (id, req) => gated('POST', withId(routes.ADMIN_MEMBER_RESET, id), req),

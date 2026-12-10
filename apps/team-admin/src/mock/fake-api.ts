@@ -21,7 +21,11 @@ import { createGatewayMock } from './gateway';
 import { clientChallenge } from '../lib/webauthn';
 import { createPhase2, privileged, touchesProduction, type Appliers } from './phase2';
 import { appendAudit, createSeed, MOCK_TOTP, MOCK_TOTP_SECRET, type MockData } from './seed';
+import { paginate } from './paging';
 import { clone, fail } from './util';
+
+/** The server's member sort order (http/admin.rs `role_rank`). */
+const ROLE_RANK: Record<Member['role'], number> = { owner: 0, admin: 1, member: 2, auditor: 3 };
 
 /** Limits of the real server (crates/jafari-team-server). */
 const MIN_PASSWORD_LEN = 12;
@@ -799,6 +803,29 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       }),
 
     listMembers: () => call(() => (admin(), data.members)),
+    pageMembers: (query) =>
+      call(() => {
+        admin();
+        const isPrivileged = (m: Member) => m.role === 'owner' || m.role === 'admin';
+        return paginate(data.members, query, {
+          filter: (m) =>
+            (!query.role || m.role === query.role) &&
+            (query.active == null || m.active === query.active),
+          search: (m) => [m.login, m.email, m.displayName, ...m.idpGroups],
+          sorts: {
+            name: (m) => m.displayName,
+            role: (m) => ROLE_RANK[m.role],
+            status: (m) => m.active,
+            seen: (m) => m.lastSeenAt,
+          },
+          tags: (m, add) => {
+            add(m.active ? 'active' : 'inactive');
+            add('privileged', m.active && isPrivileged(m));
+            add('owner', m.active && m.role === 'owner');
+            add('never', m.active && m.lastSeenAt === null);
+          },
+        });
+      }),
 
     createMember: (input) =>
       call(() => {

@@ -8,6 +8,7 @@ mod control;
 mod gateway;
 mod handoff;
 mod hardening;
+mod listing;
 mod login;
 mod oidc;
 mod pg;

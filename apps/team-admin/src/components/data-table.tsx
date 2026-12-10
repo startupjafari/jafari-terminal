@@ -15,6 +15,7 @@ import {
   nextSort,
   sortRows,
   type SortState,
+  type TablePaginationProps,
 } from '../ui/table';
 import { CARD_SURFACE } from './page';
 
@@ -32,6 +33,8 @@ export interface Column<T> {
   align?: 'left' | 'center' | 'right';
   /** Makes the column sortable: the value rows are compared by. */
   sortValue?: (row: T) => string | number | boolean | null | undefined;
+  /** Server mode: the server sorts by this column (its id is the server's sort key). */
+  sortable?: boolean;
 }
 
 const ALIGN = { left: 'text-left', center: 'text-center', right: 'text-right' } as const;
@@ -47,7 +50,9 @@ const ALIGN = { left: 'text-left', center: 'text-center', right: 'text-right' } 
  * its search; a page-level search goes into `Toolbar` above the table), `footer`,
  * `empty` (shown under the header when there are no rows — the header stays, so
  * filtering a list down to nothing does not collapse the card). `pageSize` turns on
- * client-side paging. `fill` gives the card the free height of the page: the rows scroll
+ * client-side paging. Server mode (`useServerTable`): `sort` + `onSortChange` make the
+ * sort controlled (the rows come sorted), `pagination` is the server's page footer, and
+ * `busy` dims the rows while the next page loads. `fill` gives the card the free height of the page: the rows scroll
  * inside it under the sticky header row, the page itself does not scroll.
  */
 export function DataTable<T>({
@@ -67,6 +72,10 @@ export function DataTable<T>({
   pageSize,
   initialSort = null,
   fixed = false,
+  sort: controlledSort,
+  onSortChange,
+  pagination,
+  busy = false,
 }: {
   columns: readonly Column<T>[];
   rows: readonly T[];
@@ -94,18 +103,27 @@ export function DataTable<T>({
   initialSort?: SortState | null;
   /** Fixed layout: widths come from the columns' `className` (`w-*`), values truncate. */
   fixed?: boolean;
+  /** Server mode: the sort the rows already come in (headers still toggle it). */
+  sort?: SortState | null;
+  onSortChange?: (sort: SortState | null) => void;
+  /** Server mode: the page footer; the rows are that page, not sliced here. */
+  pagination?: TablePaginationProps;
+  /** The next page is loading: the current rows stay, dimmed. */
+  busy?: boolean;
 }) {
-  const [sort, setSort] = useState<SortState | null>(initialSort);
+  const server = onSortChange !== undefined || pagination !== undefined;
+  const [localSort, setLocalSort] = useState<SortState | null>(initialSort);
+  const sort = onSortChange ? (controlledSort ?? null) : localSort;
   const [page, setPage] = useState(1);
 
   const sorted = useMemo(() => {
     const column = sort && columns.find((c) => c.id === sort.key);
-    if (!sort || !column?.sortValue) return rows;
+    if (server || !sort || !column?.sortValue) return rows;
     const value = column.sortValue;
     return sortRows(rows, sort, (row) => value(row));
-  }, [rows, sort, columns]);
+  }, [rows, sort, columns, server]);
 
-  const paged = pageSize !== undefined && sorted.length > pageSize;
+  const paged = !server && pageSize !== undefined && sorted.length > pageSize;
   const pages = paged ? Math.max(1, Math.ceil(sorted.length / pageSize)) : 1;
   const current = Math.min(page, pages);
   const visible = paged ? sorted.slice((current - 1) * pageSize, current * pageSize) : sorted;
@@ -118,7 +136,8 @@ export function DataTable<T>({
     }
   };
   const toggleSort = (key: string) => {
-    setSort((s) => nextSort(s, key));
+    if (onSortChange) onSortChange(nextSort(sort, key));
+    else setLocalSort((s) => nextSort(s, key));
     setPage(1);
   };
 
@@ -143,7 +162,14 @@ export function DataTable<T>({
             </div>
           </ControlSizeProvider>
         )}
-        <TableScroll className={cn(visible.length > 0 && fill && 'flex-1')}>
+        <TableScroll
+          aria-busy={busy || undefined}
+          className={cn(
+            visible.length > 0 && fill && 'flex-1',
+            'transition-opacity',
+            busy && 'opacity-60',
+          )}
+        >
           <Table fixed={fixed}>
             <caption className="sr-only">{caption}</caption>
             <TableHeader>
@@ -152,7 +178,7 @@ export function DataTable<T>({
                   <TableHead
                     key={c.id}
                     numeric={c.numeric}
-                    sortKey={c.sortValue ? c.id : undefined}
+                    sortKey={c.sortValue || c.sortable ? c.id : undefined}
                     sort={sort}
                     onSort={toggleSort}
                     className={cn(
@@ -218,6 +244,11 @@ export function DataTable<T>({
               limit={pageSize}
               onPageChange={setPage}
             />
+          </ControlSizeProvider>
+        )}
+        {pagination && (
+          <ControlSizeProvider size="sm">
+            <TablePagination {...pagination} />
           </ControlSizeProvider>
         )}
         {footer && (

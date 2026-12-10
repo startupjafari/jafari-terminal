@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   KeyRound,
   Pencil,
@@ -26,7 +26,7 @@ import { PendingBadge, PendingChangesNotice, usePendingChanges } from '../compon
 import { t, type MessageKey } from '../i18n';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
 import { useAction } from '../lib/use-action';
-import { useQuery } from '../lib/use-query';
+import { useServerTable } from '../lib/use-server-table';
 import { titleIfTruncated } from '../lib/utils';
 import { Alert, AlertDescription } from '../ui/alert';
 import { Badge } from '../ui/badge';
@@ -50,8 +50,6 @@ import {
 const ROLES: readonly Role[] = ['owner', 'admin', 'member', 'auditor'];
 type RoleFilter = 'all' | Role;
 type StatusFilter = 'all' | 'active' | 'inactive';
-/** Sort order of the role column: the most powerful first. */
-const ROLE_RANK: Record<Role, number> = { owner: 0, admin: 1, member: 2, auditor: 3 };
 const LOGIN_RE = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** `MIN_INITIAL_PASSWORD_LEN` of the server: the member replaces it at first sign-in. */
@@ -94,15 +92,20 @@ export function MembersScreen() {
   const api = useApi();
   const me = useMe();
   const meta = useMeta();
-  const query = useQuery(() => api.listMembers(), 'members');
+  const table = useServerTable({
+    key: 'members',
+    fetch: (q) => api.pageMembers(q),
+    initialFilters: { role: null as Role | null, active: null as boolean | null },
+  });
+  const query = table.query;
   const pending = usePendingChanges(['member.role', 'member.credentials.reset']);
   const reloadAll = () => {
     query.reload();
     pending.reload();
   };
-  const [search, setSearch] = useState('');
-  const [role, setRole] = useState<RoleFilter>('all');
-  const [status, setStatus] = useState<StatusFilter>('all');
+  const role: RoleFilter = table.filters.role ?? 'all';
+  const status: StatusFilter =
+    table.filters.active === null ? 'all' : table.filters.active ? 'active' : 'inactive';
   const [viewing, setViewing] = useState<Member>();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Member>();
@@ -111,32 +114,15 @@ export function MembersScreen() {
   const action = useAction();
   const now = nowUnix();
   const isOwner = me.member.role === 'owner';
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (query.data ?? []).filter((m) => {
-      if (role !== 'all' && m.role !== role) return false;
-      if (status !== 'all' && m.active !== (status === 'active')) return false;
-      if (!q) return true;
-      return [m.login, m.email, m.displayName, ...m.idpGroups].some((v) =>
-        v.toLowerCase().includes(q),
-      );
-    });
-  }, [query.data, search, role, status]);
-  const all = query.data;
-  const active = all?.filter((m) => m.active);
-  const resetFilters = () => {
-    setSearch('');
-    setRole('all');
-    setStatus('all');
-  };
+  const page = query.data;
+  const active = table.count('active');
 
   const columns: Column<Member>[] = [
     {
       // Two lines: who it is, then the login and the address they sign in with.
       id: 'name',
       header: t('members.col.name'),
-      sortValue: (m) => m.displayName.toLowerCase(),
+      sortable: true,
       cell: (m) => (
         <div className="min-w-0">
           <p className="flex h-6 items-center gap-2 font-medium whitespace-nowrap">
@@ -159,13 +145,13 @@ export function MembersScreen() {
     {
       id: 'role',
       header: t('members.col.role'),
-      sortValue: (m) => ROLE_RANK[m.role],
+      sortable: true,
       cell: (m) => <RoleBadge role={m.role} />,
     },
     {
       id: 'status',
       header: t('members.col.status'),
-      sortValue: (m) => m.active,
+      sortable: true,
       cell: (m) => <StatusBadge active={m.active} />,
     },
     {
@@ -197,7 +183,7 @@ export function MembersScreen() {
       id: 'seen',
       header: t('members.col.lastSeen'),
       className: 'whitespace-nowrap',
-      sortValue: (m) => m.lastSeenAt,
+      sortable: true,
       cell: (m) => <time title={formatTime(m.lastSeenAt)}>{formatAgo(m.lastSeenAt, now)}</time>,
     },
     {
@@ -266,11 +252,14 @@ export function MembersScreen() {
     <FilterPanel
       label={t('filterPanel.title')}
       active={countActive({ role, status })}
-      onReset={() => (setRole('all'), setStatus('all'))}
+      onReset={() => table.setFilters({ role: null, active: null })}
     >
       <FilterField label={t('members.col.role')}>
         {(id) => (
-          <Select value={role} onValueChange={(v) => setRole(v as RoleFilter)}>
+          <Select
+            value={role}
+            onValueChange={(v) => table.setFilters({ role: v === 'all' ? null : (v as Role) })}
+          >
             <SelectTrigger id={id}>
               <SelectValue />
             </SelectTrigger>
@@ -287,7 +276,10 @@ export function MembersScreen() {
       </FilterField>
       <FilterField label={t('members.col.status')}>
         {(id) => (
-          <Select value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
+          <Select
+            value={status}
+            onValueChange={(v) => table.setFilters({ active: v === 'all' ? null : v === 'active' })}
+          >
             <SelectTrigger id={id}>
               <SelectValue />
             </SelectTrigger>
@@ -320,36 +312,30 @@ export function MembersScreen() {
         <MetricTile
           icon={Users}
           label={t('members.kpi.total')}
-          value={all?.length}
-          hint={active ? t('members.kpi.totalHint', { n: active.length }) : ''}
+          value={page?.unfiltered}
+          hint={active !== undefined ? t('members.kpi.totalHint', { n: active }) : ''}
           loading={query.loading}
         />
         <MetricTile
           icon={ShieldCheck}
           tone="info"
           label={t('members.kpi.privileged')}
-          value={active?.filter((m) => privileged(m.role)).length}
-          hint={
-            active
-              ? t('members.kpi.privilegedHint', {
-                  n: active.filter((m) => m.role === 'owner').length,
-                })
-              : ''
-          }
+          value={table.count('privileged')}
+          hint={page ? t('members.kpi.privilegedHint', { n: table.count('owner') ?? 0 }) : ''}
           loading={query.loading}
         />
         <MetricTile
           icon={UserRoundX}
           tone="warning"
           label={t('members.kpi.never')}
-          value={active?.filter((m) => m.lastSeenAt === null).length}
+          value={table.count('never')}
           hint={t('members.kpi.neverHint')}
           loading={query.loading}
         />
         <MetricTile
           icon={UserX}
           label={t('members.kpi.inactive')}
-          value={all && active ? all.length - active.length : undefined}
+          value={table.count('inactive')}
           hint={t('members.kpi.inactiveHint')}
           loading={query.loading}
         />
@@ -359,26 +345,26 @@ export function MembersScreen() {
 
       <Toolbar
         actions={
-          all && (
+          page && (
             <ToolbarCount>
-              {t('members.count', { shown: filtered.length, total: all.length })}
+              {t('members.count', { shown: page.total, total: page.unfiltered })}
             </ToolbarCount>
           )
         }
       >
         <SearchInput
           className="w-80 max-w-full"
-          value={search}
-          onValueChange={setSearch}
+          value={table.search}
+          onValueChange={table.setSearch}
           placeholder={t('members.search')}
-          disabled={!all?.length}
+          disabled={!page?.unfiltered}
         />
       </Toolbar>
 
       <QueryView
         query={query}
         skeletonColumns={6}
-        isEmpty={(members) => members.length === 0}
+        isEmpty={(p) => p.unfiltered === 0}
         empty={<EmptyState bordered icon={<Users />} title={t('members.empty')} />}
       >
         {() => (
@@ -386,11 +372,15 @@ export function MembersScreen() {
             fill
             caption={t('nav.members')}
             columns={columns}
-            rows={filtered}
+            rows={table.rows}
+            sort={table.sort}
+            onSortChange={table.onSortChange}
+            pagination={table.pagination}
+            busy={query.refreshing}
             rowKey={(m) => m.id}
             onRowClick={setViewing}
             rowLabel={(m) => t('members.details.open', { name: m.login })}
-            empty={<EmptyState kind="filtered" onResetFilter={resetFilters} />}
+            empty={<EmptyState kind="filtered" onResetFilter={table.reset} />}
           />
         )}
       </QueryView>

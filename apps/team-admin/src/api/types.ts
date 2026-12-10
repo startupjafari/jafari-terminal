@@ -1,5 +1,8 @@
 import type {
   AccessCapabilities,
+  ListParams,
+  MemberListQuery,
+  Paged,
   AccessDecision,
   AccessRequest,
   AccessRequestQuery,
@@ -102,6 +105,8 @@ export interface TeamApi extends GatewayApi {
   removeWebauthnKey(id: string): Promise<void>;
 
   listMembers(): Promise<Member[]>;
+  /** One page of the members table: the server searches, filters, sorts and counts. */
+  pageMembers(query: PageQuery<MemberListQuery>): Promise<Paged<Member>>;
   createMember(input: MemberInput): Promise<Member>;
   /** Four-eyes: a role change to admin/owner may answer `pending`. */
   patchMember(id: string, patch: MemberPatch): Promise<Outcome<Member>>;
@@ -218,3 +223,9 @@ export interface TeamApi extends GatewayApi {
   /** Owner only. Turns SCIM off. */
   deleteScimToken(): Promise<void>;
 }
+
+/**
+ * The query of a server-paged table: the paging part (`page` is required — it is
+ * what makes a list route answer with a page) and the list's own filters.
+ */
+export type PageQuery<F = object> = Partial<F> & Partial<ListParams> & { page: number };

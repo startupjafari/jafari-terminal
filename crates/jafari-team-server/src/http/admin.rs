@@ -12,6 +12,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use jafari_team_proto::Environment;
+use jafari_team_proto::listing::{ListParams, MemberListQuery};
 use jafari_team_proto::phase2::BREAK_GLASS_PRINCIPAL;
 use jafari_team_proto::server_ext::{ResetCredentialsRequest, ServerGroupInput};
 use jafari_team_proto::{
@@ -25,6 +26,7 @@ use serde_json::json;
 
 use super::access;
 use super::changes::{self, Action};
+use super::listing::{Key, Listed, Lister, listed};
 use super::{Auth, Body, Qs, oidc};
 use crate::audit::{self, AuditDraft};
 use crate::domain::{
@@ -53,12 +55,47 @@ pub fn clean_text(s: &str, max: usize, what: &str) -> ApiResult<String> {
 
 // ───────────────────────── members ─────────────────────────
 
-pub async fn members(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<Member>>> {
+/// `GET /api/v1/admin/members[?page=…]`: the whole list, or a page of it
+/// (`MemberListQuery` documents the filters, sort columns and tags).
+pub async fn members(
+    State(state): State<AppState>,
+    auth: Auth,
+    Qs(f): Qs<MemberListQuery>,
+    Qs(p): Qs<ListParams>,
+) -> ApiResult<Listed<Member>> {
     auth.admin()?;
     let mut tx = state.store.begin().await?;
-    Ok(Json(
-        tx.members().await?.iter().map(domain::member_out).collect(),
-    ))
+    let rows: Vec<Member> = tx.members().await?.iter().map(domain::member_out).collect();
+    let privileged = |m: &Member| matches!(m.role, Role::Owner | Role::Admin);
+    let lister = Lister::new()
+        .filter(move |m: &Member| f.role.is_none_or(|r| m.role == r))
+        .filter(move |m: &Member| f.active.is_none_or(|a| m.active == a))
+        .search(|m| {
+            let mut texts = vec![m.login.clone(), m.email.clone(), m.display_name.clone()];
+            texts.extend(m.idp_groups.iter().cloned());
+            texts
+        })
+        .sort("name", |m| Key::text(&m.display_name))
+        .sort("role", |m| Key::num(role_rank(m.role)))
+        .sort("status", |m| Key::flag(m.active))
+        .sort("seen", |m| Key::opt_num(m.last_seen_at))
+        .tags(move |m, t| {
+            t.add(if m.active { "active" } else { "inactive" });
+            t.add_if(m.active && privileged(m), "privileged");
+            t.add_if(m.active && m.role == Role::Owner, "owner");
+            t.add_if(m.active && m.last_seen_at.is_none(), "never");
+        });
+    listed(rows, &p, lister)
+}
+
+/// Owner, admin, member, auditor: the order of the role picker and of the admin's sort.
+fn role_rank(role: Role) -> i64 {
+    match role {
+        Role::Owner => 0,
+        Role::Admin => 1,
+        Role::Member => 2,
+        Role::Auditor => 3,
+    }
 }
 
 pub async fn member_get(

@@ -10,6 +10,14 @@ export interface QueryState<T> {
   reload: () => void;
 }
 
+export interface QueryOptions {
+  /**
+   * A new `key` keeps the previous data on screen until the answer comes
+   * (`refreshing`, not `loading`): the next page of a table, a new sort or search.
+   */
+  keepPrevious?: boolean;
+}
+
 /**
  * Loads `fn()` on mount and whenever `key` changes; `reload()` re-runs it and
  * keeps the previous data visible meanwhile. Answers of superseded calls are
@@ -19,6 +27,7 @@ export function useQuery<T>(
   fn: () => Promise<T>,
   key: string = '',
   intervalMs?: number,
+  { keepPrevious = false }: QueryOptions = {},
 ): QueryState<T> {
   const [state, setState] = useState<{ data: T | undefined; error: unknown; pending: boolean }>({
     data: undefined,
@@ -51,12 +60,12 @@ export function useQuery<T>(
   useEffect(() => {
     // Starting the request for a new key; marking it pending here is the point.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    run(false);
+    run(keepPrevious);
     return () => {
       // Drop the answer of a call that outlives its key or the component.
       seq.current += 1;
     };
-  }, [key, run]);
+  }, [key, run, keepPrevious]);
 
   useEffect(() => {
     if (!intervalMs) return;
