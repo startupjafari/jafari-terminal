@@ -262,7 +262,11 @@ html[data-theme='dark'] {
   }
 }
 
-/* Sonner toasts: no shadow, a status-coloured strip on top (type from `data-type`). */
+/* Sonner toasts: no shadow, a status-coloured strip on top (type from `data-type`).
+   Sonner sets the system font on its list; toasts use the interface font (Inter). */
+[data-sonner-toaster] {
+  font-family: var(--font-sans);
+}
 [data-sonner-toast] {
   box-shadow: none;
 }

@@ -8,6 +8,7 @@ import type {
 
 import { errorMessage, isApiError } from '../api/errors';
 import { MOCK_MODE } from '../api';
+import { showError as toastError } from '../lib/error-toast';
 import { routes } from '../api/routes';
 import { useApi } from '../app/api-context';
 import { useSession } from '../app/session';
@@ -67,7 +68,8 @@ export function LoginScreen({
   const [totp, setTotp] = useState('');
   const [enrollment, setEnrollment] = useState<TotpEnrollment>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  // Refusals go to the bottom right toast (lib/error-toast.ts), not into the card.
+  const setError = (text?: string) => toastError(LOGIN_TOAST, text);
   const [notice, setNotice] = useState<string>();
   /** The challenge for a security key that came with `totp_required` (single use). */
   const [keyChallenge, setKeyChallenge] = useState<WebauthnLoginChallenge>();
@@ -244,11 +246,6 @@ export function LoginScreen({
   const localEnabled = meta?.localLoginEnabled ?? true;
   const oidcEnabled = meta?.oidcEnabled ?? false;
 
-  const alert = error && (
-    <Alert variant="destructive">
-      <AlertDescription>{error}</AlertDescription>
-    </Alert>
-  );
   const codeField = (
     <Field label={t('login.totp')} hint={t('login.totpHint')}>
       {({ id, describedBy }) => (
@@ -333,7 +330,6 @@ export function LoginScreen({
                   />
                 )}
               </Field>
-              {alert}
               <Button type="submit" className="w-full" loading={busy}>
                 {t('login.submit')}
               </Button>
@@ -390,7 +386,6 @@ export function LoginScreen({
               />
             )}
           </Field>
-          {alert}
           <div className={ACTIONS}>
             <Button type="submit" className="w-full" loading={busy}>
               {t('login.newPassword.submit')}
@@ -418,7 +413,6 @@ export function LoginScreen({
             </section>
           )}
           {codeField}
-          {alert}
           <div className={ACTIONS}>
             <Button type="submit" className="w-full" loading={busy}>
               {t('login.enroll.submit')}
@@ -431,7 +425,6 @@ export function LoginScreen({
       {step === 'totp' && (
         <form className={FORM} onSubmit={onCode} noValidate>
           {codeField}
-          {alert}
           {keyWaiting && (
             <Alert variant="info" role="status">
               <AlertDescription>{t('login.key.waiting')}</AlertDescription>
@@ -465,3 +458,6 @@ export function LoginScreen({
 const FORM = 'flex flex-col gap-4';
 /** Buttons of a step: full width, one under another, 8 px apart. */
 const ACTIONS = 'flex flex-col gap-2';
+
+/** One toast for every refusal of the sign-in flow: a new one replaces the last. */
+const LOGIN_TOAST = 'login-error';

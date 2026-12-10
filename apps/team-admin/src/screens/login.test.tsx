@@ -14,6 +14,7 @@ async function fillCredentials(user: User, email: string, password = MOCK_PASSWO
   await user.click(screen.getByRole('button', { name: 'Sign in' }));
 }
 
+// Refusals are toasts (lib/error-toast.ts), found by their text in the toaster.
 describe('sign-in', () => {
   it('asks for the authenticator code after the password, then signs in', async () => {
     const user = userEvent.setup();
@@ -48,7 +49,7 @@ describe('sign-in', () => {
     const user = userEvent.setup();
     const { api } = renderWithApp(<LoginScreen />);
     await fillCredentials(user, 'olga@acme.example', 'wrong');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong email or password.');
+    expect(await screen.findByText('Wrong email or password.')).toBeInTheDocument();
     expect(screen.queryByLabelText('Authenticator code')).not.toBeInTheDocument();
     await expect(api.me()).rejects.toMatchObject({ code: 'unauthorized' });
   });
@@ -59,7 +60,7 @@ describe('sign-in', () => {
     await fillCredentials(user, 'timur@acme.example');
     await user.type(await screen.findByLabelText('Authenticator code'), '000000');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/The code did not match/);
+    expect(await screen.findByText(/The code did not match/)).toBeInTheDocument();
     expect(screen.getByLabelText('Authenticator code')).toBeInTheDocument();
     await expect(api.me()).rejects.toMatchObject({ code: 'unauthorized' });
   });
@@ -71,7 +72,7 @@ describe('sign-in', () => {
     await fillCredentials(user, 'timur@acme.example');
     await user.type(await screen.findByLabelText('Authenticator code'), '12');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The code is 6 digits.');
+    expect(await screen.findByText('The code is 6 digits.')).toBeInTheDocument();
     expect(loginLocal).toHaveBeenCalledTimes(1);
   });
 
@@ -88,7 +89,7 @@ describe('sign-in', () => {
     await user.type(next, 'short');
     await user.type(screen.getByLabelText('Repeat the new password'), 'short');
     await user.click(screen.getByRole('button', { name: 'Change password' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/shorter than 12 characters/);
+    expect(await screen.findByText(/shorter than 12 characters/)).toBeInTheDocument();
     expect(changeLocalPassword).not.toHaveBeenCalled();
 
     await user.clear(next);
@@ -127,7 +128,7 @@ describe('sign-in', () => {
     api.data.credentials['m-alice']!.failures = 5;
     renderWithApp(<LoginScreen />, api);
     await fillCredentials(user, 'alice@acme.example');
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Too many failed attempts/);
+    expect(await screen.findByText(/Too many failed attempts/)).toBeInTheDocument();
   });
 
   it('starts SSO at the server route, without any login id', async () => {

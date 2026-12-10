@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { Toaster as Sonner, type ToasterProps } from 'sonner';
 import {
   CircleCheckIcon,
@@ -7,9 +8,17 @@ import {
   Loader2Icon,
 } from 'lucide-react';
 
-// Theme follows the `.dark` class on <html> (set by app/theme.ts).
+/** The `.dark` class on <html> (set by app/theme.ts), watched so a switch recolours toasts. */
+function subscribeTheme(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  return () => observer.disconnect();
+}
+const currentTheme = () =>
+  document.documentElement.classList.contains('dark') ? ('dark' as const) : ('light' as const);
+
 const Toaster = ({ ...props }: ToasterProps) => {
-  const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+  const theme = useSyncExternalStore(subscribeTheme, currentTheme);
 
   return (
     <Sonner

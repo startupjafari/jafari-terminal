@@ -1,7 +1,8 @@
-import type { FormEvent, ReactNode } from 'react';
+import { useEffect, useId, type FormEvent, type ReactNode } from 'react';
+import { toast } from 'sonner';
 
 import { t } from '../i18n';
-import { Alert, AlertDescription } from '../ui/alert';
+import { showError } from '../lib/error-toast';
 import { Button } from '../ui/button';
 import {
   Dialog,
@@ -53,6 +54,11 @@ export function FormDialog({
   /** A dialog that only shows a result (a generated token): just «Close». */
   hideSubmit?: boolean;
 }) {
+  const toastId = useId();
+  // Only an open dialog speaks: a stale error of a closed one stays quiet.
+  useEffect(() => showError(toastId, open ? error : undefined), [toastId, open, error]);
+  useEffect(() => () => void toast.dismiss(toastId), [toastId]);
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -71,11 +77,12 @@ export function FormDialog({
             )}
           </DialogHeader>
           <DialogBody className="flex flex-col gap-4">{children}</DialogBody>
-          {error && (
-            <Alert variant="destructive" className="shrink-0">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
+          {/* The error itself is a toast (lib/error-toast.ts). A modal dialog hides the
+              rest of the page from screen readers, toasts included, so the dialog keeps
+              an invisible copy that is announced. */}
+          <p role="alert" className="sr-only">
+            {error}
+          </p>
           <DialogFooter>
             <Button
               type="button"
