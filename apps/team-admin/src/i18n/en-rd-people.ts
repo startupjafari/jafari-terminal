@@ -29,7 +29,7 @@ export const enRdPeople: Record<keyof typeof ruRdPeople, string> = {
   'devices.count': 'Showing {shown} of {total}',
   'devices.col.certificate': 'Certificate',
   'devices.cert.none': 'not issued yet',
-  'devices.registeredAgo': 'registered {time}',
+  'devices.registeredAgo': 'added {time}',
   'myDevices.guide.title': 'How a device gets access',
   'myDevices.guide.subtitle': 'Three steps from sign-in to a certificate',
   'myDevices.guide.signIn.title': 'Sign-in from Jafari Terminal',
@@ -57,6 +57,5 @@ export const enRdPeople: Record<keyof typeof ruRdPeople, string> = {
   'scim.kpi.groupsHint': 'available in policies',
   'scim.kpi.neverHint': 'the IdP has not called yet',
   'devices.details.open': 'Details of device {name}',
-  'devices.details.platform': 'Platform',
   'scim.setup.subtitle': 'Setup in the IdP console',
 };
