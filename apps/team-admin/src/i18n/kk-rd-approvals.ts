@@ -23,6 +23,7 @@ export const kkRdApprovals: Record<keyof typeof ruRdApprovals, string> = {
   'breakGlass.kpi.expiredHint': 'жарамдылық мерзімі бітті',
   'breakGlass.kpi.revoked': 'Кері қайтарылған',
   'breakGlass.kpi.revokedHint': 'серверлер қабылдамайды',
+  'breakGlass.search': 'Белгі, себеп немесе сериялық нөмір',
   'breakGlass.details.action': 'Сертификат туралы мәлімет: {label}',
   'breakGlass.details.description':
     'Сертификаттың өзін сервер сақтамайды: мұнда тек ол туралы мәлімет бар.',

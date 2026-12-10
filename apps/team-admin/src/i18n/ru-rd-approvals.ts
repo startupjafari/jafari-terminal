@@ -23,6 +23,7 @@ export const ruRdApprovals = {
   'breakGlass.kpi.expiredHint': 'срок действия вышел',
   'breakGlass.kpi.revoked': 'Отозваны',
   'breakGlass.kpi.revokedHint': 'серверы их не принимают',
+  'breakGlass.search': 'Метка, причина или серийный номер',
   'breakGlass.details.action': 'Сведения о сертификате {label}',
   'breakGlass.details.description': 'Сам сертификат сервер не хранит: здесь только сведения о нём.',
   'breakGlass.details.keyId': 'Идентификатор ключа',

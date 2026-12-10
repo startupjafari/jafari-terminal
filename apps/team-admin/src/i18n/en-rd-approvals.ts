@@ -20,6 +20,7 @@ export const enRdApprovals: Record<keyof typeof ruRdApprovals, string> = {
   'breakGlass.kpi.expiredHint': 'the lifetime is over',
   'breakGlass.kpi.revoked': 'Revoked',
   'breakGlass.kpi.revokedHint': 'servers refuse them',
+  'breakGlass.search': 'Label, justification or serial',
   'breakGlass.details.action': 'Details of certificate {label}',
   'breakGlass.details.description':
     'The server does not keep the certificate itself: only what is known about it.',

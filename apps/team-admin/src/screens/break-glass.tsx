@@ -25,7 +25,8 @@ import { CodeBlock, CopyButton, DownloadButton } from '../components/copy';
 import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
-import { DetailsList, FormGrid, StatGrid } from '../components/layout';
+import { FilterField, FilterPanel, countActive } from '../components/filter-panel';
+import { DetailsList, FormGrid, StatGrid, Toolbar, ToolbarCount } from '../components/layout';
 import { Page, QueryView } from '../components/page';
 import { t } from '../i18n';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
@@ -47,6 +48,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../ui/dialog';
+import { SearchInput } from '../ui/search-input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Textarea } from '../ui/textarea';
 
 const LABEL_RE = /^[A-Za-z0-9._-]{1,32}$/;
@@ -67,6 +70,7 @@ export function justificationValid(value: string): boolean {
 }
 
 export type BreakGlassState = 'valid' | 'expired' | 'revoked';
+const BREAK_GLASS_STATES: readonly BreakGlassState[] = ['valid', 'expired', 'revoked'];
 
 export function breakGlassState(c: BreakGlassCertificate, now: number): BreakGlassState {
   if (c.revokedAt !== null) return 'revoked';
@@ -186,12 +190,42 @@ export function BreakGlassScreen() {
       title={t('nav.breakGlass')}
       subtitle={t('breakGlass.subtitle')}
       actions={
-        isOwner && (
-          <Button variant="destructive" onClick={() => setIssuing(true)}>
-            <Plus aria-hidden />
-            {t('breakGlass.issue.action')}
-          </Button>
-        )
+        <>
+          <FilterPanel
+            label={t('filterPanel.title')}
+            active={countActive(table.filters)}
+            onReset={() => table.setFilters({ state: null })}
+          >
+            <FilterField label={t('breakGlass.col.state')}>
+              {(id) => (
+                <Select
+                  value={table.filters.state ?? 'all'}
+                  onValueChange={(v) =>
+                    table.setFilters({ state: v === 'all' ? null : (v as BreakGlassState) })
+                  }
+                >
+                  <SelectTrigger id={id}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{t('devices.filter.all')}</SelectItem>
+                    {BREAK_GLASS_STATES.map((st) => (
+                      <SelectItem key={st} value={st}>
+                        {t(`breakGlass.state.${st}`)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </FilterField>
+          </FilterPanel>
+          {isOwner && (
+            <Button variant="destructive" onClick={() => setIssuing(true)}>
+              <Plus aria-hidden />
+              {t('breakGlass.issue.action')}
+            </Button>
+          )}
+        </>
       }
     >
       <ApprovalsColumn>
@@ -235,6 +269,23 @@ export function BreakGlassScreen() {
             {!isOwner && <p>{t('breakGlass.ownerOnly')}</p>}
           </AlertDescription>
         </Alert>
+        <Toolbar
+          actions={
+            query.data && (
+              <ToolbarCount>
+                {t('members.count', { shown: query.data.total, total: query.data.unfiltered })}
+              </ToolbarCount>
+            )
+          }
+        >
+          <SearchInput
+            className="w-80 max-w-full"
+            value={table.search}
+            onValueChange={table.setSearch}
+            placeholder={t('breakGlass.search')}
+            disabled={!query.data?.unfiltered}
+          />
+        </Toolbar>
         <QueryView
           query={query}
           skeletonColumns={6}
@@ -269,6 +320,7 @@ export function BreakGlassScreen() {
               rowKey={(c) => c.id}
               onRowClick={setViewing}
               rowLabel={(c) => t('breakGlass.details.action', { label: c.label })}
+              empty={<EmptyState kind="filtered" onResetFilter={table.reset} />}
             />
           )}
         </QueryView>
