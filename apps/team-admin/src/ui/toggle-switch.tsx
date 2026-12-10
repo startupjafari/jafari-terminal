@@ -1,13 +1,9 @@
 import { cn } from '../lib/utils';
 
-// StudentHub's ToggleSwitch (`widgets/account-settings/ui/account-settings-panels.tsx`):
-// an on/off setting that applies immediately. `role="switch"` with `aria-checked`.
-// Jafari Terminal: 40×24 — the height scale's smallest step (was 44×24 in StudentHub, then
-// 40×20 like the Windows toggle); the 16 px knob sits 4 px in, centred by flex. Focus is
-// the desktop ring from styles/desktop.css. The «off» track is `--input` (the field-border
-// tone, ≥ 3:1 to the window, WCAG 1.4.11): on `--muted` it was ~1.1:1 in the light theme and
-// an off switch could not be told from the background. Hover and press shift the track a step,
-// like a button's fill.
+// StudentHub's switch (account-settings panels): an on/off setting that applies at
+// once. `role="switch"` with `aria-checked`; 44×24 with a 20 px knob. The «off» track
+// is `--input` (the field-border tone, ≥ 3:1 to the page, WCAG 1.4.11): on `--muted`
+// an off switch could not be told from the background in the light theme.
 export function ToggleSwitch({
   checked,
   onChange,
@@ -32,18 +28,19 @@ export function ToggleSwitch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        'relative inline-flex h-6 w-10 shrink-0 items-center rounded-full px-1 outline-none transition-colors focus-visible:ring-4 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-50',
-        checked
-          ? 'bg-primary hover:bg-primary/90 active:bg-primary/80'
-          : 'bg-input hover:bg-input/85 active:bg-input/70',
+        'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full px-0.5 transition-colors outline-none focus-visible:ring-4 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-50',
+        checked ? 'bg-primary hover:bg-primary/90' : 'bg-input hover:bg-input/85',
       )}
     >
       <span
         className={cn(
-          'size-4 rounded-full bg-background ring-1 ring-border transition-transform motion-reduce:transition-none',
-          checked && 'translate-x-4',
+          'size-5 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none',
+          checked && 'translate-x-5',
         )}
       />
     </button>
   );
 }
+
+/** The kit's name for the same control. */
+export { ToggleSwitch as Switch };

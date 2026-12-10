@@ -18,20 +18,28 @@ function DialogClose(props: React.ComponentProps<typeof DialogPrimitive.Close>) 
 }
 
 /**
- * Desktop modal look, shared with AlertDialog. The backdrop is a plain dim with
- * no blur (Windows «Smoke» material). The window has an 8 px radius (Windows
- * geometry for dialogs), 20 px padding, a 1 px border and a moderate shadow
- * (`--shadow-dialog`, Fluent 2 elevation; not the web `shadow-lg`). It fades
- * in with a slight scale in 120 ms; under reduced motion the global rule in
- * styles/index.css drops the scale and keeps the fade. macOS anchors it near
- * the top of the window like a sheet; Windows and Linux centre it. `data-os` is
- * set on <html> by app/platform.ts.
+ * StudentHub modal look, shared with AlertDialog: a dimmed, slightly blurred
+ * backdrop; the window is centred, `rounded-2xl`, 24 px padding, a 1 px border
+ * and a soft shadow; it fades in with a slight scale (under reduced motion the
+ * global rule in styles/index.css keeps only the fade).
+ *
+ * Always Radix: a Select or Popover inside a hand-made `createPortal` modal gets
+ * its pointer events stuck. Do not build modals any other way.
  */
 export const MODAL_OVERLAY =
-  'fixed inset-0 bg-overlay/40 duration-(--motion-micro) data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0';
+  'fixed inset-0 bg-overlay/40 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:duration-(--motion-modal) data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0';
 export const MODAL_CONTENT =
-  'fixed top-1/2 left-1/2 grid max-h-[calc(100vh-3rem)] w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-(--radius-surface) border border-border bg-card p-5 shadow-(--shadow-dialog) outline-none [[data-os=macos]_&]:top-12 [[data-os=macos]_&]:max-h-[calc(100vh-6rem)] [[data-os=macos]_&]:translate-y-0 [[data-os=macos]_&]:origin-top ' +
-  'duration-(--motion-micro) data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-97 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-97';
+  'fixed top-1/2 left-1/2 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-5 overflow-y-auto rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-dialog outline-none sm:max-w-lg ' +
+  'data-[state=open]:animate-in data-[state=open]:duration-(--motion-modal) data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95';
+
+/** Width of a dialog: `md` forms of a few fields, `lg` two-column forms, `xl` tables and wizards. */
+export const DIALOG_SIZE = {
+  sm: 'sm:max-w-md',
+  md: 'sm:max-w-lg',
+  lg: 'sm:max-w-2xl',
+  xl: 'sm:max-w-4xl',
+} as const;
+export type DialogSize = keyof typeof DIALOG_SIZE;
 
 function DialogOverlay({
   className,
@@ -40,7 +48,7 @@ function DialogOverlay({
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
-      className={cn(MODAL_OVERLAY, 'z-50', className)}
+      className={cn(MODAL_OVERLAY, 'z-[100]', className)}
       {...props}
     />
   );
@@ -50,24 +58,32 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  size = 'md',
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content> & { showCloseButton?: boolean }) {
+}: React.ComponentProps<typeof DialogPrimitive.Content> & {
+  showCloseButton?: boolean;
+  size?: DialogSize;
+}) {
   return (
     <DialogPrimitive.Portal data-slot="dialog-portal">
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
-        // v4 (ADR-0037): a flex column that never scrolls as a whole — header and footer
-        // stay, the `DialogBody` between them scrolls (1024×700 included).
-        className={cn(MODAL_CONTENT, 'z-50 flex flex-col overflow-hidden', className)}
+        // A flex column that never scrolls as a whole: header and footer stay, the
+        // `DialogBody` between them scrolls (1024×700 included).
+        className={cn(
+          MODAL_CONTENT,
+          DIALOG_SIZE[size],
+          'z-[100] flex flex-col overflow-hidden',
+          className,
+        )}
         {...props}
       >
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            // Фокус — общее кольцо 2 px (styles/desktop.css), без своего `ring`: иначе кольца два.
-            className="absolute top-5 right-4 inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground opacity-70 transition-[opacity,background-color] hover:bg-muted hover:opacity-100 focus-visible:opacity-100 active:bg-foreground/15 disabled:pointer-events-none"
+            className="absolute top-4 right-4 inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-4 focus-visible:ring-ring/20 disabled:pointer-events-none"
           >
             <X className="size-4" aria-hidden />
             <span className="sr-only">{t('ui.close')}</span>
@@ -82,13 +98,14 @@ function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn('flex shrink-0 flex-col gap-2', className)}
+      // Room for the close button on the right.
+      className={cn('flex shrink-0 flex-col gap-1.5 pr-8', className)}
       {...props}
     />
   );
 }
 
-/** The dialog's scrolling part; 4 px of room around it so focus rings are not cut. */
+/** The dialog's scrolling part; 4 px of room around it so focus halos are not cut. */
 function DialogBody({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
@@ -99,11 +116,15 @@ function DialogBody({ className, ...props }: React.ComponentProps<'div'>) {
   );
 }
 
+/** Buttons on the right, one height, at least 7 rem wide each so a pair looks even. */
 function DialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="dialog-footer"
-      className={cn('flex shrink-0 items-center justify-end gap-2', className)}
+      className={cn(
+        'flex shrink-0 flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end [&>[data-slot=button]]:sm:min-w-28',
+        className,
+      )}
       {...props}
     />
   );
@@ -113,7 +134,7 @@ function DialogTitle({ className, ...props }: React.ComponentProps<typeof Dialog
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn('text-title', className)}
+      className={cn('text-lg leading-6 font-semibold', className)}
       {...props}
     />
   );
@@ -126,7 +147,7 @@ function DialogDescription({
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn('text-body text-muted-foreground', className)}
+      className={cn('text-sm text-muted-foreground', className)}
       {...props}
     />
   );

@@ -2,22 +2,21 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode }
 
 import { cn } from '../lib/utils';
 
-// Ошибка поля (DESIGN_SYSTEM §10.3). Стоит в строке подписи справа: поле, у которого первой
-// идёт подпись, раскладывается сеткой «подпись | ошибка» правилом `[data-field-error]` в
-// globals.css. Поэтому ошибка не добавляет строку под полем, и форма не прыгает по высоте,
-// когда она появляется. Порядок в разметке прежний — после контрола: скринридер читает
-// поле, потом что с ним не так. Поле без подписи первой строкой (чекбокс с текстом справа,
-// подпись со ссылкой «Забыли пароль?») оставляет ошибку под собой.
+// A field's error (StudentHub field-error). It stands in the label row on the right:
+// a field whose first child is the label becomes a «label | error» grid by the
+// `[data-field-error]` rule in styles/index.css. So an error adds no row under the
+// field, and the form does not jump in height when it appears. The markup order stays
+// «after the control»: a screen reader reads the field, then what is wrong with it.
 //
-// Не влезший текст — бегущая строка: компонент сам меряет ширину и, если текст длиннее
-// места, плавно прокручивает его к концу и обратно. При «уменьшении движения» прокрутки
-// нет — текст обрезается многоточием, полный — во всплывающей подсказке.
+// A text that does not fit is a marquee: the component measures itself and scrolls the
+// text to its end and back. Under reduced motion it is cut with an ellipsis and the
+// full text is in the tooltip.
 //
-// `role="alert"` обязателен, иначе скринридер не объявит появившийся текст. Пустое
-// значение ничего не рисует, поэтому вызов можно ставить безусловно:
-// <FieldError>{errors.title?.message}</FieldError>.
+// `role="alert"` is required, or a screen reader will not announce the text. An empty
+// value renders nothing, so the call can be unconditional:
+// <FieldError>{errors.name}</FieldError>.
 
-/** Скорость прокрутки — px в секунду; плюс паузы в начале и в конце (keyframes). */
+/** Scroll speed in px per second; plus the pauses at both ends (keyframes). */
 const MARQUEE_SPEED = 40;
 const MARQUEE_MIN_SECONDS = 4;
 
@@ -31,9 +30,6 @@ export function FieldError({
   const box = useRef<HTMLParagraphElement>(null);
   const text = useRef<HTMLSpanElement>(null);
   const [overflow, setOverflow] = useState(0);
-  // Сообщение схемы из shared-schemas приходит ключом (`validation.…`) — переводим здесь,
-  // чтобы `{errors.x?.message}` работало в любой форме без своего перевода. Готовый текст
-  // и незнакомый ключ проходят как есть.
   const children = raw;
   const visible = Boolean(children);
 
@@ -46,7 +42,7 @@ export function FieldError({
       setOverflow(extra > 1 ? Math.ceil(extra) : 0);
     };
     measure();
-    // Без ResizeObserver (старый браузер, jsdom в тестах) меряем один раз при показе.
+    // Without ResizeObserver (jsdom in tests) measure once when shown.
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
     observer.observe(boxEl);
@@ -68,7 +64,7 @@ export function FieldError({
       role="alert"
       data-field-error=""
       title={overflow > 0 && typeof children === 'string' ? children : undefined}
-      className={cn('min-w-0 overflow-hidden text-caption text-destructive', className)}
+      className={cn('min-w-0 overflow-hidden text-xs leading-5 text-destructive', className)}
     >
       <span
         ref={text}

@@ -5,23 +5,11 @@ import { cn } from '../lib/utils';
 import { Skeleton, SkeletonText } from './skeleton';
 
 /**
- * Скелетоны-повторы структуры (унификация v4, ADR-0037; правила — docs/design/STATES.md).
- * Заглушка рисует ту же сетку, что и загружаемый компонент: те же высоты шапки/строк
- * (`--h-table-header`, `--table-row-height`), те же колонки и ширины, те же поля плашки,
- * высоты строк текста — по межстрочному его роли (`SkeletonText`, `h-lh`). После загрузки
- * ничего не сдвигается. Все размеры — токены, поэтому плотность и `uiScale` учтены сами.
- * Все — `role="status"` + `aria-busy`, текст для читалки — «Загрузка…»; пульсация гаснет
- * при `prefers-reduced-motion`.
- *
- * Правило выбора: таблица → `TableSkeleton` с колонками таблицы (DataTable рисует его
- * сам по своим колонкам при `loading`), сведения → `DetailsSkeleton`, KPI →
- * `MetricGridSkeleton`, график → `ChartSkeleton`, форма → `FormSkeleton`, лог/код →
- * `TextSkeleton`, список строк (`ListRow`, дерево) → `ListSkeleton`, стопка плашек-групп
- * (настройки) → `CardListSkeleton`. Спиннер (`LoadingState inline`) — только для
- * действий и обновления уже показанных данных.
- *
- * `padded` (по умолчанию `true`) — свои поля `--panel-pad`, для тела плашки без полей.
- * Внутри `Panel padded` передайте `padded={false}`, иначе поля удвоятся.
+ * Structural loading placeholders: each repeats the geometry of the content it
+ * stands for (row heights, cell paddings, card surfaces), so nothing moves when the
+ * data arrives. All are `role="status"` + `aria-busy`. Screens normally reach them
+ * through `QueryView` / `LoadingState`; use one directly as `QueryView skeleton={…}`
+ * when the content is not a table (tiles, a form, a list of cards).
  */
 
 function Busy({
@@ -81,13 +69,11 @@ function colStyle(c: SkeletonColumn): CSSProperties {
 }
 
 /** DataTable's cell padding: 8 px, 12 px (`--pad-x`) at the row's outer edges. */
-const CELL_PAD = 'px-2 first:pl-(--pad-x) last:pr-(--pad-x)';
+const CELL_PAD = 'px-4';
 
 /**
- * Таблица: шапка `--h-table-header` (фон карточки, нижняя линия — как у DataTable) +
- * строки `--table-row-height` без линий между строками, с теми же колонками и полями
- * ячеек. Строк столько, сколько задано; лишние обрезаются — заглушка заполняет тело
- * плашки и сама не прокручивается.
+ * Rows of a table: an optional `bg-muted` header strip and `rows` body rows of the
+ * table's row height (`--table-row-height`, 48 px) with DataTable's cell paddings.
  */
 export function TableSkeleton({
   columns = 4,
@@ -106,7 +92,7 @@ export function TableSkeleton({
   /** Row height in px (DataTable's measured / `rowHeight` prop); default the token. */
   rowHeight?: number;
   headerHeight?: number;
-  /** Screen-reader text; default «Загрузка…». */
+  /** Accessible name of the status region (default «Loading…»). */
   label?: string;
   className?: string;
   style?: CSSProperties;
@@ -119,7 +105,7 @@ export function TableSkeleton({
       data-skeleton-row={head ? 'header' : 'row'}
       className={cn(
         'flex shrink-0',
-        head ? 'border-b border-border bg-card text-caption' : 'text-body',
+        head ? 'bg-muted text-caption' : 'border-t border-border text-body first:border-t-0',
         head
           ? headerHeight === undefined && 'h-(--h-table-header)'
           : rowHeight === undefined && 'h-(--table-row-height)',
@@ -167,9 +153,7 @@ export function TableSkeleton({
 // ---------------------------------------------------------------------------- Details
 
 /**
- * Сведения: как `PanelSection` + `<dl>` — подзаголовок caption, под ним пары
- * «подпись — значение» в сетке `[7rem | 1fr]` с промежутками `gap-x-3 gap-y-1`; высота
- * пары — строка `text-body`. Несколько секций — `sections`.
+ * A details block: sections of «caption / value» pairs in two columns.
  */
 export function DetailsSkeleton({
   rows = 8,
@@ -215,10 +199,8 @@ function gridColumns(cols: number | 'auto'): string {
 }
 
 /**
- * KPI: `count` плиток `MetricCard` (рамка, `--r-lg`, поля 12 px, строка подписи
- * `--h-xs`, значение — строка `text-title`, вторая строка caption, спарклайн 24 px)
- * в сетке `cols` колонок, как `PanelGrid rows="auto"`; `cols="auto"` — авто-сетка
- * по 10rem, как ряд KPI в «Обзоре».
+ * A row of KPI tiles (`StatGrid` of `MetricTile`): `count` cards in `cols` equal
+ * columns.
  */
 export function MetricGridSkeleton({
   count = 4,
@@ -246,7 +228,7 @@ export function MetricGridSkeleton({
           <div
             key={i}
             data-skeleton-card=""
-            className="flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-card p-3"
+            className="flex min-w-0 flex-col gap-1 rounded-xl bg-card px-4 py-3.5 ring-1 ring-foreground/10"
           >
             <div className="flex min-h-(--h-xs) items-center">
               <SkeletonText role="caption" className="w-1/2" barClassName="opacity-70" />
@@ -264,9 +246,8 @@ export function MetricGridSkeleton({
 // ---------------------------------------------------------------------------- Chart
 
 /**
- * График: область графика во всю свободную высоту (не ниже 120 px, как тело
- * `ChartCard`) + строка легенды. `card` — целая плитка `ChartCard` (рамка, поля 12 px,
- * шапка `--h-xs`), когда неизвестен даже заголовок.
+ * A chart: a block that fills the free height, an optional legend line; `card` draws
+ * the card surface around it.
  */
 export function ChartSkeleton({
   legend = true,
@@ -318,16 +299,14 @@ function SettingRows({ count }: { count: number }) {
         <SkeletonText role="label" className={i % 2 ? 'w-40' : 'w-52'} />
         <SkeletonText role="caption" className="w-2/3" barClassName="opacity-70" />
       </div>
-      <Skeleton className="h-(--h-control) w-40 shrink-0 rounded-lg" />
+      <Skeleton className="h-(--h-control) w-40 shrink-0 rounded-xl" />
     </div>
   ));
 }
 
 /**
- * Форма. `stacked` (по умолчанию) — как `Field`: подпись (строка `text-label`) над полем
- * `--h-control`, 4 px между ними; `columns={2}` — двухколоночная сетка формы-настроек.
- * `rows` — строки настроек (`Row` окна настроек): подпись и подсказка слева, контрол
- * `--h-control` справа, не ниже 56 px, линии между строками.
+ * A form: `fields` label + control pairs in one or two columns (`stacked`), or
+ * settings rows with the control on the right (`rows`).
  */
 export function FormSkeleton({
   fields = 4,
@@ -360,7 +339,7 @@ export function FormSkeleton({
         {Array.from({ length: fields }, (_, i) => (
           <div key={i} data-skeleton-field="" className="flex min-w-0 flex-col gap-1">
             <SkeletonText role="label" className="w-32" barClassName="opacity-70" />
-            <Skeleton className="h-(--h-control) w-full rounded-lg" />
+            <Skeleton className="h-(--h-control) w-full rounded-xl" />
           </div>
         ))}
       </div>
@@ -370,7 +349,7 @@ export function FormSkeleton({
 
 // ---------------------------------------------------------------------------- Text
 
-/** Лог / код / вывод команды: моноширинные строки (`text-mono`) встык во всю высоту. */
+/** Lines of mono text (a log, a config file). */
 export function TextSkeleton({
   lines = 30,
   padded = true,
@@ -398,9 +377,7 @@ export function TextSkeleton({
 // ---------------------------------------------------------------------------- List
 
 /**
- * Список строк. `list` (по умолчанию) — строки `ListRow`: `--table-row-height`, поля
- * `--pad-x`, иконка 16 px, без промежутков; `tree` — строки дерева боковой панели
- * `--h-sidebar-row`. `trailing` — место под бейдж/кнопку справа.
+ * A list of rows (icon, text, an optional trailing value).
  */
 export function ListSkeleton({
   rows = 12,
@@ -440,8 +417,7 @@ export function ListSkeleton({
 // ---------------------------------------------------------------------------- Cards
 
 /**
- * Стопка плашек-групп (окно настроек, страницы из нескольких `Panel`): у каждой шапка
- * `--h-toolbar` с заголовком и строкой пояснения, под ней `rows` строк настроек.
+ * A column of cards, each with a header and a few settings rows.
  */
 export function CardListSkeleton({
   cards = 3,
@@ -458,7 +434,7 @@ export function CardListSkeleton({
         <div
           key={i}
           data-skeleton-card=""
-          className="flex shrink-0 flex-col overflow-hidden rounded-xl bg-card ring-1 ring-border"
+          className="flex shrink-0 flex-col overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10"
         >
           <div className="flex min-h-(--h-toolbar) flex-col justify-center border-b border-border px-4 py-2">
             <SkeletonText role="heading" className={i % 2 ? 'w-40' : 'w-48'} />

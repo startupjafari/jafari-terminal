@@ -16,7 +16,7 @@ export interface SearchInputProps extends Omit<
   /** Shortcut hint drawn at the right edge while the field is empty, e.g. «Ctrl+F». Display only. */
   shortcut?: string;
   /**
-   * Leave out: the area's control height (`--h-control` in a bar, the row's inside a
+   * Leave out: the area's control height (40 px in a toolbar, the row's inside a
    * `ControlSizeProvider size="sm"`). An explicit size only for a deliberate exception.
    */
   size?: ControlSize;
@@ -66,7 +66,7 @@ export function SearchInput({
     <div data-slot="search-input" className={cn('relative flex min-w-0 items-center', className)}>
       <Search
         aria-hidden
-        className="pointer-events-none absolute left-2 size-(--icon) text-muted-foreground"
+        className="pointer-events-none absolute left-3 size-4 text-muted-foreground"
       />
       <Input
         ref={own}
@@ -81,8 +81,8 @@ export function SearchInput({
         // Native WebKit clear button off: ours is the same everywhere. The shortcut hint
         // gets room of its own, so the placeholder never runs under it.
         className={cn(
-          'pl-8 [&::-webkit-search-cancel-button]:appearance-none',
-          shortcut && !value ? 'pr-16' : 'pr-8',
+          'pl-9 [&::-webkit-search-cancel-button]:appearance-none',
+          shortcut && !value ? 'pr-16' : 'pr-9',
         )}
         {...rest}
       />
@@ -96,16 +96,16 @@ export function SearchInput({
             onValueChange('');
             own.current?.focus();
           }}
-          // 4 px inside the field at any height (a 24 px row field too, not past its edges).
-          className="absolute inset-y-1 right-1 flex aspect-square items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+          // 4 px inside the field at any height.
+          className="absolute inset-y-1 right-1 flex aspect-square items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-4 focus-visible:ring-ring/20"
         >
-          <X aria-hidden className="size-(--icon)" />
+          <X aria-hidden className="size-4" />
         </button>
       ) : (
         shortcut && (
           <kbd
             aria-hidden
-            className="pointer-events-none absolute right-2 rounded-sm border border-border px-1 font-sans text-caption text-subtle-foreground"
+            className="pointer-events-none absolute right-2.5 rounded-md border border-border px-1.5 font-sans text-xs text-subtle-foreground"
           >
             {shortcut}
           </kbd>

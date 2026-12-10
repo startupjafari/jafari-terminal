@@ -17,8 +17,8 @@ export default tseslint.config(
     },
   },
   {
-    // UI kit copied from apps/desktop/src/shared/ui: kept as in the desktop app
-    // (same relaxations as its eslint config) so the copies stay diffable.
+    // UI kit adapted from StudentHub (apps/web/src/shared/ui): components that
+    // measure themselves (FieldError) set state in an effect, as the originals do.
     files: ['src/ui/**/*.{ts,tsx}'],
     rules: {
       'react-hooks/refs': 'off',

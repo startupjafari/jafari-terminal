@@ -4,19 +4,13 @@ import { Check } from 'lucide-react';
 
 import { cn } from '../lib/utils';
 
-// Системный чекбокс (radix-ui): квадрат со скруглением, синяя заливка при отметке,
-// мягкий фокус-ринг в стиле Input/Select. Управляется через checked/onCheckedChange.
+// StudentHub checkbox (radix-ui): a rounded square, blue fill when checked, the soft
+// focus halo of Input/Select. Controlled through checked/onCheckedChange.
 //
-// Корень и видимый квадрат — разные элементы. Квадрат остаётся 20×20, а нажимается корень
-// 28×28: цель в 20px меньше минимума WCAG 2.5.8 (24×24), а на сенсорном ноутбуке и при
-// неточном указателе промах по краю квадрата не должен пропадать впустую.
-// Прибавку гасит отрицательный внешний отступ, поэтому в потоке чекбокс занимает те же 20px
-// и раскладка форм не меняется. Увеличивать сам квадрат нельзя — это другой визуальный вес
-// контрола во всех формах сразу (DESIGN_SYSTEM §13: область нажатия растят отступами).
-// Фокус рисуется кольцом 2 px вокруг квадрата (styles/desktop.css), а не ореолом.
-// Рамка — свой токен --control-border, а не --input полей: пустой квадрат без подписи
-// внутри должен быть виден на любой поверхности (≥ 4:1 в обеих темах, styles/index.css),
-// и толщина 1,5 px: при 1 px пустой квадрат в тёмной теме терялся даже с контрастной рамкой.
+// The root and the visible square are different elements: the square stays 20×20, the
+// root that takes the click is 28×28 (WCAG 2.5.8 asks for 24×24). A negative margin
+// cancels the growth, so in the flow the checkbox still takes 20 px. The frame is
+// `--control-border` (≥ 3:1 on every surface): on `--input` the empty square was lost.
 function Checkbox({ className, ...props }: React.ComponentProps<typeof CheckboxPrimitive.Root>) {
   return (
     <CheckboxPrimitive.Root
@@ -29,13 +23,13 @@ function Checkbox({ className, ...props }: React.ComponentProps<typeof CheckboxP
     >
       <span
         data-slot="checkbox-box"
-        className="flex size-5 items-center justify-center rounded-sm border-[1.5px] border-control-border bg-background text-primary-foreground transition-[color,box-shadow,border-color] group-hover:border-ring group-focus-visible:border-ring group-focus-visible:ring-4 group-focus-visible:ring-ring/15 group-data-[state=checked]:border-primary group-data-[state=checked]:bg-primary group-aria-invalid:border-destructive group-aria-invalid:ring-4 group-aria-invalid:ring-destructive/15 dark:bg-input/30"
+        className="flex size-5 items-center justify-center rounded-md border border-control-border bg-background text-primary-foreground transition-[color,box-shadow,border-color] group-hover:border-ring group-focus-visible:border-ring group-focus-visible:ring-4 group-focus-visible:ring-ring/15 group-data-[state=checked]:border-primary group-data-[state=checked]:bg-primary group-aria-invalid:border-destructive group-aria-invalid:ring-4 group-aria-invalid:ring-destructive/15 dark:bg-input/30"
       >
         <CheckboxPrimitive.Indicator
           data-slot="checkbox-indicator"
           className="flex items-center justify-center text-current"
         >
-          <Check className="size-4" strokeWidth={3} aria-hidden />
+          <Check className="size-3.5" strokeWidth={3} aria-hidden />
         </CheckboxPrimitive.Indicator>
       </span>
     </CheckboxPrimitive.Root>

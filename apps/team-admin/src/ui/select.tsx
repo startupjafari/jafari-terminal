@@ -7,8 +7,8 @@ import { cn } from '../lib/utils';
 import { FIELD_SIZE, type ControlSize } from './control-size';
 import { useControlSize } from './control-size-context';
 
-// Современный Select (radix-ui): триггер в стиле кастомного Input, мягкий фокус,
-// скруглённый поповер с анимацией и синим индикатором выбора.
+// StudentHub Select (radix-ui): a trigger in the Input look, soft focus, a rounded
+// popover with a blue check on the chosen item.
 const Select = SelectPrimitive.Root;
 const SelectGroup = SelectPrimitive.Group;
 const SelectValue = SelectPrimitive.Value;
@@ -24,9 +24,7 @@ function SelectTrigger({
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       className={cn(
-        // Высота — из общей шкалы контролов (control-size.ts): селект встаёт в одну
-        // строку с кнопкой и полем того же размера.
-        'flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-input bg-background py-2 transition-[color,box-shadow,border-color] outline-none hover:border-ring/50 focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/15 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-4 aria-invalid:ring-destructive/15 data-[placeholder]:text-muted-foreground/70 dark:bg-input/30 [&>span]:truncate',
+        'flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-xl border border-input bg-background py-2 text-left transition-[color,box-shadow,border-color] outline-none hover:border-ring/50 focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/15 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-4 aria-invalid:ring-destructive/15 data-[placeholder]:text-muted-foreground/70 dark:bg-input/30 [&>span]:truncate',
         FIELD_SIZE[size],
         className,
       )}
@@ -41,14 +39,9 @@ function SelectTrigger({
 }
 
 /**
- * Поповер списка. Пустой список подписывается «Пусто» — раскрытая пустая рамка без
- * единой строки читается как поломка («не загрузилось?»), а не как «выбирать нечего».
- * Строка живёт здесь, а не на каждом экране: селект в системе один, и повторять проверку
- * в двух десятках вызовов означало бы, что где-то её забудут (DESIGN_SYSTEM §17).
- *
- * Пустота считается по отрисованным детям: `{items.map(...)}` с пустым массивом даёт
- * ноль элементов после `Children.toArray` (он разворачивает массивы и выбрасывает
- * `null`/`false`), поэтому условные `{cond && <SelectItem/>}` тоже учитываются верно.
+ * The list popover. An empty list says so: an open empty frame reads as a failure,
+ * not as «nothing to choose». Emptiness is counted on rendered children
+ * (`Children.toArray` drops `null`/`false`), so conditional items count right.
  */
 function SelectContent({
   className,
@@ -63,7 +56,7 @@ function SelectContent({
         data-slot="select-content"
         position={position}
         className={cn(
-          'relative z-[200] max-h-[var(--radix-select-content-available-height)] min-w-32 overflow-x-hidden overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
+          'relative z-[200] max-h-[var(--radix-select-content-available-height)] min-w-[8rem] overflow-x-hidden overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-float data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
           position === 'popper' &&
             'data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1',
           className,
@@ -76,11 +69,8 @@ function SelectContent({
           )}
         >
           {isEmpty ? (
-            // Не `SelectItem`: строка не выбирается и не должна попадать в навигацию
-            // стрелками — это подпись состояния, а не вариант.
-            <p className="flex h-(--control-md) items-center px-2 text-body text-muted-foreground">
-              {t('ui.select.empty')}
-            </p>
+            // Not a `SelectItem`: a state caption, not an option.
+            <p className="px-2.5 py-2 text-sm text-muted-foreground">{t('ui.select.empty')}</p>
           ) : (
             children
           )}
@@ -99,12 +89,12 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        'relative flex w-full cursor-pointer items-center gap-2 rounded-sm py-2 pr-8 pl-2 text-body outline-none select-none focus:bg-muted focus:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+        'relative flex w-full cursor-pointer items-center gap-2 rounded-lg py-2 pr-8 pl-2.5 text-sm outline-none select-none focus:bg-muted focus:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
         className,
       )}
       {...props}
     >
-      <span className="absolute right-2 flex size-4 items-center justify-center">
+      <span className="absolute right-2.5 flex size-4 items-center justify-center">
         <SelectPrimitive.ItemIndicator>
           <Check className="size-4 text-primary" aria-hidden />
         </SelectPrimitive.ItemIndicator>

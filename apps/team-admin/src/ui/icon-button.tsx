@@ -27,8 +27,8 @@ export interface IconButtonProps extends Omit<ComponentProps<'button'>, 'childre
   /** Tooltip side; `bottom` suits toolbars at the top of a pane. */
   side?: 'top' | 'right' | 'bottom' | 'left';
   /**
-   * Default: the area's size (`ControlSizeProvider`), else `md` — the same
-   * `--h-control` as buttons and fields of the bar. Rows of tables/trees/tabs provide `sm`.
+   * Default: the area's size (`ControlSizeProvider`), else `lg` — the same 40 px as
+   * buttons and fields of a toolbar. Table rows provide `sm` (32 px).
    */
   size?: ControlSize;
   variant?: IconButtonVariant;
@@ -70,14 +70,17 @@ export function IconButton({
           <Button
             type={type}
             variant={KIT_VARIANT[variant]}
-            size={size ?? scoped ?? 'md'}
+            size={size ?? scoped ?? 'lg'}
             icon
             loading={busy}
             aria-label={label}
             aria-pressed={pressed ?? ariaPressed}
             className={cn(
               variant === 'ghost' && 'text-muted-foreground hover:text-foreground',
-              isPressed && 'bg-selection text-foreground hover:bg-selection',
+              // A quiet danger: red glyph, the tint only on hover — a row of icon buttons
+              // stays one weight.
+              variant === 'danger' && 'bg-transparent hover:bg-destructive/10',
+              isPressed && 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary',
               className,
             )}
             {...rest}

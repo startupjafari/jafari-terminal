@@ -1,6 +1,12 @@
 import { enGateway } from './en-gateway';
 import { enPhase2 } from './en-phase2';
 import { enPhase3 } from './en-phase3';
+import { enRdCore } from './en-rd-core';
+import { enRdEntry } from './en-rd-entry';
+import { enRdPeople } from './en-rd-people';
+import { enRdInfra } from './en-rd-infra';
+import { enRdApprovals } from './en-rd-approvals';
+import { enRdGateway } from './en-rd-gateway';
 import type { MessageKey } from './ru';
 
 /** English catalog: the same keys as the Russian one (the type enforces it). */
@@ -8,6 +14,12 @@ export const en: Record<MessageKey, string> = {
   ...enPhase2,
   ...enGateway,
   ...enPhase3,
+  ...enRdCore,
+  ...enRdEntry,
+  ...enRdPeople,
+  ...enRdInfra,
+  ...enRdApprovals,
+  ...enRdGateway,
   'ui.close': 'Close',
   'ui.select.empty': 'Nothing here',
   'ui.search.placeholder': 'Search',

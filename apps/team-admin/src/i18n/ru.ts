@@ -5,11 +5,23 @@
 import { ruGateway } from './ru-gateway';
 import { ruPhase2 } from './ru-phase2';
 import { ruPhase3 } from './ru-phase3';
+import { ruRdCore } from './ru-rd-core';
+import { ruRdEntry } from './ru-rd-entry';
+import { ruRdPeople } from './ru-rd-people';
+import { ruRdInfra } from './ru-rd-infra';
+import { ruRdApprovals } from './ru-rd-approvals';
+import { ruRdGateway } from './ru-rd-gateway';
 
 export const ru = {
   ...ruPhase2,
   ...ruGateway,
   ...ruPhase3,
+  ...ruRdCore,
+  ...ruRdEntry,
+  ...ruRdPeople,
+  ...ruRdInfra,
+  ...ruRdApprovals,
+  ...ruRdGateway,
   'ui.close': 'Закрыть',
   'ui.select.empty': 'Ничего нет',
   'ui.search.placeholder': 'Поиск',

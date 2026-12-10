@@ -1,25 +1,567 @@
 /*
  * Jafari Terminal Teams — web admin.
  *
- * The admin is the same product as the desktop app, so it does not carry its
- * own tokens: the desktop stylesheet (Tailwind v4 theme, light/dark palette,
- * 4 px grid, control heights, typography roles, focus ring, motion) is
- * imported as is. Tailwind scans this app's sources (the Vite root), not the
- * desktop app's. Below are only the differences a browser page needs.
+ * The admin is a browser application, so it carries its own stylesheet at web
+ * scale: the StudentHub design system (studenthub apps/web/src/app/globals.css —
+ * blue palette in oklch, light and dark, Inter, 10 px base radius, soft focus
+ * halo, 40 px controls). The desktop app's stylesheet (4 px grid, 32 px controls)
+ * is no longer imported. What is the admin's own is at the bottom: layout
+ * tokens, the typography roles the screens are written in, text selection, the
+ * recording player's canvas.
+ *
+ * Layout rules of the screens: apps/team-admin/REDESIGN.md.
  */
-@import '../../../desktop/src/styles/index.css';
 
-/* A web page: text can be selected and copied (fingerprints, keys, commands). */
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import '@fontsource-variable/inter/opsz.css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans:
+    'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
+    Arial, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono:
+    'JetBrains Mono', 'Cascadia Mono', 'SF Mono', 'Ubuntu Mono', Menlo, Consolas,
+    'DejaVu Sans Mono', monospace;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-control-border: var(--control-border);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-selection: var(--selection);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --color-canvas: var(--canvas);
+  --color-overlay: var(--overlay);
+  --color-terminal: var(--terminal-bg);
+  --color-terminal-foreground: var(--terminal-fg);
+  /* StudentHub radius scale: sm 6 · md 8 · lg 10 · xl 14 · 2xl 18.
+     Chips `rounded-md`, controls and cards `rounded-xl`, dialogs `rounded-2xl`. */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+  --shadow-float: var(--shadow-float);
+  --shadow-dialog: var(--shadow-dialog);
+
+  /* Motion: Tailwind and tw-animate-css utilities run on the tokens below by default. */
+  --ease-out: var(--motion-ease);
+  --default-transition-timing-function: var(--motion-ease);
+  --default-transition-duration: var(--motion-control);
+  --animate-in: enter var(--tw-animation-duration, var(--tw-duration, var(--motion-menu)))
+    var(--tw-ease, var(--motion-ease)) var(--tw-animation-delay, 0s)
+    var(--tw-animation-iteration-count, 1) var(--tw-animation-direction, normal)
+    var(--tw-animation-fill-mode, none);
+  --animate-out: exit var(--tw-animation-duration, var(--tw-duration, var(--motion-exit)))
+    var(--tw-ease, var(--motion-ease)) var(--tw-animation-delay, 0s)
+    var(--tw-animation-iteration-count, 1) var(--tw-animation-direction, normal)
+    var(--tw-animation-fill-mode, none);
+}
+
+:root {
+  /* StudentHub blue palette, light. */
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  /* The page behind the cards (StudentHub's `bg-muted/30` over white). */
+  --canvas: oklch(0.985 0.002 264.5);
+  /* Backdrop of modal windows: always dims, in both themes. */
+  --overlay: oklch(0.145 0 0);
+  --primary: oklch(0.546 0.215 262.9);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.967 0.003 264.5);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.967 0.003 264.5);
+  /* 6.0:1 on white (AA for text). */
+  --muted-foreground: oklch(0.5 0.023 264.4);
+  /* Third-level captions: 4.7:1 on white. */
+  --subtle-foreground: oklch(0.56 0.015 264.4);
+  --selection: oklch(0.546 0.215 262.9 / 0.1);
+  --accent: oklch(0.967 0.003 264.5);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.561 0.208 25.3);
+  --success: oklch(0.522 0.114 162.5);
+  --success-foreground: oklch(1 0 0);
+  --warning: oklch(0.543 0.119 70.1);
+  --warning-foreground: oklch(0.145 0 0);
+  --info: oklch(0.543 0.188 259.8);
+  --info-foreground: oklch(1 0 0);
+  --border: oklch(0.928 0.006 264.5);
+  --input: oklch(0.668 0.006 264.5);
+  /* Checkbox frame: a 20 px square must read on its own (≥ 3:1, WCAG 1.4.11). */
+  --control-border: oklch(0.56 0.018 264.5);
+  --ring: oklch(0.546 0.215 262.9);
+  --chart-1: oklch(0.546 0.215 262.9);
+  --chart-2: oklch(0.623 0.188 259.8);
+  --chart-3: oklch(0.696 0.149 162.5);
+  --chart-4: oklch(0.769 0.165 70.1);
+  --chart-5: oklch(0.637 0.208 25.3);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.546 0.215 262.9);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.967 0.003 264.5);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.928 0.006 264.5);
+  --sidebar-ring: oklch(0.546 0.215 262.9);
+
+  /* Floating layers: a 1 px border drawn by the layer plus a small shadow. */
+  --shadow-float: 0 0 2px oklch(0.2 0.02 264 / 0.08), 0 8px 20px -6px oklch(0.2 0.02 264 / 0.14);
+  --shadow-dialog: 0 0 2px oklch(0.2 0.02 264 / 0.08), 0 20px 48px -12px oklch(0.2 0.02 264 / 0.22);
+
+  /* The recording player's canvas: the same values as the xterm theme
+     (lib/terminal-theme.ts), so there is no seam around the terminal. */
+  --terminal-bg: #fafbfd;
+  --terminal-fg: #1c2230;
+}
+
+.dark {
+  /* StudentHub blue palette, dark. */
+  --background: oklch(0.177 0.009 264.3);
+  --foreground: oklch(0.967 0.003 264.5);
+  --card: oklch(0.214 0.019 266.1);
+  --card-foreground: oklch(0.967 0.003 264.5);
+  --popover: oklch(0.214 0.019 266.1);
+  --popover-foreground: oklch(0.967 0.003 264.5);
+  --canvas: oklch(0.177 0.009 264.3);
+  --overlay: oklch(0.09 0.008 264.3);
+  --primary: oklch(0.573 0.188 259.8);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.261 0.024 267.1);
+  --secondary-foreground: oklch(0.967 0.003 264.5);
+  --muted: oklch(0.261 0.024 267.1);
+  --muted-foreground: oklch(0.714 0.019 261.3);
+  --subtle-foreground: oklch(0.64 0.019 261.3);
+  --selection: oklch(0.623 0.188 259.8 / 0.18);
+  --accent: oklch(0.261 0.024 267.1);
+  --accent-foreground: oklch(0.967 0.003 264.5);
+  --destructive: oklch(0.711 0.166 22.2);
+  --success: oklch(0.72 0.15 162.5);
+  --success-foreground: oklch(0.145 0 0);
+  --warning: oklch(0.78 0.15 75);
+  --warning-foreground: oklch(0.145 0 0);
+  --info: oklch(0.7 0.15 255);
+  --info-foreground: oklch(0.145 0 0);
+  --border: oklch(0.311 0.022 259.4);
+  --input: oklch(0.49 0.025 260.1);
+  --control-border: oklch(0.66 0.02 260);
+  --ring: oklch(0.623 0.188 259.8);
+  --chart-1: oklch(0.623 0.188 259.8);
+  --chart-2: oklch(0.546 0.215 262.9);
+  --chart-3: oklch(0.696 0.149 162.5);
+  --chart-4: oklch(0.769 0.165 70.1);
+  --chart-5: oklch(0.711 0.166 22.2);
+  --sidebar: oklch(0.214 0.019 266.1);
+  --sidebar-foreground: oklch(0.967 0.003 264.5);
+  --sidebar-primary: oklch(0.623 0.188 259.8);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.261 0.024 267.1);
+  --sidebar-accent-foreground: oklch(0.967 0.003 264.5);
+  --sidebar-border: oklch(0.311 0.022 259.4);
+  --sidebar-ring: oklch(0.623 0.188 259.8);
+
+  --shadow-float: 0 0 2px oklch(0 0 0 / 0.3), 0 8px 20px -6px oklch(0 0 0 / 0.5);
+  --shadow-dialog: 0 0 2px oklch(0 0 0 / 0.3), 0 20px 48px -12px oklch(0 0 0 / 0.6);
+
+  --terminal-bg: #0f1117;
+  --terminal-fg: #e4e8ef;
+}
+
+/* Before the theme is applied the canvas follows the OS (`color-scheme` meta in
+   index.html): a dark system does not see a white flash. */
+html[data-theme='light'] {
+  color-scheme: light;
+}
+html[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+    /* Inter picks the cut for the size (needs the opsz build imported above). */
+    font-optical-sizing: auto;
+  }
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+
+  /* One scrollbar for the whole console: thin, border-toned, darker on hover.
+     In @layer base so utilities that hide it still win. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--border);
+    border: 2px solid transparent;
+    background-clip: content-box;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--muted-foreground);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+/* Sonner toasts: no shadow, a status-coloured strip on top (type from `data-type`). */
+[data-sonner-toast] {
+  box-shadow: none;
+}
+.cn-toast {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.cn-toast::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: var(--muted-foreground);
+}
+.cn-toast[data-type='success']::before {
+  background: var(--success);
+}
+.cn-toast[data-type='error']::before {
+  background: var(--destructive);
+}
+.cn-toast[data-type='warning']::before {
+  background: var(--warning);
+}
+.cn-toast[data-type='info']::before {
+  background: var(--info);
+}
+
+/* Clickable elements: pointer cursor and a smooth colour transition. */
+button:not(:disabled):not([aria-disabled='true']),
+a[href],
+[role='button']:not([aria-disabled='true']),
+[role='menuitem'],
+label[for],
+summary {
+  cursor: pointer;
+}
+
+:root {
+  /* Motion tokens: one curve, a few durations. */
+  --motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-micro: 120ms;
+  --motion-control: 150ms;
+  --motion-menu: 180ms;
+  --motion-exit: 150ms;
+  --motion-page: 200ms;
+  --motion-modal: 220ms;
+  --motion-panel: 260ms;
+  --motion-large: 320ms;
+}
+
+button,
+a,
+[role='button'],
+[role='menuitem'],
+summary {
+  transition-property: background-color, color, border-color, box-shadow, transform, opacity;
+  transition-duration: var(--motion-control);
+  transition-timing-function: var(--motion-ease);
+}
+
+/* A scrolling area that keeps room for its scrollbar: content does not shift
+   when the bar appears. */
+.sh-scroll {
+  scrollbar-gutter: stable;
+}
+
+/* ─── Field error in the label row ───────────────────────────────────────────
+   A field is a column «label → control → hint → error». With an error
+   (`FieldError`, `[data-field-error]`) the column becomes a grid: label on the
+   left, error on the right of the first row, the rest below at full width — so
+   the form does not jump in height. Outside @layer: Tailwind utilities
+   (`flex`, `flex-col`) live in a layer and would otherwise win. */
+:where(div, fieldset, section):has(> label:first-child):has(> [data-field-error]):not(
+    :has(> label:first-child + [data-field-error])
+  ) {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(6rem, 1fr);
+  align-items: center;
+  column-gap: 0.75rem;
+}
+:where(div, fieldset, section):has(> label:first-child):has(> [data-field-error]):not(
+    :has(> label:first-child + [data-field-error])
+  )
+  > * {
+  grid-column: 1 / -1;
+}
+:where(div, fieldset, section):has(> label:first-child):has(> [data-field-error]):not(
+    :has(> label:first-child + [data-field-error])
+  )
+  > label:first-child {
+  grid-column: 1;
+  grid-row: 1;
+}
+:where(div, fieldset, section):has(> label:first-child):has(> [data-field-error]):not(
+    :has(> label:first-child + [data-field-error])
+  )
+  > [data-field-error] {
+  grid-column: 2;
+  grid-row: 1;
+  text-align: right;
+}
+
+/* Marquee of an error that does not fit. */
+@keyframes sh-marquee {
+  0%,
+  15% {
+    transform: translateX(0);
+  }
+  85%,
+  100% {
+    transform: translateX(var(--sh-marquee-shift, 0));
+  }
+}
+[data-marquee] {
+  animation: sh-marquee var(--sh-marquee-duration, 6s) ease-in-out infinite alternate;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-marquee] {
+    animation: none;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* ─── Accessibility of motion and materials ────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    --tw-enter-translate-x: 0 !important;
+    --tw-enter-translate-y: 0 !important;
+    --tw-exit-translate-x: 0 !important;
+    --tw-exit-translate-y: 0 !important;
+    --tw-enter-scale: 1 !important;
+    --tw-exit-scale: 1 !important;
+    --tw-enter-rotate: 0 !important;
+    --tw-exit-rotate: 0 !important;
+    --tw-enter-blur: 0 !important;
+    --tw-exit-blur: 0 !important;
+    transition-duration: 150ms !important;
+    scroll-behavior: auto !important;
+  }
+  [class*='animate-in'],
+  [class*='animate-out'] {
+    animation-duration: 150ms !important;
+  }
+  .animate-spin {
+    animation-duration: 1.5s !important;
+  }
+  .animate-pulse {
+    animation-duration: 3s !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  *,
+  ::before,
+  ::after {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --border: var(--foreground);
+  }
+  *,
+  ::before,
+  ::after {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+/* ── Jafari Terminal Teams admin ──────────────────────────────────────────── */
+
+:root {
+  /* Layout (REDESIGN.md): ONE gutter, ONE gap, ONE content width for every screen. */
+  --page-gutter: 1.5rem; /* left = right = top = bottom padding of the content area */
+  --page-gap: 1.5rem; /* between the blocks of a page (header, toolbar, grid, table) */
+  --page-max: 100rem; /* content is fluid up to 1600 px, then centred */
+  --panel-gap: 1rem; /* between sibling cards of one grid */
+  --panel-pad: 1rem; /* inside a card */
+  --panel-min-w: 17.5rem; /* below this a grid column wraps to the next row */
+  --h-topbar: 4rem; /* top bar and the sidebar's logo row */
+  --sidebar-w: 19rem;
+  --sidebar-rail-w: 4.5rem;
+
+  /* Names the screens were written in (desktop tokens), now at web scale. Prefer
+     the Tailwind scale in new code: `h-10`, `size-4`, `size-5`, `p-4`. */
+  --icon-sm: 0.875rem;
+  --icon: 1rem;
+  --icon-lg: 1.25rem;
+  --h-xs: 1.5rem;
+  --h-sm: 2rem;
+  --h-md: 2.5rem;
+  --h-lg: 2.75rem;
+  --h-control: 2.5rem;
+  --h-control-row: 2rem;
+  --h-header: var(--h-topbar);
+  --h-toolbar: 2.5rem;
+  --h-sidebar-row: 2.5rem;
+  --h-table-header: 2.5rem;
+  --table-row-height: 3rem;
+  --control-sm: 2rem;
+  --control-md: 2.25rem;
+  --control-lg: 2.5rem;
+  --control-xl: 2.75rem;
+  --pad-x: 1rem;
+  --radius-surface: calc(var(--radius) * 1.8);
+}
+
+/* Typography roles: a component says WHAT the text is, the size comes from here.
+   Utilities: `text-display`, `text-title`, `text-heading`, `text-body`, `text-label`,
+   `text-caption`, `text-mono` (twMerge knows them as font sizes — lib/utils.ts).
+
+   Role       Size     Weight   Where
+   display    24/32    600      a large figure (KPI)
+   title      18/24    600      title of a dialog, a large card
+   heading    14/20    600      title of a section, a card, a panel
+   body       14/20    —        text, fields, menu items
+   label      14/20    500      field label, tabs, switch rows
+   caption    12/16    —        subtitle, hint, table header, badge
+   mono       13/20    —        technical values only, with `font-mono` */
+@theme {
+  --text-display: 1.5rem;
+  --text-display--line-height: calc(32 / 24);
+  --text-display--font-weight: 600;
+  --text-title: 1.125rem;
+  --text-title--line-height: calc(24 / 18);
+  --text-title--font-weight: 600;
+  --text-heading: 0.875rem;
+  --text-heading--line-height: calc(20 / 14);
+  --text-heading--font-weight: 600;
+  --text-body: 0.875rem;
+  --text-body--line-height: calc(20 / 14);
+  --text-label: 0.875rem;
+  --text-label--line-height: calc(20 / 14);
+  --text-label--font-weight: 500;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: calc(16 / 12);
+  --text-mono: 0.8125rem;
+  --text-mono--line-height: calc(20 / 13);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
 body {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: calc(20 / 14);
+  -webkit-font-smoothing: antialiased;
+  /* A web page: text can be selected and copied (fingerprints, keys, commands). */
   user-select: text;
   -webkit-user-select: text;
 }
 
-/* Controls keep the desktop rule (no text selection on buttons and tabs). */
+/* Controls do not select their own text. */
 button,
 [role='tab'],
 [role='switch'],
 nav a {
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* Programmatic focus targets (containers with tabIndex=-1) show no ring. */
+[tabindex='-1']:not(
+    [role='tab'],
+    [role='row'],
+    [role='gridcell'],
+    [role='option'],
+    [role='treeitem'],
+    [role='radio']
+  ):focus-visible {
+  outline: none;
+}
+
+/* Number fields without the system spinner; search fields without the system «×»
+   (SearchInput draws its own). */
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+input[type='search']::-webkit-search-cancel-button,
+input[type='search']::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
 }

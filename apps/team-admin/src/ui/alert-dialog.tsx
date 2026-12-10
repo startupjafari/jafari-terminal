@@ -30,9 +30,8 @@ function AlertDialogContent({
   className,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content>) {
-  // Слой z-[250]: подтверждение всегда вторично к поверхности, из которой вызвано —
-  // модалке (z-[100]), Sheet (z-[190]) или выпадающему меню (z-[200]). На z-50 оно
-  // уходило под лайтбокс поста, и «Удалить» подтверждать было нечем.
+  // Layer z-[250]: a confirmation is always secondary to the surface it was called
+  // from — a dialog (z-[100]), a Sheet (z-[190]) or a dropdown menu (z-[200]).
   return (
     <AlertDialogPrimitive.Portal data-slot="alert-dialog-portal">
       <AlertDialogOverlay />
@@ -59,7 +58,10 @@ function AlertDialogFooter({ className, ...props }: React.ComponentProps<'div'>)
   return (
     <div
       data-slot="alert-dialog-footer"
-      className={cn('flex items-center justify-end gap-2', className)}
+      className={cn(
+        'flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end [&>[data-slot=button]]:sm:min-w-28',
+        className,
+      )}
       {...props}
     />
   );
@@ -72,7 +74,7 @@ function AlertDialogTitle({
   return (
     <AlertDialogPrimitive.Title
       data-slot="alert-dialog-title"
-      className={cn('text-title', className)}
+      className={cn('text-lg leading-6 font-semibold', className)}
       {...props}
     />
   );
@@ -85,7 +87,7 @@ function AlertDialogDescription({
   return (
     <AlertDialogPrimitive.Description
       data-slot="alert-dialog-description"
-      className={cn('text-body text-muted-foreground', className)}
+      className={cn('text-sm text-muted-foreground', className)}
       {...props}
     />
   );
@@ -95,12 +97,10 @@ function AlertDialogAction({
   className,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Action>) {
-  // `data-slot="button"`: без него десктопный слой (styles/desktop.css) не снимал ореол
-  // `ring-4` кита, и у кнопок подтверждения фокус выглядел иначе, чем у всех остальных.
   return (
     <AlertDialogPrimitive.Action
       data-slot="button"
-      className={cn(buttonVariants({ size: 'md' }), className)}
+      className={cn(buttonVariants(), className)}
       {...props}
     />
   );
@@ -113,7 +113,7 @@ function AlertDialogCancel({
   return (
     <AlertDialogPrimitive.Cancel
       data-slot="button"
-      className={cn(buttonVariants({ variant: 'outline', size: 'md' }), className)}
+      className={cn(buttonVariants({ variant: 'outline' }), className)}
       {...props}
     />
   );

@@ -2,24 +2,27 @@ import { Loader2 } from 'lucide-react';
 
 import { t } from '../i18n';
 import { cn } from '../lib/utils';
+import { STATE_BOX, STATE_FILL } from './empty-state';
 import { TableSkeleton, type SkeletonColumn } from './skeletons';
 
 export interface LoadingStateProps {
-  /** Text next to the spinner; default «Загрузка…». Also the screen-reader text. */
+  /** Text next to the spinner; default «Loading…». Also the screen-reader text. */
   label?: string;
   /**
    * `inline` (default) — a 16 px spinner and the label in one line (a toolbar, a cell,
-   * the line above a list, a refresh of data already shown);
-   * `block` — the same, centred in the free height of a panel — only where the shape of
-   * what loads is truly unknown (prefer a structural skeleton, docs/design/STATES.md);
-   * `rows` — skeleton rows of a table body (`TableSkeleton` without a header):
-   * `--table-row-height`, DataTable's cell paddings.
+   * a refresh of data already shown);
+   * `block` — the same, centred in the box the content would take — only where the
+   * shape of what loads is truly unknown (prefer a structural skeleton);
+   * `rows` — skeleton rows of a table (`TableSkeleton`): the table's row height and
+   * cell paddings, so nothing moves when the rows arrive.
    */
   variant?: 'inline' | 'block' | 'rows';
   /** Skeleton rows for `rows` (default 6). */
   rows?: number;
   /** Columns of the `rows` skeleton (default one full-width column). */
   columns?: number | SkeletonColumn[];
+  /** `rows`: draw the header strip too (a table that is not on screen yet). */
+  header?: boolean;
   className?: string;
 }
 
@@ -29,12 +32,13 @@ export function LoadingState({
   variant = 'inline',
   rows = 6,
   columns = 1,
+  header = false,
   className,
 }: LoadingStateProps) {
   if (variant === 'rows') {
     return (
       <TableSkeleton
-        header={false}
+        header={header}
         rows={rows}
         columns={columns}
         label={label}
@@ -48,12 +52,14 @@ export function LoadingState({
       aria-busy="true"
       data-slot="loading-state"
       className={cn(
-        'flex min-w-0 items-center gap-2 text-body text-muted-foreground',
-        variant === 'block' && 'min-h-0 flex-1 justify-center px-4 py-6',
+        'text-sm text-muted-foreground',
+        variant === 'block'
+          ? [STATE_BOX, STATE_FILL, 'flex-row gap-2']
+          : 'flex min-w-0 items-center gap-2',
         className,
       )}
     >
-      <Loader2 aria-hidden className="size-(--icon) shrink-0 animate-spin" />
+      <Loader2 aria-hidden className="size-4 shrink-0 animate-spin" />
       <span className="truncate">{label}</span>
     </div>
   );

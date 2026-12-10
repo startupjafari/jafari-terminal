@@ -2,9 +2,10 @@ import { clsx, type ClassValue } from 'clsx';
 import { extendTailwindMerge } from 'tailwind-merge';
 
 /**
- * twMerge, знающий типографские роли из styles/tokens.css (`text-title`, `text-body`…).
- * Без этого он счёл бы `text-title` цветом текста: `cn('text-title', 'text-muted-foreground')`
- * выбросил бы размер, а `cn('text-body', 'text-xs')` оставил бы оба кегля.
+ * twMerge that knows the typography roles of styles/index.css (`text-title`,
+ * `text-body`…). Without it `text-title` would count as a text colour:
+ * `cn('text-title', 'text-muted-foreground')` would drop the size, and
+ * `cn('text-body', 'text-xs')` would keep both sizes.
  */
 const twMerge = extendTailwindMerge({
   extend: {
@@ -19,9 +20,8 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 /**
- * Обработчик `onMouseEnter` для строки с `truncate`: полный текст во всплывающей
- * подсказке, но только когда строка действительно обрезана многоточием, — у целиком
- * видимого заголовка подсказка с тем же текстом была бы шумом.
+ * `onMouseEnter` handler of a line with `truncate`: the full text in a tooltip, but
+ * only when the line is really cut — a title that repeats a fully visible text is noise.
  */
 export function titleIfTruncated(e: { currentTarget: HTMLElement }) {
   const el = e.currentTarget;

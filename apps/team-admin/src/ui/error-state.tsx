@@ -4,24 +4,26 @@ import { AlertTriangle, RotateCw } from 'lucide-react';
 import { t } from '../i18n';
 import { cn } from '../lib/utils';
 import { Button } from './button';
+import { STATE_BOX, STATE_FILL } from './empty-state';
 
 export interface ErrorStateProps {
-  /** Short human message («Docker не отвечает»); default «Не удалось загрузить данные». */
+  /** Short human message; default «Could not load the data». */
   title?: string;
-  /** What happened / what to do, one sentence (the IPC error's message). */
+  /** What happened / what to do, one sentence. */
   message?: ReactNode;
-  /** Technical text (stderr, error code, command) — collapsed under «Технические подробности», selectable. */
+  /** Technical text (error code, response) — collapsed under «Technical details». */
   details?: string;
-  /** Shows «Повторить». */
+  /** Shows «Retry». */
   onRetry?: () => void;
   /** A retry in progress (the button spins). */
   retrying?: boolean;
   retryLabel?: string;
-  /** Extra buttons next to «Повторить» (open settings, use sudo…). */
+  /** Extra buttons next to «Retry». */
   actions?: ReactNode;
   /**
-   * `block` (default) — centred in the free height of a panel / table body;
-   * `inline` — a left-aligned row inside a card or above a list.
+   * `block` (default) — centred in the box the content would take, exactly as
+   * `EmptyState` does (same paddings, icon size, heading);
+   * `inline` — a left-aligned strip above a list that still shows older data.
    */
   variant?: 'block' | 'inline';
   className?: string;
@@ -29,11 +31,7 @@ export interface ErrorStateProps {
 
 /**
  * A failed load: an icon, a short message, optional technical details (native
- * <details>: keyboard and screen readers for free) and «Повторить». `role="alert"`.
- * Never shown as an empty list or zeros. `block` centres in the panel body exactly as
- * `EmptyState` does (same paddings, icon size, heading role), so a panel swapping one
- * for the other does not jump. The Retry button takes the area's control height
- * (`ControlSizeProvider`; `--h-control` by default). Rules: docs/design/STATES.md.
+ * <details>) and «Retry». `role="alert"`. Never shown as an empty list or zeros.
  */
 export function ErrorState({
   title = t('ui.error.title'),
@@ -52,37 +50,37 @@ export function ErrorState({
       role="alert"
       data-slot="error-state"
       className={cn(
-        'flex gap-2',
         block
-          ? 'min-h-0 min-w-0 flex-1 flex-col items-center justify-center px-4 py-6 text-center'
-          : 'min-w-0 items-start rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2',
+          ? [STATE_BOX, STATE_FILL]
+          : 'flex min-w-0 shrink-0 flex-wrap items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3',
         className,
       )}
     >
       {block ? (
         <div
           aria-hidden
-          className="flex size-(--h-md) shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive"
+          className="flex size-12 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive"
         >
-          <AlertTriangle className="size-(--icon-lg)" />
+          <AlertTriangle className="size-6" />
         </div>
       ) : (
-        <AlertTriangle aria-hidden className="mt-0.5 size-(--icon) shrink-0 text-destructive" />
+        <AlertTriangle aria-hidden className="size-4 shrink-0 text-destructive" />
       )}
       <div
-        className={cn('flex min-w-0 flex-col gap-0.5', block ? 'max-w-lg items-center' : 'flex-1')}
+        className={cn('flex min-w-0 flex-col gap-1', block ? 'max-w-lg items-center' : 'flex-1')}
       >
-        <p className="text-heading break-words">{title}</p>
-        {message && <p className="text-body break-words text-muted-foreground">{message}</p>}
+        <p className={cn('font-semibold break-words', block ? 'text-base leading-6' : 'text-sm')}>
+          {title}
+        </p>
+        {message && (
+          <p className="text-sm text-pretty break-words text-muted-foreground">{message}</p>
+        )}
         {details && (
-          <details className="mt-1 w-full text-left">
-            <summary className="w-fit rounded-sm text-caption text-muted-foreground hover:text-foreground">
+          <details className="w-full text-left">
+            <summary className="w-fit rounded-md text-xs text-muted-foreground hover:text-foreground">
               {t('ui.error.details')}
             </summary>
-            <pre
-              data-selectable=""
-              className="mt-1 max-h-40 overflow-auto rounded-md border border-border bg-muted p-2 font-mono text-mono break-all whitespace-pre-wrap"
-            >
+            <pre className="mt-1.5 max-h-40 overflow-auto rounded-lg border border-border bg-muted p-3 font-mono text-mono break-all whitespace-pre-wrap">
               {details}
             </pre>
           </details>
