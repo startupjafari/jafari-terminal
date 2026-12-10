@@ -17,4 +17,8 @@ export const enRdGateway: Record<keyof typeof ruRdGateway, string> = {
   'gwSettings.panel.recordingHint': 'What goes into a recording and how long it is kept',
   'gwSettings.panel.limits': 'Session limits',
   'gwSettings.panel.limitsHint': 'When the gateway ends a session by itself',
+  'sessions.via': 'via {gateway}',
+  'sessions.filter.liveOnly': 'Live only',
+  'sessions.shown': 'Shown: {n}. That is all.',
+  'sessions.shownMore': 'Shown: {n}. There are more.',
 };

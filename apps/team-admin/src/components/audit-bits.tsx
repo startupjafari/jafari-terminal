@@ -15,6 +15,9 @@ import { formatDuration, formatTime, isoTime } from '../lib/format';
 import { AuditSourceBadge, EnvBadge } from './badges';
 import type { Column } from './data-table';
 
+/** A long badge in a narrow table column wraps instead of widening the column. */
+const WRAPPING = 'h-auto min-h-6 max-w-full rounded-xl py-0.5 text-left whitespace-normal';
+
 /**
  * The kind of a record. A login that bypassed team certificates is named in
  * words and coloured as a danger, so it cannot be mistaken for `sshd.accepted`.
@@ -42,7 +45,7 @@ export function AuditKind({ record }: { record: Pick<AuditRecord, 'kind' | 'deta
   );
   if (isBypassLogin(record)) {
     return named(
-      <Badge variant="destructive" title={t('audit.kind.bypass.hint')}>
+      <Badge variant="destructive" className={WRAPPING} title={t('audit.kind.bypass.hint')}>
         {t('audit.kind.bypass')}
       </Badge>,
     );
@@ -52,7 +55,7 @@ export function AuditKind({ record }: { record: Pick<AuditRecord, 'kind' | 'deta
     return named(
       <Badge
         variant="destructive"
-        className="border-destructive bg-destructive font-semibold text-white uppercase"
+        className={`${WRAPPING} border-destructive bg-destructive font-semibold text-white uppercase`}
         title={t('audit.breakGlass.hint')}
       >
         {hasMessage(labelKey) ? t(labelKey) : t('audit.breakGlass')}
@@ -160,7 +163,7 @@ export function auditColumns(options: { seq?: boolean } = {}): Column<AuditRecor
     {
       id: 'who',
       header: t('audit.col.who'),
-      className: 'w-52',
+      className: 'w-48',
       cell: (r) => {
         const server = r.serverName && (
           <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap">

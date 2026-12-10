@@ -564,7 +564,14 @@ function RecordDrawer({
   return (
     <Sheet open={record !== undefined} onOpenChange={(open) => !open && onClose()}>
       {record && (
-        <SheetContent className="max-w-xl">
+        <SheetContent
+          className="max-w-xl"
+          // Focus the sheet itself, not its first button (whose tooltip would open).
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            (e.currentTarget as HTMLElement).focus();
+          }}
+        >
           <SheetHeader>
             <SheetTitle>{t('audit.record.title', { seq: record.seq })}</SheetTitle>
             <SheetDescription className="font-mono text-mono break-all">
