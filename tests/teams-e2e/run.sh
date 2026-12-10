@@ -638,6 +638,12 @@ client_ask 90 connect "$SERVER_ID" deploy id -un
 eq "…and logs in again" "$(jq -r '"\(.ok) \(.output)"' <<<"$ANSWER")" "true deploy"
 
 # ── 10b. revoking the device: within the agent's poll interval ──
+# The client reports the session it has just closed a moment later, on its
+# own. Let that report out first: arriving after the revocation it would be
+# answered 401, the client would know it is signed out and would not dial
+# the server at all — and what is checked below is sshd refusing the
+# certificate (seen when the machine is busy).
+client_ask 30 flush
 REVOKED_TS="$(date +%s)"
 REVOCATION="$(api POST /api/v1/admin/revocations "$(jq -nc --arg d "$DEVICE_ID" \
   '{kind:"device",target:$d,reason:"e2e: lost laptop"}')")"
