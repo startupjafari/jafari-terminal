@@ -218,6 +218,11 @@ describe('break-glass screen', () => {
     await user.type(within(dialog).getByLabelText('ed25519 public key'), KEY);
     await user.type(within(dialog).getByLabelText('Label'), 'safe-9');
     await user.type(within(dialog).getByLabelText('Lifetime, days'), '30');
+    // The justification is required: without it nothing is sent.
+    await user.click(within(dialog).getByRole('button', { name: 'Issue' }));
+    expect(within(dialog).getByText(/Give a justification/)).toBeInTheDocument();
+    expect(api.data.phase2.breakGlass.some((c) => c.label === 'safe-9')).toBe(false);
+    await user.type(within(dialog).getByLabelText('Justification'), 'IdP outage, ticket OPS-9');
     await user.click(within(dialog).getByRole('button', { name: 'Issue' }));
 
     dialog = await screen.findByRole('dialog', { name: 'Break-glass certificate safe-9' });
@@ -232,6 +237,9 @@ describe('break-glass screen', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const table = await screen.findByRole('table', { name: 'Break-glass' });
     expect(within(table).getByText('safe-9')).toBeInTheDocument();
+    expect(within(table).getByText('IdP outage, ticket OPS-9')).toBeInTheDocument();
+    // A certificate issued before the justification was asked has none.
+    expect(within(table).getAllByText('not given').length).toBeGreaterThan(0);
     expect(screen.queryByText(cert)).not.toBeInTheDocument();
   });
 

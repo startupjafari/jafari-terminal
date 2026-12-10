@@ -155,6 +155,8 @@ export function createPhase2Seed(now: number, fourEyes: boolean) {
       revokedAt: null,
       revokedByLogin: null,
       lastUsedAt: null,
+      // Issued before the justification was asked: the server answers it empty.
+      justification: '',
       caId: 'ca-user-2',
     },
     {
@@ -170,6 +172,7 @@ export function createPhase2Seed(now: number, fourEyes: boolean) {
       revokedAt: null,
       revokedByLogin: null,
       lastUsedAt: now - 2 * day,
+      justification: 'User CA rotation: the old safe certificate stops working, ticket OPS-412',
       caId: 'ca-user-3',
     },
     {
@@ -208,7 +211,8 @@ export function createPhase2Seed(now: number, fourEyes: boolean) {
     id: string,
     memberId: string,
     login: string,
-    target: { environment: 'production' } | { groupId: string; principal: string },
+    target:
+      { environment: 'production' } | { groupId: string; principal: string; groupName: string },
     durationSecs: number,
     reason: string,
     createdAgo: number,
@@ -232,10 +236,12 @@ export function createPhase2Seed(now: number, fourEyes: boolean) {
     decidedAt: null,
     comment: '',
     grantExpiresAt: null,
+    // The group's name as it was when asked; absent for an environment.
+    ...('groupName' in target ? { groupName: target.groupName } : {}),
     ...extra,
   });
   const prod = { environment: 'production' } as const;
-  const billing = { groupId: 'g-billing', principal: 'grp-billing' };
+  const billing = { groupId: 'g-billing', principal: 'grp-billing', groupName: 'Billing' };
   const decided = (by: string, login: string, at: number, comment = '') => ({
     decidedByMemberId: by,
     decidedByLogin: login,
@@ -359,6 +365,7 @@ export function createPhase2Seed(now: number, fourEyes: boolean) {
       status: 'pending',
       ...changeBase,
       change: { memberId: 'm-alice', login: 'alice', role: 'admin', previousRole: 'member' },
+      before: { login: 'alice', role: 'member' },
     },
     {
       id: 'pc-4',
@@ -388,6 +395,8 @@ export function createPhase2Seed(now: number, fourEyes: boolean) {
       decidedAt: now - 3 * day,
       comment: 'Matches CHG-290',
       change: { name: 'billing-prod-1', breakGlassUsers: ['root'], enforceCertificatesOnly: true },
+      // Decided days ago: only the snapshot still knows what it replaced.
+      before: { name: 'billing-prod-1', breakGlassUsers: [], enforceCertificatesOnly: true },
     },
     {
       id: 'pc-2',
@@ -417,6 +426,7 @@ export function createPhase2Seed(now: number, fourEyes: boolean) {
       status: 'expired',
       ...changeBase,
       change: { memberId: 'm-maria', login: 'maria', password: true, totp: true, full: true },
+      before: { login: 'maria', role: 'member', passwordSet: true, totpEnabled: true },
     },
   ];
   const changeActions: Record<string, MockAction> = {
@@ -444,6 +454,8 @@ export function createPhase2Seed(now: number, fourEyes: boolean) {
     readByLogin: null,
     readAt: null,
     delivery: 'delivered',
+    // Linked to the seeded audit trail by `linkNotificationAudit`.
+    auditSeq: null,
     ...extra,
   });
   const readBy = (login: string, at: number) => ({ read: true, readByLogin: login, readAt: at });
@@ -625,6 +637,33 @@ export function createPhase2Seed(now: number, fourEyes: boolean) {
 
   const prodJitPolicy = { id: 'p-prod-jit', ...prodJit };
   return { phase2, cas, prodJitPolicy };
+}
+
+/**
+ * Seeded notifications that report an event with an audit record
+ * (`Notice::audit` on the server): notification id → the record's kind and
+ * the detail that identifies it. The rest are states the server noticed
+ * itself and keep `auditSeq: null`.
+ */
+const NOTIFICATION_AUDIT: Record<string, { kind: string; key: string; value: unknown }> = {
+  'n-11': { kind: 'access.request.create', key: 'requestId', value: 'ar-7' },
+  'n-10': { kind: 'access.request.approved', key: 'requestId', value: 'ar-5' },
+  'n-9': { kind: 'change.proposed', key: 'changeId', value: 'pc-5' },
+  'n-5': { kind: 'breakglass.used', key: 'serial', value: 1098 },
+  'n-4': { kind: 'breakglass.issued', key: 'id', value: 'bg-2' },
+};
+
+/** Fills `Notification.auditSeq` once the seeded audit trail has its sequence numbers. */
+export function linkNotificationAudit(
+  notifications: Notification[],
+  audit: readonly AuditRecord[],
+): void {
+  for (const n of notifications) {
+    const link = NOTIFICATION_AUDIT[n.id];
+    if (!link) continue;
+    const record = audit.find((r) => r.kind === link.kind && r.details[link.key] === link.value);
+    n.auditSeq = record?.seq ?? null;
+  }
 }
 
 /** Audit records of phase 2 kinds, merged into the seed's trail by time. */

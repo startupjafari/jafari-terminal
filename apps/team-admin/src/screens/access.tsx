@@ -24,7 +24,7 @@ import { t, type MessageKey } from '../i18n';
 import { grantRunning } from '../lib/access';
 import { formatAgo, formatDuration, formatTime, nowUnix } from '../lib/format';
 import { useAction } from '../lib/use-action';
-import { useQuery } from '../lib/use-query';
+import { useQuery, type QueryState } from '../lib/use-query';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
@@ -46,6 +46,21 @@ interface Lookups {
   groups: readonly ServerGroup[];
 }
 
+/**
+ * Name of the server group a request asks for: the one the server kept with
+ * the request (`AccessRequest.groupName`, as it was when asked — and readable
+ * by an approver who may not list groups); from an older server, today's name
+ * by id when the groups are readable.
+ */
+export function requestGroupName(
+  request: Pick<AccessRequest, 'groupId' | 'groupName'>,
+  groups: readonly Pick<ServerGroup, 'id' | 'name'>[] | undefined,
+): string | undefined {
+  if (request.groupName) return request.groupName;
+  if (!request.groupId) return undefined;
+  return groups?.find((g) => g.id === request.groupId)?.name;
+}
+
 /** What a request is for: the environment chip, or the server group by name. */
 function Target({ request, lookups }: { request: AccessRequest; lookups: Lookups | undefined }) {
   if (request.environment) {
@@ -56,10 +71,10 @@ function Target({ request, lookups }: { request: AccessRequest; lookups: Lookups
       </span>
     );
   }
-  const group = lookups?.groups.find((g) => g.id === request.groupId);
+  const group = requestGroupName(request, lookups?.groups);
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap">
-      {group && <span>{group.name}</span>}
+      {group && <span>{group}</span>}
       <span className="font-mono text-mono text-muted-foreground">{request.principal}</span>
     </span>
   );
@@ -71,7 +86,9 @@ type Deciding = { request: AccessRequest; approve: boolean };
  * Access on request (ADMIN_GUIDE §18). Everybody who may decide sees the
  * inbox (`?scope=approve`: never their own requests); admins, the owner and
  * the auditor also see the history; admins and the owner can end a running
- * grant early.
+ * grant early from it, and an approver who is neither sees the running grants
+ * of the policies they approve for and can end those (`?scope=granted`,
+ * `…/end`, TD-040) — never their own.
  */
 export function AccessScreen() {
   const api = useApi();
@@ -84,6 +101,7 @@ export function AccessScreen() {
   const [status, setStatus] = useState<AccessRequestStatus | ''>('');
   const [deciding, setDeciding] = useState<Deciding>();
   const [revoking, setRevoking] = useState<AccessRequest>();
+  const [ending, setEnding] = useState<AccessRequest>();
   const now = nowUnix();
 
   const inbox = useQuery(() => api.accessRequestsToDecide(), 'access:inbox', 30_000);
@@ -98,9 +116,24 @@ export function AccessScreen() {
     `access:lookups:${manages}`,
   );
 
+  // Running grants a named approver may end early (TD-040). Admins and the
+  // owner end grants from the history below (`…/revoke`), so this is for the
+  // others; a server without the routes (`404`) simply has no such section.
+  const granted = useQuery(async (): Promise<AccessRequest[] | null> => {
+    if (manages) return null;
+    try {
+      if (!(await api.accessCapabilities()).approver) return null;
+      return await api.accessGrantsToEnd();
+    } catch (e) {
+      if (isApiError(e) && (e.status === 404 || e.status === 400)) return null;
+      throw e;
+    }
+  }, `access:granted:${manages}`);
+
   const reloadAll = () => {
     inbox.reload();
     history.reload();
+    granted.reload();
     refreshCounts();
   };
 
@@ -207,6 +240,42 @@ export function AccessScreen() {
         ),
     },
   ];
+  const grantedColumns: Column<AccessRequest>[] = [
+    inboxColumns[0]!,
+    inboxColumns[1]!,
+    inboxColumns[3]!,
+    {
+      id: 'until',
+      header: t('access.col.status'),
+      cell: (r) => (
+        <span className="text-caption whitespace-nowrap">
+          {r.grantExpiresAt !== null &&
+            t('access.grantUntil', { time: formatTime(r.grantExpiresAt) })}
+          {r.decidedByLogin && (
+            <>
+              <br />
+              <span className="text-muted-foreground">
+                {t('access.granted.by', { login: r.decidedByLogin })}
+              </span>
+            </>
+          )}
+        </span>
+      ),
+    },
+    {
+      id: 'actions',
+      header: <span className="sr-only">{t('common.actions')}</span>,
+      actions: true,
+      cell: (r) =>
+        grantRunning(r, now) ? (
+          <Button variant="outline" onClick={() => setEnding(r)}>
+            <OctagonX aria-hidden />
+            {t('access.revoke.action')}
+          </Button>
+        ) : null,
+    },
+  ];
+
   if (manages) {
     historyColumns.push({
       id: 'actions',
@@ -260,6 +329,26 @@ export function AccessScreen() {
           )}
         </QueryView>
       </Section>
+
+      {!manages && (Array.isArray(granted.data) || granted.error !== undefined) && (
+        <Section title={t('access.granted.title')} description={t('access.granted.description')}>
+          <QueryView
+            query={granted as QueryState<AccessRequest[]>}
+            skeletonRows={2}
+            isEmpty={(list) => focused(list).length === 0}
+            empty={<EmptyState bordered fill={false} title={t('access.granted.empty')} />}
+          >
+            {(list) => (
+              <DataTable
+                caption={t('access.granted.title')}
+                columns={grantedColumns}
+                rows={focused(list)}
+                rowKey={(r) => r.id}
+              />
+            )}
+          </QueryView>
+        </Section>
+      )}
 
       {reads && (
         <Section
@@ -321,6 +410,17 @@ export function AccessScreen() {
           lookups={lookups.data}
           onClose={(done) => {
             setDeciding(undefined);
+            if (done) reloadAll();
+          }}
+        />
+      )}
+      {ending && (
+        <RevokeGrantDialog
+          request={ending}
+          lookups={lookups.data}
+          asApprover
+          onClose={(done) => {
+            setEnding(undefined);
             if (done) reloadAll();
           }}
         />
@@ -456,13 +556,20 @@ function DecideDialog({
   );
 }
 
+/**
+ * Confirms ending a running grant: an administrator through
+ * `…/admin/access-requests/{id}/revoke`, a named approver (`asApprover`)
+ * through `…/access/requests/{id}/end`. The audit record says which (`via`).
+ */
 function RevokeGrantDialog({
   request,
   lookups,
+  asApprover = false,
   onClose,
 }: {
   request: AccessRequest;
   lookups: Lookups | undefined;
+  asApprover?: boolean;
   onClose: (done: boolean) => void;
 }) {
   const api = useApi();
@@ -477,7 +584,10 @@ function RevokeGrantDialog({
     if (comment.length > COMMENT_MAX) return;
     void action
       .run(
-        () => api.revokeAccessGrant(request.id, comment.trim()),
+        () =>
+          asApprover
+            ? api.endAccessGrant(request.id, comment.trim())
+            : api.revokeAccessGrant(request.id, comment.trim()),
         t('access.revoke.done', { login: request.memberLogin }),
       )
       .then((ok) => ok && onClose(true));
@@ -502,7 +612,8 @@ function RevokeGrantDialog({
       <ul className="list-disc pl-5 text-body text-muted-foreground">
         <li>{t('access.revoke.effect.new')}</li>
         <li>{t('access.revoke.effect.issued')}</li>
-        <li>{t('access.revoke.effect.now')}</li>
+        {/* Revoking a device is the administrators' tool. */}
+        {!asApprover && <li>{t('access.revoke.effect.now')}</li>}
       </ul>
       <CommentField value={comment} onChange={setComment} label={t('access.comment')} />
     </FormDialog>

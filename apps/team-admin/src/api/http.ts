@@ -261,6 +261,12 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
     revokeAccessGrant: (id, comment) =>
       request('POST', withId(routes.ADMIN_ACCESS_REQUEST_REVOKE, id), { body: { comment } }),
 
+    accessCapabilities: () => get(routes.ACCESS_CAPABILITIES),
+    accessGrantsToEnd: () => list(withQuery(routes.ACCESS_REQUESTS, { scope: 'granted' })),
+    endAccessGrant: (id, comment) =>
+      request('POST', withId(routes.ACCESS_REQUEST_END, id), { body: { comment } }),
+    adminCounts: () => get(routes.ADMIN_COUNTS),
+
     listPendingChanges: (status) => list(withQuery(routes.ADMIN_PENDING_CHANGES, { status })),
     approvePendingChange: (id, comment) =>
       request('POST', withId(routes.ADMIN_PENDING_CHANGE_APPROVE, id), { body: { comment } }),

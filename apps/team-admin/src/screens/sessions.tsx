@@ -100,17 +100,40 @@ export function filtersToSessionQuery(f: SessionFilters): SessionQuery {
   };
 }
 
-function filtersFromUrl(search: URLSearchParams): SessionFilters {
+const LOCAL_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
+
+/**
+ * The filters as the address says them (`/sessions?status=live&from=…`):
+ * the URL is the state of the filter bar, so a filtered list can be linked,
+ * reloaded and walked back to. Unknown values are ignored, not sent.
+ */
+export function sessionFiltersFromUrl(search: URLSearchParams): SessionFilters {
   const status = search.get('status') ?? '';
+  const recorded = search.get('recorded') ?? '';
+  const time = (key: 'from' | 'to') => {
+    const value = search.get(key) ?? '';
+    return LOCAL_TIME_RE.test(value) ? value : '';
+  };
   return {
-    ...EMPTY_SESSION_FILTERS,
     memberId: search.get('memberId') ?? '',
     serverId: search.get('serverId') ?? '',
     gatewayId: search.get('gatewayId') ?? '',
     status: (STATUSES as readonly string[]).includes(status)
       ? (status as GatewaySessionStatus)
       : '',
+    recorded: recorded === 'yes' || recorded === 'no' ? recorded : '',
+    from: time('from'),
+    to: time('to'),
   };
+}
+
+/** The filters as a query string, in a stable order; empty ones are left out. */
+export function sessionFiltersToSearch(filters: SessionFilters): string {
+  const params = new URLSearchParams();
+  for (const key of Object.keys(EMPTY_SESSION_FILTERS) as (keyof SessionFilters)[]) {
+    if (filters[key]) params.set(key, filters[key]);
+  }
+  return params.toString();
 }
 
 /** Sessions (`/sessions`): the list, or one session's details with `?id=`. */
@@ -247,13 +270,24 @@ function OptionSelect({
 
 /** The session list, also the recordings list (`mode`). */
 export function SessionList({ mode }: { mode: ListMode }) {
+  const recordings = mode === 'recordings';
+  // The address is the state: links (`?status=live&gatewayId=…`), reloads and
+  // Back all land on the same filtered list.
   const location = useLocation();
-  const [filters, setFilters] = useState<SessionFilters>(() => filtersFromUrl(location.search));
+  const search = location.search.toString();
+  const filters = useMemo(() => {
+    const fromUrl = sessionFiltersFromUrl(new URLSearchParams(search));
+    // The recordings list has no «recorded» filter: all of it is recorded.
+    return recordings ? { ...fromUrl, recorded: '' as const } : fromUrl;
+  }, [search, recordings]);
+  const setFilters = (next: SessionFilters) => {
+    const qs = sessionFiltersToSearch(next);
+    navigate(qs ? `${location.pathname}?${qs}` : location.pathname, { replace: true });
+  };
   const pages = usePagedSessions(mode, filters);
   const options = useFilterOptions(pages.items);
-  const set = (patch: Partial<SessionFilters>) => setFilters((f) => ({ ...f, ...patch }));
+  const set = (patch: Partial<SessionFilters>) => setFilters({ ...filters, ...patch });
   const filtered = JSON.stringify(filters) !== JSON.stringify(EMPTY_SESSION_FILTERS);
-  const recordings = mode === 'recordings';
   const live = pages.items.filter((s) => s.status === 'live').length;
 
   const columns: Column<GatewaySession>[] = [

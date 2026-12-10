@@ -28,6 +28,7 @@ export function DataTable<T>({
   caption,
   className,
   rowClassName,
+  isCurrent,
 }: {
   columns: readonly Column<T>[];
   rows: readonly T[];
@@ -40,6 +41,8 @@ export function DataTable<T>({
   className?: string;
   /** Extra classes of one row (a row that must stand out). */
   rowClassName?: (row: T) => string | undefined;
+  /** The row a deep link points at (`aria-current`). */
+  isCurrent?: (row: T) => boolean;
 }) {
   const onKey = (e: KeyboardEvent<HTMLTableRowElement>, row: T) => {
     if (e.target !== e.currentTarget) return;
@@ -78,6 +81,7 @@ export function DataTable<T>({
                 key={rowKey(row)}
                 tabIndex={onRowClick ? 0 : undefined}
                 aria-label={onRowClick && rowLabel ? rowLabel(row) : undefined}
+                aria-current={isCurrent?.(row) ? 'true' : undefined}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 onKeyDown={onRowClick ? (e) => onKey(e, row) : undefined}
                 className={cn(

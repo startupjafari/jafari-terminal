@@ -425,6 +425,43 @@ export function createGatewayMock(ctx: MockGatewayCtx, wait: () => Promise<void>
         };
       }),
 
+    // `client3::server_prepare`: what the agent would write, public material only.
+    serverPreparation: (id) =>
+      call(() => {
+        ctx.admin();
+        const server = findServer(id);
+        if (server.agent.enrolled) {
+          fail(
+            409,
+            'conflict',
+            'this server has an agent: the agent writes the team settings itself',
+          );
+        }
+        const info = serverInfo(id);
+        const access = info.settings.access;
+        const users = new Set([
+          ...info.principals.map((u) => u.user),
+          ...server.osUsers.map((u) => u.user),
+        ]);
+        const principals = [...users].flatMap((user) => {
+          const gw = info.principals.find((u) => u.user === user)?.principals ?? [];
+          const own = server.osUsers.find((u) => u.user === user)?.principals ?? [];
+          const list = access === 'gateway' ? gw : access === 'both' ? [...gw, ...own] : own;
+          return list.length ? [{ user, principals: list }] : [];
+        });
+        return {
+          serverId: server.id,
+          serverName: server.name,
+          host: server.host,
+          port: server.port,
+          access,
+          userCas: data.cas.filter((c) => c.kind === 'user' && c.active).map((c) => c.publicKey),
+          principals,
+          krl: btoa(`KRL v${data.krlVersion}`),
+          krlVersion: data.krlVersion,
+        };
+      }),
+
     listGatewaySessions: (query) => call(() => list(query, false)),
 
     getGatewaySession: (id) => call(() => (ctx.reader(), tick(), sessionOut(findSession(id)))),

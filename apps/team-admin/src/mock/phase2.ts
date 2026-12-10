@@ -45,12 +45,13 @@ export interface MockContext {
   admin(): Member;
   reader(): Member;
   owner(): Member;
+  /** Appends the audit record and answers it (its `seq` links a notification). */
   log(
     m: Member | null,
     kind: string,
     details: Record<string, unknown>,
     extra?: Partial<AuditRecord>,
-  ): void;
+  ): AuditRecord;
   addRevocation(by: Member, kind: Revocation['kind'], target: string, reason: string): Revocation;
   apply: Appliers;
 }
@@ -61,6 +62,10 @@ type Phase2Api = Pick<
   | 'listAccessRequests'
   | 'decideAccessRequest'
   | 'revokeAccessGrant'
+  | 'accessCapabilities'
+  | 'accessGrantsToEnd'
+  | 'endAccessGrant'
+  | 'adminCounts'
   | 'listPendingChanges'
   | 'approvePendingChange'
   | 'rejectPendingChange'
@@ -147,10 +152,48 @@ export function createPhase2(ctx: MockContext) {
       readByLogin: null,
       readAt: null,
       delivery: p2.security.notifyWebhook ? 'pending' : 'none',
+      // `Notice::audit`: only the notices raised next to their audit record carry it.
+      auditSeq: null,
       ...extra,
     };
     p2.notifications.unshift(n);
     return n;
+  }
+
+  /**
+   * `changes::snapshot`: the target as its `GET` answers it when the change
+   * is proposed, secrets left out; `null` for a creation.
+   */
+  function snapshot(action: MockAction): Record<string, unknown> | null {
+    switch (action.kind) {
+      case 'policy.create':
+        return null;
+      case 'policy.update': {
+        const policy = data.policies.find((p) => p.id === action.id);
+        return policy ? structuredClone(policy) : null;
+      }
+      case 'server.update': {
+        const server = data.servers.find((s) => s.id === action.id);
+        return server ? structuredClone(agentView(server)) : null;
+      }
+      case 'member.role': {
+        const member = data.members.find((m) => m.id === action.id);
+        return member ? { login: member.login, role: member.role } : null;
+      }
+      case 'member.credentials.reset': {
+        const member = data.members.find((m) => m.id === action.id);
+        if (!member) return null;
+        const cred = data.credentials[member.id];
+        return {
+          login: member.login,
+          role: member.role,
+          passwordSet: Boolean(cred?.password),
+          totpEnabled: cred?.totpConfirmed ?? false,
+        };
+      }
+      case 'settings.security':
+        return structuredClone(security());
+    }
   }
 
   /** `changes::propose`: the gated call answers `202` with this. */
@@ -177,10 +220,11 @@ export function createPhase2(ctx: MockContext) {
       decidedAt: null,
       comment: '',
       change: shown,
+      before: snapshot(action),
     };
     p2.changes.unshift(change);
     p2.changeActions[change.id] = action;
-    ctx.log(author, 'change.proposed', {
+    const record = ctx.log(author, 'change.proposed', {
       changeId: change.id,
       kind,
       summary,
@@ -192,7 +236,11 @@ export function createPhase2(ctx: MockContext) {
       'approval.pending',
       'info',
       `A change by ${author.login} waits for a second approval: ${summary}`,
-      { memberId: author.id, details: { changeId: change.id, kind, what: 'change' } },
+      {
+        memberId: author.id,
+        details: { changeId: change.id, kind, what: 'change' },
+        auditSeq: record.seq,
+      },
     );
     return { status: 'pending', change: structuredClone(change) };
   }
@@ -321,7 +369,7 @@ export function createPhase2(ctx: MockContext) {
       ...input,
       notifyWebhook: input.notifyWebhook ? { url: input.notifyWebhook.url, token: '' } : null,
     };
-    ctx.log(author, 'settings.security.update', {
+    const record = ctx.log(author, 'settings.security.update', {
       before,
       after: security(),
       webhookTokenChanged: tokenChanged,
@@ -332,7 +380,7 @@ export function createPhase2(ctx: MockContext) {
         'settings.four_eyes',
         'warning',
         `Four-eyes was switched ${input.fourEyes ? 'ON' : 'OFF'} by ${author.login}`,
-        { memberId: author.id, details: { fourEyes: input.fourEyes } },
+        { memberId: author.id, details: { fourEyes: input.fourEyes }, auditSeq: record.seq },
       );
     }
   }
@@ -376,6 +424,36 @@ export function createPhase2(ctx: MockContext) {
   const isApprover = (m: Member, policyId: string) =>
     privileged(m.role) ||
     (data.policies.find((p) => p.id === policyId)?.approverMemberIds ?? []).includes(m.id);
+
+  /** `access::end_running_grant`: the audit record says who ended it (`via`). */
+  function endRunningGrant(
+    r: AccessRequest,
+    by: Member,
+    via: 'admin' | 'approver',
+    comment: string,
+  ): AccessRequest {
+    if (r.status !== 'approved' || r.grantExpiresAt === null || r.grantExpiresAt <= now()) {
+      fail(409, 'conflict', 'this request has no running grant');
+    }
+    r.status = 'revoked';
+    r.grantExpiresAt = now();
+    if (comment) r.comment = comment;
+    ctx.log(by, 'access.request.revoked', {
+      requestId: r.id,
+      policyId: r.policyId,
+      policy: r.policyName,
+      principal: r.principal,
+      environment: r.environment,
+      groupId: r.groupId,
+      durationSecs: r.durationSecs,
+      reason: r.reason,
+      comment: r.comment,
+      grantExpiresAt: r.grantExpiresAt,
+      requester: r.memberLogin,
+      via,
+    });
+    return r;
+  }
 
   const reachesProduction = (principal: string) =>
     principal === ENV_PRINCIPAL.production ||
@@ -439,13 +517,17 @@ export function createPhase2(ctx: MockContext) {
       r.decidedByLogin = me.login;
       r.decidedAt = now();
       r.comment = comment;
-      ctx.log(me, decision.approve ? 'access.request.approved' : 'access.request.denied', {
-        requestId: r.id,
-        requester: r.memberLogin,
-        principal: r.principal,
-        durationSecs: r.durationSecs,
-        comment,
-      });
+      const record = ctx.log(
+        me,
+        decision.approve ? 'access.request.approved' : 'access.request.denied',
+        {
+          requestId: r.id,
+          requester: r.memberLogin,
+          principal: r.principal,
+          durationSecs: r.durationSecs,
+          comment,
+        },
+      );
       if (decision.approve && reachesProduction(r.principal)) {
         raise(
           'access.production_granted',
@@ -461,6 +543,7 @@ export function createPhase2(ctx: MockContext) {
               grantExpiresAt: r.grantExpiresAt,
               standing: false,
             },
+            auditSeq: record.seq,
           },
         );
       }
@@ -471,19 +554,65 @@ export function createPhase2(ctx: MockContext) {
       const me = ctx.admin();
       const clean = cleanComment(comment);
       const r = find(p2.accessRequests, requestId, 'access request');
-      if (r.status !== 'approved' || r.grantExpiresAt === null || r.grantExpiresAt <= now()) {
-        fail(409, 'conflict', 'this request has no running grant');
+      return endRunningGrant(r, me, 'admin', clean);
+    },
+
+    accessCapabilities: async () => {
+      const me = ctx.current();
+      return {
+        approver:
+          privileged(me.role) ||
+          data.policies.some(
+            (p) => p.enabled && p.requiresApproval && (p.approverMemberIds ?? []).includes(me.id),
+          ),
+      };
+    },
+
+    accessGrantsToEnd: async () => {
+      const me = ctx.current();
+      return p2.accessRequests.filter(
+        (r) =>
+          r.status === 'approved' &&
+          r.grantExpiresAt !== null &&
+          r.grantExpiresAt > now() &&
+          r.memberId !== me.id &&
+          isApprover(me, r.policyId),
+      );
+    },
+
+    // `access::end_grant` (TD-040): the people who decide the policy's
+    // requests now, never the requester; an outsider learns nothing.
+    endAccessGrant: async (requestId, comment) => {
+      const me = ctx.current();
+      const clean = cleanComment(comment);
+      const r = find(p2.accessRequests, requestId, 'access request');
+      if (!isApprover(me, r.policyId) && r.memberId !== me.id) {
+        fail(404, 'not_found', 'access request not found');
       }
-      r.status = 'revoked';
-      r.grantExpiresAt = now();
-      if (clean) r.comment = clean;
-      ctx.log(me, 'access.request.revoked', {
-        requestId: r.id,
-        requester: r.memberLogin,
-        principal: r.principal,
-        comment: clean,
-      });
-      return r;
+      if (r.memberId === me.id) {
+        fail(403, 'forbidden', 'a grant is ended by an approver, not by the requester');
+      }
+      return endRunningGrant(r, me, 'approver', clean);
+    },
+
+    // `client3::counts`: one read-only call for the badges.
+    adminCounts: async () => {
+      const me = ctx.reader();
+      const open = p2.changes.filter((c) => c.status === 'pending' && c.expiresAt > now());
+      return {
+        pendingChanges: open.length,
+        changesAwaitingMe: privileged(me.role)
+          ? open.filter((c) => c.authorMemberId !== me.id).length
+          : 0,
+        unreadNotifications: p2.notifications.filter((n) => !n.read).length,
+        approvalInbox: p2.accessRequests.filter(
+          (r) =>
+            r.status === 'pending' &&
+            r.expiresAt > now() &&
+            r.memberId !== me.id &&
+            isApprover(me, r.policyId),
+        ).length,
+      };
     },
 
     listPendingChanges: async (status) => {
@@ -734,6 +863,20 @@ export function createPhase2(ctx: MockContext) {
       if (!LABEL_RE.test(label)) {
         fail(400, 'invalid', 'the label must be 1-32 letters, digits, `-`, `_` or `.`');
       }
+      // `admin::clean_text(&input.justification, 500, …)`: required since phase 3.
+      const justification = (input.justification ?? '').trim();
+      if (
+        justification === '' ||
+        [...justification].length > COMMENT_MAX ||
+        // eslint-disable-next-line no-control-regex
+        /[\u0000-\u001f\u007f-\u009f]/.test(justification)
+      ) {
+        fail(
+          400,
+          'invalid',
+          'the justification must be 1–500 characters without control characters',
+        );
+      }
       const key = input.publicKey.trim();
       if (!ED25519_RE.test(key)) fail(400, 'invalid', 'not an OpenSSH ed25519 public key');
       const days = input.ttlDays ?? p2.security.breakGlassTtlDays;
@@ -771,6 +914,7 @@ export function createPhase2(ctx: MockContext) {
         revokedAt: null,
         revokedByLogin: null,
         lastUsedAt: null,
+        justification,
       };
       p2.breakGlass.unshift({ ...info, caId: signing?.id ?? '' });
       const details = {
@@ -778,14 +922,16 @@ export function createPhase2(ctx: MockContext) {
         serial,
         keyId: info.keyId,
         label,
+        fingerprint: info.fingerprint,
         validBefore: info.validBefore,
+        justification,
       };
-      ctx.log(me, 'breakglass.issued', details);
+      const record = ctx.log(me, 'breakglass.issued', details);
       raise(
         'breakglass.issued',
         'critical',
         `Break-glass certificate \`${label}\` was issued by ${me.login} (${days} days)`,
-        { memberId: me.id, details },
+        { memberId: me.id, details, auditSeq: record.seq },
       );
       const blob = btoa(`${info.keyId}|${key}|${info.validBefore}`).replace(/=+$/, '');
       return {
@@ -809,12 +955,12 @@ export function createPhase2(ctx: MockContext) {
       );
       p2.krlChangedAt = now();
       const details = { id: bg.id, serial: bg.serial, keyId: bg.keyId, label: bg.label, reason };
-      ctx.log(me, 'breakglass.revoked', details);
+      const record = ctx.log(me, 'breakglass.revoked', details);
       raise(
         'breakglass.revoked',
         'warning',
         `Break-glass certificate \`${bg.label}\` was revoked by ${me.login}`,
-        { memberId: me.id, details },
+        { memberId: me.id, details, auditSeq: record.seq },
       );
       return publicBreakGlass(bg);
     },

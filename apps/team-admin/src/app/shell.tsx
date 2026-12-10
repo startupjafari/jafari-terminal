@@ -168,7 +168,7 @@ export function AppearanceControls() {
 export function Shell({ active, children }: { active: ScreenId | undefined; children: ReactNode }) {
   const me = useMe();
   return (
-    <CountsProvider role={me.member.role}>
+    <CountsProvider me={me.member}>
       <ShellFrame active={active}>{children}</ShellFrame>
     </CountsProvider>
   );

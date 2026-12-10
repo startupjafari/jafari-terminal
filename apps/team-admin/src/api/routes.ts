@@ -1,6 +1,6 @@
 /**
  * Route paths of API v1. Mirrors `routes` in crates/jafari-team-proto/src/lib.rs,
- * `server_ext::routes`, `phase2::routes` and `webauthn::routes` (ts-rs exports the types but not the constants);
+ * `server_ext::routes`, `phase2::routes`, `webauthn::routes` and `phase3_client::routes` (ts-rs exports the types but not the constants);
  * keep them in step.
  *
  * Paths the Team Server answers itself and the SPA must never use as its own
@@ -65,6 +65,12 @@ export const routes = {
   MY_WEBAUTHN_REGISTER_START: '/api/v1/me/webauthn/register/start',
   MY_WEBAUTHN_REGISTER_FINISH: '/api/v1/me/webauthn/register/finish',
   MY_WEBAUTHN_KEY: '/api/v1/me/webauthn/{id}',
+
+  // Phase 3, client side (`phase3_client::routes`): additive, `404` on an older server.
+  ACCESS_CAPABILITIES: '/api/v1/access/capabilities',
+  ACCESS_REQUEST_END: '/api/v1/access/requests/{id}/end',
+  ADMIN_COUNTS: '/api/v1/admin/counts',
+  ADMIN_SERVER_PREPARE: '/api/v1/admin/servers/{id}/prepare',
 } as const;
 
 /** Fills the `{id}` segment of a route. */

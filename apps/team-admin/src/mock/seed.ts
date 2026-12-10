@@ -13,7 +13,12 @@ import type {
 } from '@jafari-terminal/shared-types/team';
 
 import { createGatewaySeed, type MockGatewayState } from './seed-gateway';
-import { createPhase2Seed, phase2AuditSeed, type MockPhase2 } from './seed-phase2';
+import {
+  createPhase2Seed,
+  linkNotificationAudit,
+  phase2AuditSeed,
+  type MockPhase2,
+} from './seed-phase2';
 
 /**
  * Seed data of mock mode: a small fictional company («Acme») with every state
@@ -891,5 +896,6 @@ export function createSeed(now: number, options: { fourEyes?: boolean } = {}): M
     (x, y) => x.at - y.at,
   );
   for (const e of all) appendAudit(data, e);
+  linkNotificationAudit(data.phase2.notifications, data.audit);
   return data;
 }

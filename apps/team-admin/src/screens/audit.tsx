@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Download, FilterX, ScrollText, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
 import { toast } from 'sonner';
 import type {
+  AuditQuery,
   AuditRecord,
   AuditVerification,
   Member,
@@ -17,9 +18,9 @@ import {
 import { errorDetails, errorMessage } from '../api/errors';
 import { useApi } from '../app/api-context';
 import { canManage } from '../app/nav';
-import { useLocation } from '../app/router';
+import { navigate, useLocation } from '../app/router';
 import { useMe } from '../app/session';
-import { auditColumns, auditRowClass } from '../components/audit-bits';
+import { AuditFacts, auditColumns, auditRowClass } from '../components/audit-bits';
 import { AuditGatewayLinks } from '../components/gateway-bits';
 import { AuditSourceBadge, EnvBadge } from '../components/badges';
 import { CodeBlock } from '../components/copy';
@@ -39,6 +40,7 @@ import { formatTime, isoTime } from '../lib/format';
 import { ENVIRONMENTS } from '../lib/principals';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
+import { cn } from '../lib/utils';
 import { Button } from '../ui/button';
 import {
   Dialog,
@@ -274,6 +276,25 @@ interface Loaded {
   next: string | null;
 }
 
+/** `?seq=…` of a deep link to one record: a positive integer, or undefined. */
+export function parseAuditSeq(value: string | null): number | undefined {
+  if (!value || !/^\d{1,15}$/.test(value)) return undefined;
+  const seq = Number(value);
+  return seq > 0 ? seq : undefined;
+}
+
+/**
+ * The page that starts at record `seq`. The contract has no «record by seq»
+ * call or filter; the log is paged newest first and the page cursor is the
+ * sequence number to continue below (`audit_list`: `before_seq`), so the
+ * cursor `seq + 1` without filters answers the record first, then the ones
+ * before it. Should a server ever answer something else, the screen says the
+ * record was not found instead of showing a wrong one.
+ */
+function focusQuery(seq: number, cursor: string | null): Partial<AuditQuery> {
+  return { cursor: cursor ?? String(seq + 1), limit: PAGE_SIZE };
+}
+
 export function AuditScreen() {
   const api = useApi();
   const me = useMe();
@@ -287,8 +308,11 @@ export function AuditScreen() {
     `lookups-${admin}`,
   );
 
-  // Deep links (notifications, break-glass): `/audit?kind=…&serverId=…&memberId=…`.
+  // Deep links (notifications, break-glass): `/audit?kind=…&serverId=…&memberId=…`,
+  // or `/audit?seq=…` for one record (the URL is the state: leaving drops it).
   const location = useLocation();
+  const focusSeq = parseAuditSeq(location.search.get('seq'));
+  const leaveFocus = useCallback(() => navigate('/audit', { replace: true }), []);
   const [filters, setFilters] = useState<AuditFilters>(() => ({
     ...EMPTY_AUDIT_FILTERS,
     kind: location.search.get('kind') ?? '',
@@ -306,31 +330,37 @@ export function AuditScreen() {
   const seq = useRef(0);
 
   const loadFirst = useCallback(
-    (f: AuditFilters) => {
+    (f: AuditFilters, focus: number | undefined) => {
       const id = (seq.current += 1);
       setLoading(true);
       setError(undefined);
-      api.audit(filtersToQuery(f, { limit: PAGE_SIZE })).then(
-        (page) => {
-          if (seq.current !== id) return;
-          setLoaded({ items: page.items, next: page.next });
-          setLoading(false);
-        },
-        (e: unknown) => {
-          if (seq.current !== id) return;
-          setError(e);
-          setLoading(false);
-        },
-      );
+      api
+        .audit(
+          focus === undefined ? filtersToQuery(f, { limit: PAGE_SIZE }) : focusQuery(focus, null),
+        )
+        .then(
+          (page) => {
+            if (seq.current !== id) return;
+            setLoaded({ items: page.items, next: page.next });
+            setLoading(false);
+            // A deep link to a record opens it.
+            if (focus !== undefined && page.items[0]?.seq === focus) setSelected(page.items[0]);
+          },
+          (e: unknown) => {
+            if (seq.current !== id) return;
+            setError(e);
+            setLoading(false);
+          },
+        );
     },
     [api],
   );
 
   // Typing in a filter re-queries after a short pause, not on every key.
   useEffect(() => {
-    const timer = setTimeout(() => loadFirst(filters), 250);
+    const timer = setTimeout(() => loadFirst(filters, focusSeq), 250);
     return () => clearTimeout(timer);
-  }, [filters, loadFirst]);
+  }, [filters, focusSeq, loadFirst]);
 
   const loadMore = async () => {
     if (!loaded?.next) return;
@@ -338,7 +368,9 @@ export function AuditScreen() {
     setLoadingMore(true);
     try {
       const page = await api.audit(
-        filtersToQuery(filters, { cursor: loaded.next, limit: PAGE_SIZE }),
+        focusSeq === undefined
+          ? filtersToQuery(filters, { cursor: loaded.next, limit: PAGE_SIZE })
+          : focusQuery(focusSeq, loaded.next),
       );
       if (seq.current === id) {
         setLoaded({ items: [...loaded.items, ...page.items], next: page.next });
@@ -383,6 +415,7 @@ export function AuditScreen() {
     });
 
   const items = loaded?.items ?? [];
+  const focusFound = focusSeq !== undefined && items[0]?.seq === focusSeq;
   return (
     <Page
       title={t('nav.audit')}
@@ -406,12 +439,32 @@ export function AuditScreen() {
 
       <AuditFilterBar
         filters={filters}
-        onChange={setFilters}
+        onChange={(next) => {
+          setFilters(next);
+          // Filtering is about the whole log again.
+          if (focusSeq !== undefined) leaveFocus();
+        }}
         members={lookups.data?.members}
         servers={lookups.data?.servers}
       />
 
       <p className="text-caption text-muted-foreground">{t('audit.sourceLegend')}</p>
+
+      {focusSeq !== undefined && loaded && !loading && error === undefined && (
+        <p
+          role="status"
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-info/40 bg-info/10 px-3 py-2 text-body"
+        >
+          <span className="min-w-0 flex-1">
+            {focusFound
+              ? t('audit.focus.status', { seq: focusSeq })
+              : t('audit.focus.missing', { seq: focusSeq })}
+          </span>
+          <Button variant="link" className="h-auto p-0" onClick={leaveFocus}>
+            {t('audit.focus.leave')}
+          </Button>
+        </p>
+      )}
 
       {loading && !loaded ? (
         <div className="rounded-xl border border-border bg-card p-3">
@@ -421,17 +474,20 @@ export function AuditScreen() {
         <ErrorState
           message={errorMessage(error)}
           details={errorDetails(error)}
-          onRetry={() => loadFirst(filters)}
+          onRetry={() => loadFirst(filters, focusSeq)}
           retrying={loading}
           className="rounded-xl border border-border bg-card"
         />
       ) : items.length === 0 ? (
-        hasAuditFilters(filters) ? (
+        hasAuditFilters(filters) || focusSeq !== undefined ? (
           <EmptyState
             kind="filtered"
             bordered
             fill={false}
-            onResetFilter={() => setFilters(EMPTY_AUDIT_FILTERS)}
+            onResetFilter={() => {
+              setFilters(EMPTY_AUDIT_FILTERS);
+              if (focusSeq !== undefined) leaveFocus();
+            }}
           />
         ) : (
           <EmptyState bordered fill={false} icon={<ScrollText />} title={t('audit.empty')} />
@@ -444,7 +500,12 @@ export function AuditScreen() {
             rows={items}
             rowKey={(r) => String(r.seq)}
             onRowClick={setSelected}
-            rowClassName={auditRowClass}
+            rowClassName={(r) =>
+              focusFound && r.seq === focusSeq
+                ? cn(auditRowClass(r), 'bg-selection')
+                : auditRowClass(r)
+            }
+            isCurrent={(r) => focusFound && r.seq === focusSeq}
             rowLabel={(r) => t('audit.rowLabel', { seq: r.seq, kind: r.kind })}
             className={loading ? 'opacity-60' : undefined}
           />
@@ -603,6 +664,7 @@ function RecordDrawer({
                 )}
               </Row>
             </dl>
+            <AuditFacts record={record} />
             <AuditGatewayLinks record={record} />
             <div className="flex flex-col gap-1">
               <p className="text-label">{t('audit.col.details')}</p>

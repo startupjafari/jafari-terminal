@@ -1,7 +1,9 @@
 import type {
+  AccessCapabilities,
   AccessDecision,
   AccessRequest,
   AccessRequestQuery,
+  AdminCounts,
   AuditQuery,
   AuditRecord,
   AuditVerification,
@@ -159,6 +161,24 @@ export interface TeamApi extends GatewayApi {
   decideAccessRequest(id: string, decision: AccessDecision): Promise<AccessRequest>;
   /** Ends an approved grant early (admin, owner). Issued certificates live on until they expire. */
   revokeAccessGrant(id: string, comment: string): Promise<AccessRequest>;
+
+  // ── phase 3, client side (additive: an older server answers `404`) ──
+
+  /** Whether the caller decides access requests at all (`GET /access/capabilities`): anybody. */
+  accessCapabilities(): Promise<AccessCapabilities>;
+  /**
+   * Running grants of others the caller may end early
+   * (`GET /access/requests?scope=granted`): anybody; never the caller's own.
+   */
+  accessGrantsToEnd(): Promise<AccessRequest[]>;
+  /**
+   * An approver ends a running grant early (`POST /access/requests/{id}/end`,
+   * TD-040): an admin, the owner or a member the policy names now; the
+   * requester gets `403`, an outsider `404`, a grant that no longer runs `409`.
+   */
+  endAccessGrant(id: string, comment: string): Promise<AccessRequest>;
+  /** The numbers behind the badges in one call (`GET /admin/counts`): admin, owner, auditor. */
+  adminCounts(): Promise<AdminCounts>;
 
   /** Admin, owner, auditor. */
   listPendingChanges(status?: PendingChangeStatus): Promise<PendingChange[]>;

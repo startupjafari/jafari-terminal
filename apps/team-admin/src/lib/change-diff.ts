@@ -137,13 +137,72 @@ function current(change: PendingChange, ctx: DiffContext): Record<string, unknow
 }
 
 /**
- * The proposal as «field: before → after». For a change of an existing
- * object only what differs is listed; for a new object (or when the current
- * state is not readable, e.g. by an auditor) every proposed field is.
+ * Where the «before» column comes from:
+ * - `snapshot`: `PendingChange.before`, the target as it was when the change
+ *   was proposed (the server's truth; also right for a change decided long
+ *   ago, and readable by an auditor);
+ * - `current`: no snapshot (an older server), so what the administrators can
+ *   read today;
+ * - `none`: nothing to compare with (a new object, or not readable).
  */
-export function diffChange(change: PendingChange, ctx: DiffContext): DiffRow[] {
+export type DiffSource = 'snapshot' | 'current' | 'none';
+
+export interface ChangeDiff {
+  rows: DiffRow[];
+  source: DiffSource;
+}
+
+function snapshot(change: PendingChange): Record<string, unknown> | undefined {
+  const before = change.before;
+  return before && typeof before === 'object' && !Array.isArray(before) ? before : undefined;
+}
+
+/**
+ * A credentials reset proposes actions, not values, so its snapshot
+ * (`passwordSet`, `totpEnabled`) is shown next to the action it is about.
+ */
+function credentialsResetRows(
+  proposed: Record<string, unknown>,
+  before: Record<string, unknown>,
+): DiffRow[] {
+  const rows: DiffRow[] = [];
+  const state = (value: unknown, yes: MessageKey, no: MessageKey) =>
+    typeof value === 'boolean' ? t(value ? yes : no) : undefined;
+  if (proposed.password === true) {
+    rows.push({
+      field: 'password',
+      label: label('password'),
+      before: state(before.passwordSet, 'change.password.set', 'change.password.unset'),
+      after: t('change.password.replaced'),
+    });
+  }
+  if (proposed.totp === true) {
+    rows.push({
+      field: 'totp',
+      label: label('totp'),
+      before: state(before.totpEnabled, 'change.totp.enabled', 'change.totp.notEnabled'),
+      after: t('change.totp.cleared'),
+    });
+  }
+  if (proposed.full === true) {
+    rows.push({ field: 'full', label: label('full'), after: t('change.yes') });
+  }
+  return rows;
+}
+
+/**
+ * The proposal as «field: before → after». For a change of an existing
+ * object only what differs is listed; for a new object (or when neither a
+ * snapshot nor the current state is readable) every proposed field is.
+ */
+export function changeDiff(change: PendingChange, ctx: DiffContext): ChangeDiff {
   const proposed = change.change ?? {};
-  const before = current(change, ctx);
+  const snap = snapshot(change);
+  if (snap && change.kind === 'member.credentials.reset') {
+    return { rows: credentialsResetRows(proposed, snap), source: 'snapshot' };
+  }
+  const before = snap ?? current(change, ctx);
+  const source: DiffSource = snap ? 'snapshot' : before ? 'current' : 'none';
   const rows: DiffRow[] = [];
   for (const [field, value] of Object.entries(proposed)) {
     if (SKIP.has(field)) continue;
@@ -158,7 +217,12 @@ export function diffChange(change: PendingChange, ctx: DiffContext): DiffRow[] {
       rows.push({ field, label: label(field), after });
     }
   }
-  return rows;
+  return { rows, source };
+}
+
+/** The rows of `changeDiff`. */
+export function diffChange(change: PendingChange, ctx: DiffContext): DiffRow[] {
+  return changeDiff(change, ctx).rows;
 }
 
 /** Whether the signed-in member may approve/reject or cancel (mirrors changes.rs). */

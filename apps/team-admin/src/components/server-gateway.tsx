@@ -4,15 +4,17 @@ import type {
   ServerAccess,
   ServerGatewayInfo,
   ServerGatewaySettings,
+  ServerPreparation,
   TeamServer,
 } from '@jafari-terminal/shared-types/team';
 
-import { errorDetails, errorMessage, serverReason } from '../api/errors';
+import { errorDetails, errorMessage, isApiError, serverReason } from '../api/errors';
 import { useApi } from '../app/api-context';
 import { t, type MessageKey } from '../i18n';
 import { formatTime } from '../lib/format';
 import {
   ED25519_LINE_RE,
+  preparePlanCommand,
   principalsFileCommands,
   SERVER_ACCESS_MODES,
   SSHD_PATHS,
@@ -96,6 +98,7 @@ export function ServerGatewayDialog({
           <AccessEditor settings={settings} onChange={setSettings} />
           <ServerGatewayFacts info={info} access={settings.access} server={server} />
           <HostCertificateSection server={server} info={info} access={settings.access} />
+          {!info.agent && <ServerPreparationSection server={server} />}
         </>
       )}
     </FormDialog>
@@ -340,6 +343,120 @@ export function HostCertificateSection({
             <Button type="button" variant="outline" loading={busy} onClick={() => void sign()}>
               {t('serverGw.hostCert.sign')}
             </Button>
+          </div>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
+/**
+ * «Prepare without the agent» (TD-041, ADMIN_GUIDE §29): read-only help for a
+ * server without an agent. The administrator's Terminal does the work over
+ * their own SSH login; this block only shows what it would install, from the
+ * same public bundle Terminal reads (`GET /admin/servers/{id}/prepare`), and
+ * the command to see the plan. It signs nothing and changes nothing: the
+ * host certificate is the section above. A server without the route (`404`)
+ * has no such block.
+ */
+export function ServerPreparationSection({ server }: { server: TeamServer }) {
+  const api = useApi();
+  const query = useQuery(async (): Promise<ServerPreparation | null> => {
+    try {
+      return await api.serverPreparation(server.id);
+    } catch (e) {
+      if (isApiError(e) && e.status === 404) return null;
+      throw e;
+    }
+  }, `server-prepare-${server.id}`);
+  const plan = query.data;
+  if (plan === null) return null;
+
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3">
+      <legend className="px-1 text-label">{t('serverPrep.title')}</legend>
+      <p className="text-caption text-muted-foreground">{t('serverPrep.description')}</p>
+      {query.loading ? (
+        <LoadingState variant="rows" rows={3} columns={2} />
+      ) : !plan ? (
+        <ErrorState
+          message={errorMessage(query.error)}
+          details={errorDetails(query.error)}
+          onRetry={query.reload}
+        />
+      ) : (
+        <>
+          <div className="flex flex-col gap-1">
+            <p className="text-label">{t('serverPrep.installs')}</p>
+            <ul className="flex list-disc flex-col gap-1 pl-5 text-body">
+              <li>
+                <span className="font-mono text-mono">{SSHD_PATHS.userCa}</span> —{' '}
+                {t('serverPrep.userCas', { n: plan.userCas.length })}
+              </li>
+              <li>
+                <span className="font-mono text-mono">{SSHD_PATHS.principalsDir}/</span> —{' '}
+                {plan.principals.length > 0
+                  ? t('serverPrep.principals', { n: plan.principals.length })
+                  : t('serverPrep.principalsNone')}
+              </li>
+              <li>
+                <span className="font-mono text-mono">{SSHD_PATHS.krl}</span> —{' '}
+                {t('serverPrep.krl', { n: plan.krlVersion })}
+              </li>
+              <li>
+                <span className="font-mono text-mono">{SSHD_PATHS.hostCertificate}</span> —{' '}
+                {t('serverPrep.hostCert', { host: plan.host })}
+              </li>
+              <li>
+                <span className="font-mono text-mono">{SSHD_PATHS.configDropIn}</span> —{' '}
+                {t('serverPrep.config')}
+              </li>
+            </ul>
+          </div>
+          {plan.principals.length > 0 && (
+            <div className="min-w-0 overflow-x-auto rounded-lg border border-border">
+              <table className="w-full border-collapse text-body">
+                <caption className="sr-only">{t('serverPrep.principalsTable')}</caption>
+                <thead>
+                  <tr className="border-b border-border text-caption text-muted-foreground">
+                    <th scope="col" className="px-3 py-1 text-left font-medium">
+                      {t('serverPrep.col.user')}
+                    </th>
+                    <th scope="col" className="px-3 py-1 text-left font-medium">
+                      {t('serverPrep.col.principals')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {plan.principals.map((u) => (
+                    <tr key={u.user} className="border-b border-border align-top last:border-b-0">
+                      <th
+                        scope="row"
+                        className="px-3 py-1 text-left font-mono text-mono font-normal"
+                      >
+                        {u.user}
+                      </th>
+                      <td className="px-3 py-1 font-mono text-mono break-all">
+                        {u.principals.join(', ')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+            {t('serverPrep.mode')} <AccessModeBadge access={plan.access} />
+          </p>
+          <div className="flex flex-col gap-1">
+            <p className="text-label">{t('serverPrep.how')}</p>
+            <CodeBlock
+              value={preparePlanCommand(plan.serverName)}
+              copyLabel={t('serverPrep.copyCommand')}
+              label={t('serverPrep.how')}
+              wrap={false}
+            />
+            <p className="text-caption text-muted-foreground">{t('serverPrep.howHint')}</p>
           </div>
         </>
       )}

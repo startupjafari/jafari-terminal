@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, RefreshCw } from 'lucide-react';
 
 import { useApi } from '../app/api-context';
+import { useMe } from '../app/session';
 import { Link, navigate } from '../app/router';
 import { lagReasonText } from '../components/agent-state';
 import { auditColumns, auditRowClass } from '../components/audit-bits';
@@ -13,6 +14,7 @@ import { Page, QueryView, Section } from '../components/page';
 import { PresenceTable } from '../components/presence-table';
 import { t } from '../i18n';
 import { isSecurityEvent } from '../lib/audit';
+import { readAdminCounts } from '../lib/counts';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
 import { agentHealth, isRevocationLagging, type AgentHealth } from '../lib/health';
 import { notificationTitle, severityOf, unreadCritical } from '../lib/notifications';
@@ -41,20 +43,22 @@ interface Lagging {
 
 export function OverviewScreen() {
   const api = useApi();
+  const me = useMe().member;
   const now = useNow();
   const presence = useQuery(() => api.presence(), 'presence', POLL_MS);
   const fleet = useQuery(
     async () => {
-      const [servers, trust, members, devices, unread, toDecide, changes] = await Promise.all([
+      // The unread list stays: the tile and the section below are about the
+      // critical ones, which `AdminCounts` does not count.
+      const [servers, trust, members, devices, unread, counts] = await Promise.all([
         api.listServers(),
         api.trust(),
         api.listMembers(),
         api.listDevices(),
         api.listNotifications({ unread: true }),
-        api.accessRequestsToDecide(),
-        api.listPendingChanges('pending'),
+        readAdminCounts(api, me),
       ]);
-      return { servers, trust, members, devices, unread, toDecide, changes };
+      return { servers, trust, members, devices, unread, counts };
     },
     'fleet',
     POLL_MS,
@@ -174,19 +178,22 @@ export function OverviewScreen() {
           label={t('overview.kpi.critical')}
           value={f ? critical.length : null}
           tone={critical.length ? 'danger' : 'success'}
-          secondary={f ? t('overview.kpi.unread', { n: f.unread.length }) : undefined}
+          secondary={f ? t('overview.kpi.unread', { n: f.counts.unreadNotifications }) : undefined}
           onClick={() => navigate('/notifications')}
         />
         <MetricCard
           label={t('overview.kpi.toDecide')}
-          value={f ? f.toDecide.length : null}
-          tone={f?.toDecide.length ? 'warning' : 'default'}
+          value={f ? f.counts.approvalInbox : null}
+          tone={f?.counts.approvalInbox ? 'warning' : 'default'}
           onClick={() => navigate('/access')}
         />
         <MetricCard
           label={t('overview.kpi.changes')}
-          value={f ? f.changes.length : null}
-          tone={f?.changes.length ? 'warning' : 'default'}
+          value={f ? f.counts.pendingChanges : null}
+          tone={f?.counts.pendingChanges ? 'warning' : 'default'}
+          secondary={
+            f ? t('overview.kpi.changesForMe', { n: f.counts.changesAwaitingMe }) : undefined
+          }
           onClick={() => navigate('/changes')}
         />
         <GatewayTiles pollMs={POLL_MS} now={now} />
