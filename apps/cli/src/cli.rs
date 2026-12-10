@@ -97,6 +97,38 @@ pub enum TeamCmd {
         /// OS user to log in as (needed when the catalog allows several)
         #[arg(long, short = 'u', value_name = "OS_USER")]
         user: Option<String>,
+        /// The way in for a server reachable both ways (a gateway-only server always goes through the gateway)
+        #[arg(long, value_enum, default_value = "auto")]
+        via: ViaArg,
+    },
+    /// Prepare a server without the agent for team access (owner, administrators): shows the plan, then applies it with a rollback
+    #[command(group(clap::ArgGroup::new("root").args(["no_sudo", "ask_sudo_password", "sudo_password_stdin"])))]
+    Prepare {
+        /// Your own saved profile of the server (name or id): the SSH login the files are written through
+        profile: String,
+        /// The server in the team catalog (name or id) this machine is
+        #[arg(long, value_name = "TEAM_SERVER")]
+        server: String,
+        /// Apply without asking (the plan is still printed)
+        #[arg(long)]
+        yes: bool,
+        /// Only print the plan
+        #[arg(long)]
+        plan: bool,
+        /// The login is root: do not use sudo (default: `sudo -n`)
+        #[arg(long)]
+        no_sudo: bool,
+        /// Ask for the sudo password at the terminal
+        #[arg(long)]
+        ask_sudo_password: bool,
+        /// Read the sudo password from the first line of stdin (for scripts)
+        #[arg(long)]
+        sudo_password_stdin: bool,
+        /// Trust an unknown host key of the profile only if its fingerprint is exactly this (SHA256:…)
+        #[arg(long, value_name = "FINGERPRINT")]
+        accept_host_key: Option<String>,
+        #[arg(long)]
+        json: bool,
     },
     /// Sign out: removes the device key, the certificate and the cached catalog from this computer
     Logout,
@@ -162,6 +194,25 @@ pub enum AccessCmd {
         #[arg(long, default_value = "")]
         comment: String,
     },
+    /// Running grants of others you may end early (you approve under the policy)
+    Granted {
+        #[arg(long)]
+        json: bool,
+    },
+    /// End somebody's running grant early
+    End {
+        id: String,
+        #[arg(long, default_value = "")]
+        comment: String,
+    },
+}
+
+/// How `team connect` reaches the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ViaArg {
+    Auto,
+    Direct,
+    Gateway,
 }
 
 /// Environments of the team catalog.
@@ -339,6 +390,67 @@ mod tests {
             })
         ));
         assert!(Cli::try_parse_from(["jafari", "team", "login"]).is_err());
+        let c = Cli::try_parse_from(["jafari", "team", "connect", "vault", "--via", "gateway"])
+            .unwrap();
+        assert!(matches!(
+            c.command,
+            Command::Team(TeamCmd::Connect {
+                via: ViaArg::Gateway,
+                ..
+            })
+        ));
+        let c = Cli::try_parse_from([
+            "jafari", "team", "prepare", "my-web", "--server", "web-01", "--yes",
+        ])
+        .unwrap();
+        assert!(matches!(
+            c.command,
+            Command::Team(TeamCmd::Prepare {
+                yes: true,
+                no_sudo: false,
+                ..
+            })
+        ));
+        // The sudo password never comes as an argument, and one source only.
+        assert!(
+            Cli::try_parse_from([
+                "jafari",
+                "team",
+                "prepare",
+                "p",
+                "--server",
+                "s",
+                "--sudo-password",
+                "x"
+            ])
+            .is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "jafari",
+                "team",
+                "prepare",
+                "p",
+                "--server",
+                "s",
+                "--no-sudo",
+                "--ask-sudo-password"
+            ])
+            .is_err()
+        );
+        assert!(Cli::try_parse_from(["jafari", "team", "prepare", "p"]).is_err());
+        assert!(
+            Cli::try_parse_from([
+                "jafari",
+                "team",
+                "access",
+                "end",
+                "r-1",
+                "--comment",
+                "done"
+            ])
+            .is_ok()
+        );
         let c = Cli::try_parse_from([
             "jafari", "team", "access", "request", "--env", "staging", "--for", "1h30m",
             "--reason", "INC-42",

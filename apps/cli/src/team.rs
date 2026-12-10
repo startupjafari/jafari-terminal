@@ -9,16 +9,20 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jafari_core::Core;
+use jafari_core::CoreEvent;
+use jafari_core::remote::sudo_choice::SudoChoice;
+use jafari_core::team::prepare::{TeamPreparePlan, TeamPrepareStep};
 use jafari_core::team::proto::Environment;
+use jafari_core::team::proto::gateway::ServerAccess;
 use jafari_core::team::proto::phase2::{
     AccessRequest, AccessRequestInput, AccessRequestStatus, RequestableAccess,
 };
-use jafari_core::team::{TeamCertificateState, TeamMode, TeamState, TeamStatus};
+use jafari_core::team::{TeamCertificateState, TeamMode, TeamState, TeamStatus, TeamVia};
 
-use crate::cli::{AccessCmd, EnvArg};
+use crate::cli::{AccessCmd, EnvArg, ViaArg};
 use crate::connect;
 use crate::exit::{AUTH, CliError, INTERRUPTED, OK, USAGE};
-use crate::{lookup, output};
+use crate::{lookup, output, prompt};
 
 fn now() -> i64 {
     SystemTime::now()
@@ -189,18 +193,52 @@ pub async fn servers(core: &Core, refresh: bool, json: bool) -> Result<u8, CliEr
                 wire(&s.environment),
                 s.group.clone().unwrap_or_default(),
                 s.os_users.join(","),
+                way_in(s.access).to_owned(),
+                recorded(s.access, s.recorded).to_owned(),
                 s.id.clone(),
             ]
         })
         .collect();
     output::table(
-        &["NAME", "ADDRESS", "ENVIRONMENT", "GROUP", "OS USERS", "ID"],
+        &[
+            "NAME",
+            "ADDRESS",
+            "ENVIRONMENT",
+            "GROUP",
+            "OS USERS",
+            "VIA",
+            "RECORDED",
+            "ID",
+        ],
         &rows,
     );
     Ok(OK)
 }
 
-pub async fn connect(core: Arc<Core>, server: &str, user: Option<String>) -> Result<u8, CliError> {
+/// How a server is reached, for the `VIA` column.
+fn way_in(access: ServerAccess) -> &'static str {
+    match access {
+        ServerAccess::Direct => "direct",
+        ServerAccess::Gateway => "gateway",
+        ServerAccess::Both => "direct, gateway",
+    }
+}
+
+/// Whether sessions are recorded, for the `RECORDED` column.
+fn recorded(access: ServerAccess, recorded: bool) -> &'static str {
+    match (access, recorded) {
+        (ServerAccess::Direct, _) | (_, false) => "no",
+        (ServerAccess::Gateway, true) => "yes",
+        (ServerAccess::Both, true) => "via gateway",
+    }
+}
+
+pub async fn connect(
+    core: Arc<Core>,
+    server: &str,
+    user: Option<String>,
+    via: ViaArg,
+) -> Result<u8, CliError> {
     let catalog = core.team().servers(false).await?;
     let s = lookup::find(
         &catalog.servers,
@@ -230,11 +268,45 @@ pub async fn connect(core: Arc<Core>, server: &str, user: Option<String>) -> Res
         }
     };
     let server_id = s.id.clone();
+    let via = match via {
+        ViaArg::Auto => TeamVia::Auto,
+        ViaArg::Direct => TeamVia::Direct,
+        ViaArg::Gateway => TeamVia::Gateway,
+    };
+    // Said before the session starts: what is typed there may be recorded.
+    let through_gateway = matches!(
+        (s.access, via),
+        (ServerAccess::Gateway, _) | (ServerAccess::Both, TeamVia::Gateway)
+    );
+    if through_gateway {
+        let gateway = catalog
+            .routes
+            .iter()
+            .find(|r| r.server_id == server_id)
+            .and_then(|r| r.gateways.first())
+            .map(|g| format!(" {}", g.name))
+            .unwrap_or_default();
+        if s.recorded {
+            eprintln!(
+                "Connecting to {} through the team's gateway{gateway}. This session is recorded.",
+                s.name
+            );
+        } else {
+            eprintln!(
+                "Connecting to {} through the team's gateway{gateway}.",
+                s.name
+            );
+        }
+    }
     // Certificate renewal, presence and event delivery while the session runs.
     core.team().start_background();
     let result = connect::run(
         core.clone(),
-        connect::Target::Team { server_id, os_user },
+        connect::Target::Team {
+            server_id,
+            os_user,
+            via,
+        },
         connect::ConnectOptions::default(),
     )
     .await;
@@ -272,6 +344,211 @@ pub async fn logout(core: &Core) -> Result<u8, CliError> {
             .unwrap_or_default()
     );
     Ok(OK)
+}
+
+// ---- «Подготовить сервер» -------------------------------------------------------
+
+pub struct PrepareArgs {
+    pub profile: String,
+    pub server: String,
+    pub yes: bool,
+    pub plan_only: bool,
+    pub no_sudo: bool,
+    pub ask_sudo_password: bool,
+    pub sudo_password_stdin: bool,
+    pub accept_host_key: Option<String>,
+    pub json: bool,
+}
+
+fn print_plan(plan: &TeamPreparePlan) {
+    eprintln!(
+        "Preparing {} ({}) for team access — {}, host key {}",
+        plan.server_name,
+        plan.address,
+        if plan.openssh_version.is_empty() {
+            "OpenSSH version unknown"
+        } else {
+            &plan.openssh_version
+        },
+        if plan.host_key_fingerprint.is_empty() {
+            "missing"
+        } else {
+            &plan.host_key_fingerprint
+        },
+    );
+    eprintln!();
+    eprintln!("Files:");
+    for f in &plan.files {
+        eprintln!("  {} ({})", f.path, f.mode);
+        for line in f.content.lines() {
+            eprintln!("      {}", output::one_line(line, 160));
+        }
+    }
+    eprintln!();
+    eprintln!("Steps:");
+    for c in &plan.commands {
+        eprintln!("  {c}");
+    }
+    for w in &plan.warnings {
+        eprintln!();
+        eprintln!("Note: {}", w.message);
+    }
+    for b in &plan.blockers {
+        eprintln!();
+        eprintln!("In the way [{}]: {}", b.code, b.message);
+    }
+    eprintln!();
+}
+
+fn step_text(step: TeamPrepareStep) -> Option<&'static str> {
+    Some(match step {
+        TeamPrepareStep::Check => "Checking the server…",
+        TeamPrepareStep::Certificate => "Having the host key signed by the space's host CA…",
+        TeamPrepareStep::Apply => {
+            "Saving the current files, writing the new ones, sshd -t, reload…"
+        }
+        TeamPrepareStep::Verify => "Test login with the team certificate on a new connection…",
+        TeamPrepareStep::Confirm => "The login works: keeping the change…",
+        TeamPrepareStep::Rollback => "The login failed: restoring the previous files…",
+        TeamPrepareStep::Done | TeamPrepareStep::Failed => return None,
+    })
+}
+
+pub async fn prepare(core: Arc<Core>, args: PrepareArgs) -> Result<u8, CliError> {
+    // The sudo password is read before anything else touches stdin.
+    let sudo = if args.no_sudo {
+        SudoChoice::None
+    } else if args.sudo_password_stdin {
+        SudoChoice::Password {
+            password: prompt::stdin_line()?,
+        }
+    } else if args.ask_sudo_password {
+        SudoChoice::Password {
+            password: prompt::secret("sudo password on the server: ")?,
+        }
+    } else {
+        SudoChoice::NonInteractive
+    };
+    let servers = core.team().admin_servers().await?;
+    let server = lookup::find(
+        &servers,
+        &args.server,
+        "team server",
+        |s| &s.id,
+        |s| &s.name,
+    )?;
+    let server_id = server.id.clone();
+    let profiles = core.list_profiles().await?;
+    let profile =
+        lookup::find(&profiles, &args.profile, "profile", |p| &p.id, |p| &p.name)?.clone();
+    let jump = match &profile.jump_profile_id {
+        Some(j) => profiles.iter().find(|x| &x.id == j).cloned(),
+        None => None,
+    };
+    // The test login needs a fresh catalog and certificate.
+    core.team().refresh().await?;
+    let session = connect::open_quiet(
+        &core,
+        &profile,
+        jump.as_ref(),
+        &connect::ConnectOptions {
+            auth: crate::auth::AuthOptions {
+                accept_host_key: args.accept_host_key.clone(),
+            },
+            ..Default::default()
+        },
+    )
+    .await?;
+    let result = prepare_on(&core, &session, &server_id, sudo, &args).await;
+    let _ = core.sessions().close(&session).await;
+    result
+}
+
+async fn prepare_on(
+    core: &Arc<Core>,
+    session: &str,
+    server_id: &str,
+    sudo: SudoChoice,
+    args: &PrepareArgs,
+) -> Result<u8, CliError> {
+    let plan = core.team_prepare_plan(session, server_id).await?;
+    if args.json && args.plan_only {
+        output::json(&plan);
+    } else {
+        print_plan(&plan);
+    }
+    if !plan.blockers.is_empty() {
+        return Err(CliError::new(
+            crate::exit::FAILURE,
+            "the server cannot be prepared yet (see above); nothing was changed",
+        ));
+    }
+    if args.plan_only {
+        return Ok(OK);
+    }
+    if !args.yes {
+        if !prompt::interactive() {
+            return Err(CliError::new(
+                USAGE,
+                "not a terminal: pass --yes to apply the plan, or --plan to only print it",
+            ));
+        }
+        if !prompt::confirm_yes("Apply this to the server?")? {
+            eprintln!("Nothing was changed.");
+            return Ok(OK);
+        }
+    }
+    let mut events = core.events().subscribe();
+    let progress = tokio::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(CoreEvent::TeamPrepareProgress { progress }) => match step_text(progress.step) {
+                    Some(text) => eprintln!("{text}"),
+                    None => return,
+                },
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+            }
+        }
+    });
+    let outcome = core
+        .team_prepare_apply(session, server_id, sudo, true)
+        .await;
+    let _ = tokio::time::timeout(Duration::from_secs(2), progress).await;
+    match outcome {
+        Ok(done) => {
+            if args.json {
+                output::json(&done);
+            }
+            eprintln!(
+                "{} is ready for team access: the test login as {} worked{}. The host certificate is \
+                 valid for {} — prepare the server again before it runs out.",
+                done.server_name,
+                done.verified_as,
+                done.verified_via_gateway
+                    .as_deref()
+                    .map(|g| format!(" through the gateway {g}"))
+                    .unwrap_or_default(),
+                span(done.host_certificate_valid_before - now()),
+            );
+            Ok(OK)
+        }
+        Err(e) => {
+            let payload = e.payload();
+            if let Some(output) = payload
+                .details
+                .as_ref()
+                .and_then(|d| d["output"].as_str())
+                .filter(|o| !o.trim().is_empty())
+            {
+                eprintln!("The server said:");
+                for line in output.lines().take(40) {
+                    eprintln!("    {}", output::one_line(line, 200));
+                }
+            }
+            Err(e.into())
+        }
+    }
 }
 
 // ---- «Управление командой» ------------------------------------------------------
@@ -482,6 +759,25 @@ pub async fn access(core: &Core, cmd: AccessCmd) -> Result<u8, CliError> {
         AccessCmd::Deny { id, comment } => {
             let r = team.access_decide(&id, false, comment).await?;
             eprintln!("Denied: {} for {} ({}).", r.member_login, target(&r), r.id);
+        }
+        AccessCmd::Granted { json } => {
+            let granted = team.access_granted().await?;
+            if json {
+                output::json(&granted);
+            } else if granted.is_empty() {
+                eprintln!("No running grant of others is yours to end.");
+            } else {
+                print_requests(&granted, true);
+            }
+        }
+        AccessCmd::End { id, comment } => {
+            let r = team.access_end_grant(&id, comment).await?;
+            eprintln!(
+                "Ended: the access of {} to {} ({}).",
+                r.member_login,
+                target(&r),
+                r.id
+            );
         }
     }
     Ok(OK)

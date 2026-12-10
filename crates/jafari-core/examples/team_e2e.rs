@@ -32,13 +32,21 @@
 //!                              The answer carries the one-time URL — this is a
 //!                              test harness reading its own pipe; the real
 //!                              commands never show it
+//!   prepare <server id> <host> <port> <user> <key file>
+//!                              «Подготовить сервер»: opens an SSH session of a
+//!                              personal profile (key login, the host key
+//!                              trusted on first use), plans and applies;
+//!                              answers with the plan and the outcome
 //!   logout | quit
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use jafari_core::flow::FrameSink;
+use jafari_core::remote::sudo_choice::SudoChoice;
 use jafari_core::security::KdfParams;
+use jafari_core::session::{SshCredentials, SshSpawn};
+use jafari_core::storage::{AuthMethod, SshProfileInput};
 use jafari_core::team::proto::{Environment, phase2::AccessRequestInput};
 use jafari_core::{Core, CoreError, CoreEvent, CoreOptions, Paths, SessionState};
 use serde_json::{Value, json};
@@ -151,7 +159,15 @@ async fn connect(
                     .map(|s| s.trim().replace('\r', ""));
                 match (read, output) {
                     (Ok(()), Some(output)) => {
-                        json!({"event": event, "ok": true, "output": output, "session": id})
+                        // How the session got there (phase 3).
+                        let kind = core
+                            .sessions()
+                            .get(&id)
+                            .ok()
+                            .and_then(|s| serde_json::to_value(&s.kind).ok())
+                            .unwrap_or_default();
+                        json!({"event": event, "ok": true, "output": output, "session": id,
+                            "gateway": kind["teamGateway"], "recorded": kind["teamRecorded"]})
                     }
                     _ => json!({"event": event, "ok": false, "code": "e2e.no_output",
                         "message": text.chars().take(400).collect::<String>()}),
@@ -170,6 +186,139 @@ async fn connect(
     } else {
         let _ = core.sessions().close(&id).await;
     }
+    answer
+}
+
+/// «Подготовить сервер» through the core, as the CLI and the Desktop do it:
+/// a session of a personal profile, the plan, then the apply.
+async fn prepare(core: &Arc<Core>, server_id: &str, words: &[&str]) -> Value {
+    let [host, port, user, key] = words else {
+        return json!({"event": "prepare", "ok": false, "code": "e2e.usage"});
+    };
+    let mut input = SshProfileInput::new("e2e-prepare", host, user);
+    input.port = port.parse().unwrap_or(22);
+    input.auth_method = AuthMethod::Key;
+    input.key_path = (*key).to_owned();
+    input.auto_reconnect = false;
+    let profile = match core.list_profiles().await {
+        Ok(list) => list.into_iter().find(|p| p.name == "e2e-prepare"),
+        Err(e) => return failure("prepare", &e),
+    };
+    let profile = match profile {
+        Some(p) => p,
+        None => match core.create_profile(input).await {
+            Ok(p) => p,
+            Err(e) => return failure("prepare", &e),
+        },
+    };
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut events = core.events().subscribe();
+    let info = match core
+        .sessions()
+        .open_ssh(
+            SshSpawn {
+                profile_id: profile.id.clone(),
+                cols: 80,
+                rows: 24,
+                creds: SshCredentials::default(),
+            },
+            Box::new(Sink(tx)),
+        )
+        .await
+    {
+        Ok(info) => info,
+        Err(e) => return failure("prepare", &e),
+    };
+    let id = info.id.clone();
+    {
+        let drain = Arc::clone(core);
+        let id = id.clone();
+        tokio::spawn(async move {
+            while let Some(frame) = rx.recv().await {
+                drain.ack(&id, frame.len() as u64);
+            }
+        });
+    }
+    let connected = tokio::time::timeout(Duration::from_secs(30), async {
+        let mut trusted = false;
+        loop {
+            let now = match core.sessions().get(&id) {
+                Ok(now) => now,
+                Err(e) => return Err(e),
+            };
+            match now.state {
+                SessionState::Connected => return Ok(()),
+                SessionState::Error => {
+                    let error = now.error.unwrap_or_else(|| jafari_core::ErrorPayload {
+                        code: "e2e.session_error".into(),
+                        message: String::new(),
+                        details: None,
+                    });
+                    // The fixture's host key is new to this data folder:
+                    // trusted once, as a person would on first use.
+                    let token = error
+                        .details
+                        .as_ref()
+                        .and_then(|d| d["token"].as_str())
+                        .map(str::to_owned);
+                    match token {
+                        Some(token) if !trusted => {
+                            trusted = true;
+                            core.trust_host_key(&token).await?;
+                            core.sessions()
+                                .reconnect(&id, SshCredentials::default())
+                                .await?;
+                        }
+                        _ => {
+                            return Err(CoreError::domain(
+                                "e2e.session_error",
+                                format!("{} [{}]", error.message, error.code),
+                            ));
+                        }
+                    }
+                }
+                _ => {}
+            }
+            match events.recv().await {
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| Err(CoreError::domain("e2e.timeout", "no connection in 30 s")));
+    let answer = match connected {
+        Err(e) => failure("prepare", &e),
+        Ok(()) => match core.team_prepare_plan(&id, server_id).await {
+            Err(e) => failure("prepare", &e),
+            Ok(plan) => {
+                // Progress events of this run, in order.
+                let mut progress = core.events().subscribe();
+                let applied = core
+                    .team_prepare_apply(&id, server_id, SudoChoice::None, true)
+                    .await;
+                let mut steps = Vec::new();
+                while let Ok(event) = progress.try_recv() {
+                    if let CoreEvent::TeamPrepareProgress { progress } = event {
+                        steps.push(serde_json::to_value(progress.step).unwrap_or_default());
+                    }
+                }
+                match applied {
+                    Ok(outcome) => json!({"event": "prepare", "ok": true, "plan": plan,
+                        "outcome": outcome, "steps": steps}),
+                    Err(e) => {
+                        let payload = e.payload();
+                        json!({"event": "prepare", "ok": false, "code": payload.code,
+                            "message": payload.message, "details": payload.details,
+                            "plan": plan, "steps": steps})
+                    }
+                }
+            }
+        },
+    };
+    let _ = core.sessions().close(&id).await;
     answer
 }
 
@@ -247,7 +396,8 @@ async fn handle(core: &Arc<Core>, server_url: &str, line: &str) -> bool {
         }
         "renew" => say(&status_answer("renew", team.renew_certificate().await)),
         "servers" => say(&match team.servers(true).await {
-            Ok(catalog) => json!({"event": "servers", "ok": true, "servers": catalog.servers}),
+            Ok(catalog) => json!({"event": "servers", "ok": true, "servers": catalog.servers,
+                "routes": catalog.routes}),
             Err(e) => failure("servers", &e),
         }),
         "catalog" => say(&match team.servers(false).await {
@@ -325,6 +475,11 @@ async fn handle(core: &Arc<Core>, server_url: &str, line: &str) -> bool {
                 "delivered": events.as_ref().ok(),
                 "message": events.err().or(presence.err()).map(|e| e.to_string())}),
             );
+        }
+        "prepare" => {
+            let server_id = words.next().unwrap_or_default().to_owned();
+            let rest: Vec<&str> = words.flat_map(|w| w.split(' ')).collect();
+            say(&prepare(core, &server_id, &rest).await);
         }
         "logout" => say(&status_answer("logout", core.team_logout().await)),
         "quit" => return false,

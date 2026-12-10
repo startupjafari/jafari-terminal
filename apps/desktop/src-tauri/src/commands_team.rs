@@ -3,10 +3,14 @@
 //! since phase 2 access on request and «Управление командой». The rules
 //! live in `jafari_core::team`; these commands only pass through. Status,
 //! catalog and access changes reach the UI as core events
-//! (`teamStatusChanged`, `teamCatalogChanged`, `teamAccessChanged`).
+//! (`teamStatusChanged`, `teamCatalogChanged`, `teamAccessChanged`); since
+//! phase 3 servers behind the gateway, ending a grant early and
+//! «Подготовить сервер» (`teamPrepareProgress`).
 
+use jafari_core::remote::sudo_choice::SudoChoice;
+use jafari_core::team::prepare::{TeamPrepareOutcome, TeamPreparePlan};
 use jafari_core::team::proto::phase2::{AccessRequest, AccessRequestInput, RequestableAccess};
-use jafari_core::team::{TeamAdminOpened, TeamCatalog, TeamLoginInfo, TeamStatus};
+use jafari_core::team::{TeamAdminOpened, TeamCatalog, TeamLoginInfo, TeamStatus, TeamVia};
 use jafari_core::{CoreError, SessionInfo};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, Runtime};
@@ -109,12 +113,15 @@ pub async fn team_renew_certificate(core: CoreState<'_>) -> CmdResult<TeamStatus
 
 /// Opens a terminal on a team server as one of the allowed OS users. The
 /// result is an ordinary session: every `session_*`, SFTP and server-tool
-/// command works with its id.
+/// command works with its id. `via` (phase 3) picks the way in for a server
+/// reachable both ways; a gateway-only server always goes through the
+/// gateway. The session says so in `kind.teamGateway` / `kind.teamRecorded`.
 #[tauri::command]
 pub async fn team_connect(
     core: CoreState<'_>,
     server_id: String,
     os_user: String,
+    via: Option<TeamVia>,
     cols: u16,
     rows: u16,
     on_output: Channel<InvokeResponseBody>,
@@ -122,9 +129,10 @@ pub async fn team_connect(
     if server_id.len() > 128 || os_user.len() > 64 {
         return Err(err(CoreError::invalid("serverId", "too long")));
     }
-    core.team_connect(
+    core.team_connect_via(
         server_id,
         os_user,
+        via.unwrap_or_default(),
         cols,
         rows,
         Box::new(ChannelSink(on_output)),
@@ -196,6 +204,76 @@ pub async fn team_access_decide(
     }
     core.team()
         .access_decide(&id, approve, comment)
+        .await
+        .map_err(err)
+}
+
+/// Running grants of others this member may end early (they approve under
+/// the policy, or manage the space).
+#[tauri::command]
+pub async fn team_access_granted(core: CoreState<'_>) -> CmdResult<Vec<AccessRequest>> {
+    core.team().access_granted().await.map_err(err)
+}
+
+/// Ends somebody's running grant early (never the member's own: that is
+/// `team_access_cancel`). The Team Server decides who may.
+#[tauri::command]
+pub async fn team_access_end_grant(
+    core: CoreState<'_>,
+    id: String,
+    comment: Option<String>,
+) -> CmdResult<AccessRequest> {
+    check_id(&id)?;
+    let comment = comment.unwrap_or_default();
+    if comment.len() > 4000 {
+        return Err(err(CoreError::invalid("comment", "too long")));
+    }
+    core.team()
+        .access_end_grant(&id, comment)
+        .await
+        .map_err(err)
+}
+
+// ---- phase 3: «Подготовить сервер» ---------------------------------------------
+
+fn check_prepare(session_id: &str, server_id: &str) -> CmdResult<()> {
+    if session_id.is_empty() || session_id.len() > MAX_ID {
+        return Err(err(CoreError::invalid("sessionId", "not a session id")));
+    }
+    if server_id.is_empty() || server_id.len() > MAX_ID {
+        return Err(err(CoreError::invalid("serverId", "not a server id")));
+    }
+    Ok(())
+}
+
+/// What preparing the server behind `session_id` (an SSH session of a
+/// personal profile) for team access would write and do, and what stands in
+/// the way. Owner and administrators only. Changes nothing.
+#[tauri::command]
+pub async fn team_prepare_plan(
+    core: CoreState<'_>,
+    session_id: String,
+    server_id: String,
+) -> CmdResult<TeamPreparePlan> {
+    check_prepare(&session_id, &server_id)?;
+    core.team_prepare_plan(&session_id, &server_id)
+        .await
+        .map_err(err)
+}
+
+/// Applies the plan: writes the team files, validates and reloads sshd,
+/// logs in with the team certificate on a second connection, and restores
+/// the previous files when anything fails. Progress: `teamPrepareProgress`.
+#[tauri::command]
+pub async fn team_prepare_apply(
+    core: CoreState<'_>,
+    session_id: String,
+    server_id: String,
+    sudo: Option<SudoChoice>,
+    confirmed: bool,
+) -> CmdResult<TeamPrepareOutcome> {
+    check_prepare(&session_id, &server_id)?;
+    core.team_prepare_apply(&session_id, &server_id, sudo.unwrap_or_default(), confirmed)
         .await
         .map_err(err)
 }

@@ -381,6 +381,10 @@ jafari_terminal_commands![
     team_access_cancel,
     team_access_inbox,
     team_access_decide,
+    team_access_granted,
+    team_access_end_grant,
+    team_prepare_plan,
+    team_prepare_apply,
     team_open_admin,
     // ── end teams ──
 ];

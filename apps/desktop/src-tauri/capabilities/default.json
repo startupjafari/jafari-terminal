@@ -322,6 +322,10 @@
     "allow-team-access-cancel",
     "allow-team-access-inbox",
     "allow-team-access-decide",
+    "allow-team-access-granted",
+    "allow-team-access-end-grant",
+    "allow-team-prepare-plan",
+    "allow-team-prepare-apply",
     "allow-team-open-admin"
   ]
 }

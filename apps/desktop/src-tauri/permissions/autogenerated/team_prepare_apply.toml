@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-team-prepare-apply"
+description = "Enables the team_prepare_apply command without any pre-configured scope."
+commands.allow = ["team_prepare_apply"]
+
+[[permission]]
+identifier = "deny-team-prepare-apply"
+description = "Denies the team_prepare_apply command without any pre-configured scope."
+commands.deny = ["team_prepare_apply"]

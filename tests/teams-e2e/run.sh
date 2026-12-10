@@ -222,6 +222,108 @@ docker run -d --name "$SSHD_NAME" --network host -e SSH_PORT="$SSH_PORT" \
   -v "$AGENT_BIN:/usr/bin/jafari-team-agent:ro" "$SSHD_IMAGE" >/dev/null
 wait_for 30 docker exec "$SSHD_NAME" test -f /run/sshd.pid || die "sshd in the target container"
 echo "# sshd: $(docker exec "$SSHD_NAME" sshd -V 2>&1 | head -1)"
+
+# ── 4a. «Подготовить сервер» (phase 3): this machine before it has an agent ──
+# The owner's Terminal (the real client core) prepares the server over an
+# SSH login of its own (root with a key), with the rollback exercised by the
+# debug-only fault hook: `config` breaks sshd's configuration, `login` makes
+# the test login fail.
+export JAFARI_TEAM_PREPARE_FAULT_FILE="$WORK/prepare-fault"
+PREP_OWNER_ID="$(api GET /api/v1/me | jq -r '.member.id')"
+MANUAL_ID="$(api POST /api/v1/admin/servers "$(jq -nc --argjson p "$SSH_PORT" \
+  '{name:"web-manual",host:"127.0.0.1",port:$p,environment:"development",groupId:null,
+    osUsers:[{user:"deploy",principals:["env-dev"]}],notes:"prepared from Terminal"}')" | jq -r '.id')"
+PREP_POLICY_ID="$(api POST /api/v1/admin/policies "$(jq -nc --arg o "$PREP_OWNER_ID" \
+  '{name:"Owner on development",subjects:{memberIds:[$o],roles:[],idpGroups:[]},environments:["development"],
+    groupIds:[],ttlSecs:900,permitPortForwarding:false,permitAgentForwarding:false,
+    sourceAddresses:[],enabled:true}')" | jq -r '.id')"
+[ -n "$MANUAL_ID" ] && [ "$MANUAL_ID" != null ] && [ -n "$PREP_POLICY_ID" ] && [ "$PREP_POLICY_ID" != null ] ||
+  die "prepare: the agentless catalog server and the owner's policy"
+ssh-keygen -q -t ed25519 -N '' -C prepare-e2e -f "$WORK/root_key"
+docker exec -i "$SSHD_NAME" sh -c 'umask 077; mkdir -p /root/.ssh; cat >/root/.ssh/authorized_keys' <"$WORK/root_key.pub"
+root_ssh() {
+  ssh -F /dev/null -i "$WORK/root_key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no \
+    -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 -p "$SSH_PORT" root@127.0.0.1 "$@"
+}
+team_files() {
+  docker exec "$SSHD_NAME" sh -c 'ls -d /etc/ssh/jafari-team /etc/ssh/sshd_config.d/50-jafari-team.conf \
+    /etc/ssh/ssh_host_ed25519_key-cert.pub 2>/dev/null | wc -l'
+}
+prep_state() { docker exec "$SSHD_NAME" sh -c 'ls /var/tmp/jafari-team-prep/pending 2>/dev/null | wc -l'; }
+eq "prepare: the administrator's own login works before anything (root, key)" "$(root_ssh id -un 2>&1)" "root"
+client_start prep
+client_send login
+client_read login 30 || die "prepare: the owner's login start"
+LOGIN=$ANSWER
+ctl approve "$OWNER_EMAIL" "$OWNER_INITIAL" "$OWNER_PASSWORD" \
+  "$(jq -r '.verificationUrl' <<<"$LOGIN")" "$(jq -r '.userCode' <<<"$LOGIN")" >/dev/null ||
+  die "prepare: approving the owner's Terminal login"
+client_read signedIn 60 || die "prepare: the owner's Terminal sign-in did not finish"
+client_ask 30 servers
+eq "prepare: the owner's catalog has the agentless server (direct)" \
+  "$(jq -r --arg s "$MANUAL_ID" '.servers[] | select(.id == $s) | "\(.name) \(.osUsers | join(",")) \(.access // "direct")"' <<<"$ANSWER")" \
+  "web-manual deploy direct"
+client_ask 60 connect "$MANUAL_ID" deploy 'id -un'
+eq "prepare: before it, Terminal refuses the server (no host certificate — no trust on first use)" \
+  "$(jq -r '"\(.ok) \(.code)"' <<<"$ANSWER")" "false ssh.team_host_untrusted"
+PREPARE="prepare $MANUAL_ID 127.0.0.1 $SSH_PORT root $WORK/root_key"
+echo config >"$JAFARI_TEAM_PREPARE_FAULT_FILE"
+client_ask 180 $PREPARE
+eq "prepare, broken configuration (fault hook): sshd -t refuses it, restored at once" \
+  "$(jq -r '"\(.ok) \(.code) \(.details.step) \(.details.rollback)"' <<<"$ANSWER")" \
+  "false team.prepare_rolled_back apply done"
+check "…and sshd's own words reach the administrator" \
+  sh -c 'jq -e ".details.output | test(\"JafariTeamNoSuchOption\")" <<<"$1"' _ "$ANSWER"
+eq "…nothing of it is left on the server, no change is pending" "$(team_files) $(prep_state)" "0 0"
+eq "…sshd's configuration is valid and the old login still works" "$(root_ssh 'sshd -t && id -un' 2>&1)" "root"
+echo login >"$JAFARI_TEAM_PREPARE_FAULT_FILE"
+client_ask 240 $PREPARE
+eq "prepare, test login fails (fault hook): rolled back after the second connection" \
+  "$(jq -r '"\(.ok) \(.code) \(.details.step) \(.details.rollback)"' <<<"$ANSWER")" \
+  "false team.prepare_rolled_back verify done"
+eq "…the steps it went through" "$(jq -r '.steps | join(" ")' <<<"$ANSWER")" \
+  "check certificate apply verify rollback failed"
+eq "…nothing of it is left on the server, no change is pending" "$(team_files) $(prep_state)" "0 0"
+eq "…and the old login still works" "$(root_ssh 'sshd -t && id -un' 2>&1)" "root"
+rm -f "$JAFARI_TEAM_PREPARE_FAULT_FILE"
+client_ask 240 $PREPARE
+eq "prepare: plan without blockers, applied, test login as deploy on a second connection" \
+  "$(jq -r '"\(.ok) \(.plan.blockers | length) \(.outcome.verifiedAs) \(.steps | join(" "))"' <<<"$ANSWER")" \
+  "true 0 deploy check certificate apply verify confirm done"
+[ "$(jq -r '.ok' <<<"$ANSWER")" = true ] || echo "# prepare said: $(jq -c 'del(.plan)' <<<"$ANSWER")"
+eq "…the files are there with the right modes" \
+  "$(docker exec "$SSHD_NAME" stat -c '%a %n' /etc/ssh/jafari-team /etc/ssh/jafari-team/user_ca.pub \
+    /etc/ssh/jafari-team/principals/deploy /etc/ssh/jafari-team/revoked.krl \
+    /etc/ssh/sshd_config.d/50-jafari-team.conf /etc/ssh/ssh_host_ed25519_key-cert.pub 2>&1 | cut -d' ' -f1 | tr '\n' ' ')" \
+  "755 644 644 644 644 644 "
+eq "…the principals file is the catalog's" "$(docker exec "$SSHD_NAME" cat /etc/ssh/jafari-team/principals/deploy)" "env-dev"
+check "…sshd uses them (sshd -T)" \
+  sh -c "docker exec '$SSHD_NAME' sshd -T | grep -qi '^trustedusercakeys /etc/ssh/jafari-team/user_ca.pub'"
+eq "…no change is left pending (the watchdog is disarmed)" "$(prep_state)" "0"
+client_ask 60 connect "$MANUAL_ID" deploy 'id -un'
+eq "prepare: the team certificate login works in Terminal (host certificate checked against the host CA)" \
+  "$(jq -r '"\(.ok) \(.output)"' <<<"$ANSWER")" "true deploy"
+check "audit: the host certificate was signed for the agentless server by the owner's Terminal session" \
+  sh -c "python3 '$HERE/teamctl.py' api GET '/api/v1/admin/audit?limit=50&kind=server.host_certificate.sign&serverId=$MANUAL_ID' | jq -e '[.items[] | select(.details.agentless == true)] | length >= 1'"
+# Preparing again renews; a broken renewal must leave the working state.
+echo config >"$JAFARI_TEAM_PREPARE_FAULT_FILE"
+client_ask 180 $PREPARE
+eq "prepare again with a broken configuration: rolled back" \
+  "$(jq -r '"\(.ok) \(.code) \(.plan.alreadyPrepared)"' <<<"$ANSWER")" "false team.prepare_rolled_back true"
+rm -f "$JAFARI_TEAM_PREPARE_FAULT_FILE"
+eq "…to the previous, working files" "$(team_files) $(docker exec "$SSHD_NAME" cat /etc/ssh/jafari-team/principals/deploy)" "3 env-dev"
+client_ask 60 connect "$MANUAL_ID" deploy 'id -un'
+eq "…the team login still works, and so does the administrator's own" \
+  "$(jq -r '"\(.ok) \(.output)"' <<<"$ANSWER") $(root_ssh id -un 2>&1)" "true deploy root"
+client_stop
+# The machine now gets an agent (below): back to a clean state.
+docker exec "$SSHD_NAME" sh -c 'rm -rf /etc/ssh/jafari-team /etc/ssh/sshd_config.d/50-jafari-team.conf \
+  /etc/ssh/ssh_host_ed25519_key-cert.pub /var/tmp/jafari-team-prep /root/.ssh && sshd -t && kill -HUP "$(cat /run/sshd.pid)"' ||
+  die "prepare: cleaning the target for the agent"
+api DELETE "/api/v1/admin/policies/$PREP_POLICY_ID" >/dev/null || fail "prepare: removing the owner's policy"
+api DELETE "/api/v1/admin/servers/$MANUAL_ID" >/dev/null || fail "prepare: removing the agentless catalog server"
+sleep 1
+
 ENROLL="$(api POST "/api/v1/admin/servers/$SERVER_ID/enroll" '{}')"
 INSTALL_COMMAND="$(jq -r '.installCommand' <<<"$ENROLL")"
 ENROLL_TOKEN="$(jq -r '.token' <<<"$ENROLL")"

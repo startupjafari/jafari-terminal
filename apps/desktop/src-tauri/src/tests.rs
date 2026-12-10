@@ -540,6 +540,42 @@ fn team_mode_over_ipc_is_personal_until_signed_in() {
             json!({"id": "r-1", "approve": false}),
             "team.not_signed_in",
         ),
+        (
+            "team_connect",
+            json!({"serverId": "s", "osUser": "deploy", "via": "gateway", "cols": 80, "rows": 24, "onOutput": "__CHANNEL__:4"}),
+            "team.not_signed_in",
+        ),
+        ("team_access_granted", json!({}), "team.not_signed_in"),
+        (
+            "team_access_end_grant",
+            json!({"id": "r-1", "comment": "INC-1 is over"}),
+            "team.not_signed_in",
+        ),
+        (
+            "team_access_end_grant",
+            json!({"id": ""}),
+            "validation.invalid",
+        ),
+        (
+            "team_prepare_plan",
+            json!({"sessionId": "s-1", "serverId": "srv-1"}),
+            "team.not_signed_in",
+        ),
+        (
+            "team_prepare_plan",
+            json!({"sessionId": "", "serverId": "srv-1"}),
+            "validation.invalid",
+        ),
+        (
+            "team_prepare_apply",
+            json!({"sessionId": "s-1", "serverId": "srv-1", "confirmed": false}),
+            "team.prepare_not_confirmed",
+        ),
+        (
+            "team_prepare_apply",
+            json!({"sessionId": "s-1", "serverId": "srv-1", "sudo": {"mode": "nonInteractive"}, "confirmed": true}),
+            "team.not_signed_in",
+        ),
         // The IPC test build has no opener: refused before any pass exists.
         ("team_open_admin", json!({}), "team.browser_unavailable"),
     ] {

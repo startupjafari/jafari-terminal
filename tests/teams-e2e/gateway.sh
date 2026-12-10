@@ -45,7 +45,7 @@ FAILED=0
 cleanup() {
   local code=$?
   set +e
-  for pid in "$LIVE_PID" "$GATEWAY_PID" "$SERVER_PID"; do
+  for pid in "${CLIENT_PID:-}" "$LIVE_PID" "$GATEWAY_PID" "$SERVER_PID"; do
     if [ -n "$pid" ]; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; fi
   done
   if [ -n "${JAFARI_GW_E2E_KEEP_LOGS:-}" ]; then
@@ -91,9 +91,40 @@ ctl() { python3 "$HERE/teamctl.py" "$@"; }
 api() { ctl api "$@"; }
 audit() { api GET "/api/v1/admin/audit?limit=200&$1"; }
 
+# The Terminal's own client core (crates/jafari-core/examples/team_e2e.rs),
+# driven line by line as in run.sh.
+client_start() { # <name>
+  mkdir -p "$WORK/client-$1"
+  coproc CLIENT { exec "$TARGET/debug/examples/team_e2e" "$WORK/client-$1" "$URL" 2>>"$WORK/client-$1.log"; }
+  client_read ready 20 || die "the Terminal client ($1) did not start"
+}
+client_send() { echo "$*" >&"${CLIENT[1]}"; }
+client_read() {
+  local line
+  ANSWER=""
+  while IFS= read -r -t "$2" line <&"${CLIENT[0]}"; do
+    if [ "$(jq -r '.event' <<<"$line" 2>/dev/null)" = "$1" ]; then
+      ANSWER=$line
+      return 0
+    fi
+  done
+  return 1
+}
+client_ask() {
+  local timeout=$1
+  shift
+  client_send "$*"
+  client_read "$1" "$timeout" || ANSWER='{}'
+}
+client_stop() {
+  client_send quit || true
+  wait "$CLIENT_PID" 2>/dev/null || true
+}
+
 echo "# toolchain: $(rustc --version) | $(docker --version) | $(ssh -V 2>&1)"
-echo "# building debug binaries (server, gateway)…"
-(cd "$ROOT" && cargo build --quiet -p jafari-team-server -p jafari-team-gateway)
+echo "# building debug binaries (server, gateway, the Terminal client core)…"
+(cd "$ROOT" && cargo build --quiet -p jafari-team-server -p jafari-team-gateway &&
+  cargo build --quiet -p jafari-core --example team_e2e)
 SERVER_BIN="$TARGET/debug/jafari-team-server"
 GATEWAY_BIN="$TARGET/debug/jafari-team-gateway"
 docker image inspect "$SSHD_IMAGE" >/dev/null 2>&1 || docker build -q -t "$SSHD_IMAGE" "$HERE/docker" >/dev/null
@@ -277,6 +308,75 @@ else
   fail "the shell's recording downloads as asciicast and holds the output"
 fi
 check "audit chain verifies" sh -c "python3 '$HERE/teamctl.py' api GET /api/v1/admin/audit/verify | jq -e '.ok == true'"
+
+# ── 8a. the Terminal client core through the gateway (phase 3, wave 3) ──
+# alice signs in with a real client (a second device of hers); the catalog
+# says the server is gateway-only and recorded, and the session goes through
+# the route — with not one connection of hers to the server itself.
+client_start alice
+client_send login
+client_read login 30 || die "alice's Terminal: login start"
+LOGIN=$ANSWER
+TEAMCTL_STATE="$WORK/browser-alice.json" ctl approve alice@gw-e2e.test "$MEMBER_INITIAL" "$MEMBER_PASSWORD" \
+  "$(jq -r '.verificationUrl' <<<"$LOGIN")" "$(jq -r '.userCode' <<<"$LOGIN")" >/dev/null ||
+  die "alice's Terminal: approving the login in her browser"
+client_read signedIn 60 || die "alice's Terminal: the sign-in did not finish"
+eq "Terminal: alice signs in with the real client" \
+  "$(jq -r '"\(.ok) \(.status.state) \(.status.member.login)"' <<<"$ANSWER")" "true signedIn alice"
+client_ask 30 servers
+eq "Terminal: the catalog marks the server gateway-only and recorded" \
+  "$(jq -r --arg s "$SERVER_ID" '.servers[] | select(.id == $s) | "\(.name) \(.access) \(.recorded)"' <<<"$ANSWER")" \
+  "web-gw gateway true"
+eq "Terminal: the route names the gateway, the SSH username and no file transfer" \
+  "$(jq -r --arg s "$SERVER_ID" '.routes[] | select(.serverId == $s) | "\(.usernames[0]) \(.gateways[0].name) \(.gateways[0].address) \(.allowSftp)"' <<<"$ANSWER")" \
+  "deploy%web-gw gw-e2e 127.0.0.1:$GW_PORT false"
+sshd_log() { docker exec "$SSHD_NAME" cat /var/log/auth.log; }
+ACCEPTED_BEFORE="$(sshd_log | grep -c 'Accepted publickey for deploy' || true)"
+# What a direct attempt with alice's own certificate leaves in sshd's log
+# (step 7 made one on purpose, hence the difference and not the count).
+DIRECT_SIGNS='not a listed principal|Connection closed by authenticating user|Failed publickey|Invalid user'
+REFUSED_BEFORE="$(sshd_log | grep -Ec "$DIRECT_SIGNS" || true)"
+RECORDED_BEFORE="$(api GET "/api/v1/admin/recordings?memberId=$ALICE_ID&limit=200" | jq -r '.items | length')"
+client_ask 60 connect "$SERVER_ID" deploy 'echo core-$((40+2)); id -un'
+eq "Terminal: a session on the gateway-only server through the route (PTY shell, the gateway's host certificate checked against the host CA)" \
+  "$(jq -r '"\(.ok) \(.output | gsub("\n"; " "))"' <<<"$ANSWER")" "true core-42 deploy"
+[ "$(jq -r '.ok' <<<"$ANSWER")" = true ] || echo "# the client said: $ANSWER"
+eq "Terminal: the session says it goes through the gateway and is recorded" \
+  "$(jq -r '"\(.gateway) \(.recorded)"' <<<"$ANSWER")" "gw-e2e true"
+sleep 2
+eq "the target saw exactly one new login — the gateway's" \
+  "$(($(sshd_log | grep -c 'Accepted publickey for deploy' || true) - ACCEPTED_BEFORE))" "1"
+eq "no direct attempt by the client: the target's sshd refused nothing new" \
+  "$(($(sshd_log | grep -Ec "$DIRECT_SIGNS" || true) - REFUSED_BEFORE))" "0"
+recorded_more() {
+  [ "$(api GET "/api/v1/admin/recordings?memberId=$ALICE_ID&limit=200" | jq -r '.items | length')" -gt "$RECORDED_BEFORE" ]
+}
+check "Terminal: that session is on record" wait_for 20 recorded_more
+CORE_CAST=""
+for id in $(api GET "/api/v1/admin/recordings?memberId=$ALICE_ID&limit=200" | jq -r '.items[] | select(.status == "ended") | .id'); do
+  [ -s "$WORK/cast-$id" ] || curl -fsS -b "jts_session=$(jq -r .cookie "$TEAMCTL_STATE")" \
+    "$URL/api/v1/admin/recordings/$id/cast" -o "$WORK/cast-$id" || continue
+  if grep -q 'core-42' "$WORK/cast-$id"; then CORE_CAST=$id; fi
+done
+if [ -n "$CORE_CAST" ]; then
+  pass "Terminal: its recording holds what the session printed"
+else
+  fail "Terminal: its recording holds what the session printed"
+fi
+client_stop
+CLIENT_PID=""
+# Logins the gateway refuses before asking the Team Server are audited
+# (batched in its heartbeat): a plain key, not a certificate.
+ssh-keygen -q -t ed25519 -N '' -C stranger -f "$WORK/stranger"
+ssh -F /dev/null -i "$WORK/stranger" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+  -o UserKnownHostsFile="$WORK/known_hosts" -o ConnectTimeout=10 -o LogLevel=ERROR \
+  -p "$GW_PORT" -l 'deploy%web-gw' 127.0.0.1 true >/dev/null 2>&1 &&
+  fail "a plain key gets nothing from the gateway" || pass "a plain key gets nothing from the gateway"
+refused_prelogin() {
+  audit "kind=gateway.login.refused" | jq -e '[.items[] | select(.details.username == "deploy%web-gw")] | length >= 1'
+}
+check "audit: the gateway's own refusal reaches the log (gateway.login.refused, with the username)" \
+  wait_for 45 refused_prelogin
 
 # ── 9. revocation ends a live session ──
 gw_ssh 'echo live; exec sleep 300' >"$WORK/live.out" 2>"$WORK/live.err" &

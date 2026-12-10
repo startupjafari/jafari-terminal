@@ -5,4 +5,14 @@ export type SessionKind = { "type": "local", shellId: string, shellName: string,
  * Set for a server of the team catalog (then `profile_id` is
  * `team:<server id>:<os user>`, not a saved profile).
  */
-teamServerId?: string, };
+teamServerId?: string, 
+/**
+ * Phase 3: the team's gateway this session goes through (its name);
+ * absent for a direct connection.
+ */
+teamGateway?: string, 
+/**
+ * Phase 3: the gateway records this session — show «сессия
+ * записывается». Absent when not recorded.
+ */
+teamRecorded?: boolean, };

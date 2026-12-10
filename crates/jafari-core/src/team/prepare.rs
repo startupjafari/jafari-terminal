@@ -206,7 +206,7 @@ const PATH: &str = "PATH=/usr/local/sbin:/usr/sbin:/sbin:$PATH; export PATH;";
 
 pub fn probe_script() -> Script {
     Script::new().raw(PATH).raw(
-        r#"echo @version; V=$(sshd -V 2>&1 | grep -o "OpenSSH_[0-9][0-9.]*" | head -n 1); [ -n "$V" ] || V=$(ssh -V 2>&1 | grep -o "OpenSSH_[0-9][0-9.]*" | head -n 1); echo "$V"; echo @sshd; if command -v sshd >/dev/null 2>&1; then echo yes; else echo no; fi; echo @include; if grep -Eiq "^[[:space:]]*Include[[:space:]]+(/etc/ssh/)?sshd_config\.d/\*\.conf" /etc/ssh/sshd_config 2>/dev/null; then echo yes; else echo no; fi; echo @dropindir; if [ -d /etc/ssh/sshd_config.d ]; then echo yes; else echo no; fi; echo @hostkey; head -n 1 /etc/ssh/ssh_host_ed25519_key.pub 2>/dev/null; echo @state; if [ -d /etc/ssh/jafari-team ]; then echo dir; fi; if [ -e /etc/ssh/sshd_config.d/50-jafari-team.conf ]; then echo conf; fi; if [ -e /etc/ssh/ssh_host_ed25519_key-cert.pub ]; then echo cert; fi; if [ -d /var/lib/jafari-team-agent ] || command -v jafari-team-agent >/dev/null 2>&1; then echo agent; fi; echo @tools; for t in base64 install cp grep date; do command -v "$t" >/dev/null 2>&1 || echo "$t"; done; echo @end"#,
+        r#"echo @version; V=$(sshd -V 2>&1 | grep -o "OpenSSH_[0-9][0-9.]*" | head -n 1); [ -n "$V" ] || V=$(ssh -V 2>&1 | grep -o "OpenSSH_[0-9][0-9.]*" | head -n 1); echo "$V"; echo @sshd; if command -v sshd >/dev/null 2>&1; then echo yes; else echo no; fi; echo @include; if grep -Eiq "^[[:space:]]*Include[[:space:]]+(/etc/ssh/)?sshd_config\.d/\*\.conf" /etc/ssh/sshd_config 2>/dev/null; then echo yes; else echo no; fi; echo @dropindir; if [ -d /etc/ssh/sshd_config.d ]; then echo yes; else echo no; fi; echo @hostkey; head -n 1 /etc/ssh/ssh_host_ed25519_key.pub 2>/dev/null; echo @state; if [ -d /etc/ssh/jafari-team ]; then echo dir; fi; if [ -e /etc/ssh/sshd_config.d/50-jafari-team.conf ]; then echo conf; fi; if [ -e /etc/ssh/ssh_host_ed25519_key-cert.pub ]; then echo cert; fi; if [ -d /var/lib/jafari-team-agent ]; then echo agent; fi; echo @tools; for t in base64 install cp grep date; do command -v "$t" >/dev/null 2>&1 || echo "$t"; done; echo @end"#,
     )
 }
 
@@ -477,14 +477,19 @@ impl Material {
     }
 
     /// Test hook of the end-to-end suite, debug builds only: breaks one step
-    /// so that the rollback can be exercised. `config` — a directive sshd
-    /// does not know (`sshd -t` fails, restored at once); `login` — a
-    /// principal nobody has (the test login fails, rolled back after it).
+    /// so that the rollback can be exercised. The environment variable
+    /// `JAFARI_TEAM_PREPARE_FAULT_FILE` names a file holding `config` — a
+    /// directive sshd does not know (`sshd -t` fails, restored at once) — or
+    /// `login` — a principal nobody has (the test login fails, rolled back
+    /// after it).
     #[cfg(debug_assertions)]
     fn inject_fault(&mut self) {
-        match std::env::var("JAFARI_TEAM_PREPARE_FAULT").as_deref() {
-            Ok("config") => self.dropin.push_str("JafariTeamNoSuchOption yes\n"),
-            Ok("login") => {
+        let fault = std::env::var_os("JAFARI_TEAM_PREPARE_FAULT_FILE")
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .unwrap_or_default();
+        match fault.trim() {
+            "config" => self.dropin.push_str("JafariTeamNoSuchOption yes\n"),
+            "login" => {
                 for (_, body) in &mut self.principals {
                     *body = "jafari-team-fault-no-such-principal\n".into();
                 }
@@ -720,7 +725,7 @@ pub(crate) fn build_plan(
     if probe.agent {
         blockers.push(issue(
             "agent_present",
-            "jafari-team-agent is installed on this server: enroll the agent instead, it maintains these files itself",
+            "jafari-team-agent is enrolled on this server: it maintains these files itself",
         ));
     }
     if !probe.missing_tools.is_empty() {

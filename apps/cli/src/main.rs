@@ -172,7 +172,36 @@ async fn run(cli: Cli) -> Result<u8, CliError> {
                 TeamCmd::Login { url } => team::login(&core, &url).await,
                 TeamCmd::Status { json } => team::status(&core, json).await,
                 TeamCmd::Servers { refresh, json } => team::servers(&core, refresh, json).await,
-                TeamCmd::Connect { server, user } => team::connect(core, &server, user).await,
+                TeamCmd::Connect { server, user, via } => {
+                    team::connect(core, &server, user, via).await
+                }
+                TeamCmd::Prepare {
+                    profile,
+                    server,
+                    yes,
+                    plan,
+                    no_sudo,
+                    ask_sudo_password,
+                    sudo_password_stdin,
+                    accept_host_key,
+                    json,
+                } => {
+                    team::prepare(
+                        core,
+                        team::PrepareArgs {
+                            profile,
+                            server,
+                            yes,
+                            plan_only: plan,
+                            no_sudo,
+                            ask_sudo_password,
+                            sudo_password_stdin,
+                            accept_host_key,
+                            json,
+                        },
+                    )
+                    .await
+                }
                 TeamCmd::Logout => team::logout(&core).await,
                 TeamCmd::Admin => team::admin(&core).await,
                 TeamCmd::Access(cmd) => team::access(&core, cmd).await,
