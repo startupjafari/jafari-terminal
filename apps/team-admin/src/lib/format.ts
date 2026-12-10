@@ -1,10 +1,13 @@
 import { getLocale, t } from '../i18n';
 
+/**
+ * The date pattern of the current language. Kazakh uses the Russian one on purpose:
+ * Kazakhstan writes dates as «10.12.2026, 15:10», while ICU's kk-KZ gives
+ * «2026-12-10 15:10», which is wider and breaks the time columns at 1024 px. The
+ * pattern is digits only, so no Russian words leak into the Kazakh interface.
+ */
 function tag(): string {
-  const locale = getLocale();
-  if (locale === 'ru') return 'ru-RU';
-  if (locale === 'kk') return 'kk-KZ';
-  return 'en-GB';
+  return getLocale() === 'en' ? 'en-GB' : 'ru-RU';
 }
 
 /** Unix seconds → «09.12.2026, 14:03:22» in the browser's time zone. */
