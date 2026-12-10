@@ -21,4 +21,4 @@ lastUsedAt: number | null,
  * The owner's reason given when it was issued (empty for certificates
  * issued before it was asked).
  */
-justification: string, };
+justification?: string, };

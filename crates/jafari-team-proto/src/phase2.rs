@@ -491,6 +491,7 @@ pub struct BreakGlassInput {
     /// Why the emergency certificate is needed: 1–500 characters, required
     /// (an empty one is `400`). Stored, audited, shown in the list.
     #[serde(default)]
+    #[ts(optional, as = "Option<String>")]
     pub justification: String,
 }
 
@@ -523,6 +524,7 @@ pub struct BreakGlassCertificate {
     /// The owner's reason given when it was issued (empty for certificates
     /// issued before it was asked).
     #[serde(default)]
+    #[ts(optional, as = "Option<String>")]
     pub justification: String,
 }
 

@@ -1245,3 +1245,77 @@ Terminal/CLI, тем же `login`. Код TOTP продолжает работа
 (необязательно).
 **`WebauthnRegisterFinish`** — `name`, `credential` (`id`, `response`: `clientDataJSON`,
 `attestationObject`).
+
+## 9. Ф3: Terminal через шлюз, подготовка сервера, дополнения контракта Ф2
+
+Всё здесь **добавочно**: новые поля имеют значение по умолчанию, новые маршруты на старом
+сервере отвечают `404`, и клиенты считают это «не поддерживается». Типы — в
+`crates/jafari-team-proto/src/phase3_client.rs` (и добавленные поля в `lib.rs`, `phase2.rs`,
+`gateway.rs`).
+
+### 9.1. Каталог участника и маршруты через шлюз
+
+- `AccessibleServer` (`GET /api/v1/servers`) получил `access` (`direct` | `gateway` | `both`;
+  нет поля — `direct`) и `recorded` (сессии через шлюз записываются).
+- `GatewayRoute` (`GET /api/v1/gateway/routes`) получил `allowSftp`.
+- Terminal сводит оба ответа в свой кэш; из двух значений `access` побеждает более строгое
+  (`gateway` > `both` > `direct`). К серверу `gateway` клиент напрямую не подключается никогда
+  (CLIENT_IPC.md, «Серверы за шлюзом»).
+
+### 9.2. Одобряющие
+
+| Метод | Путь | Кто | Тело → ответ |
+|---|---|---|---|
+| GET | `/api/v1/access/capabilities` | У | → `AccessCapabilities` `{ approver }`: владелец, администратор или участник, названный в `approverMemberIds` включённой политики с одобрением |
+| GET | `/api/v1/access/requests?scope=granted` | У | → `AccessRequest[]`: одобренные, ещё действующие разрешения **других**, по политикам, где вызывающий — одобряющий |
+| POST | `/api/v1/access/requests/{id}/end` | У (одобряющий) | `CommentRequest` → `AccessRequest` (`revoked`) |
+
+Завершить разрешение досрочно может тот же круг, что решает запросы этой политики (TD-020,
+TD-040): владелец, администратор, участник из `approverMemberIds` политики **сейчас** — и
+никогда сам получатель разрешения (`403`). Посторонний получает `404` (существование запроса
+не раскрывается). Уже не действует → `409`. Журнал: `access.request.revoked` с
+`details.via = "approver"` (у администраторского `…/revoke` — `"admin"`). Уже выданные
+сертификаты доживают до своего срока (не дольше исходного конца разрешения); новые метку не
+получают.
+
+### 9.3. Дополнения Ф2
+
+| Что | Где |
+|---|---|
+| `BreakGlassInput.justification` — обязательна при выдаче (1–500 символов, пустая → `400`), хранится, пишется в журнал (`details.justification`), видна в списке (`BreakGlassCertificate.justification`; у выданных раньше — пустая) | §6.7 |
+| `Notification.auditSeq` — `seq` записи журнала о событии, о котором уведомление (`null` для состояний, которые сервер заметил сам) | §6.6 |
+| `PendingChange.before` — снимок цели на момент предложения (как ответ её `GET`, без секретов; `null` для создания и для изменений, предложенных старым сервером) | §6.3 |
+| `AccessRequest.groupName` — имя группы на момент запроса (`null` для окружения) | §6.2 |
+| `GET /api/v1/admin/counts` (Ау) → `AdminCounts` `{ pendingChanges, changesAwaitingMe, unreadNotifications, approvalInbox }` — счётчики для значков админки одним запросом, только чтение | — |
+
+### 9.4. Подготовка сервера без агента
+
+| Метод | Путь | Кто | Тело → ответ |
+|---|---|---|---|
+| GET | `/api/v1/admin/servers/{id}/prepare` | А | → `ServerPreparation` |
+| POST | `/api/v1/admin/servers/{id}/host-certificate` | А | `HostCertificateRequest` → `HostCertificateIssued` (§7.2) |
+
+`ServerPreparation = { serverId, serverName, host, port, access, userCas: string[],
+principals: OsUser[], krl (base64), krlVersion }` — ровно то, что записал бы агент для
+текущего режима доступа сервера: ключи CA пользователей, файлы меток по пользователям ОС,
+список отзыва. Только открытые данные. Сервер с агентом → `409`. Оба маршрута принимают и
+браузерную сессию (cookie + CSRF для `POST`), и сессию Terminal (`Authorization: Bearer`,
+без cookie CSRF не нужен); роль проверяется одинаково. Terminal использует их в «Подготовить
+сервер» (CLIENT_IPC.md); применение, откат и пробный вход — на стороне Terminal.
+
+### 9.5. Отказы шлюза до обращения к серверу
+
+`GatewayHeartbeat.refusals: GatewayRefusal[]` — входы, которые шлюз отклонил сам (пароль,
+простой ключ, не пользовательский сертификат, чужой CA, слишком много попыток): `{ at,
+clientAddress, username, reason, fingerprint?, keyId?, count }`, не больше 50 записей в одном
+сообщении (остальное шлюз складывает в счётчики). Сервер пишет по записи журнала
+`gateway.login.refused` на элемент, но не больше 200 на шлюз за 10 минут; сверх того — одна
+запись `gateway.login.refused.suppressed` со счётчиком, когда окно закрывается. Ни клиент,
+который долбит шлюз, ни сам шлюз журнал не переполнят.
+
+### 9.6. Доказательство владения ключом на шлюзе — не сделано
+
+Шлюз по-прежнему передаёт в `POST /api/v1/gateway/sessions` только сертификат подключившегося.
+Передать подпись клиента из `SSH_MSG_USERAUTH_REQUEST` вместе с подписанными данными нельзя
+без правки russh — см. TD-042 и D-44.
+

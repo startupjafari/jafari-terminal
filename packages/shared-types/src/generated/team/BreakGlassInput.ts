@@ -19,4 +19,4 @@ ttlDays: number | null,
  * Why the emergency certificate is needed: 1–500 characters, required
  * (an empty one is `400`). Stored, audited, shown in the list.
  */
-justification: string, };
+justification?: string, };

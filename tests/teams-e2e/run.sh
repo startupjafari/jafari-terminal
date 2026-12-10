@@ -272,8 +272,8 @@ client_ask 180 $PREPARE
 eq "prepare, broken configuration (fault hook): sshd -t refuses it, restored at once" \
   "$(jq -r '"\(.ok) \(.code) \(.details.step) \(.details.rollback)"' <<<"$ANSWER")" \
   "false team.prepare_rolled_back apply done"
-check "…and sshd's own words reach the administrator" \
-  sh -c 'jq -e ".details.output | test(\"JafariTeamNoSuchOption\")" <<<"$1"' _ "$ANSWER"
+eq "…and sshd's own words reach the administrator" \
+  "$(jq -r '.details.output | test("JafariTeamNoSuchOption")' <<<"$ANSWER")" "true"
 eq "…nothing of it is left on the server, no change is pending" "$(team_files) $(prep_state)" "0 0"
 eq "…sshd's configuration is valid and the old login still works" "$(root_ssh 'sshd -t && id -un' 2>&1)" "root"
 echo login >"$JAFARI_TEAM_PREPARE_FAULT_FILE"

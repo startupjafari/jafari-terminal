@@ -296,7 +296,7 @@ export function createFakeTeam(options: FakeTeamOptions = {}) {
       case 'team_servers':
         if (status.mode !== 'team') throw err('team.not_signed_in');
         if (status.state !== 'signedIn') throw err('team.signed_out');
-        return { servers: [...servers], syncedAt } satisfies TeamCatalog;
+        return { servers: [...servers], syncedAt, routes: [] } satisfies TeamCatalog;
       case 'team_refresh':
         if (status.mode !== 'team') throw err('team.not_signed_in');
         return status;

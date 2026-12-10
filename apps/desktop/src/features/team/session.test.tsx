@@ -45,6 +45,7 @@ describe('sessions on team servers', () => {
       catalog: {
         servers: [teamServer({ id: 'web1', name: 'web-1', environment: 'production' })],
         syncedAt: TEAM_NOW,
+        routes: [],
       },
       catalogPhase: 'ready',
       catalogError: null,
