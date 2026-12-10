@@ -1,5 +1,7 @@
 import type { AuditRecord } from '@jafari-terminal/shared-types/team';
 
+import { GATEWAY_AUDIT_FAMILIES, GATEWAY_AUDIT_KINDS, isGatewaySecurityEvent } from './gateway';
+
 /**
  * An ACCEPTED sshd login that was not made with a team certificate (a plain
  * key in `authorized_keys`, a password): access that bypassed the team's
@@ -68,6 +70,7 @@ export const LABELLED_AUDIT_KINDS: readonly string[] = [
   'member.login.after_reset',
   'member.login.lockout',
   'secret.rotate',
+  ...GATEWAY_AUDIT_KINDS,
 ];
 
 /**
@@ -124,6 +127,7 @@ export const KNOWN_AUDIT_KINDS: readonly string[] = [
   'access.*',
   'scim.*',
   'ca.*',
+  ...GATEWAY_AUDIT_FAMILIES,
 ];
 
 export const AUDIT_SOURCES = ['server', 'agent', 'client'] as const;
@@ -162,7 +166,8 @@ export function isSecurityEvent(record: Pick<AuditRecord, 'kind'>): boolean {
     kind === 'member.create' ||
     kind === 'member.credentials.reset' ||
     kind === 'device.register' ||
-    kind === 'device.approve'
+    kind === 'device.approve' ||
+    isGatewaySecurityEvent(kind)
   );
 }
 

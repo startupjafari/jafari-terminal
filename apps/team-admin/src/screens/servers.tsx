@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pencil, Plus, Server, Trash2, Unplug } from 'lucide-react';
+import { Network, Pencil, Plus, Server, Trash2, Unplug } from 'lucide-react';
 import type {
   EnrollmentToken,
   Environment,
@@ -22,6 +22,7 @@ import { FormDialog } from '../components/form-dialog';
 import { Page, QueryView } from '../components/page';
 import { PendingBadge, PendingChangesNotice, usePendingChanges } from '../components/pending';
 import { PrincipalsEditor } from '../components/principals-editor';
+import { ServerGatewayDialog } from '../components/server-gateway';
 import { t, type MessageKey } from '../i18n';
 import { formatTime, nowUnix } from '../lib/format';
 import {
@@ -61,6 +62,7 @@ export function ServersScreen() {
   const [editing, setEditing] = useState<TeamServer | 'new'>();
   const [enrolling, setEnrolling] = useState<TeamServer>();
   const [deleting, setDeleting] = useState<TeamServer>();
+  const [gatewayOf, setGatewayOf] = useState<TeamServer>();
   const action = useAction();
   const now = nowUnix();
 
@@ -149,6 +151,11 @@ export function ServersScreen() {
             <Unplug aria-hidden />
             {t('servers.enroll.action')}
           </Button>
+          <IconButton
+            label={t('serverGw.open', { name: s.name })}
+            icon={<Network />}
+            onClick={() => setGatewayOf(s)}
+          />
           <IconButton
             label={t('servers.edit', { name: s.name })}
             icon={<Pencil />}
@@ -256,6 +263,9 @@ export function ServersScreen() {
         />
       )}
       {enrolling && <EnrollDialog server={enrolling} onClose={() => setEnrolling(undefined)} />}
+      {gatewayOf && (
+        <ServerGatewayDialog server={gatewayOf} onClose={() => setGatewayOf(undefined)} />
+      )}
       <ConfirmDialog
         open={deleting !== undefined}
         onOpenChange={(open) => !open && setDeleting(undefined)}
