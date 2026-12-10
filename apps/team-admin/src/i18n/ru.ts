@@ -134,7 +134,7 @@ export const ru = {
   'login.startOver': 'Начать заново',
   'login.or': 'или',
   'login.sso': 'Войти через SSO',
-  'login.ssoMock': 'В демо-режиме SSO нет: войдите локальной учётной записью из списка ниже.',
+  'login.ssoMock': 'В демо-режиме вход через SSO недоступен. Войдите по почте и паролю.',
   'login.noMethods':
     'На этом Team Server не включён ни один способ входа. Обратитесь к администратору.',
   'login.newPassword.lead':

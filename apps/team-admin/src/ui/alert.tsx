@@ -1,11 +1,13 @@
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
+import { CircleAlert, CircleCheck, Info, TriangleAlert, type LucideIcon } from 'lucide-react';
 
 import { cn } from '../lib/utils';
 
-// StudentHub alert: an inline notice above a list or inside a form. An optional lucide
-// icon as the first child takes the left column; the status variants repeat the Badge
-// pair (tinted fill + the token's own text colour).
+// StudentHub alert: an inline notice above a list or inside a form. A lucide icon takes
+// the left column: the variant's own icon by default, or the one passed as the first
+// child; the status variants repeat the Badge pair (tinted fill + the token's own text
+// colour).
 const alertVariants = cva(
   'relative grid w-full grid-cols-[0_1fr] items-start gap-y-0.5 rounded-xl border px-4 py-3 text-sm has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr] has-[>svg]:gap-x-3 [&>svg]:size-4 [&>svg]:translate-y-0.5 [&>svg]:text-current',
   {
@@ -25,12 +27,33 @@ const alertVariants = cva(
   },
 );
 
+type AlertVariant = NonNullable<VariantProps<typeof alertVariants>['variant']>;
+
+/** The icon each variant shows when the caller passes none (as in StudentHub). */
+const VARIANT_ICON: Record<AlertVariant, LucideIcon> = {
+  default: Info,
+  destructive: CircleAlert,
+  warning: TriangleAlert,
+  success: CircleCheck,
+  info: Info,
+};
+
+/** Whether the first child is the caller's own icon (anything but the title or text). */
+function startsWithIcon(children: React.ReactNode): boolean {
+  const first = React.Children.toArray(children)[0];
+  return (
+    React.isValidElement(first) && first.type !== AlertTitle && first.type !== AlertDescription
+  );
+}
+
 function Alert({
   className,
   variant,
   role = 'alert',
+  children,
   ...props
 }: React.ComponentProps<'div'> & VariantProps<typeof alertVariants>) {
+  const Icon = VARIANT_ICON[variant ?? 'default'];
   return (
     <div
       data-slot="alert"
@@ -38,7 +61,10 @@ function Alert({
       role={role}
       className={cn(alertVariants({ variant }), className)}
       {...props}
-    />
+    >
+      {!startsWithIcon(children) && <Icon aria-hidden />}
+      {children}
+    </div>
   );
 }
 

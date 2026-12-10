@@ -130,7 +130,7 @@ export const en: Record<MessageKey, string> = {
   'login.startOver': 'Start over',
   'login.or': 'or',
   'login.sso': 'Sign in with SSO',
-  'login.ssoMock': 'There is no SSO in the demo: sign in with one of the local accounts below.',
+  'login.ssoMock': 'SSO sign-in is not available in the demo. Sign in with email and password.',
   'login.noMethods': 'No sign-in method is enabled on this Team Server. Contact the administrator.',
   'login.newPassword.lead':
     'This is an initial password from your administrator. Choose your own before you continue.',
