@@ -13,6 +13,7 @@
 //!    needed. A retired CA is no longer trusted anywhere; its key stays
 //!    sealed in the database for the audit trail and is never used again.
 //!
+//! Revoked certificates never keep a CA needed: the KRL stops them already.
 //! The KRL keeps a section for every user CA, retired ones included.
 
 use jafari_team_proto::CaInfo;
@@ -39,13 +40,13 @@ pub async fn need_of(tx: &mut dyn Tx, cas: &[CaRow], row: &CaRow, now: i64) -> S
     let first = ca::is_first(cas, row);
     if row.kind == ca::KIND_USER {
         if let Some(expiry) = tx
-            .certificates_latest_expiry_for_ca(&row.id, first)
+            .certificates_latest_expiry_for_ca(&row.id, first, now)
             .await?
             .filter(|t| *t > now)
         {
             need.until = Some(expiry);
             need.blockers.push(format!(
-                "user certificates it signed are valid until {}",
+                "user certificates it signed (not revoked) are valid until {}",
                 crate::siem::rfc3339(expiry)
             ));
         }

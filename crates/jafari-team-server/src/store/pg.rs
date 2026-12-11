@@ -934,13 +934,22 @@ impl Tx for PgTx {
         &mut self,
         ca_id: &str,
         with_unattributed: bool,
+        now: i64,
     ) -> StoreResult<Option<i64>> {
+        // Revoked certificates do not count (D-46): by serial, or by the
+        // device key revoked outright.
         sqlx::query_scalar(
-            "SELECT max(valid_before) FROM certificates \
-             WHERE ca_id = $1 OR ($2 AND ca_id IS NULL)",
+            "SELECT max(c.valid_before) FROM certificates c \
+             WHERE (c.ca_id = $1 OR ($2 AND c.ca_id IS NULL)) \
+             AND NOT EXISTS (SELECT 1 FROM krl_entries k \
+                 WHERE k.serial = c.serial AND k.expires_at > $3) \
+             AND NOT EXISTS (SELECT 1 FROM devices d JOIN krl_entries k \
+                 ON k.public_key = d.public_key \
+                 WHERE d.id = c.device_id AND k.expires_at > $3)",
         )
         .bind(ca_id)
         .bind(with_unattributed)
+        .bind(now)
         .fetch_one(&mut *self.tx)
         .await
         .map_err(e)
