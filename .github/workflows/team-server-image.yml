@@ -1,33 +1,96 @@
 name: Team Server image
 
-# Builds the Jafari Team Server container image and keeps it as a workflow
-# artifact. Manual only: an image build compiles the whole server and is too
-# heavy for every push. Like «Release build», it never publishes anything —
-# no registry push; publishing is a separate decision of the owner
-# (docs/release/RELEASE_CHECKLIST.md §5, docs/teams/OPEN_DETAILS.md D-22).
+# The Team Server and SSH gateway images and the agent packages (deb, rpm,
+# archive) of the product version in the checkout (scripts/version.mjs).
+#
+# - Called by «Release build» (release.yml) on a tag push `vX.Y.Z`: it then
+#   publishes the images to GHCR (`publish: true`) and the release job
+#   attaches the agent files and the image SBOMs to the release draft.
+# - Run by hand it only builds and keeps workflow artifacts; with the input
+#   `publish` it (re)publishes the images, and only from the tag `v<version>`.
+#
+# Published: ghcr.io/<owner>/jafari-team-server and …/jafari-team-gateway,
+# tags X.Y.Z, X.Y and latest (a pre-release X.Y.Z-… gets only its own tag).
+# Every image is signed keyless with cosign (Sigstore, the GitHub OIDC
+# identity of this workflow) and carries two GitHub attestations, build
+# provenance (SLSA) and its SPDX SBOM (syft). The image that is pushed is the
+# one the checks below ran on (docker save → docker load), not a rebuild.
+# Only linux/amd64: arm64 needs native arm runners and a manifest merge, or
+# hours of Rust under QEMU — not in 1.0.0 (docs/teams/OPEN_DETAILS.md D-22).
 
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: 'Image tag (for example 1.0.0 or a branch name)'
-        default: dev
-        type: string
+      publish:
+        description: 'Push the images to GHCR, sign and attest them (only from the tag v<version>)'
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
-  image:
-    name: Build image
+  meta:
+    name: Version and tags
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tags: ${{ steps.v.outputs.tags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - id: v
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          node scripts/version.mjs check
+          v=$(node scripts/version.mjs show)
+          if [ "$PUBLISH" = true ] && [ "$GITHUB_REF" != "refs/tags/v$v" ]; then
+            echo "::error::images are published only from the tag v$v (this run: $GITHUB_REF)"
+            exit 1
+          fi
+          tags=$v
+          case "$v" in *-*) ;; *) tags="$v ${v%.*} latest" ;; esac
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "version $v, image tags: $tags, publish: $PUBLISH"
+
+  image:
+    name: Image (${{ matrix.name }})
+    needs: meta
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: jafari-team-server
+            dockerfile: deploy/team-server/Dockerfile
+            title: Jafari Team Server
+            user: '10001:10001'
+          - name: jafari-team-gateway
+            dockerfile: deploy/team-gateway/Dockerfile
+            title: Jafari Team gateway
+            user: '10002:10002'
     env:
-      IMAGE: jafari-team-server:${{ inputs.tag }}
+      NAME: ${{ matrix.name }}
+      VERSION: ${{ needs.meta.outputs.version }}
+      IMAGE: ${{ matrix.name }}:${{ needs.meta.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Chart and compose files are well-formed
+        if: matrix.name == 'jafari-team-server'
         run: |
           helm lint deploy/team-server/helm/jafari-team-server \
             --set server.publicUrl=https://team.example.com \
@@ -36,81 +99,197 @@ jobs:
             --set server.publicUrl=https://team.example.com \
             --set secrets.existingSecret=ci \
             --set ingress.enabled=true > /dev/null
+          # The chart's default image is this release on GHCR (appVersion).
+          helm template ci deploy/team-server/helm/jafari-team-server \
+            --set server.publicUrl=https://team.example.com \
+            --set secrets.existingSecret=ci |
+            grep -F "image: \"ghcr.io/startupjafari/jafari-team-server:$VERSION\""
           cp deploy/team-server/.env.example deploy/team-server/.env
           POSTGRES_PASSWORD=ci docker compose -f deploy/team-server/docker-compose.yml config -q
           POSTGRES_PASSWORD=ci docker compose -f deploy/team-server/docker-compose.yml \
             -f deploy/team-server/docker-compose.dev.yml config -q
 
       - name: Build
-        run: docker build -f deploy/team-server/Dockerfile -t "$IMAGE" .
-
-      - name: Image runs as a non-root user and answers --version
+        env:
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          TITLE: ${{ matrix.title }}
         run: |
-          test "$(docker inspect --format '{{.Config.User}}' "$IMAGE")" = "10001:10001"
-          docker run --rm "$IMAGE" --version
+          docker build -f "$DOCKERFILE" -t "$IMAGE" \
+            --label "org.opencontainers.image.title=$TITLE" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.licenses=Apache-2.0" .
+
+      - name: Image runs as a non-root user and reports the product version
+        env:
+          USER_ID: ${{ matrix.user }}
+        run: |
+          test "$(docker inspect --format '{{.Config.User}}' "$IMAGE")" = "$USER_ID"
+          docker run --rm "$IMAGE" version | tee /dev/stderr | grep -qF "$VERSION"
 
       - name: Image carries LICENSE, NOTICE and the third-party notices (D-18)
         run: |
-          docker run --rm --entrypoint /bin/bash "$IMAGE" -c '
-            cd /usr/share/doc/jafari-team-server && ls -l &&
+          docker run --rm --entrypoint /bin/bash -e NAME "$IMAGE" -c '
+            cd "/usr/share/doc/$NAME" && ls -l &&
             test -s LICENSE && test -s NOTICE &&
             grep -q "^# Third-party notices" THIRD_PARTY_NOTICES.md'
 
+      # Debian packages of the image and, through cargo-auditable, the Rust
+      # crates linked into the binary.
+      - name: SBOM (SPDX, syft)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.IMAGE }}
+          format: spdx-json
+          output-file: sbom/${{ matrix.name }}-${{ needs.meta.outputs.version }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: SBOM lists the Rust crates of the binary
+        run: |
+          f="sbom/$NAME-$VERSION.spdx.json"
+          crates=$(jq '[.packages[] | select(.externalRefs[]?.referenceLocator | startswith("pkg:cargo/"))] | length' "$f")
+          echo "$f: $(jq '.packages | length' "$f") packages, $crates Rust crates"
+          test "$crates" -gt 50
+
       - name: Save
         run: |
-          docker save "$IMAGE" | gzip > jafari-team-server-image.tar.gz
-          sha256sum jafari-team-server-image.tar.gz > jafari-team-server-image.tar.gz.sha256
+          docker save "$IMAGE" | gzip > "$NAME-image.tar.gz"
+          sha256sum "$NAME-image.tar.gz" > "$NAME-image.tar.gz.sha256"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: jafari-team-server-image-${{ inputs.tag }}
+          name: team-image-${{ matrix.name }}
           path: |
-            jafari-team-server-image.tar.gz
-            jafari-team-server-image.tar.gz.sha256
+            ${{ matrix.name }}-image.tar.gz
+            ${{ matrix.name }}-image.tar.gz.sha256
           retention-days: 14
 
-  # deb and rpm of the agent (packaging/team-agent/nfpm.yaml), with LICENSE,
-  # NOTICE and the third-party notices in /usr/share/doc/jafari-team-agent/.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: team-sbom-${{ matrix.name }}
+          path: sbom/*.spdx.json
+          if-no-files-found: error
+          retention-days: 30
+
+  # The checked image itself goes to GHCR: loaded from the artifact, pushed
+  # under every tag, then signed and attested by its digest.
+  publish:
+    name: Publish (${{ matrix.name }})
+    needs: [meta, image]
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # push to GHCR
+      id-token: write # keyless signing (Sigstore) and attestations
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [jafari-team-server, jafari-team-gateway]
+    env:
+      NAME: ${{ matrix.name }}
+      VERSION: ${{ needs.meta.outputs.version }}
+      TAGS: ${{ needs.meta.outputs.tags }}
+      REPO: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: team-image-${{ matrix.name }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: team-sbom-${{ matrix.name }}
+          path: sbom
+
+      - name: Load the checked image
+        run: |
+          sha256sum -c "$NAME-image.tar.gz.sha256"
+          docker load < "$NAME-image.tar.gz"
+
+      - name: Push
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for t in $TAGS; do
+            docker tag "$NAME:$VERSION" "$REPO:$t"
+            docker push "$REPO:$t"
+          done
+          digest=$(docker buildx imagetools inspect "$REPO:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+          case "$digest" in sha256:*) ;; *) echo "::error::no digest for $REPO:$VERSION"; exit 1 ;; esac
+          for t in $TAGS; do
+            test "$(docker buildx imagetools inspect "$REPO:$t" --format '{{json .Manifest}}' | jq -r .digest)" = "$digest"
+          done
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$REPO@$digest ($TAGS)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign (cosign keyless)
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "$REPO@$DIGEST"
+
+      - name: Build provenance attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REPO }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: SBOM attestation
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REPO }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: sbom/${{ matrix.name }}-${{ needs.meta.outputs.version }}.spdx.json
+          push-to-registry: true
+
+      # The command docs/teams/ADMIN_GUIDE.md §3 gives administrators.
+      - name: The signature verifies as documented
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          cosign verify "$REPO@$DIGEST" \
+            --certificate-identity-regexp "^https://github\.com/$GITHUB_REPOSITORY/\.github/workflows/team-server-image\.yml@refs/tags/v" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          echo "cosign verify: ok"
+
+  # deb, rpm and archive of the agent (packaging/team-agent/build-release.sh):
+  # built on Ubuntu 20.04 (glibc 2.31), with LICENSE, NOTICE and the
+  # third-party notices in /usr/share/doc/jafari-team-agent/ and in the archive.
   agent-packages:
-    name: Agent packages (deb, rpm)
+    name: Agent packages (deb, rpm, archive)
+    needs: meta
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
     env:
       NFPM_VERSION: 2.49.1
+      VERSION: ${{ needs.meta.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .nvmrc
-      - name: Build the agent
-        run: |
-          cargo build --release --locked -p jafari-team-agent
-          install -D target/release/jafari-team-agent dist/team-agent/jafari-team-agent
-      - name: Third-party notices
-        run: node scripts/third-party-notices.mjs --target agent
       - name: nfpm (release binary, checksum verified)
         run: |
           base="https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}"
           curl -fsSLO "$base/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
           curl -fsSL "$base/checksums.txt" | grep " nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz$" | sha256sum -c -
           tar xzf "nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" nfpm
-      - name: Package
-        env:
-          VERSION: ${{ inputs.tag }}
-          NFPM_ARCH: amd64
-          NFPM_MAINTAINER: Jafari Terminal <noreply@invalid>
+      - name: Build and package
+        run: NFPM="$PWD/nfpm" packaging/team-agent/build-release.sh "$VERSION" dist/release
+      - name: Packages and archive carry the notices
         run: |
-          case "$VERSION" in [0-9]*) ;; *) VERSION="0.0.0~$VERSION" ;; esac
-          export VERSION
-          ./nfpm package --config packaging/team-agent/nfpm.yaml --packager deb --target dist/
-          ./nfpm package --config packaging/team-agent/nfpm.yaml --packager rpm --target dist/
-          dpkg -c dist/*.deb | tee /dev/stderr | grep -q './usr/share/doc/jafari-team-agent/THIRD_PARTY_NOTICES.md'
+          dpkg -c dist/release/*.deb | grep -q './usr/share/doc/jafari-team-agent/THIRD_PARTY_NOTICES.md'
+          tar tzf "dist/release/jafari-team-agent-$VERSION-linux-x86_64.tar.gz" |
+            grep -q "^jafari-team-agent-$VERSION/THIRD_PARTY_NOTICES.md$"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: jafari-team-agent-packages-${{ inputs.tag }}
-          path: |
-            dist/*.deb
-            dist/*.rpm
-          retention-days: 14
+          name: team-agent-packages
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 30
