@@ -32,7 +32,11 @@ if [ "$resolved" != "$TEAM_IP" ]; then
     if [ -n "$resolved" ] && ! grep -q "# jafari-team\$" /etc/hosts; then
         die "$TEAM_NAME resolves to $resolved, not to $TEAM_IP (DNS?). Fix that first."
     fi
-    sed -i '/# jafari-team$/d' /etc/hosts
+    # Rewritten in place, not replaced: /etc/hosts may be a mount (containers).
+    if grep -q '# jafari-team$' /etc/hosts; then
+        kept=$(grep -v '# jafari-team$' /etc/hosts)
+        printf '%s\n' "$kept" >/etc/hosts
+    fi
     printf '%s %s  # jafari-team\n' "$TEAM_IP" "$TEAM_NAME" >>/etc/hosts
     say "added '$TEAM_IP $TEAM_NAME' to /etc/hosts"
 fi
