@@ -18,6 +18,7 @@
 #   team.sh restore <dump>   replace the database with a backup (asks first)
 #   team.sh upgrade          after `git pull`: back up, rebuild, restart, rebuild the agent files
 #   team.sh renew-tls        new server certificate from the same CA (no restart needed)
+#   team.sh files            write dist/ again (files for computers and servers)
 #   team.sh secret           print the server secret, to keep a copy away from this machine
 #
 # Settings for the first `install` (then kept in $TEAM_DIR/site.env):
@@ -547,6 +548,7 @@ restore) cmd_restore "${2:-}" ;;
 upgrade) cmd_upgrade ;;
 renew-tls) cmd_renew_tls ;;
 secret) cmd_secret ;;
+files) need_installed && make_dist ;;
 logs) need_installed && compose logs --tail 200 "${@:2}" ;;
 *) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; exit 2 ;;
 esac
