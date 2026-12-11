@@ -413,6 +413,10 @@ export const teamEn: Record<keyof typeof teamRu, string> = {
     'The gateway cannot be used right now: the server has no gateway, the route has not arrived yet or no gateway is online. Refresh the server list; if that does not help, tell an administrator.',
   'team.error.sftp_not_allowed':
     'The space administrator does not allow file transfer through the gateway for this server. The terminal works as usual.',
+  'team.error.gateway_ticket_unavailable':
+    'A connection through the gateway needs a one-time ticket from the Team Server, and none could be had: the Team Server is unreachable or refused. Check the connection and connect again; if that does not help, tell an administrator.',
+  'team.error.gateway_ticket_refused':
+    'The gateway took the certificate, but the Team Server did not accept the connection ticket (expired, already used or issued for another connection). Connect again: the app takes a new ticket; if it happens again, tell an administrator.',
   'team.error.end_grant_unsupported':
     'Your company’s Team Server cannot end grants from the app yet. It can be done in the web admin («Manage team»).',
 
