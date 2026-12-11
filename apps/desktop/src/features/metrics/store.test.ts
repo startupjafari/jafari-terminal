@@ -276,6 +276,30 @@ describe('the Домой cache in localStorage', () => {
     expect(reloaded.store.useMetrics.getState().byProfile).toEqual({});
   });
 
+  it('is written once a minute while probes run, and at once when the window hides', async () => {
+    const { store } = await setup();
+    const saved = () => JSON.parse(localStorage.getItem(store.KNOWN_KEY) ?? '{}').p1?.at as number;
+    const stop = store.startMetricsPolling();
+    await vi.advanceTimersByTimeAsync(0);
+    const start = Date.now();
+    // The first snapshot of the run goes out within a second…
+    await vi.advanceTimersByTimeAsync(store.SAVE_SOON_MS);
+    expect(saved()).toBe(start);
+    // …later probes (every 4 s) only once a minute.
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(saved()).toBe(start);
+    expect(store.useMetrics.getState().byProfile.p1!.at).toBeGreaterThan(start + 25_000);
+    await vi.advanceTimersByTimeAsync(store.SAVE_EVERY_MS - 30_000);
+    expect(saved()).toBeGreaterThan(start + 55_000);
+    // Hidden or closing: the newest snapshot is written right away.
+    await vi.advanceTimersByTimeAsync(8_000);
+    const latest = store.useMetrics.getState().byProfile.p1!.at;
+    expect(saved()).toBeLessThan(latest);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(saved()).toBe(latest);
+    stop();
+  });
+
   it('forgets a deleted server', async () => {
     const { store, useProfiles } = await setup();
     useProfiles.setState({ profiles: [{ id: 'p1' }, { id: 'p2' }], loaded: true } as never);
