@@ -61,6 +61,12 @@ pub enum Action {
         input: SecuritySettings,
         token_sealed: Option<String>,
     },
+    /// D-46: a previous CA retired at once after its key leaked.
+    CaEmergencyRetire {
+        id: String,
+        fingerprint: String,
+        reason: String,
+    },
 }
 
 /// `202 Accepted` with the pending change: the call was valid, and waits.
@@ -102,6 +108,16 @@ async fn snapshot(
         },
         Action::SecuritySettings { .. } => {
             serde_json::to_value(ops::security_out(space)).map_err(ApiErr::internal)?
+        }
+        Action::CaEmergencyRetire { id, .. } => {
+            match crate::rotation::list(tx, now)
+                .await?
+                .into_iter()
+                .find(|c| &c.id == id)
+            {
+                Some(c) => serde_json::to_value(c).map_err(ApiErr::internal)?,
+                None => return Ok(None),
+            }
         }
     };
     Ok(Some(value))
@@ -325,6 +341,23 @@ pub async fn approve(
                 &author,
                 input,
                 token_sealed,
+                now,
+            )
+            .await?;
+        }
+        Action::CaEmergencyRetire {
+            id,
+            fingerprint,
+            reason,
+        } => {
+            crate::rotation::retire_emergency(
+                &state,
+                tx.as_mut(),
+                &mut space,
+                &id,
+                &fingerprint,
+                &reason,
+                &author,
                 now,
             )
             .await?;

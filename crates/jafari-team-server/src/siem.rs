@@ -49,10 +49,14 @@ pub fn rfc3339(unix: i64) -> String {
     )
 }
 
-/// Syslog severity of a record kind: failures and refusals are warnings,
-/// changes of who can access what are notices, the rest is informational.
+/// Syslog severity of a record kind: an emergency CA retirement is
+/// critical, failures and refusals are warnings, changes of who can access
+/// what are notices, the rest is informational.
 fn severity(kind: &str) -> u8 {
-    if kind.ends_with(".failed")
+    // A CA trusted by every server was cut off because its key leaked.
+    if kind == "ca.retire.emergency" {
+        2
+    } else if kind.ends_with(".failed")
         || kind.ends_with(".refused")
         || kind.ends_with(".denied")
         || kind == "sshd.rejected"
@@ -333,6 +337,7 @@ mod tests {
         // Severity follows the kind; the facility stays "log audit".
         assert!(syslog_message(&record("member.login.failed"), "h").starts_with("<108>1 "));
         assert!(syslog_message(&record("certificate.revoke"), "h").starts_with("<109>1 "));
+        assert!(syslog_message(&record("ca.retire.emergency"), "h").starts_with("<106>1 "));
         // Header fields cannot be broken by odd input.
         let odd = syslog_message(&record("a b\nc"), "ho st");
         assert!(odd.contains(" host jafari-team-server - abc - {"));

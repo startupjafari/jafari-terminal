@@ -4,7 +4,7 @@
  * Something an administrator should look at. Kinds: `revocation.lag`,
  * `sshd.bypass`, `access.production_granted`, `login.lockout`,
  * `approval.pending`, `ca.rotation.started`, `ca.rotation.retirable`,
- * `ca.retired`, `agent.error`, `breakglass.issued`, `breakglass.used`,
+ * `ca.retired`, `ca.retired.emergency` (critical), `agent.error`, `breakglass.issued`, `breakglass.used`,
  * `breakglass.revoked`, `member.credentials.reset`,
  * `member.login.after_reset`, `settings.four_eyes`, `sshd.revoked_active`
  * (a session of a revoked credential the agent could not end),

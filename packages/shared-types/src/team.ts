@@ -20,6 +20,8 @@ export type { AuditVerification } from './generated/team/AuditVerification';
 export type { BreakGlassCertificate } from './generated/team/BreakGlassCertificate';
 export type { BreakGlassInput } from './generated/team/BreakGlassInput';
 export type { BreakGlassIssued } from './generated/team/BreakGlassIssued';
+export type { CaEmergencyRetireRequest } from './generated/team/CaEmergencyRetireRequest';
+export type { CaEmergencyRetired } from './generated/team/CaEmergencyRetired';
 export type { CaInfo } from './generated/team/CaInfo';
 export type { CaRotateRequest } from './generated/team/CaRotateRequest';
 export type { CertNonce } from './generated/team/CertNonce';
