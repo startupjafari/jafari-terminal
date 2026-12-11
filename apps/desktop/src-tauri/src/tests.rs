@@ -1054,6 +1054,18 @@ fn auxiliary_windows_have_their_own_minimal_capabilities() {
             "allow-shells-list",
             // Every window follows the OS accent when the setting is on.
             "allow-system-accent",
+            // «Аккаунт» (team mode): sign in, sync, certificate, sign out and
+            // the admin console; never `team_connect` or access requests.
+            "allow-team-login-cancel",
+            "allow-team-login-open-browser",
+            "allow-team-login-start",
+            "allow-team-login-wait",
+            "allow-team-logout",
+            "allow-team-open-admin",
+            "allow-team-refresh",
+            "allow-team-renew-certificate",
+            "allow-team-servers",
+            "allow-team-status",
             "allow-ui-log",
             // «Обновления» (ADR-0036).
             "allow-update-check",
@@ -1152,7 +1164,15 @@ fn settings_and_diagnostics_open_once_with_their_own_rights() {
             .unwrap()
             .is_array()
     );
-    for cmd in ["sessions_list", "profiles_list", "app_open_window"] {
+    // «Аккаунт»: the team state is readable here (the sign-in button works).
+    assert!(invoke(&settings, "team_status", json!({})).is_ok());
+    for cmd in [
+        "sessions_list",
+        "profiles_list",
+        "app_open_window",
+        "team_connect",
+        "team_access_request",
+    ] {
         let err = invoke(&settings, cmd, json!({})).unwrap_err();
         assert!(
             err.as_str().unwrap_or_default().contains("not allowed"),
