@@ -240,6 +240,9 @@ jobs:
           subject-name: ${{ env.REPO }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+          # Storage records exist only for organisation repositories and
+          # would need the artifact-metadata permission.
+          create-storage-record: false
 
       - name: SBOM attestation
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -248,6 +251,9 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           sbom-path: sbom/${{ matrix.name }}-${{ needs.meta.outputs.version }}.spdx.json
           push-to-registry: true
+          # Storage records exist only for organisation repositories and
+          # would need the artifact-metadata permission.
+          create-storage-record: false
 
       # The command docs/teams/ADMIN_GUIDE.md §3 gives administrators.
       - name: The signature verifies as documented
