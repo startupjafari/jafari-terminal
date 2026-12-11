@@ -5,8 +5,8 @@
 #
 #   docker build -f deploy/team-server/Dockerfile -t jafari-team-server:<version> .
 #
-# Three stages: the web admin (static files), the server binary, and a small
-# runtime image that runs as a non-root user. Nothing is downloaded at run time
+# Four stages: the web admin (static files), the server binary, the third-party
+# notices, and a small runtime image that runs as a non-root user. Nothing is downloaded at run time
 # and the image never calls home (TD-002).
 
 # Keep RUST_VERSION in step with rust-toolchain.toml and NODE_VERSION with .nvmrc.
@@ -47,8 +47,30 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked -p jafari-team-server --bin jafari-team-server \
  && install -m 0755 target/release/jafari-team-server /usr/local/bin/jafari-team-server
+# What the third-party notices need from the Rust side (ADR-0040): the
+# dependency graph and the crates' own licence files, at the paths the graph
+# names (the registry is a cache mount, gone after this step).
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    mkdir -p /notices/registry \
+ && cargo metadata --format-version 1 --locked > /notices/cargo-metadata.json \
+ && cd /usr/local/cargo/registry/src \
+ && find . -mindepth 3 -maxdepth 3 -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' \
+      -o -iname 'notice*' -o -iname 'copyright*' -o -iname 'unlicense*' \) \
+      -exec cp --parents {} /notices/registry/ \;
 
-# ── 3. runtime ───────────────────────────────────────────────────────────────
+# ── 3. third-party notices: Rust crates and the admin's npm packages ─────────
+# Same script and output as `node scripts/third-party-notices.mjs --target team`.
+FROM admin AS notices
+COPY --from=build /notices/registry /usr/local/cargo/registry/src
+COPY --from=build /notices/cargo-metadata.json /tmp/cargo-metadata.json
+COPY LICENSE NOTICE ./
+COPY scripts/third-party-notices.mjs scripts/
+COPY scripts/license-texts scripts/license-texts
+RUN node scripts/third-party-notices.mjs --target team \
+      --cargo-metadata /tmp/cargo-metadata.json --out /notices \
+ && test -s /notices/THIRD_PARTY_NOTICES.md
+
+# ── 4. runtime ───────────────────────────────────────────────────────────────
 FROM debian:${DEBIAN_RELEASE}-slim AS runtime
 # ca-certificates: outgoing HTTPS to the customer's identity provider and SIEM.
 RUN apt-get update \
@@ -60,10 +82,8 @@ RUN apt-get update \
 
 COPY --from=build /usr/local/bin/jafari-team-server /usr/local/bin/jafari-team-server
 COPY --from=admin /src/apps/team-admin/dist /usr/share/jafari-team-server/admin
-# Third-party licence notices (ADR-0040) are generated before the build with
-#   node scripts/third-party-notices.mjs --target team --out deploy/team-server/licenses
-# and are not yet copied into the image (docs/teams/OPEN_DETAILS.md D-18).
-COPY LICENSE NOTICE /usr/share/doc/jafari-team-server/
+# LICENSE, NOTICE and THIRD_PARTY_NOTICES.md (ADR-0040, OPEN_DETAILS D-18).
+COPY --from=notices /notices/ /usr/share/doc/jafari-team-server/
 
 # The server keeps no files: all state, the sealed CA keys included, is in
 # PostgreSQL. Required at run time: JAFARI_TEAM_PUBLIC_URL,

@@ -5,6 +5,7 @@
 #
 #   cargo build --release -p jafari-team-agent --target x86_64-unknown-linux-gnu
 #   install -D target/x86_64-unknown-linux-gnu/release/jafari-team-agent dist/team-agent/jafari-team-agent
+#   node scripts/third-party-notices.mjs --target agent      # → dist/team-agent/licenses/
 #   VERSION=1.0.0 NFPM_ARCH=amd64 NFPM_MAINTAINER="Name <mail@example.com>" \
 #     nfpm package --config packaging/team-agent/nfpm.yaml --packager deb --target dist/
 #   (… --packager rpm for the rpm; NFPM_ARCH=arm64 for aarch64)
@@ -44,6 +45,19 @@ contents:
       mode: 0644
       owner: root
       group: root
+  # LICENSE, NOTICE and the third-party notices (ADR-0040, OPEN_DETAILS D-18).
+  - src: dist/team-agent/licenses/LICENSE
+    dst: /usr/share/doc/jafari-team-agent/LICENSE
+    file_info:
+      mode: 0644
+  - src: dist/team-agent/licenses/NOTICE
+    dst: /usr/share/doc/jafari-team-agent/NOTICE
+    file_info:
+      mode: 0644
+  - src: dist/team-agent/licenses/THIRD_PARTY_NOTICES.md
+    dst: /usr/share/doc/jafari-team-agent/THIRD_PARTY_NOTICES.md
+    file_info:
+      mode: 0644
   - dst: /var/lib/jafari-team-agent
     type: dir
     file_info:

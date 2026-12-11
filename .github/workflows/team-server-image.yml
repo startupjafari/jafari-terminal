@@ -49,6 +49,13 @@ jobs:
           test "$(docker inspect --format '{{.Config.User}}' "$IMAGE")" = "10001:10001"
           docker run --rm "$IMAGE" --version
 
+      - name: Image carries LICENSE, NOTICE and the third-party notices (D-18)
+        run: |
+          docker run --rm --entrypoint /bin/bash "$IMAGE" -c '
+            cd /usr/share/doc/jafari-team-server && ls -l &&
+            test -s LICENSE && test -s NOTICE &&
+            grep -q "^# Third-party notices" THIRD_PARTY_NOTICES.md'
+
       - name: Save
         run: |
           docker save "$IMAGE" | gzip > jafari-team-server-image.tar.gz
@@ -60,4 +67,50 @@ jobs:
           path: |
             jafari-team-server-image.tar.gz
             jafari-team-server-image.tar.gz.sha256
+          retention-days: 14
+
+  # deb and rpm of the agent (packaging/team-agent/nfpm.yaml), with LICENSE,
+  # NOTICE and the third-party notices in /usr/share/doc/jafari-team-agent/.
+  agent-packages:
+    name: Agent packages (deb, rpm)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      NFPM_VERSION: 2.49.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Build the agent
+        run: |
+          cargo build --release --locked -p jafari-team-agent
+          install -D target/release/jafari-team-agent dist/team-agent/jafari-team-agent
+      - name: Third-party notices
+        run: node scripts/third-party-notices.mjs --target agent
+      - name: nfpm (release binary, checksum verified)
+        run: |
+          base="https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}"
+          curl -fsSLO "$base/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSL "$base/checksums.txt" | grep " nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz$" | sha256sum -c -
+          tar xzf "nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" nfpm
+      - name: Package
+        env:
+          VERSION: ${{ inputs.tag }}
+          NFPM_ARCH: amd64
+          NFPM_MAINTAINER: Jafari Terminal <noreply@invalid>
+        run: |
+          case "$VERSION" in [0-9]*) ;; *) VERSION="0.0.0~$VERSION" ;; esac
+          export VERSION
+          ./nfpm package --config packaging/team-agent/nfpm.yaml --packager deb --target dist/
+          ./nfpm package --config packaging/team-agent/nfpm.yaml --packager rpm --target dist/
+          dpkg -c dist/*.deb | tee /dev/stderr | grep -q './usr/share/doc/jafari-team-agent/THIRD_PARTY_NOTICES.md'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jafari-team-agent-packages-${{ inputs.tag }}
+          path: |
+            dist/*.deb
+            dist/*.rpm
           retention-days: 14
