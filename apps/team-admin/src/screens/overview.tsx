@@ -18,25 +18,22 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import type { AuditRecord, TeamServer } from '@jafari-terminal/shared-types/team';
+import type { TeamServer } from '@jafari-terminal/shared-types/team';
 
 import { errorDetails, errorMessage } from '../api/errors';
 import { useApi } from '../app/api-context';
 import { Link } from '../app/router';
 import { useMe } from '../app/session';
 import { useOpenNotifications } from '../app/shell';
-import { lagReasonText } from '../components/agent-state';
-import { AuditKind, auditRowClass } from '../components/audit-bits';
-import { AgentHealthBadge, AuditSourceBadge, EnvBadge } from '../components/badges';
-import { DataTable, type Column } from '../components/data-table';
 import { PanelGrid, StatGrid } from '../components/layout';
+import { ActivityFeed, ConnectedMembers, ServerHealth } from '../components/overview-cards';
 import { NotificationLinks } from '../components/notification-bits';
 import { Page, QueryView } from '../components/page';
-import { PresenceTable, TABLE_IN_PANEL } from '../components/presence-table';
+import { PresenceTable } from '../components/presence-table';
 import { t } from '../i18n';
-import { detailsPreview, isSecurityEvent } from '../lib/audit';
+import { isSecurityEvent } from '../lib/audit';
 import { readAdminCounts } from '../lib/counts';
-import { formatAgo, formatTime, isoTime, nowUnix } from '../lib/format';
+import { formatAgo, formatTime, nowUnix } from '../lib/format';
 import { staleGateways } from '../lib/gateway';
 import { agentHealth, isRevocationLagging, type AgentHealth } from '../lib/health';
 import { notificationTitle, unreadCritical } from '../lib/notifications';
@@ -258,10 +255,10 @@ function Brief({ text, full }: { text: string; full: string }) {
 }
 
 /**
- * The administrators' dashboard: four inventory tiles, then equal panels in two
- * columns («needs attention» and unread critical notifications; revocation lag
- * and who is connected), then the recent security events across the full width,
- * down to the bottom of the page.
+ * The administrators' dashboard, cards and no tables: four inventory tiles, then
+ * equal panels in two columns («needs attention» and unread critical notifications;
+ * the health of the servers and who is connected now), then «what is happening»,
+ * the latest security events as cards across the full width.
  */
 export function OverviewScreen() {
   const api = useApi();
@@ -290,7 +287,7 @@ export function OverviewScreen() {
   // A query of their own, so the Overview stays whole if the server has no gateway routes.
   const gateways = useQuery(() => api.listGateways(), 'overview-gateways', POLL_MS);
   const events = useQuery(
-    async () => (await api.audit({ limit: 100 })).items.filter(isSecurityEvent).slice(0, 10),
+    async () => (await api.audit({ limit: 100 })).items.filter(isSecurityEvent).slice(0, 12),
     'events',
     POLL_MS,
   );
@@ -378,122 +375,6 @@ export function OverviewScreen() {
       value: gateways.loading ? undefined : gw ? stale.length : null,
       tone: 'danger',
       to: '/gateways',
-    },
-  ];
-
-  const lagColumns: Column<Lagging>[] = [
-    {
-      id: 'server',
-      header: t('servers.col.name'),
-      sortValue: ({ server }) => server.name,
-      cell: ({ server }) => (
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="flex min-w-0 items-center gap-2">
-            <EnvBadge env={server.environment} />
-            <span className="truncate font-medium" onMouseEnter={titleIfTruncated}>
-              {server.name}
-            </span>
-          </span>
-          <time
-            className="text-xs whitespace-nowrap text-muted-foreground"
-            title={formatTime(server.agent.lastSeenAt)}
-          >
-            {t('servers.col.lastSeen')}: {formatAgo(server.agent.lastSeenAt, now)}
-          </time>
-        </div>
-      ),
-    },
-    {
-      id: 'state',
-      header: t('servers.col.agent'),
-      cell: ({ server, health }) => (
-        <div className="flex flex-col items-start gap-0.5">
-          <AgentHealthBadge health={health} />
-          <span className="text-xs text-muted-foreground">{lagReasonText(server)}</span>
-        </div>
-      ),
-    },
-    {
-      id: 'krl',
-      header: <span title={t('overview.lag.krl')}>{t('overview.lag.krlShort')}</span>,
-      className: 'w-24',
-      numeric: true,
-      cell: ({ server }) => (
-        <span
-          className="font-mono text-mono whitespace-nowrap"
-          aria-label={t('overview.lag.krlOf', {
-            agent: server.agent.krlVersion ?? '—',
-            space: server.agent.expectedKrlVersion ?? f?.trust.krlVersion ?? '—',
-          })}
-        >
-          {server.agent.krlVersion ?? '—'} /{' '}
-          {server.agent.expectedKrlVersion ?? f?.trust.krlVersion}
-        </span>
-      ),
-    },
-  ];
-
-  const eventColumns: Column<AuditRecord>[] = [
-    {
-      id: 'at',
-      header: t('audit.col.at'),
-      className: 'w-44',
-      cell: (r) => (
-        <div className="flex flex-col items-start gap-1">
-          <time dateTime={isoTime(r.at)} className="whitespace-nowrap">
-            {formatTime(r.at)}
-          </time>
-          <AuditSourceBadge source={r.source} />
-        </div>
-      ),
-    },
-    {
-      id: 'kind',
-      header: t('audit.col.kind'),
-      cell: (r) => <AuditKind record={r} />,
-    },
-    {
-      id: 'who',
-      header: t('overview.events.who'),
-      className: 'w-[22%]',
-      cell: (r) =>
-        r.memberLogin || r.serverName ? (
-          <div className="flex min-w-0 flex-col gap-0.5">
-            {r.memberLogin && (
-              <span className="truncate font-medium" onMouseEnter={titleIfTruncated}>
-                {r.memberLogin}
-              </span>
-            )}
-            {r.serverName && (
-              <span
-                className={cn(
-                  'flex min-w-0 items-center gap-2',
-                  r.memberLogin && 'text-xs text-muted-foreground',
-                )}
-              >
-                {r.environment && <EnvBadge env={r.environment} />}
-                <span className="truncate" onMouseEnter={titleIfTruncated}>
-                  {r.serverName}
-                </span>
-              </span>
-            )}
-          </div>
-        ) : (
-          <span className="text-subtle-foreground">—</span>
-        ),
-    },
-    {
-      id: 'details',
-      header: t('audit.col.details'),
-      className: 'w-[30%]',
-      cell: (r) => (
-        <span
-          className="line-clamp-2 text-xs break-words text-muted-foreground"
-          title={detailsPreview(r.details)}
-        >
-          {detailsPreview(r.details)}
-        </span>
-      ),
     },
   ];
 
@@ -615,39 +496,25 @@ export function OverviewScreen() {
 
         <SectionPanel
           flush
+          className="@container/panel"
           icon={<ServerCrash />}
-          title={t('overview.lag.title')}
-          subtitle={<Brief text={t('overview.lag.short')} full={t('overview.lag.description')} />}
-          actions={f && <PanelCount>{t('overview.lag.count', { n: lagging.length })}</PanelCount>}
+          title={t('overview.servers.title')}
+          subtitle={
+            <Brief text={t('overview.servers.short')} full={t('overview.lag.description')} />
+          }
+          actions={<PanelLink to="/servers">{t('overview.servers.all')}</PanelLink>}
         >
           <PanelQuery query={fleet}>
-            {() =>
-              lagging.length === 0 ? (
-                <EmptyState
-                  icon={<ShieldCheck />}
-                  title={t('overview.lag.none')}
-                  description={
-                    notEnrolled > 0
-                      ? t('overview.lag.noneButUnenrolled', { n: notEnrolled })
-                      : undefined
-                  }
-                />
-              ) : (
-                <DataTable
-                  caption={t('overview.lag.title')}
-                  columns={lagColumns}
-                  rows={lagging}
-                  rowKey={(x) => x.server.id}
-                  className={TABLE_IN_PANEL}
-                />
-              )
-            }
+            {(data) => (
+              <ServerHealth servers={data.servers} krl={data.trust.krlVersion} now={now} />
+            )}
           </PanelQuery>
         </SectionPanel>
 
         <div ref={presenceRef} className="min-w-0">
           <SectionPanel
             flush
+            className="@container/panel"
             icon={<MonitorSmartphone />}
             title={t('presence.title')}
             subtitle={
@@ -660,31 +527,35 @@ export function OverviewScreen() {
             }
           >
             <PanelQuery query={presence}>
-              {(entries) => <PresenceTable entries={entries} now={now} compact inPanel />}
+              {(entries) =>
+                entries.length === 0 ? (
+                  <EmptyState
+                    icon={<MonitorSmartphone />}
+                    title={t('presence.empty.title')}
+                    description={t('presence.empty.description')}
+                  />
+                ) : (
+                  <ConnectedMembers entries={entries} now={now} />
+                )
+              }
             </PanelQuery>
           </SectionPanel>
         </div>
 
         <SectionPanel
           flush
-          icon={<ShieldCheck />}
-          title={t('overview.events.title')}
+          className="@container/panel"
+          icon={<Activity />}
+          title={t('overview.activity.title')}
           subtitle={t('overview.events.description')}
           actions={<PanelLink to="/audit">{t('overview.events.all')}</PanelLink>}
         >
           <PanelQuery query={events} rows={4} columns={4}>
             {(items) =>
               items.length === 0 ? (
-                <EmptyState title={t('overview.events.none')} />
+                <EmptyState icon={<ShieldCheck />} title={t('overview.events.none')} />
               ) : (
-                <DataTable
-                  caption={t('overview.events.title')}
-                  columns={eventColumns}
-                  rowClassName={auditRowClass}
-                  rows={items}
-                  rowKey={(r) => String(r.seq)}
-                  className={TABLE_IN_PANEL}
-                />
+                <ActivityFeed records={items} now={now} />
               )
             }
           </PanelQuery>
