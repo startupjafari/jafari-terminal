@@ -1,24 +1,36 @@
 name: Release build
 
-# Builds installers on all three OSes and keeps them as workflow artifacts.
-# It never publishes a GitHub release or uploads anywhere else: publishing is
-# a separate, manual decision (docs/release/RELEASE_CHECKLIST.md, ADR-0016).
-# With the repository secrets TAURI_SIGNING_PRIVATE_KEY and
-# TAURI_SIGNING_PRIVATE_KEY_PASSWORD the installers carry updater signatures,
-# and a full build ends with «Release files»: every asset of the GitHub
-# release, latest.json (the updater feed) included, in one artifact (ADR-0036).
+# The files of a release (ADR-0016, ADR-0036): installers for Windows and
+# Linux, the Team Server and gateway images, the agent packages.
+#
+# - Push of a tag `vX.Y.Z` (equal to the product version, scripts/version.mjs):
+#   installers → images, published to GHCR, signed and attested
+#   (team-server-image.yml) → «Release files»: every asset, latest.json (the
+#   updater feed), SHA256SUMS.txt over all of them, signed keyless with
+#   cosign (SHA256SUMS.txt.sigstore.json) → a DRAFT GitHub release with those
+#   files. The owner checks the draft and publishes it by hand
+#   (docs/release/RELEASE_CHECKLIST.md): nothing reaches users before that,
+#   apart from the images on GHCR.
+# - Run by hand it builds the same files without publishing or signing
+#   anything (`platforms: release`), or the installers of one OS. `macos` is
+#   an unsigned test build only: macOS is not released in 1.0.0 (no Developer
+#   ID and notarization yet).
+# The repository secrets TAURI_SIGNING_PRIVATE_KEY and
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD give the installers their updater
+# signatures; «Release files» refuses to run without them.
 
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       platforms:
-        description: 'Which OSes to build (all, windows, linux, macos)'
-        default: all
+        description: 'release = Windows + Linux + Team files (what a release ships); one OS = its installers only; macos = unsigned test build, not released'
+        default: release
         type: choice
-        options: [all, windows, linux, macos]
+        options: [release, windows, linux, macos]
 
-permissions:
-  contents: read
+permissions: {}
 
 env:
   CARGO_TERM_COLOR: always
@@ -26,61 +38,96 @@ env:
   JAFARI_TERMINAL_NO_KEYCHAIN: 1
 
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      full: ${{ steps.plan.outputs.full }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - id: plan
+        env:
+          ASKED: ${{ inputs.platforms || 'release' }}
+        run: |
+          node scripts/version.mjs check
+          v=$(node scripts/version.mjs show)
+          publish=false
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            if [ "$GITHUB_REF" != "refs/tags/v$v" ]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match the product version $v (scripts/version.mjs)"
+              exit 1
+            fi
+            publish=true
+          fi
+          linux='{"os":"ubuntu-22.04","key":"linux"}'
+          windows='{"os":"windows-latest","key":"windows"}'
+          macos='{"os":"macos-latest","key":"macos"}'
+          case "$ASKED" in
+            release) matrix="[$linux,$windows]" ;;
+            linux) matrix="[$linux]" ;;
+            windows) matrix="[$windows]" ;;
+            macos) matrix="[$macos]" ;;
+            *) echo "::error::unknown platforms: $ASKED"; exit 1 ;;
+          esac
+          case "$v" in *-*) prerelease=true ;; *) prerelease=false ;; esac
+          full=false; [ "$ASKED" = release ] && full=true
+          {
+            echo "version=$v"
+            echo "prerelease=$prerelease"
+            echo "matrix=$matrix"
+            echo "full=$full"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+          echo "version $v, platforms $ASKED, publish $publish, pre-release $prerelease"
+
   bundle:
-    name: Installers (${{ matrix.os }})
+    name: Installers (${{ matrix.key }})
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-22.04
-            key: linux
-          - os: windows-latest
-            key: windows
-          - os: macos-latest
-            key: macos
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     steps:
-      - name: Skip platforms not asked for
-        if: inputs.platforms != 'all' && inputs.platforms != matrix.key
-        shell: bash
-        run: echo "skipping ${{ matrix.key }}"
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.platforms == 'all' || inputs.platforms == matrix.key
 
       - name: Linux system packages (Tauri 2)
-        if: (inputs.platforms == 'all' || inputs.platforms == matrix.key) && (runner.os == 'Linux')
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev \
             libssl-dev libayatana-appindicator3-dev librsvg2-dev rpm
 
       - name: Rust toolchain (rust-toolchain.toml)
-        if: (inputs.platforms == 'all' || inputs.platforms == matrix.key)
         run: rustup show active-toolchain || rustup toolchain install
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: (inputs.platforms == 'all' || inputs.platforms == matrix.key)
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: (inputs.platforms == 'all' || inputs.platforms == matrix.key)
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: (inputs.platforms == 'all' || inputs.platforms == matrix.key)
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
-        if: (inputs.platforms == 'all' || inputs.platforms == matrix.key)
 
       - name: Tests before packaging
-        if: (inputs.platforms == 'all' || inputs.platforms == matrix.key)
         # All failures at once: a platform-only break shows in one run.
         run: cargo test --workspace --locked --no-fail-fast
 
       - name: Build installers
         id: build
-        if: (inputs.platforms == 'all' || inputs.platforms == matrix.key)
         shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -88,7 +135,6 @@ jobs:
         run: scripts/build-release.sh
 
       - name: SHA-256 checksums
-        if: (inputs.platforms == 'all' || inputs.platforms == matrix.key)
         shell: bash
         run: |
           cd target/release/bundle
@@ -99,7 +145,7 @@ jobs:
 
       # Installers are kept even if the checksum step fails.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (inputs.platforms == 'all' || inputs.platforms == matrix.key) && !cancelled() && steps.build.outcome == 'success'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         with:
           name: jafari-terminal-${{ runner.os }}
           path: |
@@ -116,11 +162,32 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # After the installers: on a tag nothing reaches GHCR unless every installer
+  # was built. The called workflow narrows the permissions per job; only its
+  # `publish` job (tag runs) uses packages, id-token and attestations.
+  team:
+    name: Team
+    needs: [plan, bundle]
+    if: needs.plan.outputs.full == 'true'
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/team-server-image.yml
+    with:
+      publish: ${{ needs.plan.outputs.publish == 'true' }}
+
   release-files:
-    name: Release files (latest.json)
-    needs: bundle
-    if: inputs.platforms == 'all'
+    name: Release files (latest.json, SHA256SUMS)
+    needs: [plan, bundle, team]
+    if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # cosign sign-blob, keyless (tag runs only)
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -130,15 +197,75 @@ jobs:
         with:
           path: artifacts
           pattern: jafari-terminal-*
-      - name: Assets and updater feed
-        id: assets
+      # Team files: agent deb/rpm/archive and the image SBOMs.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: team-agent-packages
+          path: team
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: team
+          pattern: team-sbom-*
+          merge-multiple: true
+      - name: Assets, updater feed and checksums
         run: |
-          node scripts/updater-manifest.mjs artifacts release
-          echo "version=$(node scripts/version.mjs show)" >> "$GITHUB_OUTPUT"
+          node scripts/updater-manifest.mjs artifacts release --extra team --require linux,windows
           ls -l release
+          cat release/SHA256SUMS.txt
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: needs.plan.outputs.publish == 'true'
+      # The commands docs/user/VERIFY.md gives users.
+      - name: Sign SHA256SUMS.txt (cosign keyless) and verify as documented
+        if: needs.plan.outputs.publish == 'true'
+        run: |
+          cosign sign-blob --yes --bundle release/SHA256SUMS.txt.sigstore.json release/SHA256SUMS.txt
+          cosign verify-blob release/SHA256SUMS.txt \
+            --bundle release/SHA256SUMS.txt.sigstore.json \
+            --certificate-identity-regexp "^https://github\.com/$GITHUB_REPOSITORY/\.github/workflows/release\.yml@refs/tags/v" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          (cd release && sha256sum -c SHA256SUMS.txt)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: jafari-terminal-release-v${{ steps.assets.outputs.version }}
+          name: jafari-terminal-release-v${{ needs.plan.outputs.version }}
           path: release/*
           if-no-files-found: error
           retention-days: 30
+
+  # A draft only: invisible to users and to the updater feed
+  # (releases/latest) until the owner publishes it.
+  draft:
+    name: Draft GitHub release
+    needs: [plan, release-files]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: jafari-terminal-release-v${{ needs.plan.outputs.version }}
+          path: release
+      - name: Create the draft
+        run: |
+          tag="v$VERSION"
+          existing=$(gh api "repos/$GH_REPO/releases" --paginate --jq ".[] | select(.tag_name == \"$tag\") | .id")
+          if [ -n "$existing" ]; then
+            echo "::error::a release for $tag already exists (maybe a draft): delete it to build a new draft"
+            exit 1
+          fi
+          {
+            jq -r .notes release/latest.json
+            echo
+            echo "---"
+            echo "Проверка файлов: SHA256SUMS.txt подписан cosign (SHA256SUMS.txt.sigstore.json) — docs/user/VERIFY.md."
+            echo "Образы: ghcr.io/$GITHUB_REPOSITORY_OWNER/jafari-team-server:$VERSION и ghcr.io/$GITHUB_REPOSITORY_OWNER/jafari-team-gateway:$VERSION."
+          } > notes.md
+          flags=(--draft --verify-tag --title "Jafari Terminal $VERSION" --notes-file notes.md)
+          [ "$PRERELEASE" = true ] && flags+=(--prerelease)
+          gh release create "$tag" "${flags[@]}" release/*
+          echo "draft release $tag: $(find release -type f | wc -l) files" >> "$GITHUB_STEP_SUMMARY"

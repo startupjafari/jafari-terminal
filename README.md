@@ -14,7 +14,9 @@ Local-first: личный режим работает без аккаунта, �
 
 ## Установка и использование
 
-- [Установка, обновление, удаление, Portable Mode](docs/user/INSTALLATION.md)
+- [Установка, обновление, удаление, Portable Mode](docs/user/INSTALLATION.md) — выпуск 1.0.0
+  для Windows и Linux; macOS позже (нужны Apple Developer ID и нотаризация)
+- [Проверка скачанных файлов](docs/user/VERIFY.md) (подписанный `SHA256SUMS.txt`)
 - [Руководство пользователя](docs/user/USER_GUIDE.md)
 - [Jafari Terminal CLI (`jafari`)](docs/user/CLI.md)
 - [Решение проблем](docs/user/TROUBLESHOOTING.md)

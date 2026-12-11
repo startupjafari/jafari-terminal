@@ -92,6 +92,8 @@ jobs:
         run: node scripts/check-js-licenses.mjs
       - name: One version everywhere (ADR-0016)
         run: node scripts/version.mjs check
+      - name: Release files and updater feed (scripts/updater-manifest.mjs)
+        run: node --test scripts/updater-manifest.test.mjs
 
   # Web admin of the Team Server (docs/teams). Once it is listed in
   # pnpm-workspace.yaml, `Frontend checks` above also formats, lints and tests

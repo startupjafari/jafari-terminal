@@ -9,10 +9,11 @@
 replicaCount: 2
 
 image:
-  # -- Image repository. There is no public registry: build the image
-  # (deploy/team-server/Dockerfile) and push it to your own registry.
-  repository: registry.example.com/jafari-team-server
-  # -- Image tag; defaults to the chart's appVersion.
+  # -- Image repository: the released image, signed with cosign (ADMIN_GUIDE §3).
+  # Without internet access, or for an image built from source, point it at
+  # your own registry (ADMIN_GUIDE §15).
+  repository: ghcr.io/startupjafari/jafari-team-server
+  # -- Image tag; defaults to the chart's appVersion (the release of the chart).
   tag: ""
   # -- Pin by digest instead of a tag (recommended in production), e.g. sha256:…
   digest: ""

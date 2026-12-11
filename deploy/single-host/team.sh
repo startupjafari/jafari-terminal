@@ -6,7 +6,10 @@
 # What runs here: the Team Server and PostgreSQL in Docker Compose, the
 # server's own TLS with a certificate from an internal CA made here and
 # limited to this one name and address. No SSH gateway (add it later, §25 of
-# docs/teams/ADMIN_GUIDE.md). Images and the agent are built from this checkout.
+# docs/teams/ADMIN_GUIDE.md). The server image and the agent are built from this
+# checkout, or, with TEAM_FROM=release, taken from the release of its version:
+# the image from GHCR, the agent from the GitHub release (checksum checked;
+# signatures too when cosign is installed).
 #
 #   team.sh install          first time: CA and certificate, build, create the space, start, back up
 #   team.sh status           what runs and answers (exit code 1 if something is wrong)
@@ -28,13 +31,19 @@
 #   TEAM_DISPLAY_NAME name for people (default: TEAM_SPACE); TEAM_IP (first of `hostname -I`)
 #   TEAM_HTTPS_PORT (443)
 # Any time: TEAM_DIR (~/jafari-team), TEAM_BACKUP_DIR ($TEAM_DIR/backups),
-#   TEAM_BACKUP_KEEP (14 days), TEAM_CLOCK_MAX (30 s), TEAM_BUILD_CPUS (all)
+#   TEAM_BACKUP_KEEP (14 days), TEAM_CLOCK_MAX (30 s), TEAM_BUILD_CPUS (all),
+#   TEAM_FROM (build | release; install: build, upgrade: as the running image),
+#   TEAM_RELEASE_URL (where release files are: a mirror of the GitHub release downloads)
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 export TEAM_DIR=${TEAM_DIR:-$HOME/jafari-team}
 PROJECT=jafari-team
+# Where TEAM_FROM=release takes the files (the release of this checkout's version).
+RELEASE_REPO=startupjafari/jafari-terminal
+RELEASE_URL=${TEAM_RELEASE_URL:-https://github.com/$RELEASE_REPO/releases/download}
+RELEASE_IMAGE=ghcr.io/startupjafari/jafari-team-server
 
 say() { printf '\033[1m# %s\033[0m\n' "$*"; }
 note() { printf '  %s\n' "$*"; }
@@ -254,25 +263,113 @@ set_env() { # <key> <value> in server.env
   sed -i "s|^$1=.*|$1=$2|" "$TEAM_DIR/server.env"
 }
 
+# The product version of this checkout (Cargo.toml, [workspace.package]).
+product_version() {
+  awk '/^\[workspace.package\]/ { s = 1; next } /^\[/ { s = 0 }
+       s && $1 == "version" { gsub(/"/, "", $3); print $3; exit }' "$ROOT/Cargo.toml"
+}
+
+current_image() { sed -n 's/^JAFARI_TEAM_IMAGE=//p' "$TEAM_DIR/server.env"; }
+
+# build (from this checkout) or release (published files of its version).
+# Not given: an upgrade keeps where the running image came from.
+team_from() {
+  local from=${TEAM_FROM:-}
+  if [ -z "$from" ]; then
+    case "$( [ -f "$TEAM_DIR/server.env" ] && current_image)" in
+    "$RELEASE_IMAGE":*) from=release ;;
+    *) from=build ;;
+    esac
+  fi
+  echo "$from"
+}
+
 image_tag() {
   local v
+  if [ "$(team_from)" = release ]; then
+    echo "$RELEASE_IMAGE:$(product_version)"
+    return 0
+  fi
   v=$(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null || echo local)
   echo "jafari-team-server:$v"
 }
 
-current_image() { sed -n 's/^JAFARI_TEAM_IMAGE=//p' "$TEAM_DIR/server.env"; }
+# The image a backup was made by: its file name keeps the tag (cmd_backup).
+image_of_version() { # <tag>
+  if docker image inspect "$RELEASE_IMAGE:$1" >/dev/null 2>&1; then echo "$RELEASE_IMAGE:$1"; else echo "jafari-team-server:$1"; fi
+}
 
 # ── builds ──
 
 cpu_limit() { [ -n "${TEAM_BUILD_CPUS:-}" ] && echo "--cpus=$TEAM_BUILD_CPUS" || true; }
 
 build_server() { # <image>
+  if [ "$(team_from)" = release ]; then
+    pull_server "$1"
+    return 0
+  fi
   if docker image inspect "$1" >/dev/null 2>&1; then
     note "image $1 is already built"
     return 0
   fi
   say "building the Team Server image $1 (the first time 15–30 min)"
   JAFARI_TEAM_IMAGE=$1 compose build migrate
+}
+
+# The released image, its signature checked when cosign is here (ADMIN_GUIDE §3).
+pull_server() { # <image>
+  say "pulling the Team Server image $1"
+  docker pull -q "$1" >/dev/null || die "cannot pull $1 (is $(product_version) released? TEAM_FROM=build builds it here)"
+  if command -v cosign >/dev/null; then
+    cosign verify "$1" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      --certificate-identity-regexp "^https://github\.com/$RELEASE_REPO/\.github/workflows/team-server-image\.yml@refs/tags/v" \
+      >/dev/null || die "the signature of $1 does not verify: not using it"
+    note "signature of $1: ok (cosign)"
+  else
+    warn "cosign is not installed: the signature of $1 is not checked (ADMIN_GUIDE §3)"
+  fi
+}
+
+# The released agent archive (packaging/team-agent/build-release.sh): checked
+# against the release's SHA256SUMS.txt, whose own signature is checked when
+# cosign is here (docs/user/VERIFY.md).
+fetch_agent() {
+  local v out base name dl
+  v=$(product_version)
+  out="$TEAM_DIR/build"
+  base="$RELEASE_URL/v$v"
+  name="jafari-team-agent-$v-linux-x86_64.tar.gz"
+  say "downloading the agent $v from the release"
+  dl=$(mktemp -d)
+  local f
+  for f in SHA256SUMS.txt SHA256SUMS.txt.sigstore.json "$name"; do
+    curl -fsSL -o "$dl/$f" "$base/$f" ||
+      { rm -rf "$dl"; die "cannot download $f of $v from $base (TEAM_FROM=build builds the agent here)"; }
+  done
+  if command -v cosign >/dev/null; then
+    cosign verify-blob "$dl/SHA256SUMS.txt" --bundle "$dl/SHA256SUMS.txt.sigstore.json" \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      --certificate-identity-regexp "^https://github\.com/$RELEASE_REPO/\.github/workflows/release\.yml@refs/tags/v" \
+      >/dev/null || { rm -rf "$dl"; die "the signature of SHA256SUMS.txt does not verify"; }
+    note "signature of SHA256SUMS.txt: ok (cosign)"
+  else
+    warn "cosign is not installed: only the checksum of the agent is checked"
+  fi
+  (cd "$dl" && grep -F "  $name" SHA256SUMS.txt | sha256sum -c --quiet -) ||
+    { rm -rf "$dl"; die "checksum of $name does not match SHA256SUMS.txt"; }
+  tar -xzf "$dl/$name" -C "$dl"
+  rm -rf "$out/agent-target" "$out/licenses"
+  mkdir -p "$out/agent-target/release" "$out/licenses"
+  install -m 0755 "$dl/jafari-team-agent-$v/jafari-team-agent" "$out/agent-target/release/jafari-team-agent"
+  install -m 0644 "$dl/jafari-team-agent-$v/LICENSE" "$dl/jafari-team-agent-$v/NOTICE" \
+    "$dl/jafari-team-agent-$v/THIRD_PARTY_NOTICES.md" "$out/licenses/"
+  echo "$v" >"$out/agent-release"
+  rm -rf "$dl"
+}
+
+# The agent of this version: built here or downloaded.
+get_agent() {
+  if [ "$(team_from)" = release ]; then fetch_agent; else rm -f "$TEAM_DIR/build/agent-release"; build_agent; fi
 }
 
 build_agent() {
@@ -298,6 +395,8 @@ build_agent() {
 # build wrote and the crates in the build cache volume (same paths).
 agent_notices() {
   local out="$TEAM_DIR/build"
+  # A released archive brings its own notices.
+  [ -f "$out/agent-release" ] && return 0
   [ -f "$out/agent-target/cargo-metadata.json" ] || build_agent
   rm -rf "$out/licenses"
   mkdir -p "$out/licenses"
@@ -371,7 +470,7 @@ cmd_install() {
   image=$(image_tag)
   build_server "$image"
   set_env JAFARI_TEAM_IMAGE "$image"
-  [ -x "$TEAM_DIR/build/agent-target/release/jafari-team-agent" ] || build_agent
+  if [ "$(team_from)" = release ] || [ ! -x "$TEAM_DIR/build/agent-target/release/jafari-team-agent" ]; then get_agent; fi
   make_dist
 
   say "creating the space «$TEAM_SPACE» and its owner $TEAM_OWNER_EMAIL"
@@ -481,9 +580,9 @@ cmd_restore() { # <file.dump>
   file=$(cd "$(dirname "$file")" && pwd)/$(basename "$file")
   ver=$(basename "$file" .dump)
   ver=${ver#jafari-team-*-*-}
-  img="jafari-team-server:$ver"
+  img=$(image_of_version "$ver")
   docker image inspect "$img" >/dev/null 2>&1 ||
-    die "the backup was made by $img and that image is not here: check out that version and build it (git checkout; team.sh upgrade)"
+    die "the backup was made by $img and that image is not here: check out that version and build it (git checkout; team.sh upgrade) or pull it (docker pull $RELEASE_IMAGE:$ver)"
   printf 'Replace the whole database with %s?\nEverything after that moment is lost (a backup of the current state is made first). Type «restore»: ' \
     "$(basename "$file")" >&2
   read -r answer
@@ -530,7 +629,7 @@ cmd_upgrade() {
     warn "restore the backup above if the migration ran (README, «Восстановление»), team.sh start"
     die "upgrade failed: deploy/single-host/team.sh logs team-server"
   fi
-  build_agent
+  get_agent
   make_dist
   say "upgraded: $old → $new. Update the agents: copy the new $TEAM_DIR/dist/jafari-team-agent.tar.gz, then"
   note "sudo sh jafari-team-agent/setup-server.sh   (keeps the enrolment, replaces the binary)"
@@ -552,6 +651,8 @@ on paper in a safe — never next to the backups, never in mail, chat or git.
 EOF
   sed -n 's/^JAFARI_TEAM_SECRET=//p' "$TEAM_DIR/server.env"
 }
+
+case "${TEAM_FROM:-}" in '' | build | release) ;; *) die "TEAM_FROM must be build or release: $TEAM_FROM" ;; esac
 
 case "${1:-}" in
 install) cmd_install ;;

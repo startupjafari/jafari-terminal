@@ -69,18 +69,67 @@ Team Server не обращается к серверам Jafari: нет обл�
 
 ## 3. Установка
 
-Публичного реестра образов нет: образ вы собираете сами из исходников нужного тега (D-22).
+Что выходит в каждом выпуске (D-22):
+
+| Что | Где |
+|---|---|
+| Образ Team Server | `ghcr.io/startupjafari/jafari-team-server:X.Y.Z` (также `X.Y` и `latest`; только `linux/amd64`) |
+| Образ шлюза (§25) | `ghcr.io/startupjafari/jafari-team-gateway:X.Y.Z` |
+| Пакеты агента | файлы релиза на GitHub: `jafari-team-agent_X.Y.Z-1_amd64.deb`, `jafari-team-agent-X.Y.Z-1.x86_64.rpm`, архив `jafari-team-agent-X.Y.Z-linux-x86_64.tar.gz` (x86_64, glibc 2.31+) |
+| Compose, чарт Helm, юнит systemd | исходники того же тега (`deploy/team-server/`) |
+| SBOM образов | файлы релиза `jafari-team-server-X.Y.Z.spdx.json`, `jafari-team-gateway-X.Y.Z.spdx.json` и аттестации образов |
+
+Ставьте точную версию `X.Y.Z` (или дайджест `@sha256:…`), а не `latest`: версия Team Server
+должна быть известна для резервных копий и обновлений (§12, §13).
+
+```bash
+git clone https://github.com/startupjafari/jafari-terminal && cd jafari-terminal
+git checkout vX.Y.Z                      # файлы развёртывания этой версии
+docker pull ghcr.io/startupjafari/jafari-team-server:X.Y.Z
+```
+
+**Проверьте подпись образа** до первого запуска. Образы подписаны cosign без ключа
+(Sigstore): подпись ставит workflow `team-server-image.yml` этого репозитория на теге выпуска,
+GitHub выдаёт ему короткий сертификат на это имя, запись о подписи лежит в публичном журнале
+Rekor. Нужен [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3.x:
+
+```bash
+cosign verify ghcr.io/startupjafari/jafari-team-server:X.Y.Z \
+  --certificate-identity https://github.com/startupjafari/jafari-terminal/.github/workflows/team-server-image.yml@refs/tags/vX.Y.Z \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Для шлюза — то же с `jafari-team-gateway`. Сценарию, который проверяет любую версию, вместо
+`--certificate-identity` подойдёт
+`--certificate-identity-regexp '^https://github\.com/startupjafari/jafari-terminal/\.github/workflows/team-server-image\.yml@refs/tags/v'`.
+Подпись относится к дайджесту: в выводе он есть, его можно записать в `.env` или
+`image.digest` чарта.
+
+Происхождение сборки (SLSA: из какого коммита и каким workflow собран образ) и SBOM (SPDX:
+пакеты Debian образа и крейты Rust сервера) приложены к образу как аттестации GitHub,
+проверка — [GitHub CLI](https://cli.github.com/) (нужен вход `gh auth login` любой учёткой GitHub):
+
+```bash
+gh attestation verify oci://ghcr.io/startupjafari/jafari-team-server:X.Y.Z --owner startupjafari
+gh attestation verify oci://ghcr.io/startupjafari/jafari-team-server:X.Y.Z --owner startupjafari \
+  --predicate-type https://spdx.dev/Document/v2.3
+```
+
+Пакеты агента проверяются по подписанному `SHA256SUMS.txt` выпуска —
+[docs/user/VERIFY.md](../user/VERIFY.md).
+
+**Собрать образ самому** (свой реестр, своя проверка исходников) — из того же тега:
+
+```bash
+docker build -f deploy/team-server/Dockerfile -t jafari-team-server:X.Y.Z .
+```
+
+и укажите этот тег вместо `ghcr.io/…` ниже (`JAFARI_TEAM_IMAGE`, `image.repository`).
 
 Для небольшой команды есть готовая установка на одну Linux-машину внутренней сети —
 `deploy/single-host/team.sh` (Team Server и PostgreSQL в Docker, собственный TLS от
 внутреннего CA, резервные копии, файлы для компьютеров сотрудников и серверов); её порядок —
 в `deploy/single-host/README.md`. Ниже — общие способы.
-
-```bash
-git clone https://github.com/startupjafari/jafari-terminal && cd jafari-terminal
-git checkout vX.Y.Z
-docker build -f deploy/team-server/Dockerfile -t jafari-team-server:X.Y.Z .
-```
 
 Образ: процесс работает от непривилегированного пользователя (UID 10001), корневая файловая
 система может быть только для чтения, веб-админка уже внутри.
@@ -98,7 +147,7 @@ cp .env.example .env && chmod 600 .env
 
 | Переменная | Что это |
 |---|---|
-| `JAFARI_TEAM_IMAGE` | Тег собранного образа (читает Compose, не сервер) |
+| `JAFARI_TEAM_IMAGE` | Образ сервера (читает Compose, не сервер). В примере — выпуск из GHCR `ghcr.io/startupjafari/jafari-team-server:X.Y.Z`; можно с дайджестом; для образа, собранного или загруженного самостоятельно, — его тег |
 | `POSTGRES_PASSWORD` | Пароль базы; только буквы и цифры |
 | `JAFARI_TEAM_DATABASE_URL` | Адрес базы с тем же паролем. Обязательна |
 | `JAFARI_TEAM_PUBLIC_URL` | Адрес, который вводят сотрудники: `https://team.example.com`, без завершающего `/`. Обязательна: из неё строятся ссылки входа, адрес возврата OIDC и команда установки агента; `https` включает `Secure` у cookie и HSTS |
@@ -126,6 +175,7 @@ cp .env.example .env && chmod 600 .env
 принимается.
 
 ```bash
+docker compose pull                             # образ из JAFARI_TEAM_IMAGE и PostgreSQL
 docker compose up -d postgres
 docker compose run --rm team-server init \
     --space acme --name "Acme" --owner-email admin@example.com   # один раз, §4
@@ -142,7 +192,11 @@ docker compose ps                               # team-server: healthy
 Чарт — `deploy/team-server/helm/jafari-team-server`. PostgreSQL в чарт **не входит**:
 используйте свою отказоустойчивую базу.
 
-1. Загрузите образ в свой реестр.
+1. Образ чарт берёт из GHCR: `image.repository` по умолчанию —
+   `ghcr.io/startupjafari/jafari-team-server`, тег — `appVersion` чарта, то есть версия
+   выпуска. Проверьте подпись (§3) и, если хотите, закрепите дайджест: `--set
+   image.digest=sha256:…`. Без доступа к GHCR перенесите образ в свой реестр (§15) и задайте
+   `image.repository`.
 2. Создайте секрет (или подключите свой менеджер секретов):
 
    ```bash
@@ -157,8 +211,6 @@ docker compose ps                               # team-server: healthy
 
    ```bash
    helm install team deploy/team-server/helm/jafari-team-server -n jafari-team \
-     --set image.repository=registry.example.com/jafari-team-server \
-     --set image.tag=X.Y.Z \
      --set server.publicUrl=https://team.example.com \
      --set secrets.existingSecret=jafari-team-server \
      --set ingress.enabled=true \
@@ -177,7 +229,7 @@ docker compose ps                               # team-server: healthy
    ```bash
    S() { kubectl -n jafari-team get secret jafari-team-server -o "jsonpath={.data.$1}" | base64 -d; }
    kubectl -n jafari-team run team-init --rm -it --restart=Never \
-     --image=registry.example.com/jafari-team-server:X.Y.Z \
+     --image=ghcr.io/startupjafari/jafari-team-server:X.Y.Z \
      --env=JAFARI_TEAM_PUBLIC_URL=https://team.example.com \
      --env=JAFARI_TEAM_DATABASE_URL="$(S database-url)" \
      --env=JAFARI_TEAM_SECRET="$(S server-secret)" \
@@ -613,9 +665,10 @@ Team Server говорит только OIDC. Если корпоративны�
 1. В админке добавьте сервер в каталог (§8.2).
 2. Нажмите выпуск токена подключения. Вы получите **одноразовый** токен (действует 1 час) и
    готовую команду.
-3. На сервере установите пакет `jafari-team-agent` (deb или rpm; ставит
-   `/usr/bin/jafari-team-agent` и службу systemd `jafari-team-agent`) и выполните команду из
-   админки — она подключает сервер и запускает службу:
+3. На сервере установите пакет `jafari-team-agent` (deb или rpm из файлов релиза, §3; ставит
+   `/usr/bin/jafari-team-agent` и службу systemd `jafari-team-agent`; проверка файлов —
+   `docs/user/VERIFY.md`) и выполните команду из админки — она подключает сервер и запускает
+   службу:
 
    ```bash
    sudo jafari-team-agent enroll --server https://team.example.com --token-stdin <<'JAFARI_TEAM_ENROLL_TOKEN' && sudo systemctl enable --now jafari-team-agent
@@ -634,8 +687,9 @@ Team Server говорит только OIDC. Если корпоративны�
    одноразовый и после подключения бесполезен, но если история уходит куда-то ещё —
    используйте способ без следов из «Токен подключения» ниже. Если сертификат Team Server
    выдан внутренним УЦ — `--ca-file <корень.pem>` (агент будет доверять только ему). Без
-   пакета всё то же делает сценарий
-   `packaging/team-agent/install.sh --server … --token-stdin --binary ./jafari-team-agent`
+   пакета всё то же делает сценарий из архива релиза
+   `jafari-team-agent-X.Y.Z-linux-x86_64.tar.gz` (бинарник, `install.sh`, лицензии):
+   `sudo sh jafari-team-agent-X.Y.Z/install.sh --server … --token-stdin --binary jafari-team-agent-X.Y.Z/jafari-team-agent`
    (ставит бинарник и службу, подключает и запускает; `--add-include` — см. ниже). Свой вид
    команды в админке задаётся настройкой сервера `JAFARI_TEAM_AGENT_INSTALL_COMMAND`
    (подстановки `{server}` и `{token}`); агенты до Ф2 не знают `--token-stdin` — для них
@@ -1256,12 +1310,15 @@ Terminal и агенты.
 
 1. Прочитайте `CHANGELOG.md` нужной версии.
 2. Сделайте резервную копию базы (§12).
-3. Соберите или загрузите новый образ.
+3. Возьмите файлы развёртывания нового тега (`git checkout vX.Y.Z`), скачайте новый образ и
+   проверьте его подпись (§3) — или соберите его сами.
 4. Обновите:
-   - **Compose:** поменяйте `JAFARI_TEAM_IMAGE` в `.env`, затем `docker compose up -d` —
-     миграции применит служба `migrate` перед стартом сервера;
-   - **Helm:** `helm upgrade team … --set image.tag=X.Y.Z` — миграции выполнит Job перед
-     заменой подов, поды заменяются по одному;
+   - **Compose:** поменяйте `JAFARI_TEAM_IMAGE` в `.env`, затем `docker compose pull` и
+     `docker compose up -d` — миграции применит служба `migrate` перед стартом сервера;
+   - **Helm:** `helm upgrade team deploy/team-server/helm/jafari-team-server …` из нового
+     тега — образ по умолчанию его `appVersion`; если вы задавали `image.tag` или
+     `image.digest`, задайте новые. Миграции выполнит Job перед заменой подов, поды
+     заменяются по одному;
    - **systemd:** замените бинарник и каталог админки, `systemctl restart jafari-team-server` —
      миграции выполняются перед стартом (`ExecStartPre … migrate`; то же делает
      `jafari-team-server serve --migrate`).
@@ -1303,14 +1360,23 @@ Terminal и агенты.
 
 Team Server не требует выхода в интернет ни при установке, ни в работе (TD-002).
 
-1. На машине с интернетом: соберите образ и сохраните его.
+1. На машине с интернетом (в каталоге исходников тега `vX.Y.Z`): скачайте образы, проверьте
+   подпись (§3) и сохраните их в архив.
 
    ```bash
-   docker build -f deploy/team-server/Dockerfile -t jafari-team-server:X.Y.Z .
-   docker save jafari-team-server:X.Y.Z postgres:17-bookworm | gzip > jafari-team-X.Y.Z.tar.gz
+   docker pull ghcr.io/startupjafari/jafari-team-server:X.Y.Z
+   cosign verify ghcr.io/startupjafari/jafari-team-server:X.Y.Z \
+     --certificate-identity https://github.com/startupjafari/jafari-terminal/.github/workflows/team-server-image.yml@refs/tags/vX.Y.Z \
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+   docker pull postgres:17-bookworm
+   docker save ghcr.io/startupjafari/jafari-team-server:X.Y.Z postgres:17-bookworm |
+     gzip > jafari-team-X.Y.Z.tar.gz
    sha256sum jafari-team-X.Y.Z.tar.gz > jafari-team-X.Y.Z.tar.gz.sha256
    helm package deploy/team-server/helm/jafari-team-server      # для Kubernetes
    ```
+
+   Шлюз (§25) — так же, `ghcr.io/startupjafari/jafari-team-gateway:X.Y.Z`. Вместо
+   `docker pull` можно собрать образ из исходников тега (§3).
 
 2. Перенесите файлы, проверьте контрольную сумму, загрузите:
 
@@ -1319,10 +1385,13 @@ Team Server не требует выхода в интернет ни при у�
    docker load < jafari-team-X.Y.Z.tar.gz
    ```
 
-3. Дальше — как в §3. Для Kubernetes загрузите образ во внутренний реестр.
+3. Дальше — как в §3. Compose возьмёт загруженный образ под тем же именем (`JAFARI_TEAM_IMAGE`
+   из `.env.example` менять не нужно, `docker compose pull` не запускайте). Для Kubernetes
+   перетегируйте образ, загрузите во внутренний реестр и задайте `image.repository`.
 
-Также понадобятся: пакеты агента для ваших дистрибутивов, установщики Terminal, IdP внутри
-сети (или локальные учётки), внутренний УЦ для TLS, внутренний сервер времени.
+Также понадобятся: пакеты агента (файлы релиза, проверка — `docs/user/VERIFY.md`),
+установщики Terminal, IdP внутри сети (или локальные учётки), внутренний УЦ для TLS,
+внутренний сервер времени.
 
 У Terminal в закрытой сети отключите проверку обновлений (Настройки → Обновления): она
 обращается к GitHub.
@@ -1809,8 +1878,10 @@ Team Server), `MAX_SESSIONS` (200), `CONNECT_TIMEOUT_SECS` (10), `INSECURE_HTTP`
 `--config`); `JAFARI_GATEWAY_ENROLL_TOKEN` — токен для `enroll` вместо `--token-file`;
 `JAFARI_GATEWAY_LOG` — фильтр журнала (по умолчанию `info`, в Compose — `info,russh=warn`).
 
-Docker: `deploy/team-gateway/Dockerfile`; в `deploy/team-server/docker-compose.yml` есть
-служба `team-gateway` в профиле `gateway` (`docker compose --profile gateway up -d`). Чарта
+Docker: образ `ghcr.io/startupjafari/jafari-team-gateway:X.Y.Z` (подпись проверяется как у
+сервера, §3) или своя сборка `deploy/team-gateway/Dockerfile`; в
+`deploy/team-server/docker-compose.yml` есть служба `team-gateway` в профиле `gateway`
+(`docker compose --profile gateway up -d`, образ — `JAFARI_TEAM_GATEWAY_IMAGE`). Чарта
 Helm для шлюза нет: ему нужен постоянный том для ключа хоста и токена (StatefulSet), это
 отдельная работа.
 
