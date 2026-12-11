@@ -277,9 +277,12 @@ describe('SCIM screen', () => {
     const confirm = await screen.findByRole('alertdialog');
     await user.click(within(confirm).getByRole('button', { name: 'Replace the token' }));
 
-    const box = await screen.findByRole('region', { name: 'New SCIM token' });
+    const box = await screen.findByRole('dialog', { name: 'New SCIM token' });
     const token = within(box).getByText(/^jtscim_/).textContent!;
     expect(within(box).getByText(/shown ONCE/)).toBeInTheDocument();
+    // Esc does not close it: the token would be lost.
+    await user.keyboard('{Escape}');
+    expect(box).toBeInTheDocument();
     await user.click(within(box).getByRole('button', { name: 'I saved the token' }));
     expect(screen.queryByText(token)).not.toBeInTheDocument();
     expect(screen.getByText('https://team.acme.example/scim/v2')).toBeInTheDocument();

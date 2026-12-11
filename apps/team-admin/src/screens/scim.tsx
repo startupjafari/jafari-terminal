@@ -9,7 +9,6 @@ import {
   Power,
   RefreshCw,
   Trash2,
-  TriangleAlert,
   Users,
 } from 'lucide-react';
 import type { ScimTokenIssued } from '@jafari-terminal/shared-types/team';
@@ -19,6 +18,7 @@ import { useMe } from '../app/session';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { CodeBlock } from '../components/copy';
 import { PanelGrid, StatGrid } from '../components/layout';
+import { OneTimeSecretDialog } from '../components/one-time-secret';
 import { Page, QueryView } from '../components/page';
 import { t } from '../i18n';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
@@ -103,21 +103,14 @@ export function ScimScreen() {
       </StatGrid>
 
       {issued && (
-        <section
-          aria-label={t('scim.token.issuedTitle')}
-          className="flex min-w-0 shrink-0 flex-col gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4"
-        >
-          <p role="alert" className="flex items-start gap-3 text-sm font-medium">
-            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
-            {t('scim.token.once')}
-          </p>
-          <CodeBlock value={issued.token} copyLabel={t('scim.token.copy')} className="bg-card" />
-          <div className="flex justify-end">
-            <Button variant="outline" onClick={() => setIssued(undefined)}>
-              {t('scim.token.stored')}
-            </Button>
-          </div>
-        </section>
+        <OneTimeSecretDialog
+          title={t('scim.token.issuedTitle')}
+          warning={t('scim.token.once')}
+          value={issued.token}
+          copyLabel={t('scim.token.copy')}
+          doneLabel={t('scim.token.stored')}
+          onDone={() => setIssued(undefined)}
+        />
       )}
 
       <Alert role="note" variant="info">
