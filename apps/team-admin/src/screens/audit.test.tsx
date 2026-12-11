@@ -116,7 +116,8 @@ describe('AuditScreen', () => {
     const audit = vi.spyOn(api, 'pageAudit');
     renderScreen(<AuditScreen />, api);
     // The table is looked up afresh each time: a page change may render a new
-    // one, and a loaded CI runner needs more than waitFor's default second.
+    // one. (The flake on CI was not slowness: the debounced filters sent page 2
+    // back to page 1, see use-server-table.test.tsx.)
     const firstRow = () =>
       within(screen.getByRole('table', { name: 'Audit' })).getAllByRole('row')[1];
     const slow = { timeout: 5000 };
