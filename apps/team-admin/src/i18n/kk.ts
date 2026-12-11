@@ -72,6 +72,10 @@ export const kk: Record<MessageKey, string> = {
   'app.notFound.title': 'Мұндай бет жоқ',
   'app.notFound.description': 'Мекенжайды тексеріңіз немесе консоль бөлімдеріне оралыңыз.',
   'app.goHome': 'Бөлімдерге',
+  'app.screenFailed.title': 'Бөлім ашылмады',
+  'app.screenFailed.message':
+    'Бетті жаңартыңыз. Көмектеспесе, «Техникалық мәліметтер» мәтінін жіберіңіз.',
+  'app.screenFailed.reload': 'Бетті жаңарту',
   'shell.skip': 'Мазмұнға өту',
   'shell.nav': 'Бөлімдер',
   'shell.signOut': 'Шығу',

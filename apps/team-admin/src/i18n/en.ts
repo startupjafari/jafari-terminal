@@ -68,6 +68,10 @@ export const en: Record<MessageKey, string> = {
   'app.notFound.title': 'There is no such page',
   'app.notFound.description': 'Check the address or go back to the console sections.',
   'app.goHome': 'Back to the console',
+  'app.screenFailed.title': 'This section did not open',
+  'app.screenFailed.message':
+    'Reload the page. If that does not help, send the text from «Technical details».',
+  'app.screenFailed.reload': 'Reload the page',
   'shell.skip': 'Skip to content',
   'shell.nav': 'Sections',
   'shell.signOut': 'Sign out',

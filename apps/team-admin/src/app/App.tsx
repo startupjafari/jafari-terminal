@@ -13,6 +13,7 @@ import { Toaster } from '../ui/sonner';
 import { TooltipProvider } from '../ui/tooltip';
 import { canOpen, homePath, screenForPath, type ScreenId } from './nav';
 import { navigate, useLocation } from './router';
+import { ScreenBoundary } from './screen-boundary';
 import { useSession } from './session';
 import { Shell, useLocale } from './shell';
 
@@ -188,7 +189,9 @@ function Routes() {
       {allowed ? (
         // Remount per screen: no state leaks from one section into another.
         <div key={screen.id} className="flex min-h-0 flex-1 flex-col">
-          <Suspense fallback={<LoadingState variant="block" />}>{SCREENS[screen.id]()}</Suspense>
+          <ScreenBoundary>
+            <Suspense fallback={<LoadingState variant="block" />}>{SCREENS[screen.id]()}</Suspense>
+          </ScreenBoundary>
         </div>
       ) : (
         <EmptyState

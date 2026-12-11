@@ -71,6 +71,10 @@ export const ru = {
   'app.notFound.title': 'Такой страницы нет',
   'app.notFound.description': 'Проверьте адрес или вернитесь к разделам консоли.',
   'app.goHome': 'К разделам',
+  'app.screenFailed.title': 'Раздел не открылся',
+  'app.screenFailed.message':
+    'Обновите страницу. Если не поможет, пришлите текст из «Технических подробностей».',
+  'app.screenFailed.reload': 'Обновить страницу',
   'shell.skip': 'К содержимому',
   'shell.nav': 'Разделы',
   'shell.signOut': 'Выйти',
