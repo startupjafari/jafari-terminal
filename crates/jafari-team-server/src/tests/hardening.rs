@@ -259,13 +259,16 @@ async fn signing_in_never_approves_somebody_elses_pending_login() {
     let stale = r.approval_token.unwrap();
     let (fresh, fresh_id) = start(&app).await;
     let _ = (fresh, fresh_id);
-    app.state.clock.advance(599);
+    // The test clock is real time plus an offset: the password hashing above
+    // takes real seconds on a slow runner, so «inside» keeps a 10 s margin
+    // before the 600 s limit (599 failed on macos-latest, CI 2026-12-11).
+    app.state.clock.advance(590);
     // (The login itself would also be gone at 600 s.)
     let late = app
         .call(approve(&login_id, Some("AAAA-AAAA"), Some(&stale), true))
         .await;
     assert_eq!(late.status, StatusCode::BAD_REQUEST, "still inside");
-    app.state.clock.advance(2);
+    app.state.clock.advance(12);
     app.call(approve(&login_id, Some("AAAA-AAAA"), Some(&stale), true))
         .await
         .expect(StatusCode::CONFLICT);

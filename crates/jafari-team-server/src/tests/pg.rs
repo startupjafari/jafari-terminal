@@ -596,7 +596,8 @@ async fn pg_phase2_through_the_api() {
             post(
                 p::ADMIN_BREAK_GLASS,
                 &json!({"publicKey": safe.public_key().to_openssh().unwrap(),
-                        "label": "safe-1", "ttlDays": 7}),
+                        "label": "safe-1", "ttlDays": 7,
+                        "justification": "drill: PostgreSQL store"}),
             )
             .bearer(&owner.token),
         )
