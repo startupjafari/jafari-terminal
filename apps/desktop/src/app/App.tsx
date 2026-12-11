@@ -60,7 +60,7 @@ import { useUi } from '../stores/ui';
 import { AboutDialog } from './About';
 import { UpdateDialog } from '../features/updates/UpdateDialog';
 import { startAutoUpdateCheck } from '../features/updates/store';
-import { runActionFrom } from './actions';
+import { onAppKeydown } from './actions';
 import { CloseConfirm } from './CloseConfirm';
 import { cachedTheme } from './appearance';
 import { startCloseGuard } from './closeGuard';
@@ -259,16 +259,7 @@ export function App() {
     });
     // App chords pass through xterm to the window listener below.
     setAppChordFilter((e) => appShortcutDef(e) !== null);
-    // Taken here (preventDefault), an app chord does not reach the macOS menu
-    // bar as well: WKWebView offers the menu only what the page left (menu.ts).
-    const onKey = (e: KeyboardEvent) => {
-      const def = appShortcutDef(e);
-      if (!def) return;
-      e.preventDefault();
-      e.stopPropagation();
-      void runActionFrom('keyboard', def);
-    };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onAppKeydown);
     const stopWindows = startWindows();
     const stopTitle = startWindowTitle();
     const stopCloseGuard = startCloseGuard();
@@ -286,7 +277,7 @@ export function App() {
       stopCloseGuard();
       stopMenu();
       stopNotifications();
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onAppKeydown);
       void unlisten.then((f) => f());
     };
   }, []);
