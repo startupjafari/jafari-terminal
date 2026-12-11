@@ -77,8 +77,12 @@ fn init_logging(format: &str) {
     // sqlx logs statements (never bound values) at debug; keep it quiet anyway.
     let filter = std::env::var("JAFARI_TEAM_LOG").unwrap_or_else(|_| "info,sqlx=warn".into());
     let filter = EnvFilter::try_new(filter).unwrap_or_else(|_| EnvFilter::new("info"));
+    // Colours only for a person at a terminal: journald, `docker logs` and
+    // log shippers would otherwise keep the escape sequences.
+    let ansi = std::io::IsTerminal::is_terminal(&std::io::stderr());
     let builder = tracing_subscriber::fmt()
         .with_env_filter(filter)
+        .with_ansi(ansi)
         .with_writer(std::io::stderr);
     if format == "json" {
         builder.json().init();

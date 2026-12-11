@@ -203,11 +203,12 @@ docker compose ps                               # team-server: healthy
 
 ### 3.3. Бинарник и systemd
 
-Соберите бинарник (`cargo build --release -p jafari-team-server`) и веб-админку
-(`apps/team-admin`), затем:
+В корне клона соберите бинарник (`cargo build --release -p jafari-team-server`) и веб-админку
+(`pnpm install --frozen-lockfile && pnpm --dir apps/team-admin build`, Node — из `.nvmrc`),
+затем там же, от root:
 
 ```bash
-install -m 0755 jafari-team-server /usr/local/bin/
+install -m 0755 target/release/jafari-team-server /usr/local/bin/
 useradd --system --no-create-home --shell /usr/sbin/nologin jafari-team
 install -d -m 0750 -o root -g jafari-team /etc/jafari-team-server
 install -m 0640 -o root -g jafari-team deploy/team-server/.env.example /etc/jafari-team-server/env
@@ -215,15 +216,21 @@ mkdir -p /usr/share/jafari-team-server && cp -r apps/team-admin/dist /usr/share/
 install -m 0644 deploy/team-server/jafari-team-server.service /etc/systemd/system/
 ```
 
-Заполните `/etc/jafari-team-server/env` (как в §3.1; адрес базы — ваш PostgreSQL;
-`JAFARI_TEAM_LISTEN` оставьте по умолчанию — `127.0.0.1:8080`), затем:
+Заполните `/etc/jafari-team-server/env` (как в §3.1; адрес базы — ваш PostgreSQL). В
+скопированном файле стоит `JAFARI_TEAM_LISTEN=0.0.0.0:8080` — значение для контейнера:
+закомментируйте строку, чтобы сервер слушал `127.0.0.1:8080` за обратным прокси (§5).
+Строки только для Compose (`JAFARI_TEAM_IMAGE`, `POSTGRES_*`, `JAFARI_TEAM_BIND`) сервер не
+читает. Затем:
 
 ```bash
-sudo -u jafari-team env $(grep -v '^#' /etc/jafari-team-server/env | xargs) \
-    jafari-team-server init --space acme --name "Acme" --owner-email admin@example.com
+sudo -u jafari-team sh -c 'set -a; . /etc/jafari-team-server/env; exec jafari-team-server \
+    init --space acme --name "Acme" --owner-email admin@example.com'
 systemctl daemon-reload && systemctl enable --now jafari-team-server
 journalctl -u jafari-team-server -f
 ```
+
+Переменные читаются оболочкой из файла, а не передаются аргументами: так секрет сервера не
+попадает в список процессов (`ps`) и в историю команд.
 
 Юнит запускает службу от отдельного пользователя, без привилегий; перед каждым стартом он
 выполняет `migrate`. Файлов сервер не пишет — всё состояние в PostgreSQL.
@@ -279,6 +286,13 @@ jafari-team-server init --space acme --name "Acme" --owner-email admin@example.c
   прокси нет, сервер умеет завершать TLS сам (§5.1).
 - Сертификат внутреннего УЦ подойдёт, если его корень установлен на компьютерах сотрудников
   и на целевых серверах (агент тоже проверяет сертификат).
+- **Исходящие соединения** Team Server (IdP §6, SIEM §11) проверяют сертификат по системным
+  корневым сертификатам машины, на которой он работает. Если IdP или SIEM на сертификате
+  внутреннего УЦ: для службы systemd добавьте корень в системное хранилище
+  (`update-ca-certificates` в Debian/Ubuntu, `update-ca-trust` в RHEL); для образа —
+  смонтируйте файл PEM с **полным** набором корней (системные плюс ваш, например
+  `cat /etc/ssl/certs/ca-certificates.crt корень.pem`) и задайте `SSL_CERT_FILE=<путь к нему>`:
+  эта переменная заменяет системный набор, а не дополняет его.
 - Не публикуйте порт Team Server в обход прокси. В Compose он привязан к `127.0.0.1`.
 - О том, что снаружи HTTPS, сервер узнаёт из `JAFARI_TEAM_PUBLIC_URL` (заголовок
   `X-Forwarded-Proto` он не читает).
@@ -731,7 +745,10 @@ sudo jafari-team-agent enroll --server https://team.example.com --token-stdin
 
 - Процессы, которые пользователь отвязал от сессии (`nohup`, `tmux`, `screen`,
   `systemd-run`), продолжают работать: завершается соединение SSH, а не всё, что из него
-  запущено. Для полной зачистки используйте `loginctl terminate-user` вручную.
+  запущено. То же с командой, запущенной **без терминала** (`ssh сервер 'долгая-команда'`):
+  у неё нет управляющего терминала, и SIGHUP ей не приходит. Команды интерактивного входа
+  (с терминалом) завершаются вместе с сессией. Для полной зачистки используйте
+  `loginctl terminate-user` вручную.
 - Сессии, открытые **до первого запуска агента** (журнал он читает с момента запуска), ему
   неизвестны, а записанные агентом версии Ф1 — не опознаны (в записи нет процесса и
   отпечатка CA): такие сессии он не завершит. После установки или обновления агента на
@@ -839,8 +856,8 @@ line 1 sets it`. Уберите или исправьте указанную с�
 - Файл службы ограничивает агента (`ProtectSystem=strict`, набор возможностей из пяти
   пунктов, фильтр системных вызовов); назначение каждой директивы записано в комментариях
   файла. **Не ужесточайте** `ProtectProc`, `ProcSubset`, `PrivateUsers`, `PrivatePIDs` и не
-  убирайте `CAP_KILL` — без них агент не сможет завершать сессии. Сам файл службы на
-  настоящем systemd авторами не запускался (OPEN_DETAILS, D-36).
+  убирайте `CAP_KILL` — без них агент не сможет завершать сессии. Файл службы проверен на
+  systemd 252 (Rocky Linux 9, Debian 12); что ещё не проверено — OPEN_DETAILS, D-36.
 
 ### 9.2. Вручную, без агента
 
@@ -879,10 +896,11 @@ line 1 sets it`. Уберите или исправьте указанную с�
    touch /etc/ssh/jafari-team/revoked.krl && chmod 0644 /etc/ssh/jafari-team/revoked.krl
    ```
 
-   Пустой файл отзыва ничего не отзывает. Готовый список отдаёт
-   `GET /api/v1/admin/servers/{id}/prepare` (поле `krl`, base64) и записывает мастер
-   «Подготовить сервер» (§29). Сам он на таком сервере не обновляется: после отзыва
-   повторите подготовку, иначе отзыв до этого сервера не дойдёт (D-20).
+   Сам по себе отзыв до такого сервера не доходит: файл остаётся таким, каким вы его
+   положили (D-20). Текущий список отзыва (и метки) выдаёт
+   `GET /api/v1/admin/servers/{id}/prepare` — поле `krl` в base64; после каждого отзыва
+   обновляйте файл сами (`… | jq -r .krl | base64 -d > /etc/ssh/jafari-team/revoked.krl`,
+   затем шаг 6) или запускайте «Подготовить сервер» (§29).
 
 4. В `/etc/ssh/sshd_config` (или в файл каталога `sshd_config.d/`):
 
@@ -1017,8 +1035,13 @@ Server (пароль, личный ключ из `authorized_keys`), агент 
 Записи уходят по порядку. Если SIEM недоступна, сервер повторяет отправку с растущей паузой
 (до 5 минут) и ничего не пропускает; запись может прийти дважды — различайте по номеру `seq`.
 Записи, сделанные до настройки экспорта, уйдут после неё. Формат строки syslog и тела webhook
-— в [API.md](API.md), §5.6. Для syslog по TLS сертификат SIEM должен проверяться системными
-корневыми сертификатами машины Team Server.
+— в [API.md](API.md), §5.6. Сертификат SIEM (syslog по TLS и webhook по `https`) проверяется
+системными корневыми сертификатами машины Team Server; внутренний УЦ — §5, «Исходящие
+соединения». Если проверка не прошла, экспорт стоит, а в журнале сервера повторяется
+`SIEM export failed error=TLS: invalid peer certificate: UnknownIssuer` (у webhook — `request:
+error sending request: …` с той же причиной в конце); записи не теряются и уйдут, когда
+соединение заработает. Webhook подписи тела не ставит: подлинность — только TLS и
+bearer-токен.
 
 ## 12. Резервное копирование и восстановление
 

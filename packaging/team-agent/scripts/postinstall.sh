@@ -9,9 +9,10 @@ if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
         # Upgrade of an enrolled server: run the new version.
         systemctl restart jafari-team-agent.service || true
     else
-        echo "jafari-team-agent is installed. Enrol this server with the command from the Team Server's admin:"
-        echo "  jafari-team-agent enroll --server https://<team server> --token <token>"
-        echo "  systemctl start jafari-team-agent"
+        echo "jafari-team-agent is installed. Enrol this server with the command from the Team Server's admin"
+        echo "(it reads the one-time token from standard input, then starts the service):"
+        echo "  jafari-team-agent enroll --server https://<team server> --token-stdin"
+        echo "  systemctl enable --now jafari-team-agent"
     fi
 fi
 exit 0

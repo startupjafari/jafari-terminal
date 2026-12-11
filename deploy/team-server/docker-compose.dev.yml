@@ -10,10 +10,12 @@
 #   client secret  dev-only-secret-not-for-production
 #   users          alice / alice (group devops), bob / bob (group interns)
 #
-# Running the Team Server in a container too: it must reach Keycloak under the
-# same name as your browser. Add `127.0.0.1 keycloak` to the hosts file and use
-# the issuer http://keycloak:8081/realms/jafari-dev (Keycloak listens on 8081
-# inside the network for exactly this reason).
+# The issuer above works only for a server started on the host (`cargo run`):
+# the Team Server accepts a plain-http issuer on localhost/127.0.0.1 only and
+# refuses http://keycloak:8081 (settings answer 400). A Team Server in a
+# container needs Keycloak over https under a name both it and the browser
+# resolve, with a certificate it trusts (ADMIN_GUIDE §5, outgoing
+# connections); tests/teams-e2e/server-checks/oidc.sh does exactly that.
 #
 # DEVELOPMENT ONLY: start-dev mode, plain HTTP, passwords in the realm file.
 
