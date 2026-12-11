@@ -1,7 +1,9 @@
 # API Jafari Team Server (v1)
 
-Справочник сверен с кодом Ф1: контракт — крейт `crates/jafari-team-proto` (`src/lib.rs` и
-дополнения сервера `src/server_ext.rs`, `API_VERSION = 1`), HTTP-методы и права — маршрутизатор
+Справочник сверен с кодом Ф1–Ф3 (2026-12-11): контракт — крейт `crates/jafari-team-proto`
+(`src/lib.rs`, дополнения сервера `src/server_ext.rs`, Ф2 — `phase2.rs`, `handoff.rs`, Ф3 —
+`gateway.rs`, `webauthn.rs`, `phase3_client.rs`, страницы списков — `listing.rs`;
+`API_VERSION = 1`), HTTP-методы и права — маршрутизатор
 Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обработчики. Методы записаны
 в комментариях к константам маршрутов в `jafari-team-proto` — это первоисточник; при
 расхождении прав крейт и сервер, а не этот файл.
@@ -13,10 +15,10 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 | Формат | JSON, поля в `camelCase`, перечисления — строчными буквами (`"production"`, `"admin"`) |
 | Время | Unix-секунды (число) |
 | Идентификаторы | Непрозрачные строки |
-| Версия | Префикс `/api/v1`; `GET /api/v1/meta` возвращает `apiVersion` |
-| Транспорт | Сам сервер говорит обычным HTTP и стоит за обратным прокси с TLS. Клиенты принимают только `https://` (угроза T8); `http://` — только для адреса обратной петли (разработка и тесты) |
+| Версия | Префикс `/api/v1`; `GET /api/v1/meta` возвращает `apiVersion`. Terminal сверяет его при входе в команду и при другом значении не входит (`team.api_version`); агент и шлюз версию не сверяют (CHANGELOG, «Совместимость версий») |
+| Транспорт | Сервер говорит обычным HTTP за обратным прокси с TLS либо сам принимает HTTPS (`JAFARI_TEAM_TLS_CERT`/`_KEY`, §8.2). Клиенты принимают только `https://` (угроза T8); `http://` — только для адреса обратной петли (разработка и тесты) |
 | Тело запроса | `Content-Type: application/json`, не больше 1 МиБ |
-| Списки | Все списки, кроме журнала, — простой массив JSON без страниц. Журнал — `Page<T>`: `{ "items": [...], "next": "..." \| null }`; следующая страница — `?cursor=<next>` |
+| Списки | Без `?page=` списки отвечают простым массивом JSON целиком, кроме журнала и сессий шлюза: они отвечают `Page<T>` — `{ "items": [...], "next": "..." \| null }`, следующая страница — `?cursor=<next>`. С `?page=` списки администрирования отвечают одной страницей `Paged<T>` (§1.4) |
 | Заголовки ответа | `Cache-Control: no-store` на `/api/*`, `/auth/*` и `/login`; строгая CSP; HSTS, когда публичный адрес — `https` |
 | TypeScript | Типы генерируются из контракта в `packages/shared-types/src/generated/team/` (`cargo test -p jafari-team-proto`, ADR-0007) |
 
@@ -48,6 +50,11 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 В пространстве всегда остаётся хотя бы один действующий владелец (`409 conflict`); свою роль
 изменить и себя отключить нельзя (`403 forbidden`).
 
+Аудитор, кроме журнала и присутствия, читает (без изменений): запросы доступа, ожидающие
+изменения, уведомления, аварийные сертификаты, шлюзы, их настройки, сессии и записи (включая
+скачивание записи), режим шлюза сервера и счётчики `GET /api/v1/admin/counts` — см. столбец
+«Кто» в §6–§9.
+
 ### 1.3. Ошибки
 
 Любой ответ не 2xx несёт тело `ApiError`:
@@ -75,14 +82,51 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 | `not_ready` | 503 | Сервер не готов: база недоступна или её схема не та, что знает этот бинарник |
 | `internal` | 500 | Ошибка сервера; подробности только в журнале сервера |
 
+### 1.4. Страницы списков
+
+Контракт — `crates/jafari-team-proto/src/listing.rs`, разбор — `jafari-team-server/src/http/listing.rs`.
+Список без `?page=` отвечает как раньше — целиком (на это опираются Terminal, CLI и выпадающие
+списки админки). С `?page=` сервер применяет фильтры списка, поиск и сортировку ко **всему**
+списку и только потом отрезает страницу.
+
+**`ListParams`** (строка запроса) — `page` (с 1; есть — ответ страницей), `limit` (по умолчанию
+25, не больше 200), `q` (поиск: каждое слово, без учёта регистра, должно встретиться в одном из
+полей строки), `sort` (столбец этого списка; другой — `400 invalid`), `dir` (`asc` | `desc`).
+**`Paged<T>`** — `items`, `total` (строк после фильтров и поиска), `page` (номер за концом
+списка сдвигается на последнюю страницу), `limit`, `unfiltered` (строк до фильтров и поиска),
+`counts` (счётчики по меткам по всему списку до фильтров — для плиток над таблицей).
+
+| Список | Свои фильтры | `sort` |
+|---|---|---|
+| `GET /api/v1/admin/members` | `role`, `active` | `name`, `role`, `status`, `seen` |
+| `GET /api/v1/admin/devices` | `memberId`, `status` | `name`, `member`, `status`, `cert` |
+| `GET /api/v1/devices` (свои) | `status` | `name`, `status`, `cert` |
+| `GET /api/v1/me/webauthn` (свои ключи) | — | `name`, `added`, `used` |
+| `GET /api/v1/admin/groups` | — (строки страницы — `ServerGroupRow`: `id`, `name`, `principal`, `servers`, `policies`) | `name`, `principal`, `servers`, `policies` |
+| `GET /api/v1/admin/servers` | `environment`, `id` | `name`, `access`, `agent` |
+| `GET /api/v1/admin/policies` | `state` (`enabled`, `disabled`, `onRequest`) | `name`, `mode` |
+| `GET /api/v1/admin/revocations` | `kind` | `target`, `at`, `krl` |
+| `GET /api/v1/admin/presence` | — | `member`, `server`, `since`, `heartbeat` |
+| `GET /api/v1/admin/cas` | — | `kind`, `state`, `created` |
+| `GET /api/v1/access/requests`, `GET /api/v1/admin/access-requests` | `status`, `memberId`, `id` (и `scope` у первого) | `requested`, `member`, `status`, `expires`, `decided`, `until` |
+| `GET /api/v1/admin/break-glass` | `state` (`valid`, `expired`, `revoked`) | `label`, `issued`, `used` |
+| `GET /api/v1/admin/gateways` | `id` | `name`, `state`, `seen`, `live` |
+| `GET /api/v1/admin/audit` | `AuditQuery` (кроме `cursor`, `limit`) | `at`, `seq` |
+| `GET /api/v1/admin/gateway-sessions`, `GET /api/v1/admin/recordings` | `GatewaySessionQuery` (кроме `cursor`, `limit`) | `started` |
+
+Метки `counts` каждого списка перечислены в комментариях `listing.rs` рядом с его фильтрами.
+Журнал и сессии шлюза листаются в самой базе (смещением), остальные списки — в памяти сервера.
+Уведомления (`GET /api/v1/admin/notifications`) страниц не имеют.
+
 ## 2. Маршруты
 
 Столбец «Доступ»: **—** без входа, **У** любой вошедший участник, **А** администратор или
 владелец, **В** только владелец, **А+Ау** администратор, владелец или аудитор, **Аг** агент.
 Указан основной метод. Сервер дополнительно принимает: `PUT` и `PATCH` взаимозаменяемо на
 всех маршрутах изменения (`…/members/{id}`, `…/groups/{id}`, `…/servers/{id}`,
-`…/policies/{id}`, `…/settings`) — тело в обоих случаях полное, кроме `MemberPatch`; `GET`
-для `certificates/nonce`; `PUT` для `presence`; `POST` для `audit/verify`.
+`…/policies/{id}`, `…/settings`, `…/gateways/{id}`) — тело в обоих случаях полное, кроме
+`MemberPatch`; `GET` для `certificates/nonce`; `PUT` для `presence`; `POST` для
+`audit/verify`. Списки администрирования принимают `?page=` (§1.4).
 
 ### 2.1. Сведения о сервере и вход
 
@@ -693,7 +737,7 @@ TypeScript — `packages/shared-types/src/generated/team/`). Клиент Ф1 п
 | POST | `/api/v1/access/requests` | У | `AccessRequestInput` → `AccessRequest` |
 | POST | `/api/v1/access/requests/{id}/cancel` | автор запроса | → `AccessRequest`; только пока `pending` |
 | POST | `/api/v1/access/requests/{id}/decide` | А или участник из `approverMemberIds` политики; **никогда не автор** (`403`) | `AccessDecision` → `AccessRequest` |
-| GET | `/api/v1/admin/access-requests` | Ау | `?status=&memberId=` → `AccessRequest[]` |
+| GET | `/api/v1/admin/access-requests` | Ау | `?status=&memberId=&id=` → `AccessRequest[]` |
 | POST | `/api/v1/admin/access-requests/{id}/revoke` | А | `CommentRequest` → `AccessRequest`: досрочно прекращает действующее разрешение |
 
 Правила:
@@ -1134,7 +1178,7 @@ chain(n) = hex(SHA-256(chain(n-1) ‖ "\n" ‖ байты куска n))
 `tcpip-forward`, `streamlocal-forward`, `x11`, `agent`, `subsystem`, `env`, `pty`,
 `channel-limit`), `detail` (до 200 символов).
 **`GatewaySessionEnd`** — `reason`, `terminated`, `chunks`, `bytes`, `chain`, `sha256`.
-**`GatewayHeartbeat`** — `sessions`, `version`. **`GatewayHeartbeatReply`** — `terminate`
+**`GatewayHeartbeat`** — `sessions`, `version`, `refusals` (§9.5). **`GatewayHeartbeatReply`** — `terminate`
 (`GatewayTermination[]`: `sessionId`, `reason`), `pollIntervalSecs`.
 **`GatewaySessionStatus`** — `live`, `ended`, `terminated`.
 **`GatewaySession`** — `id`, `gatewayId`, `gatewayName`, `memberId`, `memberLogin`, `deviceId`,
@@ -1143,11 +1187,13 @@ chain(n) = hex(SHA-256(chain(n-1) ‖ "\n" ‖ байты куска n))
 `endReason`, `recorded`, `recordInput`, `recordingBytes`, `recordingChunks`,
 `recordingSha256`, `recordingPurged`, `terminateRequested`.
 **`GatewaySessionQuery`** — `memberId`, `serverId`, `gatewayId`, `status`, `recorded`, `from`,
-`to` (секунды Unix, по `startedAt`), `cursor` (из `nextCursor`), `limit` (50; до 200). Порядок —
-сначала новые.
+`to` (секунды Unix, по `startedAt`), `cursor` (из поля `next` ответа `Page`), `limit` (50; до
+200). Порядок — сначала новые. С `?page=` — `Paged<GatewaySession>` (§1.4; сортировка только
+`started`, счётчик `live`).
 **`TerminateRequest`** — `reason` (до 500 символов).
 **`GatewayRoute`** — `serverId`, `serverName`, `environment`, `access`, `recorded`, `osUsers`,
-`usernames`, `gateways` (`GatewayEndpoint[]`: `name`, `address`; только подключённые шлюзы).
+`usernames`, `gateways` (`GatewayEndpoint[]`: `name`, `address`; только подключённые шлюзы),
+`allowSftp` (§9.1).
 
 ### 7.6. Журнал Ф3
 
@@ -1192,10 +1238,10 @@ chain(n) = hex(SHA-256(chain(n-1) ‖ "\n" ‖ байты куска n))
 | Метод | Путь | Кто | Тело → ответ |
 |---|---|---|---|
 | POST | `/api/v1/auth/local/webauthn` | — | `WebauthnLoginRequest` → `LocalLoginResponse` (как после верного кода TOTP: `ok` с cookie или `confirm_required`; неверно — `401`, блокировка — `429`) |
-| GET | `/api/v1/me/webauthn` | Ус | → `WebauthnKey[]` (свои ключи) |
-| POST | `/api/v1/me/webauthn/register/start` | Ус; только cookie браузера, не сессия пропуска, только локальная учётка с подключённым TOTP | `WebauthnRegisterStart` `{ "totp": "123456" }` → `WebauthnRegistrationChallenge` |
+| GET | `/api/v1/me/webauthn` | У | → `WebauthnKey[]` (свои ключи) |
+| POST | `/api/v1/me/webauthn/register/start` | У; только cookie браузера, не сессия пропуска, только локальная учётка с подключённым TOTP | `WebauthnRegisterStart` `{ "totp": "123456" }` → `WebauthnRegistrationChallenge` |
 | POST | `/api/v1/me/webauthn/register/finish` | Как выше | `WebauthnRegisterFinish` → `WebauthnKey` |
-| DELETE | `/api/v1/me/webauthn/{id}` | Ус | → 204 |
+| DELETE | `/api/v1/me/webauthn/{id}` | У | → 204 |
 
 **Вход.** `POST /api/v1/auth/local` без `totp` для учётки с ключами отвечает
 `totp_required` и полем `webauthn` (`WebauthnLoginChallenge`: `publicKey` — параметры для

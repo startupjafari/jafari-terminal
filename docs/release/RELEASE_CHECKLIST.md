@@ -88,7 +88,9 @@
       D-23 закрыты или осознанно перенесены); пометок `TODO(reconcile)` нет
       (`grep -rn "TODO(reconcile)" deploy docs/teams .github`).
 - [ ] Сквозной прогон `tests/teams-e2e/run.sh` проходит (нужен Docker).
-- [ ] `docs/teams/API.md` соответствует `jafari-team-proto`; HTTP-методы подтверждены.
+- [x] `docs/teams/API.md` соответствует `jafari-team-proto`; HTTP-методы подтверждены (сверено
+      вручную с маршрутизатором 2026-12-11; что каждый маршрут контракта назван в API.md,
+      проверяет тест `cargo test -p jafari-team-proto --test api_doc`).
 - [ ] `helm lint` и `helm template` проходят; образ собран workflow «Team Server image».
 - [ ] В образе Team Server и пакетах агента есть `LICENSE`, `NOTICE` и уведомления сторонних
       лицензий (ADR-0040).
