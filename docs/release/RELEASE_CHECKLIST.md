@@ -78,6 +78,8 @@
 - [ ] Закрытый ключ CA и токены не попадают в логи, ответы API и резервную копию базы в
       открытом виде (тест с canary-значением, как для секретов Terminal).
 - [ ] Порядок приёма сообщений об уязвимостях опубликован (`docs/teams/SECURITY.md` §8).
+      Текст есть (и `SECURITY.md` в корне); осталось включить Private vulnerability reporting
+      в Settings → Code security репозитория — без этого кнопки «Report a vulnerability» нет.
 - [ ] `cargo deny check` чист для `jafari-team-server` и `jafari-team-agent`.
 
 ### 5.2. Документация и файлы развёртывания
