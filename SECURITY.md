@@ -23,7 +23,8 @@
 
 Подробно — что входит, что нет, раскрытие и добросовестное исследование:
 [docs/teams/SECURITY.md §8](docs/teams/SECURITY.md#8-как-сообщить-об-уязвимости).
-Внешнего аудита безопасности продукт не проходил; модель угроз —
+Внешнего аудита безопасности продукт не проходил (задание на внешний пентест командного
+режима — [docs/security/PENTEST_SCOPE.md](docs/security/PENTEST_SCOPE.md)); модель угроз —
 [docs/security/THREAT_MODEL.md](docs/security/THREAT_MODEL.md) (Terminal) и
 [docs/teams/THREAT_MODEL.md](docs/teams/THREAT_MODEL.md) (командный режим).
 
@@ -37,4 +38,5 @@ assessment within two weeks (a small team's target, not a guarantee). Please kee
 private until a fix is released, or for 90 days if we cannot agree on a date. Scope: everything
 built from this repository (Terminal desktop and CLI, Team Server, web admin, agent, SSH gateway,
 CA, deployment files), latest release and `main`. The product has not had an external security
-audit.
+audit; the scope of the planned team-mode penetration test is in
+[docs/security/PENTEST_SCOPE.en.md](docs/security/PENTEST_SCOPE.en.md).
