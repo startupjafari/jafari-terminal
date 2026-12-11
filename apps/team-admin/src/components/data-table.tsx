@@ -172,6 +172,8 @@ export function DataTable<T>({
           aria-busy={busy || undefined}
           className={cn(
             visible.length > 0 && fill && 'flex-1',
+            // Empty: the header keeps its height, the message below takes the squeeze.
+            visible.length === 0 && 'shrink-0',
             'transition-opacity',
             busy && 'opacity-60',
           )}

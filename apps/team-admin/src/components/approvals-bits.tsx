@@ -22,11 +22,23 @@ import { Notice } from '../ui/notice';
  * (`RowAction`) show their text only when the column is at least 64 rem wide.
  * Takes the place of the page's children, with the page's own gap and fill.
  */
-export function ApprovalsColumn({ children }: { children: ReactNode }) {
+export function ApprovalsColumn({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  /** E.g. a column sized by its content while the columns stand one above the other. */
+  className?: string;
+}) {
   return (
     // The page's free height, no more (as the page column itself): a `fill` table in
     // the last section scrolls inside its card.
-    <div className="@container/approvals flex min-h-0 min-w-0 flex-[1_1_0]! flex-col gap-(--page-gap) *:shrink-0">
+    <div
+      className={cn(
+        '@container/approvals flex min-h-0 min-w-0 flex-[1_1_0]! flex-col gap-(--page-gap) *:shrink-0',
+        className,
+      )}
+    >
       {children}
     </div>
   );

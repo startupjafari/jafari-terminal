@@ -353,6 +353,14 @@ export function AccessScreen() {
   // list says it is empty, not that a filter hides everything.
   const nothingToShow = (table: ServerTable<AccessRequest, object>) => (p: Paged<AccessRequest>) =>
     p.unfiltered === 0 || (focusId !== '' && p.total === 0 && !table.narrowed);
+  // An empty inbox next to the history: a compact block, so the history gets the
+  // height in one column; side by side (≥100rem) it fills its column again.
+  const inboxEmpty = inbox.query.data !== undefined && nothingToShow(inbox)(inbox.query.data);
+  const compactInbox = reads && inboxEmpty;
+  const WIDE_FILL = 'min-[100rem]:min-h-64 min-[100rem]:flex-[1_1_0]!';
+  // The history below the inbox (columns one above the other, <100rem): the inbox
+  // takes the height of its rows, at most ~half the window, the history the rest.
+  const fitInbox = reads && !showGranted;
 
   /** The table of one section with its own search and the server's page footer. */
   const sectionTable = (
@@ -361,9 +369,11 @@ export function AccessScreen() {
     columns: Column<AccessRequest>[],
     fill: boolean,
     onResetFilter: () => void = table.reset,
+    className?: string,
   ) => (
     <DataTable
       fill={fill}
+      className={className}
       caption={caption}
       columns={columns}
       rows={table.rows}
@@ -430,11 +440,11 @@ export function AccessScreen() {
         />
       )}
       <div className="flex min-h-0 flex-[1_1_0]! flex-col gap-(--page-gap) min-[100rem]:flex-row">
-        <ApprovalsColumn>
+        <ApprovalsColumn className={fitInbox ? 'max-[100rem]:flex-[0_1_auto]!' : undefined}>
           <Section
             title={t('access.inbox.title')}
             description={t('access.inbox.description')}
-            className={last === 'inbox' ? FILL : undefined}
+            className={fitInbox ? WIDE_FILL : last === 'inbox' ? FILL : undefined}
           >
             <QueryView
               query={inbox.query}
@@ -442,18 +452,28 @@ export function AccessScreen() {
               skeletonRows={3}
               skeletonColumns={5}
               isEmpty={nothingToShow(inbox)}
-              inTable
+              inTable={!compactInbox}
               empty={
                 <EmptyState
                   bordered
-                  fill={last === 'inbox'}
+                  fill={last === 'inbox' && !compactInbox}
+                  className={compactInbox ? 'p-6 min-[100rem]:flex-1' : undefined}
                   icon={<ClipboardCheck />}
                   title={t('access.inbox.empty')}
                   description={reads ? undefined : t('access.inbox.emptyMember')}
                 />
               }
             >
-              {() => sectionTable(inbox, t('access.inbox.title'), inboxColumns, last === 'inbox')}
+              {() =>
+                sectionTable(
+                  inbox,
+                  t('access.inbox.title'),
+                  inboxColumns,
+                  last === 'inbox',
+                  inbox.reset,
+                  fitInbox ? 'max-[100rem]:flex-none! max-[100rem]:max-h-[45vh]' : undefined,
+                )
+              }
             </QueryView>
           </Section>
 
