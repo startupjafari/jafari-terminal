@@ -222,7 +222,8 @@ ensure_built() {
   docker image inspect "$SERVER_IMAGE" >/dev/null 2>&1 &&
     docker image inspect "$GATEWAY_IMAGE" >/dev/null 2>&1 || build_images
   [ -x "$LAB_DIR/bin/jafari-team-agent" ] || build_agent
-  docker image inspect "$TARGET_IMAGE" >/dev/null 2>&1 || build_target_image
+  # The image carries this lab's ops password: a new lab rebuilds it.
+  { docker image inspect "$TARGET_IMAGE" >/dev/null 2>&1 && [ -f "$LAB_DIR/ops-password" ]; } || build_target_image
 }
 
 target_up() { # name port agent passwords
