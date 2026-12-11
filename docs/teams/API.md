@@ -785,6 +785,7 @@ TypeScript — `packages/shared-types/src/generated/team/`). Клиент Ф1 п
 | `PATCH /api/v1/admin/members/{id}` | Роль становится `admin` или `owner` |
 | `POST /api/v1/admin/members/{id}/reset-credentials` | Сброс у администратора или владельца, либо полный сброс (пароль и второй фактор) |
 | `PUT /api/v1/admin/settings/security` | Всегда, пока правило включено (в том числе его выключение) |
+| `POST /api/v1/admin/cas/{id}/emergency-retire` (1.0.0) | Всегда, пока правило включено |
 
 | Метод | Путь | Кто | Тело → ответ |
 |---|---|---|---|
@@ -801,7 +802,7 @@ TypeScript — `packages/shared-types/src/generated/team/`). Клиент Ф1 п
 `.cancelled`, `.expired`. Интерфейс обязан обрабатывать `202` у перечисленных вызовов.
 
 **`PendingChange`** — `id`, `kind` (`policy.create`, `policy.update`, `server.update`,
-`member.role`, `member.credentials.reset`, `settings.security`), `summary` (строка на
+`member.role`, `member.credentials.reset`, `settings.security`, `ca.emergency_retire`), `summary` (строка на
 английском), `targetId`, `authorMemberId`, `authorLogin`, `createdAt`, `expiresAt`, `status`
 (`pending`, `approved`, `rejected`, `cancelled`, `expired`), `decidedByMemberId`,
 `decidedByLogin`, `decidedAt`, `comment`, `change` (предложенное тело исходного вызова без
@@ -836,6 +837,7 @@ TypeScript — `packages/shared-types/src/generated/team/`). Клиент Ф1 п
 |---|---|---|---|
 | POST | `/api/v1/admin/cas/rotate` | В | `CaRotateRequest` `{ "kind": "user" \| "host" }` → `CaInfo[]`. `409`, пока прежняя ротация этого вида не завершена |
 | POST | `/api/v1/admin/cas/{id}/retire` | В | → `CaInfo[]`. `409` с причиной, пока CA ещё нужен |
+| POST | `/api/v1/admin/cas/{id}/emergency-retire` | В | `CaEmergencyRetireRequest` → `CaEmergencyRetired` или `202 PendingChange` («четыре глаза»). `400` — пустая причина или отпечаток другого CA; `409` — CA подписывает или уже выведен (1.0.0, D-46) |
 
 `GET /api/v1/admin/cas` теперь возвращает все CA, включая прежние: у `CaInfo` появились `id`,
 `state` (`signing` — подписывает; `trust-only` — прежний, ему ещё доверяют; `retired`),
@@ -849,6 +851,27 @@ TypeScript — `packages/shared-types/src/generated/team/`). Клиент Ф1 п
 применили новый сертификат хоста. KRL содержит раздел для каждого CA пользователей, включая
 выведенные. Журнал: `ca.rotate.start`, `ca.retire`; уведомления `ca.rotation.started`,
 `ca.rotation.retirable`, `ca.retired`.
+
+С 1.0.0 (D-46): отозванные сертификаты вывод не держат — ни по серийному номеру, ни
+отключённого устройства или отозванного участника (их ключ в KRL); `neededUntil` считается
+без них. Для CA хостов вывод ждёт и подключённые шлюзы: начало ротации заставляет каждый шлюз
+с сертификатом прежнего CA получить новый при следующем `GET /api/v1/gateway/config`,
+`blockers` называет шлюзы, ещё не получившие его.
+
+**Немедленный вывод** (`emergency-retire`) — при утечке ключа прежнего CA: выводит CA в
+состоянии `trust-only` сразу, что бы его ни держало. Тело **`CaEmergencyRetireRequest`** —
+`reason` (1–500 символов без управляющих, обязательна) и `fingerprint` (отпечаток выводимого
+CA, как в `CaInfo.fingerprint`: вызывающий называет, что отключает). Ответ
+**`CaEmergencyRetired`** — `cas` (все CA, как `GET /api/v1/admin/cas`), `overridden` (что ждал
+бы обычный вывод, строки на английском), `manualServers` (имена серверов без агента: доверяют
+прежнему CA или предъявляют его сертификат хоста, пока их не подготовят заново),
+`resigned` (CA хостов: серверы и шлюзы, которым этот вызов назначил сертификат хоста от
+подписывающего CA). Версия настроек агентов растёт, как при обычном выводе: агенты убирают CA
+при следующем опросе. Журнал: `ca.retire.emergency` (в SIEM — severity 2, critical; в
+`details` — `kind`, `caId`, `fingerprint`, `signingFingerprint`, `reason`, `overridden`,
+`manualServers`, `resigned`, `by`); уведомление `ca.retired.emergency` (critical). При
+«четырёх глазах» изменение `ca.emergency_retire` применяется от имени автора, только если он
+всё ещё владелец (`409` иначе).
 
 ### 6.6. Уведомления
 
@@ -876,6 +899,7 @@ TypeScript — `packages/shared-types/src/generated/team/`). Клиент Ф1 п
 | `member.credentials.reset` | warning; critical при полном | Сброс учётных данных; «полный» — пароль и второй фактор |
 | `member.login.after_reset` | critical | Первый вход после полного сброса |
 | `ca.rotation.started`, `ca.rotation.retirable`, `ca.retired` | warning / info | Шаги ротации CA |
+| `ca.retired.emergency` | critical | Прежний CA выведен немедленно (утечка ключа, §6.5) |
 | `breakglass.issued`, `breakglass.revoked` | critical / warning | Выпуск и отзыв аварийного сертификата |
 | `breakglass.used` | critical | Аварийный сертификат использован для входа |
 | `settings.four_eyes` | warning | Правило «четырёх глаз» выключено, в том числе командой `disable-four-eyes` |
