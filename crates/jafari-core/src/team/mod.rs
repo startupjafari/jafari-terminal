@@ -1123,8 +1123,29 @@ impl TeamService {
         // A device known to be disabled gets no certificate from the cache:
         // only the Team Server can say it was enabled again.
         let disabled = space.device_status == wire(&proto::DeviceStatus::Disabled);
+        // Signed by an authority the space no longer trusts (rotated out, or
+        // retired at once after its key leaked, D-46): servers refuse it,
+        // so it is replaced now and never offered, not even offline.
+        let user_cas = self
+            .db(|s| s.team_trust())
+            .await?
+            .map(|t| t.user_cas)
+            .unwrap_or_default();
+        let untrusted = !user_cas.is_empty()
+            && cached
+                .as_deref()
+                .and_then(|c| jafari_ssh::certificate_signed_by_any(c, &user_cas))
+                == Some(false);
+        if untrusted {
+            tracing::info!(
+                "the authority of the team certificate in hand is no longer trusted; \
+                 asking for a new one"
+            );
+        }
         let usable = match (&meta, &cached) {
-            (Some(m), Some(c)) if now < m.valid_before && !disabled => Some((m.clone(), c.clone())),
+            (Some(m), Some(c)) if now < m.valid_before && !disabled && !untrusted => {
+                Some((m.clone(), c.clone()))
+            }
             _ => None,
         };
         if let Some((m, c)) = &usable
@@ -1144,6 +1165,13 @@ impl TeamService {
                     Ok(c)
                 }
                 None if disabled => Err(TeamError::DeviceDisabled.into()),
+                None if untrusted => Err(err(
+                    "team.certificate_unavailable",
+                    format!(
+                        "the team certificate in hand is from an authority the space no longer \
+                         trusts, and a new one cannot be issued: {e}"
+                    ),
+                )),
                 None if meta.is_some() => Err(err(
                     "team.certificate_expired",
                     format!("the team certificate has expired and cannot be renewed: {e}"),
