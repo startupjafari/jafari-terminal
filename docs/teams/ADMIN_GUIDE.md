@@ -69,18 +69,67 @@ Team Server не обращается к серверам Jafari: нет обл�
 
 ## 3. Установка
 
-Публичного реестра образов нет: образ вы собираете сами из исходников нужного тега (D-22).
+Что выходит в каждом выпуске (D-22):
+
+| Что | Где |
+|---|---|
+| Образ Team Server | `ghcr.io/startupjafari/jafari-team-server:X.Y.Z` (также `X.Y` и `latest`; только `linux/amd64`) |
+| Образ шлюза (§25) | `ghcr.io/startupjafari/jafari-team-gateway:X.Y.Z` |
+| Пакеты агента | файлы релиза на GitHub: `jafari-team-agent_X.Y.Z-1_amd64.deb`, `jafari-team-agent-X.Y.Z-1.x86_64.rpm`, архив `jafari-team-agent-X.Y.Z-linux-x86_64.tar.gz` (x86_64, glibc 2.31+) |
+| Compose, чарт Helm, юнит systemd | исходники того же тега (`deploy/team-server/`) |
+| SBOM образов | файлы релиза `jafari-team-server-X.Y.Z.spdx.json`, `jafari-team-gateway-X.Y.Z.spdx.json` и аттестации образов |
+
+Ставьте точную версию `X.Y.Z` (или дайджест `@sha256:…`), а не `latest`: версия Team Server
+должна быть известна для резервных копий и обновлений (§12, §13).
+
+```bash
+git clone https://github.com/startupjafari/jafari-terminal && cd jafari-terminal
+git checkout vX.Y.Z                      # файлы развёртывания этой версии
+docker pull ghcr.io/startupjafari/jafari-team-server:X.Y.Z
+```
+
+**Проверьте подпись образа** до первого запуска. Образы подписаны cosign без ключа
+(Sigstore): подпись ставит workflow `team-server-image.yml` этого репозитория на теге выпуска,
+GitHub выдаёт ему короткий сертификат на это имя, запись о подписи лежит в публичном журнале
+Rekor. Нужен [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3.x:
+
+```bash
+cosign verify ghcr.io/startupjafari/jafari-team-server:X.Y.Z \
+  --certificate-identity https://github.com/startupjafari/jafari-terminal/.github/workflows/team-server-image.yml@refs/tags/vX.Y.Z \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Для шлюза — то же с `jafari-team-gateway`. Сценарию, который проверяет любую версию, вместо
+`--certificate-identity` подойдёт
+`--certificate-identity-regexp '^https://github\.com/startupjafari/jafari-terminal/\.github/workflows/team-server-image\.yml@refs/tags/v'`.
+Подпись относится к дайджесту: в выводе он есть, его можно записать в `.env` или
+`image.digest` чарта.
+
+Происхождение сборки (SLSA: из какого коммита и каким workflow собран образ) и SBOM (SPDX:
+пакеты Debian образа и крейты Rust сервера) приложены к образу как аттестации GitHub,
+проверка — [GitHub CLI](https://cli.github.com/) (нужен вход `gh auth login` любой учёткой GitHub):
+
+```bash
+gh attestation verify oci://ghcr.io/startupjafari/jafari-team-server:X.Y.Z --owner startupjafari
+gh attestation verify oci://ghcr.io/startupjafari/jafari-team-server:X.Y.Z --owner startupjafari \
+  --predicate-type https://spdx.dev/Document/v2.3
+```
+
+Пакеты агента проверяются по подписанному `SHA256SUMS.txt` выпуска —
+[docs/user/VERIFY.md](../user/VERIFY.md).
+
+**Собрать образ самому** (свой реестр, своя проверка исходников) — из того же тега:
+
+```bash
+docker build -f deploy/team-server/Dockerfile -t jafari-team-server:X.Y.Z .
+```
+
+и укажите этот тег вместо `ghcr.io/…` ниже (`JAFARI_TEAM_IMAGE`, `image.repository`).
 
 Для небольшой команды есть готовая установка на одну Linux-машину внутренней сети —
 `deploy/single-host/team.sh` (Team Server и PostgreSQL в Docker, собственный TLS от
 внутреннего CA, резервные копии, файлы для компьютеров сотрудников и серверов); её порядок —
 в `deploy/single-host/README.md`. Ниже — общие способы.
-
-```bash
-git clone https://github.com/startupjafari/jafari-terminal && cd jafari-terminal
-git checkout vX.Y.Z
-docker build -f deploy/team-server/Dockerfile -t jafari-team-server:X.Y.Z .
-```
 
 Образ: процесс работает от непривилегированного пользователя (UID 10001), корневая файловая
 система может быть только для чтения, веб-админка уже внутри.
@@ -98,7 +147,7 @@ cp .env.example .env && chmod 600 .env
 
 | Переменная | Что это |
 |---|---|
-| `JAFARI_TEAM_IMAGE` | Тег собранного образа (читает Compose, не сервер) |
+| `JAFARI_TEAM_IMAGE` | Образ сервера (читает Compose, не сервер). В примере — выпуск из GHCR `ghcr.io/startupjafari/jafari-team-server:X.Y.Z`; можно с дайджестом; для образа, собранного или загруженного самостоятельно, — его тег |
 | `POSTGRES_PASSWORD` | Пароль базы; только буквы и цифры |
 | `JAFARI_TEAM_DATABASE_URL` | Адрес базы с тем же паролем. Обязательна |
 | `JAFARI_TEAM_PUBLIC_URL` | Адрес, который вводят сотрудники: `https://team.example.com`, без завершающего `/`. Обязательна: из неё строятся ссылки входа, адрес возврата OIDC и команда установки агента; `https` включает `Secure` у cookie и HSTS |
@@ -126,6 +175,7 @@ cp .env.example .env && chmod 600 .env
 принимается.
 
 ```bash
+docker compose pull                             # образ из JAFARI_TEAM_IMAGE и PostgreSQL
 docker compose up -d postgres
 docker compose run --rm team-server init \
     --space acme --name "Acme" --owner-email admin@example.com   # один раз, §4
@@ -142,7 +192,11 @@ docker compose ps                               # team-server: healthy
 Чарт — `deploy/team-server/helm/jafari-team-server`. PostgreSQL в чарт **не входит**:
 используйте свою отказоустойчивую базу.
 
-1. Загрузите образ в свой реестр.
+1. Образ чарт берёт из GHCR: `image.repository` по умолчанию —
+   `ghcr.io/startupjafari/jafari-team-server`, тег — `appVersion` чарта, то есть версия
+   выпуска. Проверьте подпись (§3) и, если хотите, закрепите дайджест: `--set
+   image.digest=sha256:…`. Без доступа к GHCR перенесите образ в свой реестр (§15) и задайте
+   `image.repository`.
 2. Создайте секрет (или подключите свой менеджер секретов):
 
    ```bash
@@ -157,8 +211,6 @@ docker compose ps                               # team-server: healthy
 
    ```bash
    helm install team deploy/team-server/helm/jafari-team-server -n jafari-team \
-     --set image.repository=registry.example.com/jafari-team-server \
-     --set image.tag=X.Y.Z \
      --set server.publicUrl=https://team.example.com \
      --set secrets.existingSecret=jafari-team-server \
      --set ingress.enabled=true \
@@ -177,7 +229,7 @@ docker compose ps                               # team-server: healthy
    ```bash
    S() { kubectl -n jafari-team get secret jafari-team-server -o "jsonpath={.data.$1}" | base64 -d; }
    kubectl -n jafari-team run team-init --rm -it --restart=Never \
-     --image=registry.example.com/jafari-team-server:X.Y.Z \
+     --image=ghcr.io/startupjafari/jafari-team-server:X.Y.Z \
      --env=JAFARI_TEAM_PUBLIC_URL=https://team.example.com \
      --env=JAFARI_TEAM_DATABASE_URL="$(S database-url)" \
      --env=JAFARI_TEAM_SECRET="$(S server-secret)" \
@@ -615,9 +667,10 @@ Team Server говорит только OIDC. Если корпоративны�
 1. В админке добавьте сервер в каталог (§8.2).
 2. Нажмите выпуск токена подключения. Вы получите **одноразовый** токен (действует 1 час) и
    готовую команду.
-3. На сервере установите пакет `jafari-team-agent` (deb или rpm; ставит
-   `/usr/bin/jafari-team-agent` и службу systemd `jafari-team-agent`) и выполните команду из
-   админки — она подключает сервер и запускает службу:
+3. На сервере установите пакет `jafari-team-agent` (deb или rpm из файлов релиза, §3; ставит
+   `/usr/bin/jafari-team-agent` и службу systemd `jafari-team-agent`; проверка файлов —
+   `docs/user/VERIFY.md`) и выполните команду из админки — она подключает сервер и запускает
+   службу:
 
    ```bash
    sudo jafari-team-agent enroll --server https://team.example.com --token-stdin <<'JAFARI_TEAM_ENROLL_TOKEN' && sudo systemctl enable --now jafari-team-agent
@@ -636,8 +689,9 @@ Team Server говорит только OIDC. Если корпоративны�
    одноразовый и после подключения бесполезен, но если история уходит куда-то ещё —
    используйте способ без следов из «Токен подключения» ниже. Если сертификат Team Server
    выдан внутренним УЦ — `--ca-file <корень.pem>` (агент будет доверять только ему). Без
-   пакета всё то же делает сценарий
-   `packaging/team-agent/install.sh --server … --token-stdin --binary ./jafari-team-agent`
+   пакета всё то же делает сценарий из архива релиза
+   `jafari-team-agent-X.Y.Z-linux-x86_64.tar.gz` (бинарник, `install.sh`, лицензии):
+   `sudo sh jafari-team-agent-X.Y.Z/install.sh --server … --token-stdin --binary jafari-team-agent-X.Y.Z/jafari-team-agent`
    (ставит бинарник и службу, подключает и запускает; `--add-include` — см. ниже). Свой вид
    команды в админке задаётся настройкой сервера `JAFARI_TEAM_AGENT_INSTALL_COMMAND`
    (подстановки `{server}` и `{token}`); агенты до Ф2 не знают `--token-stdin` — для них
@@ -1227,23 +1281,28 @@ Terminal и агенты.
 
 1. **Смените секрет сервера** (§21) — старые копии базы останутся под старым секретом;
    уничтожьте их после новой копии.
-2. **Ротация обоих CA** (§20): админка → «Центры сертификации» → «Сменить» для CA
-   пользователей и для CA хостов (`POST /api/v1/admin/cas/rotate` с `{"kind":"user"}` и
-   `{"kind":"host"}`). Новые сертификаты подписывает новый CA; агенты за один опрос (30 с)
-   доверяют обоим и получают новые сертификаты хостов.
-3. **Аварийные сертификаты** (§24): выпустите новые и отзовите прежние — иначе прежний CA
-   нельзя вывести.
-4. **Отзовите** устройства и сертификаты, выданные в подозрительный период (§10): они попадут
-   в список отзыва (KRL) на всех серверах с агентом за один опрос. KRL не останавливает
-   сертификаты, которые посторонний выписал сам: их серийных номеров никто не знает.
-5. **Выведите прежние CA** (`POST /api/v1/admin/cas/{id}/retire`), как только сервер позволит:
-   после этого агенты убирают прежний ключ из `TrustedUserCAKeys`, и самодельные сертификаты
-   перестают приниматься. Сервер откажет, пока не истекли сертификаты пользователей, выданные
-   прежним CA, — даже отозванные (срок политик: по умолчанию 8 ч, не больше 12 ч), и пока не все
-   серверы применили новый сертификат хоста. Принудительного вывода раньше срока нет (OPEN_DETAILS D-46): на
-   это окно держите под особым наблюдением критичные серверы.
-6. **Серверы без агента** обновите вручную: новый `TrustedUserCAKeys` сразу, прежний ключ
-   убрать на шаге 5; сертификат хоста — заново «Подготовить сервер».
+2. **Ротация обоих CA** (§20): админка → «Удостоверяющие центры» → «Ротация» → «Начать
+   ротацию» для CA пользователей и для CA хостов (`POST /api/v1/admin/cas/rotate` с
+   `{"kind":"user"}` и `{"kind":"host"}`). Новые сертификаты подписывает новый CA; агенты за
+   один опрос (30 с) доверяют обоим и получают новые сертификаты хостов.
+3. **Выведите прежние CA немедленно** (§20.1): в списке CA откройте прежний CA →
+   «Вывести немедленно», укажите причину (номер инцидента) и введите `RETIRE`; в API —
+   `POST /api/v1/admin/cas/{id}/emergency-retire` с `{"reason": "…", "fingerprint": "SHA256:…"}`.
+   Сервер не ждёт, пока истекут подписанные прежним CA сертификаты: агенты убирают его ключ
+   из `TrustedUserCAKeys` за один опрос (30 с), и сертификаты, подписанные утёкшим ключом,
+   в том числе самодельные, перестают приниматься. Ответ называет, что перестало работать, и
+   серверы без агента, которые нужно подготовить заново. Если включены «четыре глаза», вывод
+   применит второй администратор (§19); договоритесь с ним заранее — это минуты, а не дни.
+4. **Сотрудники** ничего не делают: Terminal при следующей синхронизации (до 5 минут, или
+   сразу по «Обновить») видит, что CA его сертификата больше не доверен, и получает новый.
+   **Аварийные сертификаты** (§24) прежнего CA перестали работать: выпустите новые.
+5. **Отзовите** устройства и сертификаты, выданные в подозрительный период (§10): после
+   шага 3 сертификаты прежнего CA уже не принимаются, но отзыв нужен для устройств, которым
+   новый CA выдаст сертификат.
+6. **Серверы без агента** подготовьте заново («Подготовить сервер» в Terminal, §9.2) сразу
+   после шага 3: до этого они доверяют прежнему CA пользователей и предъявляют сертификат
+   хоста от прежнего CA хостов (Terminal к ним не подключится). Шлюзы (§25) получают новый
+   сертификат хоста сами при следующем обновлении настроек (до 5 минут).
 7. **Перевыпустите прочие секреты**: новый секрет клиента OIDC в IdP и в настройках, новый
    токен SCIM, токены SIEM и webhook; владельцы локальных учёток меняют пароль и заново
    подключают второй фактор.
@@ -1258,12 +1317,15 @@ Terminal и агенты.
 
 1. Прочитайте `CHANGELOG.md` нужной версии.
 2. Сделайте резервную копию базы (§12).
-3. Соберите или загрузите новый образ.
+3. Возьмите файлы развёртывания нового тега (`git checkout vX.Y.Z`), скачайте новый образ и
+   проверьте его подпись (§3) — или соберите его сами.
 4. Обновите:
-   - **Compose:** поменяйте `JAFARI_TEAM_IMAGE` в `.env`, затем `docker compose up -d` —
-     миграции применит служба `migrate` перед стартом сервера;
-   - **Helm:** `helm upgrade team … --set image.tag=X.Y.Z` — миграции выполнит Job перед
-     заменой подов, поды заменяются по одному;
+   - **Compose:** поменяйте `JAFARI_TEAM_IMAGE` в `.env`, затем `docker compose pull` и
+     `docker compose up -d` — миграции применит служба `migrate` перед стартом сервера;
+   - **Helm:** `helm upgrade team deploy/team-server/helm/jafari-team-server …` из нового
+     тега — образ по умолчанию его `appVersion`; если вы задавали `image.tag` или
+     `image.digest`, задайте новые. Миграции выполнит Job перед заменой подов, поды
+     заменяются по одному;
    - **systemd:** замените бинарник и каталог админки, `systemctl restart jafari-team-server` —
      миграции выполняются перед стартом (`ExecStartPre … migrate`; то же делает
      `jafari-team-server serve --migrate`).
@@ -1279,7 +1341,9 @@ Terminal и агенты.
 нет.
 
 Откат: остановите сервер, восстановите базу из копии, запустите прежнюю версию. Агентов,
-шлюзы и Terminal обновляйте после Team Server.
+шлюзы и Terminal обновляйте после Team Server. **Шлюзы — сразу после**: Team Server с
+билетами подключения (§25.9) отказывает шлюзу, который билет не спрашивает, на каждое
+подключение (`ticket_missing`); до обновления шлюза входа через него нет.
 
 **Совместимость версий** — таблица в `CHANGELOG.md`, раздел «Совместимость версий» каждого
 выпуска. Коротко: Terminal сверяет версию протокола (`apiVersion` из `GET /api/v1/meta`) при
@@ -1305,14 +1369,23 @@ Terminal и агенты.
 
 Team Server не требует выхода в интернет ни при установке, ни в работе (TD-002).
 
-1. На машине с интернетом: соберите образ и сохраните его.
+1. На машине с интернетом (в каталоге исходников тега `vX.Y.Z`): скачайте образы, проверьте
+   подпись (§3) и сохраните их в архив.
 
    ```bash
-   docker build -f deploy/team-server/Dockerfile -t jafari-team-server:X.Y.Z .
-   docker save jafari-team-server:X.Y.Z postgres:17-bookworm | gzip > jafari-team-X.Y.Z.tar.gz
+   docker pull ghcr.io/startupjafari/jafari-team-server:X.Y.Z
+   cosign verify ghcr.io/startupjafari/jafari-team-server:X.Y.Z \
+     --certificate-identity https://github.com/startupjafari/jafari-terminal/.github/workflows/team-server-image.yml@refs/tags/vX.Y.Z \
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+   docker pull postgres:17-bookworm
+   docker save ghcr.io/startupjafari/jafari-team-server:X.Y.Z postgres:17-bookworm |
+     gzip > jafari-team-X.Y.Z.tar.gz
    sha256sum jafari-team-X.Y.Z.tar.gz > jafari-team-X.Y.Z.tar.gz.sha256
    helm package deploy/team-server/helm/jafari-team-server      # для Kubernetes
    ```
+
+   Шлюз (§25) — так же, `ghcr.io/startupjafari/jafari-team-gateway:X.Y.Z`. Вместо
+   `docker pull` можно собрать образ из исходников тега (§3).
 
 2. Перенесите файлы, проверьте контрольную сумму, загрузите:
 
@@ -1321,10 +1394,13 @@ Team Server не требует выхода в интернет ни при у�
    docker load < jafari-team-X.Y.Z.tar.gz
    ```
 
-3. Дальше — как в §3. Для Kubernetes загрузите образ во внутренний реестр.
+3. Дальше — как в §3. Compose возьмёт загруженный образ под тем же именем (`JAFARI_TEAM_IMAGE`
+   из `.env.example` менять не нужно, `docker compose pull` не запускайте). Для Kubernetes
+   перетегируйте образ, загрузите во внутренний реестр и задайте `image.repository`.
 
-Также понадобятся: пакеты агента для ваших дистрибутивов, установщики Terminal, IdP внутри
-сети (или локальные учётки), внутренний УЦ для TLS, внутренний сервер времени.
+Также понадобятся: пакеты агента (файлы релиза, проверка — `docs/user/VERIFY.md`),
+установщики Terminal, IdP внутри сети (или локальные учётки), внутренний УЦ для TLS,
+внутренний сервер времени.
 
 У Terminal в закрытой сети отключите проверку обновлений (Настройки → Обновления): она
 обращается к GitHub.
@@ -1579,8 +1655,40 @@ jafari-team-server disable-four-eyes
 6. **Серверы без агента** (§9.2) обновите вручную: на шаге 3 добавьте новый ключ в
    `TrustedUserCAKeys`, на шаге 5 уберите старый.
 
+Отозванные сертификаты (по серийному номеру, отключённое устройство, отозванный участник)
+вывод не держат: список отзыва их уже не пускает. Для CA хостов вывод ждёт и шлюзы: при начале
+ротации каждый шлюз получает сертификат хоста от нового CA со следующим обновлением настроек.
+
 Новая ротация того же вида невозможна, пока не завершена прежняя. Список отзыва покрывает
 сертификаты всех CA пользователей, включая выведенные.
+
+### 20.1. Немедленный вывод при утечке ключа
+
+Если ключ прежнего CA мог утечь (§12.6), ждать, пока он станет не нужен, нельзя: всё это
+время сертификат, подписанный утёкшим ключом, принимается. Владелец выводит его сразу:
+админка → «Удостоверяющие центры» → прежний CA → «Вывести немедленно» (причина и слово
+`RETIRE` для подтверждения); в API — `POST /api/v1/admin/cas/{id}/emergency-retire` с
+`{"reason": "…", "fingerprint": "<отпечаток этого CA>"}`. Выводится только CA в состоянии
+«только доверие»: сначала начните ротацию.
+
+| Что | Когда перестаёт доверять прежнему CA |
+|---|---|
+| Серверы с агентом | При следующем опросе агента (`agent_poll_interval_secs`, по умолчанию 30 с): новый `TrustedUserCAKeys`, для CA хостов — новый сертификат хоста |
+| Шлюзы (§25) | Проверка сертификата сотрудника на Team Server — сразу; список CA и сертификат хоста шлюза — при следующем обновлении настроек (до 5 минут) |
+| Terminal | Доверие к CA хостов и новый сертификат пользователя — при следующей синхронизации (до 5 минут, сразу по «Обновить») |
+| Серверы без агента | Только после повторной подготовки («Подготовить сервер») — ответ вызова называет их |
+
+Что ломается до этих моментов: сертификаты сотрудников от прежнего CA не принимаются
+серверами, которые уже применили настройки, а Terminal, ещё не синхронизировавшийся, получит
+отказ при входе — повторите после «Обновить». При выводе CA хостов Terminal не подключится к
+серверу, пока тот не поставил сертификат хоста от нового CA: серверы с агентом делают это сами
+за один опрос, серверы без агента — после повторной подготовки. Аварийные сертификаты прежнего
+CA пользователей перестают работать.
+
+Запись журнала — `ca.retire.emergency` (в SIEM — критическая важность) с причиной, тем, что
+вывод пересилил, и серверами без агента; уведомление `ca.retired.emergency` (critical). При
+включённых «четырёх глазах» вызов отвечает `202` и ждёт второго администратора (§19); применяется
+от имени владельца, если он к этому моменту всё ещё владелец.
 
 ## 21. Смена секрета сервера
 
@@ -1630,6 +1738,7 @@ SIEM и webhook уведомлений. Меняйте его при уходе 
 | `agent.error` | Агент сообщил ошибку (текст — в уведомлении). Повторы той же ошибки не дублируются |
 | `ca.issuance.limited` | CA выдал за минуту больше сертификатов, чем разрешено (§27); остальные запросы этой минуты отклонены. Критическое |
 | `member.webauthn.counter_regression` | Ключ безопасности ответил со старым счётчиком — возможно, ключ скопирован (§28). Вход отклонён |
+| `ca.retired.emergency` | Прежний CA выведен немедленно из-за утечки ключа (§20.1). Критическое: проверьте, что вывод делали вы, и выполните §12.6 до конца |
 | `ca.rotation.*`, `ca.retired`, `breakglass.issued`, `breakglass.revoked`, `settings.four_eyes` | Шаги процедур из §19, §20, §24 |
 
 **Пороги отставания** — в настройках безопасности: `revocationLagSecs` (по умолчанию 300) и
@@ -1722,8 +1831,11 @@ Terminal / ssh ──SSH (сертификат сотрудника)──▶ ш
 
 1. Сотрудник подключается к шлюзу своим обычным сертификатом команды. Цель он называет в
    имени пользователя: `deploy%web-01` (пользователь ОС `deploy` на сервере `web-01` из
-   каталога; можно и `deploy@web-01`, OpenSSH это пропускает).
-2. Шлюз на **каждое** подключение спрашивает Team Server. Тот заново проверяет участника,
+   каталога; можно и `deploy@web-01`, OpenSSH это пропускает). Сертификат — только первый
+   шаг: дальше шлюз спрашивает **одноразовый билет подключения** (§25.9). Terminal берёт
+   билет у Team Server и отвечает сам; с обычным `ssh` билет вставляют вручную.
+2. Шлюз на **каждое** подключение спрашивает Team Server и передаёт ему билет. Тот гасит
+   билет (без него сессии нет) и заново проверяет участника,
    устройство, политику, одобренные запросы доступа и отзыв и выдаёт сертификат **на эту
    одну сессию**: он открывает только этого пользователя ОС на этом сервере, только с адреса
    шлюза и только 5 минут (чтобы войти).
@@ -1811,8 +1923,10 @@ Team Server), `MAX_SESSIONS` (200), `CONNECT_TIMEOUT_SECS` (10), `INSECURE_HTTP`
 `--config`); `JAFARI_GATEWAY_ENROLL_TOKEN` — токен для `enroll` вместо `--token-file`;
 `JAFARI_GATEWAY_LOG` — фильтр журнала (по умолчанию `info`, в Compose — `info,russh=warn`).
 
-Docker: `deploy/team-gateway/Dockerfile`; в `deploy/team-server/docker-compose.yml` есть
-служба `team-gateway` в профиле `gateway` (`docker compose --profile gateway up -d`). Чарта
+Docker: образ `ghcr.io/startupjafari/jafari-team-gateway:X.Y.Z` (подпись проверяется как у
+сервера, §3) или своя сборка `deploy/team-gateway/Dockerfile`; в
+`deploy/team-server/docker-compose.yml` есть служба `team-gateway` в профиле `gateway`
+(`docker compose --profile gateway up -d`, образ — `JAFARI_TEAM_GATEWAY_IMAGE`). Чарта
 Helm для шлюза нет: ему нужен постоянный том для ключа хоста и токена (StatefulSet), это
 отдельная работа.
 
@@ -1937,12 +2051,49 @@ sha256sum session.cast      # сравните с recordingSha256 в журна�
 
 | Что видно | Что проверить |
 |---|---|
-| `Permission denied (publickey)` у сотрудника, в журнале `gateway.session.refused` | причина в `details.reason`: `direct_only` — сервер в режиме `direct`; `no_access` / `no_policy` — политика; `revoked`, `device_disabled`, `member_disabled` |
+| `Permission denied (publickey)` у сотрудника, в журнале `gateway.session.refused` | причина в `details.reason`: `direct_only` — сервер в режиме `direct`; `no_access` / `no_policy` — политика; `revoked`, `device_disabled`, `member_disabled`; `ticket_*` — §25.9 |
+| Отказы `ticket_missing` на **каждое** подключение, в том числе из Terminal | шлюз старше Team Server и не спрашивает билет — обновите шлюз до версии Team Server (§25.9) |
 | Отказа в журнале нет, а вход не проходит | имя пользователя не в виде `пользователь%сервер`; ключ без сертификата команды; сертификат истёк; журнал шлюза (`journalctl -u jafari-team-gateway`) |
 | Шлюз пишет «target host key refused» | у сервера нет сертификата хоста от CA пространства, он истёк или выписан на другой адрес (§25.4, шаг 3) |
 | Шлюз пишет «the target refused the session certificate» | метка `gw-…` не в файле меток пользователя ОС; неверные `egressAddresses` (§25.5); нет `TrustedUserCAKeys` |
 | Сессии рвутся с `recording_unavailable` | Team Server недоступен шлюзу дольше `unreachableGraceSecs` |
 | Все сессии закрылись с `gateway_removed` | шлюз удалён в API или его токен больше не принимается: подключите заново (`enroll --force`) |
+
+### 25.9. Билет подключения (TD-042)
+
+Сертификат сотрудника открытый: шлюз видит его у каждого, кто подключается. Чтобы
+взломанный шлюз не мог открывать сессии от чужого имени, на каждое подключение нужен
+**одноразовый билет** от Team Server (ADR-0042, API.md §9.6):
+
+- билет берёт сам сотрудник — сессией приложения, привязанной к устройству
+  (`POST /api/v1/me/gateway-tickets`). Из браузера (админка) билет не выдаётся;
+- билет годится **один раз** и только **60 секунд**, на этот сервер, пользователя ОС, шлюз
+  и устройство. В базе лежит только его хеш;
+- шлюз принимает сертификат как первый шаг и спрашивает билет («Connection ticket for
+  …:»). Team Server гасит билет при любом исходе подключения;
+- предел — 120 билетов на сотрудника за 10 минут.
+
+Настройки «пускать без билета» нет. Terminal (приложение и `jafari team connect`) берёт и
+отдаёт билет сам; сотрудник ничего не замечает, кроме входа примерно на секунду дольше.
+Кто ходит обычным `ssh`, делает это в два шага (USER_GUIDE, «Обычный ssh через шлюз»).
+
+**Журнал:**
+
+| Событие | Что |
+|---|---|
+| `gateway.ticket.issued` | билет выдан: сотрудник, устройство, сервер, `details`: `ticketId`, `gatewayId`, `gateway`, `osUser`, `expiresAt`. Самого билета в журнале нет |
+| `gateway.session.started` | в `details.ticketId` — каким билетом открыта сессия |
+| `gateway.session.refused` | `ticket_missing` — билета нет; `ticket_unknown` — неизвестен или уже использован; `ticket_expired` — истёк; `ticket_mismatch` — выдан на другое подключение (`details.ticketMismatch`: `member`, `device`, `server`, `osUser`, `gateway`) |
+
+Подозрительно: отказы `ticket_missing`, `ticket_unknown` или `ticket_mismatch` от шлюза при
+нормальной работе Terminal (он всегда приносит свежий билет). Это может быть шлюз, который
+пробует открыть сессию сам; проверьте машину шлюза, при сомнении удалите шлюз в админке —
+его токен отзывается сразу.
+
+**Обновление.** Шлюз старой версии билет не спрашивает, и новый Team Server отказывает ему
+на каждое подключение (`ticket_missing`). Обновляйте шлюзы **вместе** с Team Server. Новый
+Terminal со старым Team Server работает: без маршрута выдачи билетов он подключается без
+билета.
 
 ## 26. Ключи CA в HSM (PKCS#11)
 

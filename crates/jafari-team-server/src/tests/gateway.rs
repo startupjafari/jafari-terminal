@@ -7,8 +7,8 @@ use jafari_team_proto::gateway::{
     CHAIN_HEADER, Gateway, GatewayEnrollRequest, GatewayEnrollResponse, GatewayHeartbeat,
     GatewayHeartbeatReply, GatewayInput, GatewayRoute, GatewaySession, GatewaySessionEnd,
     GatewaySessionGrant, GatewaySessionRequest, GatewaySessionStatus, GatewaySettings,
-    RecordingChunkAck, ServerAccess, ServerGatewayInfo, ServerGatewaySettings, TerminateRequest,
-    routes as g,
+    GatewayTicket, GatewayTicketRequest, RecordingChunkAck, ServerAccess, ServerGatewayInfo,
+    ServerGatewaySettings, TerminateRequest, routes as g,
 };
 use jafari_team_proto::phase2::{AccessRequest, AccessRequestInput, routes as p2};
 use jafari_team_proto::{
@@ -20,6 +20,7 @@ use serde_json::json;
 use super::*;
 use crate::crypto;
 use crate::gateway as gw;
+use crate::records;
 
 const EGRESS: &str = "10.9.0.5";
 const CLIENT: &str = "192.0.2.10";
@@ -149,22 +150,68 @@ fn session_request(cert: &str, os_user: &str, target: &str) -> GatewaySessionReq
         target: target.into(),
         client_address: CLIENT.into(),
         session_public_key: key.public_key().to_openssh().unwrap(),
+        ticket: None,
+    }
+}
+
+/// `POST /api/v1/me/gateway-tickets` as `who`.
+async fn mint_ticket(
+    app: &App,
+    who: &Session,
+    server: &str,
+    os_user: &str,
+    gateway: Option<&str>,
+) -> Reply {
+    app.call(
+        post(
+            g::MY_GATEWAY_TICKETS,
+            &GatewayTicketRequest {
+                server_id: server.into(),
+                os_user: os_user.into(),
+                gateway_id: gateway.map(str::to_owned),
+            },
+        )
+        .bearer(&who.token),
+    )
+    .await
+}
+
+/// The request with a fresh ticket of `who` for its server and OS user.
+async fn ticketed(app: &App, who: &Session, req: &GatewaySessionRequest) -> GatewaySessionRequest {
+    let t: GatewayTicket = mint_ticket(app, who, &req.target, &req.os_user, None)
+        .await
+        .expect(StatusCode::OK)
+        .json();
+    GatewaySessionRequest {
+        ticket: Some(t.ticket),
+        ..req.clone()
     }
 }
 
 impl Fixture {
+    /// Sends the request as it is (with whatever ticket it carries).
     async fn authorize(&self, req: &GatewaySessionRequest) -> Reply {
         self.app
             .call(post(g::GATEWAY_SESSIONS, req).bearer(&self.gateway_token))
             .await
     }
 
+    /// The request with a fresh ticket of `who`.
+    async fn ticketed(&self, who: &Session, req: &GatewaySessionRequest) -> GatewaySessionRequest {
+        ticketed(&self.app, who, req).await
+    }
+
+    /// What a connection of `who` does: a ticket, then the gateway's request.
+    async fn authorize_as(&self, who: &Session, req: &GatewaySessionRequest) -> Reply {
+        let req = self.ticketed(who, req).await;
+        self.authorize(&req).await
+    }
+
     async fn open(&self) -> GatewaySessionGrant {
-        self.authorize(&session_request(
-            &self.alice_cert.certificate,
-            "deploy",
-            "web-gw",
-        ))
+        self.authorize_as(
+            &self.alice_session,
+            &session_request(&self.alice_cert.certificate, "deploy", "web-gw"),
+        )
         .await
         .expect(StatusCode::OK)
         .json()
@@ -286,11 +333,12 @@ async fn a_session_certificate_opens_one_server_as_one_user_from_the_gateway() {
 async fn refusals_are_audited() {
     let f = fixture().await;
     let cert = f.alice_cert.certificate.clone();
+    // Each with a ticket of alice's for deploy@web-gw.
     let cases: Vec<(GatewaySessionRequest, &str)> = vec![
-        (session_request(&cert, "root", "web-gw"), "no_access"),
+        (session_request(&cert, "root", "web-gw"), "ticket_mismatch"),
         (
             session_request(&cert, "deploy", "nowhere"),
-            "unknown_server",
+            "ticket_mismatch",
         ),
         (
             session_request("ssh-ed25519 AAAA nonsense", "deploy", "web-gw"),
@@ -298,12 +346,24 @@ async fn refusals_are_audited() {
         ),
     ];
     for (req, reason) in &cases {
-        let r = f.authorize(req).await.expect(StatusCode::FORBIDDEN);
+        let t = f
+            .ticketed(
+                &f.alice_session,
+                &session_request(&cert, "deploy", "web-gw"),
+            )
+            .await
+            .ticket;
+        let req = GatewaySessionRequest {
+            ticket: t,
+            ..req.clone()
+        };
+        let r = f.authorize(&req).await.expect(StatusCode::FORBIDDEN);
         assert_eq!(r.code(), "no_access");
         let refused = f.audit("gateway.session.refused").await;
         assert_eq!(refused[0].details["reason"], json!(reason));
     }
-    // A server reached directly is not reached through a gateway.
+    // A server reached directly is not reached through a gateway (switched
+    // to direct after the ticket was issued).
     let direct = f
         .app
         .server(
@@ -315,9 +375,20 @@ async fn refusals_are_audited() {
             ),
         )
         .await;
-    f.authorize(&session_request(&cert, "deploy", &direct.id))
-        .await
-        .expect(StatusCode::FORBIDDEN);
+    let both = |access| ServerGatewaySettings {
+        access,
+        record_sessions: false,
+        allow_sftp: false,
+    };
+    put_server_gateway(&f.app, &f.owner, &direct.id, both(ServerAccess::Both)).await;
+    let req = f
+        .ticketed(
+            &f.alice_session,
+            &session_request(&cert, "deploy", &direct.id),
+        )
+        .await;
+    put_server_gateway(&f.app, &f.owner, &direct.id, both(ServerAccess::Direct)).await;
+    f.authorize(&req).await.expect(StatusCode::FORBIDDEN);
     assert_eq!(
         f.audit("gateway.session.refused").await[0].details["reason"],
         json!("direct_only")
@@ -343,9 +414,12 @@ async fn refusals_are_audited() {
     .unwrap()
     .to_openssh()
     .unwrap();
-    f.authorize(&session_request(&forged, "deploy", "web-gw"))
-        .await
-        .expect(StatusCode::FORBIDDEN);
+    f.authorize_as(
+        &f.alice_session,
+        &session_request(&forged, "deploy", "web-gw"),
+    )
+    .await
+    .expect(StatusCode::FORBIDDEN);
     // A gateway without a valid token gets nothing.
     f.app
         .call(
@@ -363,9 +437,12 @@ async fn refusals_are_audited() {
 async fn revoked_certificate_disabled_device_member_or_policy_are_refused() {
     let f = fixture().await;
     let req = session_request(&f.alice_cert.certificate, "deploy", "web-gw");
-    f.authorize(&req).await.expect(StatusCode::OK);
+    f.authorize_as(&f.alice_session, &req)
+        .await
+        .expect(StatusCode::OK);
 
-    // No policy any more.
+    // No policy any more (the ticket was issued while there was one).
+    let early = f.ticketed(&f.alice_session, &req).await;
     let policies: Vec<jafari_team_proto::Policy> = f
         .app
         .call(get(routes::ADMIN_POLICIES).bearer(&f.owner.token))
@@ -375,7 +452,7 @@ async fn revoked_certificate_disabled_device_member_or_policy_are_refused() {
         .call(delete(&path(routes::ADMIN_POLICY, &policies[0].id)).bearer(&f.owner.token))
         .await
         .expect(StatusCode::NO_CONTENT);
-    f.authorize(&req).await.expect(StatusCode::FORBIDDEN);
+    f.authorize(&early).await.expect(StatusCode::FORBIDDEN);
     assert_eq!(
         f.audit("gateway.session.refused").await[0].details["reason"],
         json!("no_policy")
@@ -386,7 +463,9 @@ async fn revoked_certificate_disabled_device_member_or_policy_are_refused() {
             &policy_for_roles("again", &[Role::Member], &[Environment::Testing]),
         )
         .await;
-    f.authorize(&req).await.expect(StatusCode::OK);
+    f.authorize_as(&f.alice_session, &req)
+        .await
+        .expect(StatusCode::OK);
 
     // The certificate revoked by serial.
     f.app
@@ -403,7 +482,9 @@ async fn revoked_certificate_disabled_device_member_or_policy_are_refused() {
         )
         .await
         .expect(StatusCode::OK);
-    f.authorize(&req).await.expect(StatusCode::FORBIDDEN);
+    f.authorize_as(&f.alice_session, &req)
+        .await
+        .expect(StatusCode::FORBIDDEN);
     assert_eq!(
         f.audit("gateway.session.refused").await[0].details["reason"],
         json!("revoked")
@@ -419,7 +500,12 @@ async fn revoked_certificate_disabled_device_member_or_policy_are_refused() {
         .expect(StatusCode::OK)
         .json();
     let bob_req = session_request(&bob_cert.certificate, "deploy", "web-gw");
-    f.authorize(&bob_req).await.expect(StatusCode::OK);
+    f.authorize_as(&bob_session, &bob_req)
+        .await
+        .expect(StatusCode::OK);
+    // Issued while bob and his device were still active.
+    let bob_early = f.ticketed(&bob_session, &bob_req).await;
+    let bob_earlier = f.ticketed(&bob_session, &bob_req).await;
     f.app
         .call(
             post(
@@ -430,8 +516,11 @@ async fn revoked_certificate_disabled_device_member_or_policy_are_refused() {
         )
         .await
         .expect(StatusCode::OK);
-    let r = f.authorize(&bob_req).await.expect(StatusCode::FORBIDDEN);
+    let r = f.authorize(&bob_early).await.expect(StatusCode::FORBIDDEN);
     assert_eq!(r.code(), "device_disabled");
+    // A disabled device gets no new ticket.
+    let denied = mint_ticket(&f.app, &bob_session, "web-gw", "deploy", None).await;
+    assert_ne!(denied.status, StatusCode::OK);
     f.app
         .call(
             send(
@@ -447,7 +536,9 @@ async fn revoked_certificate_disabled_device_member_or_policy_are_refused() {
         )
         .await
         .expect(StatusCode::OK);
-    f.authorize(&bob_req).await.expect(StatusCode::FORBIDDEN);
+    f.authorize(&bob_earlier)
+        .await
+        .expect(StatusCode::FORBIDDEN);
     assert_eq!(
         f.audit("gateway.session.refused").await[0].details["reason"],
         json!("member_disabled")
@@ -601,14 +692,14 @@ async fn an_access_request_grant_limits_the_session() {
         .expect(StatusCode::OK)
         .json();
     let now = app.state.now();
+    let req = ticketed(
+        &app,
+        &alice,
+        &session_request(&cert.certificate, "deploy", "db-prod"),
+    )
+    .await;
     let grant: GatewaySessionGrant = app
-        .call(
-            post(
-                g::GATEWAY_SESSIONS,
-                &session_request(&cert.certificate, "deploy", "db-prod"),
-            )
-            .bearer(&token),
-        )
+        .call(post(g::GATEWAY_SESSIONS, &req).bearer(&token))
         .await
         .expect(StatusCode::OK)
         .json();
@@ -1081,4 +1172,455 @@ async fn logins_refused_at_the_gateway_are_audited_with_a_cap() {
         f.audit("gateway.login.refused&limit=500").await.len(),
         MAX_REFUSAL_RECORDS_PER_WINDOW as usize + 1
     );
+}
+
+// ───────────────────────── connection tickets (TD-042) ─────────────────────────
+
+impl Fixture {
+    /// A second gateway, enrolled; returns it and its token.
+    async fn second_gateway(&self) -> (Gateway, String) {
+        let gateway: Gateway = self
+            .app
+            .call(
+                post(
+                    g::ADMIN_GATEWAYS,
+                    &GatewayInput {
+                        name: "gw-2".into(),
+                        address: "gw2.acme.test".into(),
+                        egress_addresses: vec![EGRESS.into()],
+                    },
+                )
+                .bearer(&self.owner.token),
+            )
+            .await
+            .expect(StatusCode::OK)
+            .json();
+        let token = enroll_gateway(&self.app, &self.owner, &gateway.id).await;
+        (gateway, token)
+    }
+
+    async fn refusal(&self) -> AuditRecord {
+        self.audit("gateway.session.refused").await.remove(0)
+    }
+
+    async fn mismatch(&self, field: &str) {
+        let r = self.refusal().await;
+        assert_eq!(r.details["reason"], json!("ticket_mismatch"));
+        assert_eq!(r.details["ticketMismatch"], json!(field));
+    }
+}
+
+async fn mint(app: &App, who: &Session, server: &str, user: &str, gw: Option<&str>) -> String {
+    mint_ticket(app, who, server, user, gw)
+        .await
+        .expect(StatusCode::OK)
+        .json::<GatewayTicket>()
+        .ticket
+}
+
+/// What a compromised gateway can do with a certificate it has seen: ask
+/// for a session without the member, or replay a ticket it relayed once.
+#[tokio::test]
+async fn without_a_fresh_ticket_from_the_member_a_gateway_gets_nothing() {
+    let f = fixture().await;
+    let req = session_request(&f.alice_cert.certificate, "deploy", "web-gw");
+
+    // No ticket at all.
+    let r = f.authorize(&req).await.expect(StatusCode::FORBIDDEN);
+    assert_eq!(r.code(), "no_access");
+    let refused = f.refusal().await;
+    assert_eq!(refused.details["reason"], json!("ticket_missing"));
+    assert_eq!(refused.member_login.as_deref(), Some("alice"));
+    assert_eq!(refused.server_name.as_deref(), Some("web-gw"));
+    // An empty answer is the same as none.
+    let empty = GatewaySessionRequest {
+        ticket: Some("  ".into()),
+        ..req.clone()
+    };
+    f.authorize(&empty).await.expect(StatusCode::FORBIDDEN);
+    assert_eq!(f.refusal().await.details["reason"], json!("ticket_missing"));
+
+    // A made-up one.
+    for fake in [
+        "jgt_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "not a ticket",
+    ] {
+        let forged = GatewaySessionRequest {
+            ticket: Some(fake.into()),
+            ..req.clone()
+        };
+        f.authorize(&forged).await.expect(StatusCode::FORBIDDEN);
+        assert_eq!(f.refusal().await.details["reason"], json!("ticket_unknown"));
+    }
+
+    // The member's real connection works once; the same ticket again is
+    // refused (a gateway replaying what it relayed).
+    let real = f.ticketed(&f.alice_session, &req).await;
+    let grant: GatewaySessionGrant = f.authorize(&real).await.expect(StatusCode::OK).json();
+    let issued = f.audit("gateway.ticket.issued").await;
+    let ticket_id = issued[0].details["ticketId"].as_str().unwrap().to_owned();
+    assert_eq!(issued[0].member_login.as_deref(), Some("alice"));
+    assert_eq!(
+        issued[0].device_id.as_deref(),
+        Some(f.alice_device.id.as_str())
+    );
+    assert_eq!(issued[0].server_name.as_deref(), Some("web-gw"));
+    assert_eq!(issued[0].details["gatewayId"], json!(f.gateway.id));
+    assert_eq!(issued[0].details["osUser"], json!("deploy"));
+    let started = f.audit("gateway.session.started").await;
+    assert_eq!(started[0].details["sessionId"], json!(grant.session_id));
+    assert_eq!(started[0].details["ticketId"], json!(ticket_id));
+    let again = GatewaySessionRequest {
+        session_public_key: session_request("", "", "").session_public_key,
+        ..real.clone()
+    };
+    f.authorize(&again).await.expect(StatusCode::FORBIDDEN);
+    assert_eq!(f.refusal().await.details["reason"], json!("ticket_unknown"));
+    // Only the member's one session exists.
+    let sessions: Page<GatewaySession> = f
+        .app
+        .call(get(g::ADMIN_GATEWAY_SESSIONS).bearer(&f.owner.token))
+        .await
+        .expect(StatusCode::OK)
+        .json();
+    assert_eq!(sessions.items.len(), 1);
+    // A refused request burns its ticket too: it cannot be retried.
+    let burnt = f.ticketed(&f.alice_session, &req).await;
+    let wrong_user = GatewaySessionRequest {
+        os_user: "root".into(),
+        ..burnt.clone()
+    };
+    f.authorize(&wrong_user).await.expect(StatusCode::FORBIDDEN);
+    f.authorize(&burnt).await.expect(StatusCode::FORBIDDEN);
+    assert_eq!(f.refusal().await.details["reason"], json!("ticket_unknown"));
+}
+
+#[tokio::test]
+async fn a_ticket_expires_after_a_minute() {
+    let f = fixture().await;
+    let req = session_request(&f.alice_cert.certificate, "deploy", "web-gw");
+    let t: GatewayTicket = mint_ticket(&f.app, &f.alice_session, "web-gw", "deploy", None)
+        .await
+        .expect(StatusCode::OK)
+        .json();
+    assert_eq!(t.expires_in_secs, 60);
+    assert_eq!(t.expires_at, f.app.state.now() + 60);
+    assert!(t.ticket.starts_with("jgt_") && t.ticket.len() == 4 + 43);
+    assert_eq!(t.username, "deploy%web-gw");
+    assert_eq!(
+        (
+            t.gateway_id.as_str(),
+            t.gateway_name.as_str(),
+            t.gateway_address.as_str()
+        ),
+        (f.gateway.id.as_str(), "gw-1", "gw.acme.test:2222")
+    );
+    f.app.state.clock.advance(61);
+    let late = GatewaySessionRequest {
+        ticket: Some(t.ticket),
+        ..req
+    };
+    f.authorize(&late).await.expect(StatusCode::FORBIDDEN);
+    let refused = f.refusal().await;
+    assert_eq!(refused.details["reason"], json!("ticket_expired"));
+    assert_eq!(refused.details["ticketId"], json!(t.ticket_id));
+}
+
+#[tokio::test]
+async fn a_ticket_is_bound_to_member_device_server_os_user_and_gateway() {
+    let f = fixture().await;
+    let cert = f.alice_cert.certificate.clone();
+    // A second server alice reaches through the gateway, with two OS users.
+    let other = f
+        .app
+        .server(
+            &f.owner,
+            &server_input(
+                "api-gw",
+                Environment::Testing,
+                &[("deploy", &["env-test"]), ("app", &["env-test"])],
+            ),
+        )
+        .await;
+    put_server_gateway(
+        &f.app,
+        &f.owner,
+        &other.id,
+        ServerGatewaySettings {
+            access: ServerAccess::Gateway,
+            record_sessions: false,
+            allow_sftp: false,
+        },
+    )
+    .await;
+    let with = |ticket: String, target: &str, user: &str| GatewaySessionRequest {
+        ticket: Some(ticket),
+        ..session_request(&cert, user, target)
+    };
+
+    // Another member's ticket.
+    let (_, bob_session) = f.app.member("bob", Role::Member).await;
+    f.app.register_device(&bob_session, "pc").await;
+    let t = mint(&f.app, &bob_session, "web-gw", "deploy", None).await;
+    f.authorize(&with(t, "web-gw", "deploy"))
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    f.mismatch("member").await;
+
+    // Alice's own ticket, but from her other device.
+    let phone = f.app.session_for(&f.alice.id).await;
+    f.app.register_device(&phone, "phone").await;
+    let t = mint(&f.app, &phone, "web-gw", "deploy", None).await;
+    f.authorize(&with(t, "web-gw", "deploy"))
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    f.mismatch("device").await;
+
+    // For another server (by id or by name, the same server).
+    let t = mint(&f.app, &f.alice_session, &other.id, "deploy", None).await;
+    f.authorize(&with(t, "web-gw", "deploy"))
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    f.mismatch("server").await;
+    let t = mint(&f.app, &f.alice_session, "api-gw", "deploy", None).await;
+    f.authorize(&with(t, &other.id, "deploy"))
+        .await
+        .expect(StatusCode::OK);
+
+    // For another OS user of the same server.
+    let t = mint(&f.app, &f.alice_session, "api-gw", "app", None).await;
+    f.authorize(&with(t, "api-gw", "deploy"))
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    f.mismatch("osUser").await;
+
+    // For another gateway: issued for gw-2, brought by gw-1.
+    let (gw2, gw2_token) = f.second_gateway().await;
+    let t = mint(&f.app, &f.alice_session, "web-gw", "deploy", Some(&gw2.id)).await;
+    f.authorize(&with(t, "web-gw", "deploy"))
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    f.mismatch("gateway").await;
+    // …and the one it was issued for takes it.
+    let t = mint(&f.app, &f.alice_session, "web-gw", "deploy", Some("gw-2")).await;
+    f.app
+        .call(post(g::GATEWAY_SESSIONS, &with(t, "web-gw", "deploy")).bearer(&gw2_token))
+        .await
+        .expect(StatusCode::OK);
+}
+
+#[tokio::test]
+async fn tickets_go_only_to_a_device_bound_app_session_for_a_route_of_its_own() {
+    let f = fixture().await;
+    let ok = |r: Reply| r.expect(StatusCode::OK).json::<GatewayTicket>();
+    ok(mint_ticket(&f.app, &f.alice_session, "web-gw", "deploy", None).await);
+    // By id too, and naming the gateway by id or by name.
+    ok(mint_ticket(
+        &f.app,
+        &f.alice_session,
+        &f.server.id,
+        "deploy",
+        Some(&f.gateway.id),
+    )
+    .await);
+    ok(mint_ticket(&f.app, &f.alice_session, "web-gw", "deploy", Some("gw-1")).await);
+
+    // A session without a device (signed in, nothing registered yet).
+    let (carol, carol_session) = f.app.member("carol", Role::Member).await;
+    let r = mint_ticket(&f.app, &carol_session, "web-gw", "deploy", None)
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    assert_eq!(r.code(), "forbidden");
+    // A browser session, even of a member with a device.
+    let browser = {
+        let mut tx = f.app.state.store.begin().await.unwrap();
+        let space = crate::domain::space(tx.as_mut()).await.unwrap();
+        let s = crate::domain::create_session(
+            tx.as_mut(),
+            &space,
+            &carol.id,
+            crate::domain::WEB_CLIENT,
+            f.app.state.now(),
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        s
+    };
+    f.app.register_device(&carol_session, "laptop").await;
+    mint_ticket(&f.app, &browser, "web-gw", "deploy", None)
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    ok(mint_ticket(&f.app, &carol_session, "web-gw", "deploy", None).await);
+
+    // Outside the caller's routes: an unknown server, an OS user the
+    // policy does not give, a server reached directly.
+    for (server, user) in [("nowhere", "deploy"), ("web-gw", "root")] {
+        mint_ticket(&f.app, &f.alice_session, server, user, None)
+            .await
+            .expect(StatusCode::NOT_FOUND);
+    }
+    let direct = f
+        .app
+        .server(
+            &f.owner,
+            &server_input(
+                "web-direct",
+                Environment::Testing,
+                &[("deploy", &["env-test"])],
+            ),
+        )
+        .await;
+    mint_ticket(&f.app, &f.alice_session, &direct.id, "deploy", None)
+        .await
+        .expect(StatusCode::NOT_FOUND);
+    // A member no policy covers.
+    let (_, ops_session) = f.app.member("ops", Role::Auditor).await;
+    f.app.register_device(&ops_session, "pc").await;
+    mint_ticket(&f.app, &ops_session, "web-gw", "deploy", None)
+        .await
+        .expect(StatusCode::NOT_FOUND);
+
+    // An unknown gateway; with two gateways the caller must name one.
+    mint_ticket(&f.app, &f.alice_session, "web-gw", "deploy", Some("gw-9"))
+        .await
+        .expect(StatusCode::BAD_REQUEST);
+    f.second_gateway().await;
+    mint_ticket(&f.app, &f.alice_session, "web-gw", "deploy", None)
+        .await
+        .expect(StatusCode::BAD_REQUEST);
+    ok(mint_ticket(&f.app, &f.alice_session, "web-gw", "deploy", Some("gw-2")).await);
+
+    // Audited, one record per ticket.
+    assert_eq!(f.audit("gateway.ticket.issued").await.len(), 5);
+}
+
+#[tokio::test]
+async fn issuing_tickets_is_rate_limited_and_old_ones_are_dropped() {
+    let f = fixture().await;
+    for _ in 0..120 {
+        mint_ticket(&f.app, &f.alice_session, "web-gw", "deploy", None)
+            .await
+            .expect(StatusCode::OK);
+    }
+    mint_ticket(&f.app, &f.alice_session, "web-gw", "deploy", None)
+        .await
+        .expect(StatusCode::TOO_MANY_REQUESTS);
+    // At most ten unused tickets per session are kept.
+    let mut tx = f.app.state.store.begin().await.unwrap();
+    let kept: Vec<gw::TicketRow> = records::list(tx.as_mut(), gw::KIND_GATEWAY_TICKET)
+        .await
+        .unwrap();
+    assert_eq!(kept.len(), 10);
+    drop(tx);
+    // Expired ones go with the background sweep.
+    f.app.state.clock.advance(61);
+    gw::purge_due(&f.app.state).await.unwrap();
+    let mut tx = f.app.state.store.begin().await.unwrap();
+    assert!(
+        records::list::<gw::TicketRow>(tx.as_mut(), gw::KIND_GATEWAY_TICKET)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// Two requests racing with one ticket: exactly one session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_ticket_raced_by_two_requests_opens_one_session() {
+    let f = fixture().await;
+    let req = f
+        .ticketed(
+            &f.alice_session,
+            &session_request(&f.alice_cert.certificate, "deploy", "web-gw"),
+        )
+        .await;
+    let twin = GatewaySessionRequest {
+        session_public_key: session_request("", "", "").session_public_key,
+        ..req.clone()
+    };
+    let (a, b) = tokio::join!(f.authorize(&req), f.authorize(&twin));
+    let mut statuses = [a.status, b.status];
+    statuses.sort();
+    assert_eq!(statuses, [StatusCode::OK, StatusCode::FORBIDDEN]);
+}
+
+#[derive(Clone, Default)]
+struct Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Captured {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Canary: a ticket is a secret until used; nothing the server writes or
+/// answers afterwards holds it (log, audit, listings, the store).
+#[tokio::test(flavor = "current_thread")]
+async fn the_ticket_never_reaches_the_log_the_audit_or_a_listing() {
+    let captured = Captured::default();
+    let sink = captured.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .with_writer(move || sink.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let f = fixture().await;
+    tracing::callsite::rebuild_interest_cache();
+
+    let req = session_request(&f.alice_cert.certificate, "deploy", "web-gw");
+    let used = f.ticketed(&f.alice_session, &req).await;
+    f.authorize(&used).await.expect(StatusCode::OK);
+    f.authorize(&used).await.expect(StatusCode::FORBIDDEN);
+    let unused = f.ticketed(&f.alice_session, &req).await;
+    let secrets = [used.ticket.unwrap(), unused.ticket.unwrap()];
+
+    let mut answers = String::new();
+    for path in [
+        format!("{}?limit=200", routes::ADMIN_AUDIT),
+        g::ADMIN_GATEWAY_SESSIONS.to_owned(),
+        g::ADMIN_GATEWAYS.to_owned(),
+        format!("{}?page=1", routes::ADMIN_AUDIT),
+    ] {
+        answers.push_str(
+            &f.app
+                .call(get(&path).bearer(&f.owner.token))
+                .await
+                .expect(StatusCode::OK)
+                .text(),
+        );
+    }
+    answers.push_str(
+        &f.app
+            .call(get(g::GATEWAY_ROUTES).bearer(&f.alice_session.token))
+            .await
+            .text(),
+    );
+    assert!(answers.contains("gateway.ticket.issued"));
+    let log = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+    assert!(
+        log.contains(g::MY_GATEWAY_TICKETS),
+        "the access log ran: {log}"
+    );
+    // The store keeps only hashes.
+    let stored = {
+        let mut tx = f.app.state.store.begin().await.unwrap();
+        tx.records(gw::KIND_GATEWAY_TICKET, 100)
+            .await
+            .unwrap()
+            .join("\n")
+    };
+    assert!(stored.contains(&crypto::token_hash(&secrets[1])));
+    for secret in &secrets {
+        assert!(!log.contains(secret.as_str()), "log: {log}");
+        assert!(!answers.contains(secret.as_str()));
+        assert!(!stored.contains(secret.as_str()));
+        // Not even the part after the prefix.
+        assert!(!log.contains(&secret[4..]));
+    }
 }

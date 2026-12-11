@@ -92,6 +92,8 @@ jobs:
         run: node scripts/check-js-licenses.mjs
       - name: One version everywhere (ADR-0016)
         run: node scripts/version.mjs check
+      - name: Release files and updater feed (scripts/updater-manifest.mjs)
+        run: node --test scripts/updater-manifest.test.mjs
 
   # Web admin of the Team Server (docs/teams). Once it is listed in
   # pnpm-workspace.yaml, `Frontend checks` above also formats, lints and tests
@@ -186,6 +188,11 @@ jobs:
         run: tests/teams-e2e/run.sh
         env:
           JAFARI_TEAMS_E2E_KEEP_LOGS: ${{ runner.temp }}/teams-e2e-logs
+      # Leak drill of the CAs (D-46): emergency retirement reaches sshd.
+      - name: tests/teams-e2e/ca-leak.sh
+        run: tests/teams-e2e/ca-leak.sh
+        env:
+          JAFARI_CA_E2E_KEEP_LOGS: ${{ runner.temp }}/teams-e2e-logs/ca-leak
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

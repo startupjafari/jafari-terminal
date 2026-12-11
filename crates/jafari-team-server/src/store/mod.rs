@@ -119,12 +119,16 @@ pub trait Tx: Send + gateway::GatewayTx {
     async fn certificate_get(&mut self, serial: i64) -> StoreResult<Option<CertificateRow>>;
     /// Latest `valid_before` among the certificates of a device.
     async fn certificates_latest_expiry(&mut self, device_id: &str) -> StoreResult<Option<i64>>;
-    /// Latest `valid_before` among the user certificates one CA signed;
-    /// `with_unattributed` also counts rows that name no CA (the first one's).
+    /// Latest `valid_before` among the user certificates one CA signed that
+    /// can still log in: revoked ones (their serial, or their device key, in
+    /// a KRL entry active at `now`) are left out, the KRL stops them already
+    /// (D-46). `with_unattributed` also counts rows that name no CA (the
+    /// first one's).
     async fn certificates_latest_expiry_for_ca(
         &mut self,
         ca_id: &str,
         with_unattributed: bool,
+        now: i64,
     ) -> StoreResult<Option<i64>>;
 
     // ── catalog ──

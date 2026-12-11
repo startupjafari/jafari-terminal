@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import {
   Activity,
   ArrowDownUp,
@@ -446,40 +454,63 @@ function SessionMeta({ session, className }: { session: SessionInfo; className?:
   );
 }
 
-/** Time since `since` (ms), «00:42»; ticks every second while the window is visible. */
+/**
+ * Time since `since` (ms), «00:42»; ticks every second while it can be seen
+ * (`useSecondTick`).
+ */
 function SessionClock({ since }: { since: number }) {
-  const now = useSecondTick();
-  return <>{clock((now - since) / 1000)}</>;
+  const ref = useRef<HTMLSpanElement>(null);
+  const now = useSecondTick(ref);
+  return <span ref={ref}>{clock((now - since) / 1000)}</span>;
 }
 
-function useSecondTick(): number {
+/**
+ * The current time, every second while `ref` is on screen: not while the
+ * window is hidden or minimised, and not while the bar is too narrow for the
+ * clock (`HIDE.clock` makes it `display: none`) — a clock nobody could see
+ * restyled and repainted the bar every second, in both processes. Back in
+ * view, it catches up at once.
+ */
+function useSecondTick(ref: RefObject<HTMLElement | null>): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
+    /** The element has a box on screen (assumed until the observer says otherwise). */
+    let shown = true;
     const tick = () => setNow(Date.now());
-    const start = () => {
-      if (timer === undefined && !document.hidden) timer = setInterval(tick, 1000);
-    };
     const stop = () => {
       clearInterval(timer);
       timer = undefined;
     };
-    // Hidden or minimised: no ticking; back in view — catch up at once.
-    const onVisibility = () => {
-      if (document.hidden) {
+    /** Paused since the last tick: catch up when it resumes. */
+    let paused = false;
+    const update = () => {
+      if (document.hidden || !shown) {
         stop();
-      } else {
-        tick();
-        start();
+        paused = true;
+      } else if (timer === undefined) {
+        if (paused) tick();
+        paused = false;
+        timer = setInterval(tick, 1000);
       }
     };
-    start();
-    document.addEventListener('visibilitychange', onVisibility);
+    const el = ref.current;
+    const observer =
+      el && typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver((entries) => {
+            shown = entries.some((e) => e.isIntersecting);
+            update();
+          })
+        : null;
+    if (el) observer?.observe(el);
+    update();
+    document.addEventListener('visibilitychange', update);
     return () => {
       stop();
-      document.removeEventListener('visibilitychange', onVisibility);
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', update);
     };
-  }, []);
+  }, [ref]);
   return now;
 }
 

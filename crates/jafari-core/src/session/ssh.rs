@@ -902,6 +902,7 @@ async fn team_plan(
                 device_key: material.device_key,
                 certificate: material.certificate,
                 host_cas: material.host_cas,
+                gateway_ticket: material.gateway_ticket,
             },
         },
         jump: None,

@@ -94,6 +94,7 @@ pub fn router(state: AppState) -> Router {
         .route(p::ADMIN_DIAGNOSTICS, get(ops::diagnostics))
         .route(p::ADMIN_CA_ROTATE, post(ops::ca_rotate))
         .route(p::ADMIN_CA_RETIRE, post(ops::ca_retire))
+        .route(p::ADMIN_CA_EMERGENCY_RETIRE, post(ops::ca_emergency_retire))
         .route(p::ADMIN_NOTIFICATIONS, get(ops::notifications))
         .route(p::ADMIN_NOTIFICATION_READ, post(ops::notification_read))
         .route(

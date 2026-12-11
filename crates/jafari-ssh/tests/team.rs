@@ -81,6 +81,7 @@ impl Space {
                 ("deploy".into(), vec!["env-prod".into()]),
                 ("intern".into(), vec!["env-dev".into()]),
             ],
+            ..TeamSetup::default()
         }
     }
 
@@ -93,6 +94,7 @@ impl Space {
                 device_key: SecretString::new(self.device.0.clone()),
                 certificate,
                 host_cas: vec![self.pki.host_ca_line()],
+                gateway_ticket: None,
             },
         }
     }
@@ -366,4 +368,73 @@ async fn personal_target_ignores_host_certificates() {
         .close()
         .await;
     assert!(server.certificate_logins().is_empty());
+}
+
+/// A team gateway (TD-042): the certificate is the first step, the engine
+/// answers the gateway's ticket prompt by itself with the ticket it holds.
+#[tokio::test]
+async fn through_a_gateway_the_ticket_is_answered_automatically() {
+    let space = Space::new();
+    let ticket = "jgt_the-one-time-ticket";
+    let gateway = TestServer::start_team(
+        HOST_KEY_1,
+        "pw",
+        TeamSetup {
+            gateway_ticket: Some(ticket.into()),
+            principals: vec![("deploy%web".into(), vec!["env-prod".into()])],
+            ..space.setup()
+        },
+    )
+    .await;
+    let with = |t: Option<&str>| {
+        let mut target = space.target(gateway.port(), "deploy%web", space.cert(&["env-prod"]));
+        if let Auth::TeamCertificate { gateway_ticket, .. } = &mut target.auth {
+            *gateway_ticket = t.map(SecretString::new);
+        }
+        target
+    };
+
+    let conn = open(&with(Some(ticket)), Known::new(None)).await.unwrap();
+    assert_eq!(gateway.ticket_answers(), [ticket]);
+    assert_eq!(gateway.certificate_logins(), ["alice@acme/laptop-1/1001"]);
+    conn.close().await;
+
+    // A ticket the gateway (the Team Server) does not take.
+    let e = open(&with(Some("jgt_used-already")), Known::new(None))
+        .await
+        .unwrap_err();
+    assert!(matches!(e, SshError::GatewayTicket(_)), "{e:?}");
+    assert_eq!(e.code(), "ssh.gateway_ticket_refused");
+    // No ticket at all: the certificate alone does not get in.
+    let e = open(&with(None), Known::new(None)).await.unwrap_err();
+    assert_eq!(e.code(), "ssh.auth_failed");
+    assert_eq!(
+        gateway.ticket_answers().len(),
+        2,
+        "nothing was sent without a ticket"
+    );
+}
+
+/// The ticket goes only to the gateway's own question: a server that asks
+/// something else after the certificate gets no answer at all.
+#[tokio::test]
+async fn the_ticket_is_not_given_to_another_question() {
+    let space = Space::new();
+    let server = TestServer::start_team(
+        HOST_KEY_1,
+        "pw",
+        TeamSetup {
+            gateway_ticket: Some("jgt_x".into()),
+            gateway_prompt_name: Some("Password".into()),
+            ..space.setup()
+        },
+    )
+    .await;
+    let mut target = space.target(server.port(), "deploy", space.cert(&["env-prod"]));
+    if let Auth::TeamCertificate { gateway_ticket, .. } = &mut target.auth {
+        *gateway_ticket = Some(SecretString::new("jgt_x"));
+    }
+    let e = open(&target, Known::new(None)).await.unwrap_err();
+    assert_eq!(e.code(), "ssh.gateway_ticket_refused");
+    assert!(server.ticket_answers().is_empty());
 }

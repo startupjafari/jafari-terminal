@@ -18,8 +18,9 @@ use jafari_team_proto::gateway::{
     GatewayEnrollResponse, GatewayHeartbeat, GatewayHeartbeatReply, GatewayInput, GatewayRoute,
     GatewaySession, GatewaySessionEnd, GatewaySessionEvent, GatewaySessionGrant,
     GatewaySessionQuery, GatewaySessionRequest, GatewaySessionStatus, GatewaySettings,
-    GatewayTarget, MAX_CHUNK_BYTES, MAX_DENIED_EVENTS, RECORDING_CONTENT_TYPE, RecordingChunkAck,
-    ServerAccess, ServerGatewayInfo, ServerGatewaySettings, TerminateRequest, routes as g,
+    GatewayTarget, GatewayTicket, GatewayTicketRequest, MAX_CHUNK_BYTES, MAX_DENIED_EVENTS,
+    RECORDING_CONTENT_TYPE, RecordingChunkAck, ServerAccess, ServerGatewayInfo,
+    ServerGatewaySettings, TICKET_PREFIX, TICKET_TTL_SECS, TerminateRequest, routes as g,
 };
 use jafari_team_proto::phase3_client::{
     GatewayRefusal, MAX_REFUSAL_RECORDS_PER_WINDOW, MAX_REFUSALS_PER_HEARTBEAT, REFUSAL_WINDOW_SECS,
@@ -27,14 +28,18 @@ use jafari_team_proto::phase3_client::{
 use jafari_team_proto::{DeviceStatus, EnrollmentToken, OsUser, Page};
 use serde_json::json;
 
+use super::auth::{IP_WINDOW_SECS, throttle_check, window_hit};
 use super::{Auth, Body, ClientIp, Qs, bearer};
 use crate::audit::{self, AuditDraft};
-use crate::domain::{self, HOST_CERT_RENEW_BEFORE_SECS, HOST_CERT_TTL_SECS, new_id};
+use crate::domain::{
+    self, HANDOFF_CLIENT, HOST_CERT_RENEW_BEFORE_SECS, HOST_CERT_TTL_SECS, WEB_CLIENT, new_id,
+};
 use crate::error::{ApiErr, ApiResult};
 use crate::gateway::{
     self as gw, GATEWAY_ENROLL_PREFIX, GATEWAY_ENROLL_TTL_SECS, GATEWAY_TOKEN_PREFIX, GatewayRow,
-    KIND_GATEWAY, KIND_GATEWAY_ENROLL, KIND_GATEWAY_TOKEN, KIND_SERVER_GATEWAY, MIN_SESSION_SECS,
-    SESSION_CERT_TTL_SECS, TokenRow,
+    KIND_GATEWAY, KIND_GATEWAY_ENROLL, KIND_GATEWAY_TICKET, KIND_GATEWAY_TOKEN,
+    KIND_SERVER_GATEWAY, MIN_SESSION_SECS, SESSION_CERT_TTL_SECS, TicketRefusal, TicketRow,
+    TicketUse, TokenRow,
 };
 use crate::http::admin::clean_text;
 use crate::http::member::grant_for;
@@ -45,6 +50,12 @@ use crate::store::Tx;
 use crate::store::gateway::{ChunkRow, GwSessionFilter, GwSessionRow};
 use crate::{AppState, ca, crypto};
 
+/// Connection tickets one member may ask for per window
+/// (`IP_WINDOW_SECS`, ten minutes): every connection and reconnect through
+/// a gateway takes one.
+const TICKETS_PER_WINDOW: i64 = 120;
+/// Unused tickets one session may hold at once; the oldest go first.
+const OPEN_TICKETS_PER_SESSION: usize = 10;
 const SESSION_PAGE_DEFAULT: u32 = 50;
 const SESSION_PAGE_MAX: u32 = 200;
 const MAX_GATEWAYS: usize = 100;
@@ -81,6 +92,7 @@ pub fn routes() -> Router<AppState> {
         .route(g::ADMIN_RECORDING, get(recording_get))
         .route(g::ADMIN_RECORDING_CAST, get(recording_cast))
         .route(g::GATEWAY_ROUTES, get(member_routes))
+        .route(g::MY_GATEWAY_TICKETS, post(ticket_issue))
         .route(g::GATEWAY_ENROLL, post(enroll))
         .route(g::GATEWAY_CONFIG, get(config))
         .route(g::GATEWAY_SESSIONS, post(authorize))
@@ -968,6 +980,7 @@ pub async fn member_routes(
         .into_iter()
         .filter(|g| g.token_hash.is_some())
         .map(|g| GatewayEndpoint {
+            id: g.id,
             name: g.name,
             address: g.address,
         })
@@ -995,6 +1008,156 @@ pub async fn member_routes(
         });
     }
     Ok(Json(out))
+}
+
+/// Drops expired tickets, and this session's oldest beyond the limit.
+async fn prune_tickets(tx: &mut dyn Tx, session_id: &str, now: i64) -> ApiResult<()> {
+    let mut rows: Vec<TicketRow> = records::list(tx, KIND_GATEWAY_TICKET).await?;
+    rows.sort_by_key(|r| std::cmp::Reverse(r.created_at));
+    let mut kept = 0usize;
+    for r in rows {
+        let mine = r.session_id == session_id;
+        if mine && r.expires_at > now {
+            kept += 1;
+        }
+        if r.expires_at <= now || (mine && kept >= OPEN_TICKETS_PER_SESSION) {
+            tx.record_delete(KIND_GATEWAY_TICKET, &r.id).await?;
+        }
+    }
+    Ok(())
+}
+
+/// `POST /api/v1/me/gateway-tickets`: a one-time connection ticket for one
+/// connection through a gateway (TD-042, ADR-0042).
+pub async fn ticket_issue(
+    State(state): State<AppState>,
+    auth: Auth,
+    Body(req): Body<GatewayTicketRequest>,
+) -> ApiResult<Json<GatewayTicket>> {
+    // The ticket stands for "this device connects now": only the device's
+    // own bearer session asks for it, never a browser.
+    if auth.via_cookie || auth.session.client == WEB_CLIENT || auth.session.client == HANDOFF_CLIENT
+    {
+        return Err(ApiErr::forbidden(
+            "a connection ticket is issued to the app's own session only",
+        ));
+    }
+    let Some(device_id) = auth.session.device_id.clone() else {
+        return Err(ApiErr::forbidden(
+            "a connection ticket is issued to a session bound to a device; register the device first",
+        ));
+    };
+    let now = state.now();
+    let mut tx = state.store.begin().await?;
+    let rate_key = format!("gateway-ticket:member:{}", auth.member.id);
+    throttle_check(tx.as_mut(), &rate_key, now).await?;
+    window_hit(
+        tx.as_mut(),
+        &rate_key,
+        now,
+        TICKETS_PER_WINDOW - 1,
+        IP_WINDOW_SECS,
+    )
+    .await?;
+    let device = tx
+        .device_get(&device_id)
+        .await?
+        .filter(|d| d.member_id == auth.member.id);
+    let Some(device) = device.filter(|d| d.status == DeviceStatus::Active) else {
+        return Err(ApiErr::device_disabled());
+    };
+    // The server and the OS user must be among the caller's routes now
+    // (GET /api/v1/gateway/routes); the gateway's request is checked in
+    // full again when the ticket comes back.
+    let not_found = || ApiErr::not_found("route");
+    let grant = grant_for(tx.as_mut(), &auth.member, now)
+        .await?
+        .map_err(|_| not_found())?;
+    let wanted = req.server_id.trim();
+    let servers = tx.servers().await?;
+    let server = servers
+        .iter()
+        .find(|s| s.id == wanted)
+        .or_else(|| servers.iter().find(|s| s.name == wanted))
+        .cloned()
+        .ok_or_else(not_found)?;
+    if gw::server_settings(tx.as_mut(), &server.id).await?.access == ServerAccess::Direct {
+        return Err(not_found());
+    }
+    let os_user = req.os_user.trim();
+    if !policy::reachable_os_users(&server.os_users, &grant.principals)
+        .iter()
+        .any(|u| u == os_user)
+    {
+        return Err(not_found());
+    }
+    let gateways: Vec<GatewayRow> = records::list::<GatewayRow>(tx.as_mut(), KIND_GATEWAY)
+        .await?
+        .into_iter()
+        .filter(|g| g.token_hash.is_some())
+        .collect();
+    let gateway = match req.gateway_id.as_deref().map(str::trim) {
+        Some(want) => gateways
+            .iter()
+            .find(|g| g.id == want)
+            .or_else(|| gateways.iter().find(|g| g.name == want))
+            .ok_or_else(|| ApiErr::invalid("no connected gateway with this id"))?,
+        None => match gateways.as_slice() {
+            [only] => only,
+            [] => return Err(ApiErr::invalid("the space has no connected gateway")),
+            _ => {
+                return Err(ApiErr::invalid(
+                    "the space has several gateways: name the one you connect through (gatewayId)",
+                ));
+            }
+        },
+    }
+    .clone();
+    prune_tickets(tx.as_mut(), &auth.session.id, now).await?;
+
+    let ticket = crypto::random_token(TICKET_PREFIX)?;
+    let expires_at = now + i64::from(TICKET_TTL_SECS);
+    let row = TicketRow {
+        id: crypto::token_hash(&ticket),
+        ticket_id: new_id(),
+        member_id: auth.member.id.clone(),
+        device_id: device.id.clone(),
+        session_id: auth.session.id.clone(),
+        server_id: server.id.clone(),
+        os_user: os_user.to_owned(),
+        gateway_id: gateway.id.clone(),
+        created_at: now,
+        expires_at,
+    };
+    records::put(tx.as_mut(), KIND_GATEWAY_TICKET, &row.id, &row, now).await?;
+    audit::append(
+        tx.as_mut(),
+        now,
+        AuditDraft::server("gateway.ticket.issued")
+            .member(&auth.member)
+            .device(&device.id)
+            .target_server(&server)
+            .details(json!({
+                "ticketId": row.ticket_id,
+                "gatewayId": gateway.id,
+                "gateway": gateway.name,
+                "osUser": os_user,
+                "sessionId": auth.session.id,
+                "expiresAt": expires_at,
+            })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(GatewayTicket {
+        ticket,
+        ticket_id: row.ticket_id,
+        gateway_id: gateway.id,
+        gateway_name: gateway.name,
+        gateway_address: gateway.address,
+        username: gw::username(os_user, &server),
+        expires_at,
+        expires_in_secs: TICKET_TTL_SECS,
+    }))
 }
 
 // ───────────────────────── gateway: enrolment and configuration ─────────────────────────
@@ -1175,7 +1338,7 @@ pub async fn config(
 /// Writes `gateway.session.refused` and commits; returns the error to answer.
 #[allow(clippy::too_many_arguments)]
 async fn refuse(
-    mut tx: Box<dyn Tx>,
+    tx: Box<dyn Tx>,
     now: i64,
     gateway: &GatewayRow,
     req: &GatewaySessionRequest,
@@ -1185,14 +1348,47 @@ async fn refuse(
     reason: &str,
     error: ApiErr,
 ) -> ApiErr {
-    let mut draft = AuditDraft::server("gateway.session.refused").details(json!({
+    refuse_with(
+        tx,
+        now,
+        gateway,
+        req,
+        member,
+        device_id,
+        server,
+        reason,
+        serde_json::Value::Null,
+        error,
+    )
+    .await
+}
+
+/// [`refuse`] with more details (merged into the record's `details`).
+#[allow(clippy::too_many_arguments)]
+async fn refuse_with(
+    mut tx: Box<dyn Tx>,
+    now: i64,
+    gateway: &GatewayRow,
+    req: &GatewaySessionRequest,
+    member: Option<&MemberRow>,
+    device_id: Option<&str>,
+    server: Option<&ServerRow>,
+    reason: &str,
+    extra: serde_json::Value,
+    error: ApiErr,
+) -> ApiErr {
+    let mut details = json!({
         "gatewayId": gateway.id,
         "gateway": gateway.name,
         "reason": reason,
         "osUser": req.os_user.chars().filter(|c| !c.is_control()).take(64).collect::<String>(),
         "target": req.target.chars().filter(|c| !c.is_control()).take(128).collect::<String>(),
         "clientAddress": req.client_address.chars().filter(|c| !c.is_control()).take(64).collect::<String>(),
-    }));
+    });
+    if let (Some(all), serde_json::Value::Object(more)) = (details.as_object_mut(), extra) {
+        all.extend(more);
+    }
+    let mut draft = AuditDraft::server("gateway.session.refused").details(details);
     if let Some(m) = member {
         draft = draft.member(m);
     }
@@ -1225,6 +1421,9 @@ pub async fn authorize(
     gateway.last_seen_at = Some(now);
     put_gateway(tx.as_mut(), &gateway).await?;
     let no = |m: &str| ApiErr::no_access(m.to_owned());
+    // The connection ticket (TD-042) is used up first, whatever comes next.
+    let brought = req.ticket.as_deref().is_some_and(|t| !t.trim().is_empty());
+    let ticket = gw::take_ticket(tx.as_mut(), req.ticket.as_deref()).await?;
 
     let cas = tx.cas().await?;
     let cert = match gw::check_user_certificate(&req.certificate, &cas, now) {
@@ -1251,6 +1450,55 @@ pub async fn authorize(
         )
         .await);
     };
+    // Nothing else is decided for a connection the member did not ask for:
+    // the ticket must come from this member's device, for this server, OS
+    // user and gateway (the person proved it to the Team Server directly).
+    let servers = tx.servers().await?;
+    let target = req.target.trim();
+    let named = servers
+        .iter()
+        .find(|s| s.id == target)
+        .or_else(|| servers.iter().find(|s| s.name == target))
+        .cloned();
+    let used = TicketUse {
+        member_id: &issued.member_id,
+        device_id: &issued.device_id,
+        server_id: named.as_ref().map(|s| s.id.as_str()),
+        os_user: req.os_user.trim(),
+        gateway_id: &gateway.id,
+    };
+    if let Err(refusal) = gw::check_ticket(brought, ticket.as_ref(), &used, now) {
+        let member = tx.member_get(&issued.member_id).await?;
+        let mut extra = json!({});
+        if let Some(t) = &ticket {
+            extra["ticketId"] = json!(t.ticket_id);
+        }
+        if let TicketRefusal::Mismatch(field) = refusal {
+            extra["ticketMismatch"] = json!(field);
+        }
+        let e = no(match refusal {
+            TicketRefusal::Missing => {
+                "a connection ticket is required: connect with Jafari Terminal, or ask the Team Server for one"
+            }
+            TicketRefusal::Expired => "the connection ticket has expired; ask for a new one",
+            _ => "the connection ticket is not valid for this connection",
+        });
+        return Err(refuse_with(
+            tx,
+            now,
+            &gateway,
+            &req,
+            member.as_ref(),
+            Some(&issued.device_id),
+            named.as_ref(),
+            refusal.reason(),
+            extra,
+            e,
+        )
+        .await);
+    }
+    let ticket_id = ticket.map(|t| t.ticket_id).unwrap_or_default();
+
     let member = tx.member_get(&issued.member_id).await?;
     let Some(member) = member.filter(|m| m.active) else {
         let e = no("the member is not active");
@@ -1350,14 +1598,7 @@ pub async fn authorize(
         .await);
     }
 
-    let servers = tx.servers().await?;
-    let target = req.target.trim();
-    let server = servers
-        .iter()
-        .find(|s| s.id == target)
-        .or_else(|| servers.iter().find(|s| s.name == target))
-        .cloned();
-    let Some(server) = server else {
+    let Some(server) = named else {
         let e = no("no such server");
         return Err(refuse(
             tx,
@@ -1579,6 +1820,7 @@ pub async fn authorize(
                 "recorded": row.recorded,
                 "recordInput": row.record_input,
                 "accessRequests": grant.access_requests,
+                "ticketId": ticket_id,
             })),
     )
     .await?;

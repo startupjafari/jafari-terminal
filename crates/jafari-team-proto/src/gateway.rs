@@ -14,6 +14,21 @@
 //! gateway ──(SSH, session certificate)──▶ target sshd
 //! ```
 //!
+//! # Connection tickets (TD-042, ADR-0042)
+//!
+//! The gateway cannot prove to the Team Server that the person holding a
+//! certificate is the one connecting right now (russh does not expose the
+//! client's signature or the session id). So the person proves it to the
+//! Team Server directly: before dialling the gateway, the client asks
+//! [`routes::MY_GATEWAY_TICKETS`] (its own device-bound bearer session) for
+//! a one-time ticket bound to the member, the device, the server, the OS
+//! user and the gateway. The gateway accepts the certificate only as a first
+//! factor (SSH "partial success") and asks for the ticket with
+//! keyboard-interactive; it hands the answer to the Team Server in
+//! [`GatewaySessionRequest::ticket`], which consumes it before deciding.
+//! Without a valid ticket there is no session certificate, so a gateway
+//! that saw somebody's (public) certificate cannot open sessions for them.
+//!
 //! The session certificate carries exactly one principal,
 //! `gw-<16 hex of SHA-256(server id)>-<os user>`, that only this server and
 //! OS user accept, and the critical option `source-address` with the
@@ -48,7 +63,7 @@
 //! `gateway.session.denied_request` (forwarding, X11, agent, a subsystem or
 //! an environment variable the gateway refused inside a session),
 //! `gateway.session.terminate_requested`, `recording.download`,
-//! `recording.purged`.
+//! `recording.purged`, `gateway.ticket.issued`.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -71,6 +86,15 @@ pub const MAX_CHUNK_BYTES: u32 = 512 * 1024;
 /// the gateway: `deploy%web-01` or `deploy@web-01`. The first one present
 /// splits; OS users never contain either.
 pub const TARGET_SEPARATORS: [char; 2] = ['%', '@'];
+/// Prefix of a connection ticket (module docs).
+pub const TICKET_PREFIX: &str = "jgt_";
+/// Lifetime of a connection ticket: long enough to paste it into `ssh`.
+pub const TICKET_TTL_SECS: u32 = 60;
+/// Longest string accepted as a ticket (anything longer is not one).
+pub const MAX_TICKET_LEN: usize = 128;
+/// `name` of the gateway's keyboard-interactive request for the ticket:
+/// Terminal answers only a request with exactly this name and one prompt.
+pub const TICKET_PROMPT_NAME: &str = "jafari-gateway-ticket";
 
 pub mod routes {
     // ── admin (owner/admin; reads also for the auditor where said) ──
@@ -128,6 +152,16 @@ pub mod routes {
     /// `GET` → `[`[`super::GatewayRoute`]`]`: the caller's servers reachable
     /// through a gateway, with the usernames to dial.
     pub const GATEWAY_ROUTES: &str = "/api/v1/gateway/routes";
+    /// `POST` [`super::GatewayTicketRequest`] → [`super::GatewayTicket`]: a
+    /// one-time connection ticket for one connection through a gateway
+    /// (module docs). Only a bearer session bound to a device (Terminal,
+    /// CLI, an API client that registered its device); the server and OS
+    /// user must be among the caller's routes right now. `403` for a
+    /// browser session or one without a device, `404` for a server or OS
+    /// user outside the caller's routes, `400` when the gateway is unknown
+    /// or must be named, `429` over the rate limit. Audit
+    /// `gateway.ticket.issued` (never the ticket).
+    pub const MY_GATEWAY_TICKETS: &str = "/api/v1/me/gateway-tickets";
 
     // ── gateway (`Authorization: Bearer <gateway token>`) ──
     /// `POST` [`super::GatewayEnrollRequest`] →
@@ -392,6 +426,52 @@ pub struct GatewaySessionRequest {
     /// OpenSSH line of the ed25519 key the gateway generated for this
     /// session only.
     pub session_public_key: String,
+    /// The connection ticket the person answered at the gateway's
+    /// keyboard-interactive prompt ([`TICKET_PROMPT_NAME`]). Required: a
+    /// request without a valid one is refused (`ticket_missing`,
+    /// `ticket_unknown`, `ticket_expired`, `ticket_mismatch`). Used up by
+    /// the request whatever its outcome.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ticket: Option<String>,
+}
+
+/// Asks for a connection ticket ([`routes::MY_GATEWAY_TICKETS`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "team/")]
+pub struct GatewayTicketRequest {
+    /// Server id (or name) from the caller's routes.
+    pub server_id: String,
+    pub os_user: String,
+    /// The gateway the connection goes through ([`GatewayEndpoint::id`]);
+    /// may be left out when the space has exactly one connected gateway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub gateway_id: Option<String>,
+}
+
+/// A one-time connection ticket. A secret until used or expired: never
+/// log it, never show it except to the person who pastes it into `ssh`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "team/")]
+pub struct GatewayTicket {
+    /// The answer to the gateway's prompt ([`TICKET_PREFIX`]…).
+    pub ticket: String,
+    /// Not secret: names the ticket in the audit log
+    /// (`gateway.ticket.issued`, `gateway.session.started`).
+    pub ticket_id: String,
+    pub gateway_id: String,
+    pub gateway_name: String,
+    /// `host[:port]` of the gateway.
+    pub gateway_address: String,
+    /// What to type as the SSH username, e.g. `deploy%web-01`.
+    pub username: String,
+    /// Unix seconds; the ticket is refused from then on.
+    #[ts(type = "number")]
+    pub expires_at: i64,
+    pub expires_in_secs: u32,
 }
 
 /// Where the gateway connects.
@@ -633,6 +713,10 @@ pub struct GatewayRoute {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "team/")]
 pub struct GatewayEndpoint {
+    /// Names the gateway in [`GatewayTicketRequest::gateway_id`] (empty from
+    /// a Team Server older than tickets).
+    #[serde(default)]
+    pub id: String,
     pub name: String,
     pub address: String,
 }

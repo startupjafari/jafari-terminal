@@ -15,7 +15,8 @@
 //!     users or environment change;
 //!   - `PATCH ADMIN_MEMBER` when the role becomes `admin` or `owner`;
 //!   - `POST ADMIN_MEMBER_RESET` for an admin/owner, or a full reset;
-//!   - `PUT ADMIN_SECURITY_SETTINGS`.
+//!   - `PUT ADMIN_SECURITY_SETTINGS`;
+//!   - `POST ADMIN_CA_EMERGENCY_RETIRE` (1.0.0).
 //! - `POST ADMIN_SERVER_ENROLL`: the default `installCommand` no longer has
 //!   the token on a command line (it is fed to the agent on standard input).
 //! - `POST DEVICES`, `CERTIFICATES`, `EVENTS`, `PRESENCE`: a bearer session is
@@ -106,6 +107,14 @@ pub mod routes {
     /// reason while a certificate signed by it can still be valid or (host
     /// CA) a server has not applied its new host certificate.
     pub const ADMIN_CA_RETIRE: &str = "/api/v1/admin/cas/{id}/retire";
+    /// `POST` [`super::CaEmergencyRetireRequest`] →
+    /// [`super::CaEmergencyRetired`], or `202` [`super::PendingChange`] while
+    /// four-eyes is on. Owner only. Retires a `trust-only` CA at once, even
+    /// while certificates it signed are still valid: after its key leaked
+    /// (D-46). `400` when `fingerprint` does not name that CA or the reason
+    /// is empty, `409` for a signing or retired CA. Audited as
+    /// `ca.retire.emergency` (critical), notified as `ca.retired.emergency`.
+    pub const ADMIN_CA_EMERGENCY_RETIRE: &str = "/api/v1/admin/cas/{id}/emergency-retire";
 
     /// `GET` with [`super::NotificationQuery`] as the query string →
     /// `[`[`super::Notification`]`]`, newest first. Admin, owner, auditor.
@@ -309,7 +318,7 @@ pub enum PendingChangeStatus {
 pub struct PendingChange {
     pub id: String,
     /// `policy.create`, `policy.update`, `server.update`, `member.role`,
-    /// `member.credentials.reset`, `settings.security`.
+    /// `member.credentials.reset`, `settings.security`, `ca.emergency_retire`.
     pub kind: String,
     /// One line in English for lists (`policy "Prod SRE": create`).
     pub summary: String,
@@ -432,12 +441,45 @@ pub struct CaRotateRequest {
     pub kind: String,
 }
 
+/// Body of [`routes::ADMIN_CA_EMERGENCY_RETIRE`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "team/")]
+pub struct CaEmergencyRetireRequest {
+    /// Why (the leak, the incident number): 1–500 characters, required.
+    /// Stored in the audit record and the notification.
+    pub reason: String,
+    /// The SHA-256 fingerprint of the CA being retired, exactly as
+    /// [`crate::CaInfo::fingerprint`] has it: the caller names what it cuts
+    /// off, not only an id.
+    pub fingerprint: String,
+}
+
+/// Answer of [`routes::ADMIN_CA_EMERGENCY_RETIRE`] once it took effect.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "team/")]
+pub struct CaEmergencyRetired {
+    /// Every authority, as `GET ADMIN_CAS` lists them now.
+    pub cas: Vec<crate::CaInfo>,
+    /// What a normal retirement would have waited for, in English (the
+    /// blockers that were overridden): those certificates stop working now.
+    pub overridden: Vec<String>,
+    /// Servers without the agent (prepared by hand, D-20) that still trust
+    /// the retired CA, or still present a host certificate from it, until
+    /// they are prepared again. Names.
+    pub manual_servers: Vec<String>,
+    /// Host CA only: servers and gateways given a host certificate of the
+    /// signing CA by this call (agents and gateways fetch it themselves).
+    pub resigned: Vec<String>,
+}
+
 // ───────────────────────── notifications ─────────────────────────
 
 /// Something an administrator should look at. Kinds: `revocation.lag`,
 /// `sshd.bypass`, `access.production_granted`, `login.lockout`,
 /// `approval.pending`, `ca.rotation.started`, `ca.rotation.retirable`,
-/// `ca.retired`, `agent.error`, `breakglass.issued`, `breakglass.used`,
+/// `ca.retired`, `ca.retired.emergency` (critical), `agent.error`, `breakglass.issued`, `breakglass.used`,
 /// `breakglass.revoked`, `member.credentials.reset`,
 /// `member.login.after_reset`, `settings.four_eyes`, `sshd.revoked_active`
 /// (a session of a revoked credential the agent could not end),

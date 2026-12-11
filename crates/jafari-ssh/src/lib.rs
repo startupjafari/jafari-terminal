@@ -68,6 +68,17 @@ pub fn public_key_fingerprint(b64: &str) -> Option<String> {
 }
 // ── end st5 ──
 
+/// Whether an OpenSSH certificate line was signed by one of `ca_lines`
+/// (OpenSSH public key lines); `None` when the certificate does not parse.
+/// A team client asks for a new certificate when the authority of the one
+/// in hand is no longer trusted (rotated out, or retired after a leak).
+pub fn certificate_signed_by_any(certificate: &str, ca_lines: &[String]) -> Option<bool> {
+    let cert = russh::keys::Certificate::from_openssh(certificate.trim()).ok()?;
+    Some(ca_lines.iter().any(|line| {
+        PublicKey::from_openssh(line.trim()).is_ok_and(|ca| ca.key_data() == cert.signature_key())
+    }))
+}
+
 /// The core's decision about a presented key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "verdict", rename_all = "camelCase")]
@@ -147,6 +158,10 @@ pub enum SshError {
     /// The device key or the user certificate handed to the engine is unusable.
     #[error("team credentials are unusable: {0}")]
     TeamCredential(String),
+    /// The team gateway accepted the certificate but not the one-time
+    /// connection ticket (or none was there to give it).
+    #[error("the team gateway did not accept the connection ticket: {0}")]
+    GatewayTicket(String),
     /// The failure happened on the jump host, not the target.
     #[error("jump host: {0}")]
     Jump(Box<SshError>),
@@ -208,6 +223,7 @@ impl SshError {
             Self::Protocol(_) => "ssh.protocol",
             Self::TeamHost { .. } => "ssh.team_host_untrusted",
             Self::TeamCredential(_) => "ssh.team_credential_invalid",
+            Self::GatewayTicket(_) => "ssh.gateway_ticket_refused",
             Self::Jump(inner) => inner.code(),
         }
     }
@@ -271,8 +287,17 @@ pub enum Auth {
         certificate: String,
         /// OpenSSH public key lines of the space's host CAs.
         host_cas: Vec<String>,
+        /// Through a team gateway (TD-042): the one-time connection ticket
+        /// the Team Server issued for this connection. Sent only as the
+        /// answer to the gateway's own prompt ([`GATEWAY_TICKET_PROMPT`])
+        /// after the certificate was accepted as the first step.
+        gateway_ticket: Option<SecretString>,
     },
 }
+
+/// `name` of a team gateway's keyboard-interactive request for the
+/// connection ticket (`jafari_team_proto::gateway::TICKET_PROMPT_NAME`).
+pub const GATEWAY_TICKET_PROMPT: &str = "jafari-gateway-ticket";
 
 impl Auth {
     /// Host CAs of a team target; `None` for a personal target.
@@ -779,6 +804,7 @@ async fn authenticate(handle: &mut Handle<Client>, target: &Target) -> SshResult
         Auth::TeamCertificate {
             device_key,
             certificate,
+            gateway_ticket,
             ..
         } => {
             let key = russh::keys::PrivateKey::from_openssh(device_key.expose())
@@ -794,13 +820,64 @@ async fn authenticate(handle: &mut Handle<Client>, target: &Target) -> SshResult
                 .authenticate_openssh_cert(&user, Arc::new(key), cert)
                 .await
                 .map_err(map_russh)?;
-            match r {
-                russh::client::AuthResult::Success => Ok(()),
-                russh::client::AuthResult::Failure {
-                    remaining_methods, ..
-                } => Err(failed(&remaining_methods)),
+            match (r, gateway_ticket) {
+                (russh::client::AuthResult::Success, _) => Ok(()),
+                // A team gateway: the certificate was the first step, the
+                // ticket is the second (TD-042).
+                (
+                    russh::client::AuthResult::Failure {
+                        remaining_methods,
+                        partial_success: true,
+                    },
+                    Some(ticket),
+                ) if remaining_methods.contains(&russh::MethodKind::KeyboardInteractive) => {
+                    gateway_ticket_answer(handle, &user, ticket).await
+                }
+                (
+                    russh::client::AuthResult::Failure {
+                        remaining_methods, ..
+                    },
+                    _,
+                ) => Err(failed(&remaining_methods)),
             }
         }
+    }
+}
+
+/// Answers a team gateway's ticket prompt with the ticket — and nothing
+/// else: a request under another name, or with other than one prompt, gets
+/// no answer (the ticket goes to the gateway's own question only).
+async fn gateway_ticket_answer(
+    handle: &mut Handle<Client>,
+    user: &str,
+    ticket: &SecretString,
+) -> SshResult<()> {
+    use russh::client::KeyboardInteractiveAuthResponse as R;
+    let resp = handle
+        .authenticate_keyboard_interactive_start(user, None)
+        .await
+        .map_err(map_russh)?;
+    let refused = |why: &str| SshError::GatewayTicket(why.to_owned());
+    let resp = match resp {
+        R::Success => return Ok(()),
+        R::Failure { .. } => return Err(refused("the gateway did not ask for the ticket")),
+        R::InfoRequest { name, prompts, .. } => {
+            if name != GATEWAY_TICKET_PROMPT || prompts.len() != 1 {
+                return Err(refused(
+                    "the gateway asked something other than the connection ticket",
+                ));
+            }
+            handle
+                .authenticate_keyboard_interactive_respond(vec![ticket.expose().to_owned()])
+                .await
+                .map_err(map_russh)?
+        }
+    };
+    match resp {
+        R::Success => Ok(()),
+        _ => Err(refused(
+            "refused by the Team Server (expired, already used or not for this connection)",
+        )),
     }
 }
 

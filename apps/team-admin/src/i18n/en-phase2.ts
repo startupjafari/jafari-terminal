@@ -161,6 +161,7 @@ export const enPhase2: Record<keyof typeof ruPhase2, string> = {
   'audit.kindLabel.scim.group.delete': 'SCIM: group deleted',
   'audit.kindLabel.ca.rotate.start': 'CA rotation started',
   'audit.kindLabel.ca.retire': 'Previous CA retired',
+  'audit.kindLabel.ca.retire.emergency': 'CA retired at once (key leak)',
   'audit.kindLabel.settings.security.update': 'Security settings changed',
   'audit.kindLabel.member.login.after_reset': 'First sign-in after a full reset',
   'audit.kindLabel.member.login.lockout': 'Account locked after failed sign-ins',
@@ -273,6 +274,7 @@ export const enPhase2: Record<keyof typeof ruPhase2, string> = {
   'change.kind.member.role': 'Member role',
   'change.kind.member.credentials.reset': 'Sign-in reset',
   'change.kind.settings.security': 'Security settings',
+  'change.kind.ca.emergency_retire': 'Emergency CA retirement',
   'change.yes': 'yes',
   'change.no': 'no',
   'change.default': 'default',
@@ -368,6 +370,7 @@ export const enPhase2: Record<keyof typeof ruPhase2, string> = {
   'notification.kind.ca.rotation.started': 'CA rotation started',
   'notification.kind.ca.rotation.retirable': 'The previous CA can be retired',
   'notification.kind.ca.retired': 'Previous CA retired',
+  'notification.kind.ca.retired.emergency': 'CA retired at once (key leak)',
   'notification.kind.settings.four_eyes': 'Four-eyes rule switched',
 
   // ── security settings, diagnostics ──
@@ -492,6 +495,35 @@ export const enPhase2: Record<keyof typeof ruPhase2, string> = {
     'stops being trusted everywhere; certificates it signed are accepted nowhere. This cannot be undone.',
   'cas.retire.refused': 'The server refused: {reason}',
   'cas.retire.done': 'Previous CA retired',
+  'cas.emergency.action': 'Retire now',
+  'cas.emergency.title': 'Retire now: {kind}',
+  'cas.emergency.description':
+    'Only when the key of the previous CA leaked. The CA stops being trusted at once, without waiting for the certificates it signed to expire.',
+  'cas.emergency.effectTitle': 'What happens',
+  'cas.emergency.effect1':
+    'Agents drop the CA from the trusted list at their next poll (30 seconds by default), gateways at their next configuration refresh.',
+  'cas.emergency.effect2.user':
+    'Member certificates of this CA are refused; Terminal gets a new one from the signing CA at its next sync (up to 5 minutes). Break-glass certificates of it stop working: issue new ones.',
+  'cas.emergency.effect2.host':
+    'Clients stop trusting servers that present a host certificate of this CA; agents and gateways get a new host certificate by themselves.',
+  'cas.emergency.effect3':
+    'Servers without the agent trust the previous CA until they are prepared again. This cannot be undone.',
+  'cas.emergency.overridden': 'A normal retirement would wait for this',
+  'cas.emergency.reason': 'Reason',
+  'cas.emergency.reasonHint':
+    'For example the incident number. It goes to the audit log and the notification.',
+  'cas.emergency.reasonRequired': 'Give a reason',
+  'cas.emergency.type': 'To confirm, type {word}',
+  'cas.emergency.typeMismatch': 'Type {word} in capital Latin letters',
+  'cas.emergency.confirm': 'Retire now',
+  'cas.emergency.done': 'The previous CA was retired at once',
+  'cas.emergency.result.title': 'CA retired',
+  'cas.emergency.result.description': 'The previous CA is no longer trusted. What is left to do:',
+  'cas.emergency.result.manual': 'Prepare again by hand (servers without the agent)',
+  'cas.emergency.result.resigned': 'Get a new host certificate at their next poll',
+  'cas.emergency.result.overridden': 'Stopped working',
+  'cas.emergency.result.next':
+    'Check under Servers that every agent applied the new configuration, and follow section 12 of the administrator guide.',
 
   // ── break-glass ──
   'breakGlass.subtitle': 'Emergency certificates: sign in to servers while Team Server is down',

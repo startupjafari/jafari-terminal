@@ -599,6 +599,23 @@ impl TeamClient {
 
     // ---- phase 3 ----------------------------------------------------------------
 
+    /// A one-time connection ticket for one connection through a gateway
+    /// (TD-042). A secret until used: never logged (`404` from a Team
+    /// Server older than tickets).
+    pub async fn gateway_ticket(
+        &self,
+        token: &SecretString,
+        request: &proto::gateway::GatewayTicketRequest,
+    ) -> TeamResult<proto::gateway::GatewayTicket> {
+        self.json(
+            HttpMethod::Post,
+            proto::gateway::routes::MY_GATEWAY_TICKETS,
+            Some(token),
+            Self::body(request)?,
+        )
+        .await
+    }
+
     /// The member's servers reachable through a gateway (`404` from a
     /// Team Server older than phase 3).
     pub async fn gateway_routes(

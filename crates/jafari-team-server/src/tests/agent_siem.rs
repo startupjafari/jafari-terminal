@@ -556,9 +556,20 @@ async fn siem_syslog_export_is_ordered_and_resumes() {
     }
     assert!(messages.last().unwrap().contains(" settings.update - "));
 
-    // The SIEM goes away: the export fails and the cursor stays.
+    // The SIEM goes away: the export fails and the cursor stays. The dead
+    // target is a port held bound but not listening, so a connection is
+    // refused for sure: a port merely closed can be taken by a parallel
+    // test, or become this very connection's source port (self-connect).
     collector.abort();
     let _ = collector.await;
+    let dead = tokio::net::TcpSocket::new_v4().unwrap();
+    dead.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    put_siem(
+        &app,
+        &owner,
+        json!({"kind": "syslog", "target": dead.local_addr().unwrap().to_string(), "tls": false, "token": ""}),
+    )
+    .await;
     app.policy(
         &owner,
         &policy_for_roles("p", &[Role::Member], &[Environment::Development]),
@@ -582,10 +593,13 @@ async fn siem_syslog_export_is_ordered_and_resumes() {
         json!({"kind": "syslog", "target": target, "tls": false, "token": ""}),
     )
     .await;
-    assert_eq!(siem::run_once(&app.state).await, Ok(2));
+    assert_eq!(siem::run_once(&app.state).await, Ok(3));
+    drop(dead);
     let resumed = frames(&accept.await.unwrap());
-    assert!(resumed[0].contains(" policy.create - ") && resumed[1].contains(" settings.update - "));
-    assert_eq!(store.with(|s| s.siem_cursor).await, total as i64 + 2);
+    assert!(resumed[0].contains(" settings.update - "));
+    assert!(resumed[1].contains(" policy.create - "));
+    assert!(resumed[2].contains(" settings.update - "));
+    assert_eq!(store.with(|s| s.siem_cursor).await, total as i64 + 3);
 }
 
 #[tokio::test]

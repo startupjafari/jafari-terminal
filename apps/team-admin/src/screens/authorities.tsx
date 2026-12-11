@@ -6,10 +6,11 @@ import {
   History,
   KeyRound,
   RotateCw,
+  ShieldAlert,
   ShieldCheck,
   TriangleAlert,
 } from 'lucide-react';
-import type { CaInfo } from '@jafari-terminal/shared-types/team';
+import type { CaEmergencyRetired, CaInfo } from '@jafari-terminal/shared-types/team';
 
 import { toast } from 'sonner';
 
@@ -20,7 +21,9 @@ import { CaStateBadge } from '../components/badges';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { CodeBlock } from '../components/copy';
 import { DataTable, type Column } from '../components/data-table';
-import { LabelledBlock, MonoValue, StepList } from '../components/infra-bits';
+import { Field } from '../components/field';
+import { FormDialog } from '../components/form-dialog';
+import { DialogStack, LabelledBlock, MonoValue, StepList } from '../components/infra-bits';
 import { DetailsList, StatGrid } from '../components/layout';
 import { Page, QueryView } from '../components/page';
 import { t, type MessageKey } from '../i18n';
@@ -34,8 +37,10 @@ import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { IconButton } from '../ui/icon-button';
+import { Input } from '../ui/input';
 import { MetricTile } from '../ui/metric-tile';
 import { SectionPanel } from '../ui/section-panel';
+import { Textarea } from '../ui/textarea';
 import {
   Dialog,
   DialogBody,
@@ -202,11 +207,13 @@ function CaDetailsSheet({
   isOwner,
   onClose,
   onRetire,
+  onEmergency,
 }: {
   ca: CaInfo | undefined;
   isOwner: boolean;
   onClose: () => void;
   onRetire: (ca: CaInfo) => void;
+  onEmergency: (ca: CaInfo) => void;
 }) {
   const state = ca && caState(ca);
   return (
@@ -248,7 +255,7 @@ function CaDetailsSheet({
             )}
           </DialogBody>
           {isOwner && state === 'trust-only' && (
-            <DialogFooter className="grid grid-cols-1">
+            <DialogFooter className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <Button
                 variant="outline"
                 disabled={retireBlockers(ca).length > 0 || !ca.id}
@@ -257,8 +264,196 @@ function CaDetailsSheet({
                 <Archive aria-hidden />
                 {t('cas.retire.action')}
               </Button>
+              <Button variant="destructive" disabled={!ca.id} onClick={() => onEmergency(ca)}>
+                <ShieldAlert aria-hidden />
+                {t('cas.emergency.action')}
+              </Button>
             </DialogFooter>
           )}
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
+
+/** What the owner types to confirm an emergency retirement (the same in every language). */
+export const EMERGENCY_CONFIRM_WORD = 'RETIRE';
+
+/**
+ * Emergency retirement of a previous CA whose key leaked (D-46): a reason and
+ * the typed confirmation are required; the CA's fingerprint goes along so the
+ * server retires exactly the CA shown. With four-eyes on it is a proposal.
+ */
+function EmergencyRetireDialog({
+  ca,
+  onClose,
+}: {
+  ca: CaInfo;
+  onClose: (result?: CaEmergencyRetired | 'pending') => void;
+}) {
+  const api = useApi();
+  const action = useAction({ inlineError: true, withReason: true });
+  const [reason, setReason] = useState('');
+  const [typed, setTyped] = useState('');
+  const [tried, setTried] = useState(false);
+  const errors = {
+    reason: reason.trim() ? undefined : t('cas.emergency.reasonRequired'),
+    typed:
+      typed.trim() === EMERGENCY_CONFIRM_WORD
+        ? undefined
+        : t('cas.emergency.typeMismatch', { word: EMERGENCY_CONFIRM_WORD }),
+  };
+  const submit = () => {
+    setTried(true);
+    if (errors.reason || errors.typed || !ca.id) return;
+    const id = ca.id;
+    let result: CaEmergencyRetired | undefined;
+    void action
+      .gated(async () => {
+        const outcome = await api.emergencyRetireCa(id, {
+          reason: reason.trim(),
+          fingerprint: ca.fingerprint,
+        });
+        if (outcome.status === 'applied') result = outcome.value;
+        return outcome;
+      }, t('cas.emergency.done'))
+      .then((r) => {
+        if (r === 'applied') onClose(result);
+        else if (r === 'pending') onClose('pending');
+      });
+  };
+  return (
+    <FormDialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={t('cas.emergency.title', { kind: kindName(ca.kind) })}
+      description={t('cas.emergency.description')}
+      submitLabel={t('cas.emergency.confirm')}
+      submitVariant="destructive"
+      busy={action.busy}
+      error={action.error}
+      onSubmit={submit}
+      size="lg"
+    >
+      <DialogStack>
+        <LabelledBlock label={t('cas.fingerprint')}>
+          <CodeBlock value={ca.fingerprint} copyLabel={t('cas.copyFingerprint')} />
+        </LabelledBlock>
+        <Alert variant="destructive" role="note">
+          <TriangleAlert aria-hidden />
+          <AlertTitle>{t('cas.emergency.effectTitle')}</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc pl-4">
+              <li>{t('cas.emergency.effect1')}</li>
+              <li>
+                {ca.kind === 'host'
+                  ? t('cas.emergency.effect2.host')
+                  : t('cas.emergency.effect2.user')}
+              </li>
+              <li>{t('cas.emergency.effect3')}</li>
+            </ul>
+          </AlertDescription>
+        </Alert>
+        {retireBlockers(ca).length > 0 && (
+          <LabelledBlock label={t('cas.emergency.overridden')}>
+            <ul className="list-disc pl-4 text-sm text-muted-foreground">
+              {retireBlockers(ca).map((b) => (
+                <li key={b} className="break-words">
+                  {b}
+                </li>
+              ))}
+            </ul>
+          </LabelledBlock>
+        )}
+        <Field
+          label={t('cas.emergency.reason')}
+          hint={t('cas.emergency.reasonHint')}
+          error={tried ? errors.reason : undefined}
+        >
+          {({ id, describedBy, invalid }) => (
+            <Textarea
+              id={id}
+              rows={3}
+              maxLength={500}
+              value={reason}
+              aria-describedby={describedBy}
+              aria-invalid={invalid || undefined}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          )}
+        </Field>
+        <Field
+          label={t('cas.emergency.type', { word: EMERGENCY_CONFIRM_WORD })}
+          error={tried ? errors.typed : undefined}
+        >
+          {({ id, describedBy, invalid }) => (
+            <Input
+              id={id}
+              value={typed}
+              autoComplete="off"
+              spellCheck={false}
+              className="font-mono"
+              aria-describedby={describedBy}
+              aria-invalid={invalid || undefined}
+              onChange={(e) => setTyped(e.target.value)}
+            />
+          )}
+        </Field>
+      </DialogStack>
+    </FormDialog>
+  );
+}
+
+/** What an emergency retirement cut off and what is left for the owner to do by hand. */
+function EmergencyResultDialog({
+  result,
+  onClose,
+}: {
+  result: CaEmergencyRetired | undefined;
+  onClose: () => void;
+}) {
+  const list = (items: readonly string[]) => (
+    <ul className="list-disc pl-4 text-sm">
+      {items.map((s) => (
+        <li key={s} className="break-words">
+          {s}
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <Dialog open={result !== undefined} onOpenChange={(open) => !open && onClose()}>
+      {result && (
+        <DialogContent size="lg">
+          <DialogHeader>
+            <DialogTitle>{t('cas.emergency.result.title')}</DialogTitle>
+            <DialogDescription>{t('cas.emergency.result.description')}</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="flex flex-col gap-4">
+            {result.manualServers.length > 0 && (
+              <Alert variant="warning" role="note">
+                <TriangleAlert aria-hidden />
+                <AlertTitle>{t('cas.emergency.result.manual')}</AlertTitle>
+                <AlertDescription>{list(result.manualServers)}</AlertDescription>
+              </Alert>
+            )}
+            {result.resigned.length > 0 && (
+              <LabelledBlock label={t('cas.emergency.result.resigned')}>
+                {list(result.resigned)}
+              </LabelledBlock>
+            )}
+            {result.overridden.length > 0 && (
+              <LabelledBlock label={t('cas.emergency.result.overridden')}>
+                {list(result.overridden)}
+              </LabelledBlock>
+            )}
+            <p className="text-sm text-muted-foreground">{t('cas.emergency.result.next')}</p>
+          </DialogBody>
+          <DialogFooter>
+            <Button variant="outline" onClick={onClose}>
+              {t('common.close')}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       )}
     </Dialog>
@@ -281,6 +476,8 @@ export function AuthoritiesScreen() {
   };
   const [rotating, setRotating] = useState<CaKind>();
   const [retiring, setRetiring] = useState<CaInfo>();
+  const [emergency, setEmergency] = useState<CaInfo>();
+  const [emergencyDone, setEmergencyDone] = useState<CaEmergencyRetired>();
   const [detailsKey, setDetailsKey] = useState<string>();
   const [refusal, setRefusal] = useState<string>();
   // The rotation of each kind and the OpenSSH setup open in dialogs from the header.
@@ -336,16 +533,24 @@ export function AuthoritiesScreen() {
           {
             id: 'actions',
             header: <span className="sr-only">{t('common.actions')}</span>,
-            className: 'w-16',
+            className: 'w-24',
             actions: true,
             cell: (ca: CaInfo) =>
               caState(ca) === 'trust-only' ? (
-                <IconButton
-                  label={t('cas.retire.action')}
-                  icon={<Archive />}
-                  disabled={retireBlockers(ca).length > 0 || !ca.id}
-                  onClick={() => setRetiring(ca)}
-                />
+                <div className="flex justify-end gap-1">
+                  <IconButton
+                    label={t('cas.retire.action')}
+                    icon={<Archive />}
+                    disabled={retireBlockers(ca).length > 0 || !ca.id}
+                    onClick={() => setRetiring(ca)}
+                  />
+                  <IconButton
+                    label={t('cas.emergency.action')}
+                    icon={<ShieldAlert />}
+                    disabled={!ca.id}
+                    onClick={() => setEmergency(ca)}
+                  />
+                </div>
               ) : null,
           } satisfies Column<CaInfo>,
         ]
@@ -507,7 +712,25 @@ export function AuthoritiesScreen() {
           setDetailsKey(undefined);
           setRetiring(ca);
         }}
+        onEmergency={(ca) => {
+          setDetailsKey(undefined);
+          setEmergency(ca);
+        }}
       />
+
+      {emergency && (
+        <EmergencyRetireDialog
+          ca={emergency}
+          onClose={(result) => {
+            setEmergency(undefined);
+            if (result) {
+              reloadAll();
+              if (result !== 'pending') setEmergencyDone(result);
+            }
+          }}
+        />
+      )}
+      <EmergencyResultDialog result={emergencyDone} onClose={() => setEmergencyDone(undefined)} />
 
       <ConfirmDialog
         open={rotating !== undefined}

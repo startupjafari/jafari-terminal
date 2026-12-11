@@ -40,6 +40,12 @@ RUN pnpm --dir apps/team-admin build
 # ── 2. server binary ─────────────────────────────────────────────────────────
 FROM rust:${RUST_VERSION}-${DEBIAN_RELEASE} AS build
 WORKDIR /src
+# cargo-auditable records the crates linked into the binary in the binary
+# itself: the image SBOM (syft) and scanners then see them, not only the
+# Debian packages.
+ARG CARGO_AUDITABLE_VERSION=0.7.8
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    cargo install --locked --quiet cargo-auditable --version "${CARGO_AUDITABLE_VERSION}"
 COPY . .
 # The admin is not embedded in the binary: the server reads it from
 # JAFARI_TEAM_ADMIN_DIR at run time (only its own login page is compiled in).
@@ -51,7 +57,7 @@ COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     find crates -name '*.rs' -exec touch {} + \
- && cargo build --release --locked -p jafari-team-server --bin jafari-team-server \
+ && cargo auditable build --release --locked -p jafari-team-server --bin jafari-team-server \
  && install -m 0755 target/release/jafari-team-server /usr/local/bin/jafari-team-server
 # What the third-party notices need from the Rust side (ADR-0040): the
 # dependency graph and the crates' own licence files, at the paths the graph
