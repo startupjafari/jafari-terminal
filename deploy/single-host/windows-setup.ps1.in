@@ -40,23 +40,56 @@ function Edit-TeamHosts([string]$Path, [string]$Line) {
     if (Test-Path $Path) { $lines = @(Get-Content -Path $Path -Encoding Default) }
     $escaped = [regex]::Escape($Name)
     $kept = @($lines | Where-Object { -not ($_ -match "^\s*[^#]\S*\s+(.*\s)?$escaped(\s|$)" -or $_.EndsWith($Marker)) })
+    # Имя уже указывает на нужный адрес (например, строку добавили вручную) и
+    # нигде не указывает на другой: файл не трогаем.
+    $named = @($lines | Where-Object { $_ -match "^\s*[^#]\S*\s+(.*\s)?$escaped(\s|$)" })
+    if ($Line -and $named.Count -gt 0 -and
+        @($named | Where-Object { -not ($_ -match "^\s*$([regex]::Escape($Ip))\s") }).Count -eq 0) {
+        return 'без изменений'
+    }
     $wanted = if ($Line) { @($kept + $Line) } else { $kept }
     if (($lines -join "`n") -eq ($wanted -join "`n")) { return 'без изменений' }
     $backup = "$Path.jafari-team.bak"
     if ((Test-Path $Path) -and -not (Test-Path $backup)) { Copy-Item $Path $backup }
-    if ($kept.Count -eq $lines.Count -and $Line) {
-        # Нечего убирать: только дописать строку, остальное не трогать.
-        $bytes = if (Test-Path $Path) { [IO.File]::ReadAllBytes($Path) } else { @() }
-        $prefix = if ($bytes.Length -gt 0 -and $bytes[-1] -ne 10) { "`r`n" } else { '' }
-        [IO.File]::AppendAllText($Path, "$prefix$Line`r`n", [Text.Encoding]::Default)
-    } else {
-        Set-Content -Path $Path -Value $wanted -Encoding Default
+    # Атрибут «Только чтение» (его ставят «оптимизаторы» и политики) снимается
+    # на время записи и возвращается.
+    $item = Get-Item $Path -ErrorAction SilentlyContinue
+    $readOnly = [bool]($item -and $item.IsReadOnly)
+    if ($readOnly) { $item.IsReadOnly = $false }
+    try {
+        if ($kept.Count -eq $lines.Count -and $Line) {
+            # Нечего убирать: только дописать строку, остальное не трогать.
+            $bytes = if (Test-Path $Path) { [IO.File]::ReadAllBytes($Path) } else { @() }
+            $prefix = if ($bytes.Length -gt 0 -and $bytes[-1] -ne 10) { "`r`n" } else { '' }
+            [IO.File]::AppendAllText($Path, "$prefix$Line`r`n", [Text.Encoding]::Default)
+        } else {
+            Set-Content -Path $Path -Value $wanted -Encoding Default
+        }
+    } finally {
+        if ($readOnly) { (Get-Item $Path).IsReadOnly = $true }
     }
     return 'изменён'
 }
 
+# Запись в hosts может запретить антивирус или политика компании: тогда
+# понятное сообщение и строка для ручного добавления, а сертификат ставится всё равно.
+function Try-EditTeamHosts([string]$Line) {
+    try {
+        return Edit-TeamHosts $HostsFile $Line
+    } catch {
+        Write-Host "Не удалось изменить $HostsFile`: $($_.Exception.Message)" -ForegroundColor Yellow
+        Write-Host 'Скорее всего, запись блокирует антивирус или политика компании (см. журнал защиты антивируса).' -ForegroundColor Yellow
+        if ($Line) {
+            Write-Host "Добавьте строку вручную (Блокнот от имени администратора): $Ip $Name" -ForegroundColor Yellow
+        } else {
+            Write-Host "Удалите строку с именем $Name вручную (Блокнот от имени администратора)." -ForegroundColor Yellow
+        }
+        return $null
+    }
+}
+
 if ($Remove) {
-    Edit-TeamHosts $HostsFile '' | Out-Null
+    Try-EditTeamHosts '' | Out-Null
     Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Thumbprint -eq $ca.Thumbprint } | Remove-Item
     Remove-Item $caPath -ErrorAction SilentlyContinue
     ipconfig /flushdns | Out-Null
@@ -65,9 +98,9 @@ if ($Remove) {
 }
 
 # 1. hosts
-$state = Edit-TeamHosts $HostsFile "$Ip $Name  $Marker"
+$state = Try-EditTeamHosts "$Ip $Name  $Marker"
 ipconfig /flushdns | Out-Null
-Write-Host "hosts: $Ip $Name ($state; копия прежнего файла: $HostsFile.jafari-team.bak)"
+if ($state) { Write-Host "hosts: $Ip $Name ($state; копия прежнего файла: $HostsFile.jafari-team.bak)" }
 
 # 2. CA
 if (Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Thumbprint -eq $ca.Thumbprint }) {
