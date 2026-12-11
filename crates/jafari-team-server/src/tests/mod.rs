@@ -3,6 +3,7 @@
 
 mod access;
 mod agent_siem;
+mod canary;
 mod client3;
 mod control;
 mod gateway;

@@ -20,15 +20,15 @@ use crate::model::{NonceRow, ThrottleRow};
 use crate::store::pg::PgStore;
 use crate::store::{Store, StoreError};
 
-struct TestDb {
+pub(super) struct TestDb {
     admin_url: String,
     name: String,
-    store: PgStore,
+    pub(super) store: PgStore,
 }
 
 impl TestDb {
     /// A fresh, migrated database, or `None` when no server is configured.
-    async fn create() -> Option<Self> {
+    pub(super) async fn create() -> Option<Self> {
         let Ok(admin_url) = std::env::var("JAFARI_TEAM_TEST_DATABASE_URL") else {
             eprintln!("skipped: set JAFARI_TEAM_TEST_DATABASE_URL to run the PostgreSQL tests");
             return None;
@@ -53,7 +53,56 @@ impl TestDb {
         })
     }
 
-    async fn drop_database(self) {
+    /// The URL of this test database.
+    fn url(&self) -> String {
+        let mut url = url::Url::parse(&self.admin_url).unwrap();
+        url.set_path(&self.name);
+        url.to_string()
+    }
+
+    /// Every row of every table of the schema, one JSON object per line:
+    /// what any dump of the database holds.
+    pub(super) async fn rows_as_json(&self) -> String {
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT quote_ident(table_name) FROM information_schema.tables \
+             WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1",
+        )
+        .fetch_all(self.store.pool())
+        .await
+        .unwrap();
+        assert!(tables.len() > 5, "{tables:?}");
+        let mut out = String::new();
+        for table in tables {
+            let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT row_to_json(t)::text FROM {table} t"
+            )))
+            .fetch_all(self.store.pool())
+            .await
+            .unwrap();
+            out.push_str(&format!("-- {table}: {} rows\n", rows.len()));
+            for row in rows {
+                out.push_str(&row);
+                out.push('\n');
+            }
+        }
+        out
+    }
+
+    /// `pg_dump` of this database in plain SQL, when a `pg_dump` that can read
+    /// this server is on `PATH`.
+    pub(super) fn pg_dump(&self) -> Result<String, String> {
+        let out = std::process::Command::new("pg_dump")
+            .arg("--no-owner")
+            .arg(format!("--dbname={}", self.url()))
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+        }
+        String::from_utf8(out.stdout).map_err(|e| e.to_string())
+    }
+
+    pub(super) async fn drop_database(self) {
         self.store.pool().close().await;
         let mut admin = sqlx::PgConnection::connect(&self.admin_url).await.unwrap();
         sqlx::query(sqlx::AssertSqlSafe(format!(
