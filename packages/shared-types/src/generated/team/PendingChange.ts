@@ -8,7 +8,7 @@ import type { PendingChangeStatus } from "./PendingChangeStatus";
 export type PendingChange = { id: string, 
 /**
  * `policy.create`, `policy.update`, `server.update`, `member.role`,
- * `member.credentials.reset`, `settings.security`.
+ * `member.credentials.reset`, `settings.security`, `ca.emergency_retire`.
  */
 kind: string, 
 /**

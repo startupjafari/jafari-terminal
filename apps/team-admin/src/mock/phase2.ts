@@ -2,6 +2,7 @@ import type {
   BreakGlassCertificate,
   AccessRequest,
   AuditRecord,
+  CaEmergencyRetired,
   CaInfo,
   Member,
   Notification,
@@ -79,6 +80,7 @@ type Phase2Api = Pick<
   | 'diagnostics'
   | 'rotateCa'
   | 'retireCa'
+  | 'emergencyRetireCa'
   | 'listNotifications'
   | 'readNotification'
   | 'readAllNotifications'
@@ -198,7 +200,83 @@ export function createPhase2(ctx: MockContext) {
       }
       case 'settings.security':
         return structuredClone(security());
+      case 'ca.emergency_retire': {
+        const ca = caList().find((c) => c.id === action.id);
+        return ca ? structuredClone(ca) : null;
+      }
     }
+  }
+
+  /** `rotation::emergency_reason`. */
+  function emergencyReason(reason: string): string {
+    const r = reason.trim();
+    // eslint-disable-next-line no-control-regex
+    if (!r || [...r].length > COMMENT_MAX || /[\u0000-\u001f\u007f]/.test(r)) {
+      fail(
+        400,
+        'invalid',
+        'the reason is required: at most 500 characters without control characters',
+      );
+    }
+    return r;
+  }
+
+  /** `rotation::emergency_target`. */
+  function emergencyTarget(caId: string, fingerprint: string): CaInfo {
+    const ca = data.cas.find((c) => c.id === caId);
+    if (!ca) fail(404, 'not_found', 'CA not found');
+    if (ca.fingerprint !== fingerprint.trim()) {
+      fail(
+        400,
+        'invalid',
+        'the fingerprint does not name this CA: check which CA you are retiring',
+      );
+    }
+    if (ca.state === 'retired') fail(409, 'conflict', 'this CA is retired already');
+    if (ca.state === 'signing') {
+      fail(
+        409,
+        'conflict',
+        'this CA signs new certificates: start a rotation first, then retire it',
+      );
+    }
+    return ca;
+  }
+
+  /** `rotation::retire_emergency`. */
+  function retireEmergency(actor: Member, ca: CaInfo, reason: string): CaEmergencyRetired {
+    if (actor.role !== 'owner' || !actor.active) {
+      fail(
+        409,
+        'conflict',
+        'only the owner retires a CA in an emergency, and the author is no longer the owner',
+      );
+    }
+    const overridden = caList().find((c) => c.id === ca.id)?.blockers ?? [];
+    ca.state = 'retired';
+    ca.active = false;
+    ca.retiredAt = now();
+    delete p2.caNeeds[ca.id ?? ''];
+    const manualServers = data.servers
+      .filter((s) => !s.agent.enrolled && s.agent.hostCertificate)
+      .map((s) => s.name);
+    const details = {
+      kind: ca.kind,
+      caId: ca.id,
+      fingerprint: ca.fingerprint,
+      reason,
+      overridden,
+      manualServers,
+      resigned: [],
+    };
+    const record = ctx.log(actor, 'ca.retire.emergency', details);
+    raise(
+      'ca.retired.emergency',
+      'critical',
+      `The previous ${ca.kind} CA was retired in an emergency by ${actor.login}: ${reason}`,
+      { memberId: actor.id, details, auditSeq: record.seq },
+    );
+    return { cas: caList(), overridden, manualServers, resigned: [] };
   }
 
   /** `changes::propose`: the gated call answers `202` with this. */
@@ -725,6 +803,9 @@ export function createPhase2(ctx: MockContext) {
         case 'settings.security':
           applySecurity(author, action.input, action.token);
           break;
+        case 'ca.emergency_retire':
+          retireEmergency(author, emergencyTarget(action.id, action.fingerprint), action.reason);
+          break;
       }
       return close(change, 'approved', me, clean, 'change.approved');
     },
@@ -885,6 +966,23 @@ export function createPhase2(ctx: MockContext) {
         details: { kind: ca.kind, fingerprint: ca.fingerprint },
       });
       return caList();
+    },
+
+    emergencyRetireCa: async (caId, req) => {
+      const me = ctx.owner();
+      const reason = emergencyReason(req.reason);
+      const ca = emergencyTarget(caId, req.fingerprint);
+      if (p2.security.fourEyes) {
+        return propose(
+          me,
+          'ca.emergency_retire',
+          `emergency retirement of the previous ${ca.kind} CA ${ca.fingerprint}`,
+          ca.id ?? null,
+          { kind: 'ca.emergency_retire', id: ca.id ?? '', fingerprint: ca.fingerprint, reason },
+          { kind: ca.kind, fingerprint: ca.fingerprint, reason },
+        );
+      }
+      return { status: 'applied', value: retireEmergency(me, ca, reason) };
     },
 
     listNotifications: async (query = {}) => {

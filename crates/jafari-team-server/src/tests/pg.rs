@@ -921,6 +921,33 @@ async fn pg_phase2_through_the_api() {
     db.drop_database().await;
 }
 
+/// D-46 over PostgreSQL: the revocation-aware "still needed" query and the
+/// emergency retirement of a leaked CA (`ca_leak.rs`), each on a fresh
+/// database.
+#[tokio::test]
+async fn pg_ca_leak_flows() {
+    use super::ca_leak;
+
+    for flow in 0..4 {
+        let Some(db) = TestDb::create().await else {
+            return;
+        };
+        let app = App::over(
+            Arc::new(db.store.clone()),
+            test_config("https://team.acme.test", None),
+        )
+        .await;
+        match flow {
+            0 => ca_leak::revoked_certificates_do_not_hold_a_ca(&app).await,
+            1 => ca_leak::emergency_retirement_of_the_user_ca(&app).await,
+            2 => ca_leak::emergency_retirement_under_four_eyes(&app).await,
+            _ => ca_leak::emergency_retirement_of_the_host_ca(&app).await,
+        }
+        drop(app);
+        db.drop_database().await;
+    }
+}
+
 /// A database migrated by a newer release is recognised and refused.
 #[tokio::test]
 async fn pg_refuses_a_schema_from_the_future() {

@@ -20,6 +20,8 @@ import type {
   BreakGlassCertificate,
   BreakGlassInput,
   BreakGlassIssued,
+  CaEmergencyRetireRequest,
+  CaEmergencyRetired,
   CaInfo,
   Device,
   EnrollmentToken,
@@ -240,6 +242,14 @@ export interface TeamApi extends GatewayApi {
   rotateCa(kind: 'user' | 'host'): Promise<CaInfo[]>;
   /** Owner only; `409` with the reasons while the CA is still needed. */
   retireCa(id: string): Promise<CaInfo[]>;
+  /**
+   * Owner only: retires a trust-only CA at once after its key leaked (D-46),
+   * whatever still needs it. With four-eyes on the call is `pending`.
+   */
+  emergencyRetireCa(
+    id: string,
+    req: CaEmergencyRetireRequest,
+  ): Promise<Outcome<CaEmergencyRetired>>;
 
   /** Admin, owner, auditor. */
   listNotifications(query?: Partial<NotificationQuery>): Promise<Notification[]>;

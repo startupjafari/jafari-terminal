@@ -350,15 +350,26 @@ impl Tx for MemTx {
         &mut self,
         ca_id: &str,
         with_unattributed: bool,
+        now: i64,
     ) -> StoreResult<Option<i64>> {
-        Ok(self
-            .work
-            .certificates
+        let w = &self.work;
+        let active = || w.krl_entries.iter().filter(|e| e.expires_at > now);
+        let revoked = |c: &CertificateRow| {
+            active().any(|e| e.serial == Some(c.serial))
+                || w.devices
+                    .iter()
+                    .find(|d| d.id == c.device_id)
+                    .is_some_and(|d| {
+                        active().any(|e| e.public_key.as_deref() == Some(d.public_key.as_str()))
+                    })
+        };
+        Ok(w.certificates
             .iter()
             .filter(|c| match &c.ca_id {
                 Some(id) => id == ca_id,
                 None => with_unattributed,
             })
+            .filter(|c| !revoked(c))
             .map(|c| c.valid_before)
             .max())
     }

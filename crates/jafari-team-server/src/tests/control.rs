@@ -97,7 +97,7 @@ pub(super) fn report(config_version: u64, krl_version: u64, events: Vec<SshdEven
 }
 
 /// The agent applies whatever the server has for it and says so.
-async fn agent_catches_up(app: &App, agent_token: &str) -> AgentBundle {
+pub(super) async fn agent_catches_up(app: &App, agent_token: &str) -> AgentBundle {
     let b: AgentBundle = bundle(app, agent_token, "")
         .await
         .expect(StatusCode::OK)
@@ -146,7 +146,7 @@ pub(super) async fn decide(app: &App, who: &Session, id: &str, approve: bool) ->
     .await
 }
 
-async fn revoke_serial(app: &App, owner: &Session, serial: u64) {
+pub(super) async fn revoke_serial(app: &App, owner: &Session, serial: u64) {
     app.call(
         post(
             routes::ADMIN_REVOCATIONS,
@@ -934,21 +934,21 @@ async fn four_eyes_guards_resets_and_has_a_way_out() {
 
 // ───────────────────────── CA rotation ─────────────────────────
 
-async fn cas(app: &App, owner: &Session) -> Vec<CaInfo> {
+pub(super) async fn cas(app: &App, owner: &Session) -> Vec<CaInfo> {
     app.call(get(routes::ADMIN_CAS).bearer(&owner.token))
         .await
         .expect(StatusCode::OK)
         .json()
 }
 
-fn of_kind<'a>(cas: &'a [CaInfo], kind: &str, state: &str) -> Vec<&'a CaInfo> {
+pub(super) fn of_kind<'a>(cas: &'a [CaInfo], kind: &str, state: &str) -> Vec<&'a CaInfo> {
     cas.iter()
         .filter(|c| c.kind == kind && c.state == state)
         .collect()
 }
 
 /// Whether the certificate verifies against the trust list right now.
-fn trusted(certificate: &str, user_cas: &[String], now: i64) -> bool {
+pub(super) fn trusted(certificate: &str, user_cas: &[String], now: i64) -> bool {
     let cert = Certificate::from_openssh(certificate).unwrap();
     let fingerprints: Vec<_> = user_cas
         .iter()
@@ -985,6 +985,8 @@ async fn user_ca_rotation_trusts_both_signs_with_the_new_and_retires_the_old() {
             .json::<Trust>()
     };
     let old_cert = issue().await;
+    // Not revoked below: it alone keeps the old CA needed (D-46).
+    let kept = issue().await;
     let before = trust().await;
     assert_eq!(before.user_cas.len(), 1);
     let listed = cas(&app, &owner).await;
@@ -1056,7 +1058,9 @@ async fn user_ca_rotation_trusts_both_signs_with_the_new_and_retires_the_old() {
     let unrevoked = issue().await;
     assert_revoked(&krl, &unrevoked.certificate, false);
 
-    // The old CA cannot be retired while one of its certificates can be valid.
+    // The old CA cannot be retired while one of its certificates can be
+    // valid; the revoked one does not count, the other one does.
+    assert_eq!(kept.valid_before, old_cert.valid_before);
     let retire = |who: &Session, id: &str| {
         post(&path(p::ADMIN_CA_RETIRE, id), &json!({})).bearer(&who.token)
     };

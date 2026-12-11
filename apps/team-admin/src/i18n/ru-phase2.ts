@@ -160,6 +160,7 @@ export const ruPhase2 = {
   'audit.kindLabel.scim.group.delete': 'SCIM: группа удалена',
   'audit.kindLabel.ca.rotate.start': 'Начата ротация CA',
   'audit.kindLabel.ca.retire': 'Прежний CA выведен',
+  'audit.kindLabel.ca.retire.emergency': 'CA выведен немедленно (утечка ключа)',
   'audit.kindLabel.settings.security.update': 'Изменены настройки безопасности',
   'audit.kindLabel.member.login.after_reset': 'Первый вход после полного сброса',
   'audit.kindLabel.member.login.lockout': 'Учётка заблокирована после неудачных входов',
@@ -272,6 +273,7 @@ export const ruPhase2 = {
   'change.kind.member.role': 'Роль участника',
   'change.kind.member.credentials.reset': 'Сброс входа',
   'change.kind.settings.security': 'Настройки безопасности',
+  'change.kind.ca.emergency_retire': 'Немедленный вывод CA',
   'change.yes': 'да',
   'change.no': 'нет',
   'change.default': 'по умолчанию',
@@ -367,6 +369,7 @@ export const ruPhase2 = {
   'notification.kind.ca.rotation.started': 'Начата ротация CA',
   'notification.kind.ca.rotation.retirable': 'Прежний CA можно вывести',
   'notification.kind.ca.retired': 'Прежний CA выведен',
+  'notification.kind.ca.retired.emergency': 'CA выведен немедленно (утечка ключа)',
   'notification.kind.settings.four_eyes': 'Правило «четырёх глаз» переключено',
 
   // ── security settings, diagnostics ──
@@ -492,6 +495,34 @@ export const ruPhase2 = {
     'перестанет быть доверенным везде; сертификаты, подписанные им, больше нигде не примутся. Отменить это нельзя.',
   'cas.retire.refused': 'Сервер отказал: {reason}',
   'cas.retire.done': 'Прежний CA выведен',
+  'cas.emergency.action': 'Вывести немедленно',
+  'cas.emergency.title': 'Вывести немедленно: {kind}',
+  'cas.emergency.description':
+    'Только при утечке ключа прежнего CA. CA перестаёт быть доверенным сразу, не дожидаясь, пока истекут подписанные им сертификаты.',
+  'cas.emergency.effectTitle': 'Что произойдёт',
+  'cas.emergency.effect1':
+    'Агенты уберут CA из доверенных при следующем опросе (по умолчанию за 30 секунд), шлюзы — при следующем обновлении настроек.',
+  'cas.emergency.effect2.user':
+    'Сертификаты участников от этого CA перестанут приниматься; Terminal сам получит новый от действующего CA при следующей синхронизации (до 5 минут). Аварийные сертификаты от него перестанут работать — выпустите новые.',
+  'cas.emergency.effect2.host':
+    'Клиенты перестанут доверять серверам с сертификатом хоста от этого CA; агенты и шлюзы получат новый сертификат хоста автоматически.',
+  'cas.emergency.effect3':
+    'Серверы без агента доверяют прежнему CA, пока их не подготовят заново. Отменить вывод нельзя.',
+  'cas.emergency.overridden': 'Обычный вывод ждал бы этого',
+  'cas.emergency.reason': 'Причина',
+  'cas.emergency.reasonHint': 'Например, номер инцидента. Попадёт в журнал и уведомление.',
+  'cas.emergency.reasonRequired': 'Укажите причину',
+  'cas.emergency.type': 'Для подтверждения введите {word}',
+  'cas.emergency.typeMismatch': 'Введите {word} заглавными латинскими буквами',
+  'cas.emergency.confirm': 'Вывести немедленно',
+  'cas.emergency.done': 'Прежний CA выведен немедленно',
+  'cas.emergency.result.title': 'CA выведен',
+  'cas.emergency.result.description': 'Прежний CA больше не доверен. Что осталось сделать:',
+  'cas.emergency.result.manual': 'Подготовьте заново вручную (сервер без агента)',
+  'cas.emergency.result.resigned': 'Получат новый сертификат хоста при следующем опросе',
+  'cas.emergency.result.overridden': 'Перестали работать',
+  'cas.emergency.result.next':
+    'Проверьте в «Серверы», что все агенты применили новую конфигурацию, и следуйте разделу 12 руководства администратора.',
 
   // ── break-glass ──
   'breakGlass.subtitle': 'Аварийные сертификаты: вход на серверы, когда Team Server недоступен',

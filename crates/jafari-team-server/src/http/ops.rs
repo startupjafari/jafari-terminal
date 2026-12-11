@@ -13,8 +13,9 @@ use jafari_team_ca::{
 };
 use jafari_team_proto::phase2::{
     BREAK_GLASS_PRINCIPAL, BreakGlassCertificate, BreakGlassInput, BreakGlassIssued,
-    CaRotateRequest, CommentRequest, Health, Notification, NotificationQuery, NotifyWebhook,
-    ScimStatus, ScimTokenIssued, SecuritySettings, ServerDiagnostics, routes as p,
+    CaEmergencyRetireRequest, CaRotateRequest, CommentRequest, Health, Notification,
+    NotificationQuery, NotifyWebhook, ScimStatus, ScimTokenIssued, SecuritySettings,
+    ServerDiagnostics, routes as p,
 };
 use jafari_team_proto::{CaInfo, Revocation, RevocationKind};
 use serde_json::json;
@@ -384,6 +385,66 @@ pub async fn ca_retire(
     let out = rotation::list(tx.as_mut(), now).await?;
     tx.commit().await?;
     Ok(Json(out))
+}
+
+/// Emergency retirement of a previous CA whose key leaked (D-46): owner
+/// only, a reason and the CA's fingerprint required; held for a second
+/// person while four-eyes is on.
+pub async fn ca_emergency_retire(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<String>,
+    Body(req): Body<CaEmergencyRetireRequest>,
+) -> ApiResult<Response> {
+    auth.owner()?;
+    let reason = rotation::emergency_reason(&req.reason)?;
+    let now = state.now();
+    let mut tx = state.store.begin().await?;
+    let mut space = domain::space_locked(tx.as_mut()).await?;
+    if space.ext.four_eyes {
+        // Checked now as well: a proposal that cannot apply is not made.
+        let row = rotation::emergency_target(tx.as_mut(), &id, &req.fingerprint).await?;
+        let shown = json!({
+            "kind": row.kind,
+            "fingerprint": row.fingerprint,
+            "reason": reason,
+        });
+        let change = changes::propose(
+            tx.as_mut(),
+            &space,
+            &auth.member,
+            "ca.emergency_retire",
+            format!(
+                "emergency retirement of the previous {} CA {}",
+                row.kind, row.fingerprint
+            ),
+            Some(row.id.clone()),
+            Action::CaEmergencyRetire {
+                id: row.id,
+                fingerprint: req.fingerprint,
+                reason,
+            },
+            shown,
+            now,
+        )
+        .await?;
+        tx.commit().await?;
+        return Ok(changes::accepted(change));
+    }
+    let out = rotation::retire_emergency(
+        &state,
+        tx.as_mut(),
+        &mut space,
+        &id,
+        &req.fingerprint,
+        &reason,
+        &auth.member,
+        now,
+    )
+    .await?;
+    tx.space_update(&space).await?;
+    tx.commit().await?;
+    Ok(Json(out).into_response())
 }
 
 // ───────────────────────── notifications ─────────────────────────

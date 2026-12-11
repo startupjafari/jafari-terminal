@@ -24,7 +24,8 @@ export type MockAction =
   | { kind: 'server.update'; id: string; input: TeamServerInput }
   | { kind: 'member.role'; id: string; role: Role }
   | { kind: 'member.credentials.reset'; id: string; password: string | null; resetTotp: boolean }
-  | { kind: 'settings.security'; input: SecuritySettings; token: string | null };
+  | { kind: 'settings.security'; input: SecuritySettings; token: string | null }
+  | { kind: 'ca.emergency_retire'; id: string; fingerprint: string; reason: string };
 
 export interface MockBreakGlass extends BreakGlassCertificate {
   /** CA that signed it: a live one keeps that CA from being retired. */

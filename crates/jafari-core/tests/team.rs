@@ -1117,6 +1117,35 @@ async fn certificates_are_cached_renewed_and_work_offline_until_they_expire() {
     assert!(status.last_error.is_none());
 }
 
+/// D-46: the user CA was rotated and the old one retired at once (its key
+/// leaked). The certificate in hand is still young, but servers refuse it:
+/// the next sync sees the new trust list and asks for a new certificate
+/// instead of offering the old one.
+#[tokio::test]
+async fn a_certificate_of_a_retired_authority_is_replaced_at_the_next_sync() {
+    let fake = Fake::start().await;
+    let (_dir, core) = core();
+    let status = sign_in(&core, &fake).await;
+    assert_eq!(status.certificate.unwrap().serial, 1001);
+
+    // Same authority: a sync keeps the young certificate.
+    core.team().refresh().await.unwrap();
+    assert_eq!(fake.count("POST /api/v1/certificates"), 1);
+
+    // The space now trusts (and signs with) only a new user CA.
+    fake.st().pki.user_ca = jafari_team_ca::FileSigner::generate("new user CA").unwrap();
+    let status = core.team().refresh().await.unwrap();
+    let cert = status.certificate.unwrap();
+    assert_eq!(cert.serial, 1002, "a new certificate, not an error");
+    assert_eq!(cert.state, TeamCertificateState::Valid);
+    assert!(status.last_error.is_none());
+    assert_eq!(fake.count("POST /api/v1/certificates"), 2);
+
+    // The new one is trusted: nothing more is asked for.
+    core.team().refresh().await.unwrap();
+    assert_eq!(fake.count("POST /api/v1/certificates"), 2);
+}
+
 #[tokio::test]
 async fn a_rejected_session_means_sign_in_again_and_keeps_personal_data() {
     let fake = Fake::start().await;

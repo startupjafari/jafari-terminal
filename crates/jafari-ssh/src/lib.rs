@@ -68,6 +68,17 @@ pub fn public_key_fingerprint(b64: &str) -> Option<String> {
 }
 // ── end st5 ──
 
+/// Whether an OpenSSH certificate line was signed by one of `ca_lines`
+/// (OpenSSH public key lines); `None` when the certificate does not parse.
+/// A team client asks for a new certificate when the authority of the one
+/// in hand is no longer trusted (rotated out, or retired after a leak).
+pub fn certificate_signed_by_any(certificate: &str, ca_lines: &[String]) -> Option<bool> {
+    let cert = russh::keys::Certificate::from_openssh(certificate.trim()).ok()?;
+    Some(ca_lines.iter().any(|line| {
+        PublicKey::from_openssh(line.trim()).is_ok_and(|ca| ca.key_data() == cert.signature_key())
+    }))
+}
+
 /// The core's decision about a presented key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "verdict", rename_all = "camelCase")]

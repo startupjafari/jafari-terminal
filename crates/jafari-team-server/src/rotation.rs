@@ -13,19 +13,76 @@
 //!    needed. A retired CA is no longer trusted anywhere; its key stays
 //!    sealed in the database for the audit trail and is never used again.
 //!
+//! 4. **Emergency retirement** (owner, with a reason; four-eyes when on):
+//!    after the previous CA's key leaked, it is retired at once, whatever
+//!    still needs it (D-46). Certificates it signed stop working as soon as
+//!    agents apply the new trust list; for the host CA every server and
+//!    gateway still holding a host certificate of it gets one from the
+//!    signing CA.
+//!
+//! Revoked certificates never keep a CA needed: the KRL stops them already.
 //! The KRL keeps a section for every user CA, retired ones included.
 
+use jafari_team_ca::ssh_key::{Certificate, PublicKey};
 use jafari_team_proto::CaInfo;
+use jafari_team_proto::Role;
+use jafari_team_proto::phase2::CaEmergencyRetired;
 use serde_json::json;
 
 use crate::audit::{self, AuditDraft};
 use crate::domain::{self, HOST_CERT_TTL_SECS};
 use crate::error::{ApiErr, ApiResult};
+use crate::gateway::{GatewayRow, KIND_GATEWAY};
 use crate::model::{CaRow, MemberRow, SpaceRow};
-use crate::notify::{self, Notice, SEVERITY_WARNING};
+use crate::notify::{self, Notice, SEVERITY_CRITICAL, SEVERITY_WARNING};
 use crate::records::{self, BreakGlassRow, KIND_BREAK_GLASS};
 use crate::store::{StoreResult, Tx};
 use crate::{AppState, ca};
+
+/// `valid_before` of `certificate` (an OpenSSH certificate line) when `ca`
+/// signed it; `None` when another CA did or it does not parse.
+fn signed_by(certificate: &str, ca: &CaRow) -> Option<i64> {
+    let cert = Certificate::from_openssh(certificate.trim()).ok()?;
+    let key = PublicKey::from_openssh(&ca.public_key).ok()?;
+    (cert.signature_key() == key.key_data())
+        .then(|| i64::try_from(cert.valid_before()).unwrap_or(i64::MAX))
+}
+
+/// Enrolled gateways holding a host certificate the CA signed that is still
+/// valid, with its expiry. Read from the certificate itself: the stored
+/// expiry is cleared to have the gateway re-signed.
+async fn gateways_signed_by(
+    tx: &mut dyn Tx,
+    row: &CaRow,
+    now: i64,
+) -> StoreResult<Vec<(GatewayRow, i64)>> {
+    Ok(records::list::<GatewayRow>(tx, KIND_GATEWAY)
+        .await?
+        .into_iter()
+        .filter(|g| g.token_hash.is_some())
+        .filter_map(|g| {
+            let until = signed_by(g.host_certificate.as_deref()?, row)?;
+            (until > now).then_some((g, until))
+        })
+        .collect())
+}
+
+/// Makes every gateway holding a host certificate of `row` fetch one from
+/// the signing CA with its next configuration (the Team Server signs it
+/// then). Returns their names.
+async fn renew_gateway_host_certs(
+    tx: &mut dyn Tx,
+    row: &CaRow,
+    now: i64,
+) -> StoreResult<Vec<String>> {
+    let mut names = Vec::new();
+    for (mut g, _) in gateways_signed_by(tx, row, now).await? {
+        g.host_cert_expires_at = None;
+        records::put(tx, KIND_GATEWAY, &g.id, &g, g.created_at).await?;
+        names.push(g.name);
+    }
+    Ok(names)
+}
 
 /// Why a trusted-only CA is still needed, and until when at the latest.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -39,13 +96,13 @@ pub async fn need_of(tx: &mut dyn Tx, cas: &[CaRow], row: &CaRow, now: i64) -> S
     let first = ca::is_first(cas, row);
     if row.kind == ca::KIND_USER {
         if let Some(expiry) = tx
-            .certificates_latest_expiry_for_ca(&row.id, first)
+            .certificates_latest_expiry_for_ca(&row.id, first, now)
             .await?
             .filter(|t| *t > now)
         {
             need.until = Some(expiry);
             need.blockers.push(format!(
-                "user certificates it signed are valid until {}",
+                "user certificates it signed (not revoked) are valid until {}",
                 crate::siem::rfc3339(expiry)
             ));
         }
@@ -98,6 +155,13 @@ pub async fn need_of(tx: &mut dyn Tx, cas: &[CaRow], row: &CaRow, now: i64) -> S
                     s.name
                 ));
             }
+        }
+        for (g, until) in gateways_signed_by(tx, row, now).await? {
+            need.until = need.until.max(Some(until));
+            need.blockers.push(format!(
+                "gateway `{}` has no host certificate from the new CA yet",
+                g.name
+            ));
         }
     }
     Ok(need)
@@ -174,6 +238,8 @@ pub async fn start(
                 tx.server_update(&server).await?;
             }
         }
+        // Gateways are signed when they fetch their configuration.
+        renew_gateway_host_certs(tx, &previous, now).await?;
     }
     notify::raise(
         tx,
@@ -253,4 +319,141 @@ pub async fn retire(
     )
     .await?;
     Ok(())
+}
+
+/// Checks the reason of an emergency retirement: 1–500 characters, no
+/// control characters.
+pub fn emergency_reason(reason: &str) -> ApiResult<String> {
+    let reason = reason.trim();
+    if reason.is_empty() || reason.chars().count() > 500 || reason.chars().any(char::is_control) {
+        return Err(ApiErr::invalid(
+            "the reason is required: at most 500 characters without control characters",
+        ));
+    }
+    Ok(reason.to_owned())
+}
+
+/// The trust-only CA `ca_id`, named by its fingerprint too: refused for a
+/// signing or retired one, or when the fingerprint is another CA's.
+pub async fn emergency_target(tx: &mut dyn Tx, ca_id: &str, fingerprint: &str) -> ApiResult<CaRow> {
+    let cas = tx.cas().await?;
+    let row = cas
+        .iter()
+        .find(|c| c.id == ca_id)
+        .cloned()
+        .ok_or_else(|| ApiErr::not_found("CA"))?;
+    if row.fingerprint != fingerprint.trim() {
+        return Err(ApiErr::invalid(
+            "the fingerprint does not name this CA: check which CA you are retiring",
+        ));
+    }
+    match ca::state_of(&cas, &row) {
+        ca::STATE_RETIRED => Err(ApiErr::conflict("this CA is retired already")),
+        ca::STATE_SIGNING => Err(ApiErr::conflict(
+            "this CA signs new certificates: start a rotation first, then retire it",
+        )),
+        _ => Ok(row),
+    }
+}
+
+/// Emergency retirement (D-46): ends the trust in a previous CA at once,
+/// even while certificates it signed are still valid. `space` must be held
+/// locked; the caller saves it. `actor` must still be the owner (an
+/// approved four-eyes proposal is applied in its author's name).
+#[allow(clippy::too_many_arguments)]
+pub async fn retire_emergency(
+    state: &AppState,
+    tx: &mut dyn Tx,
+    space: &mut SpaceRow,
+    ca_id: &str,
+    fingerprint: &str,
+    reason: &str,
+    actor: &MemberRow,
+    now: i64,
+) -> ApiResult<CaEmergencyRetired> {
+    if actor.role != Role::Owner || !actor.active {
+        return Err(ApiErr::conflict(
+            "only the owner retires a CA in an emergency, and the author is no longer the owner",
+        ));
+    }
+    let reason = emergency_reason(reason)?;
+    let mut row = emergency_target(tx, ca_id, fingerprint).await?;
+    let cas = tx.cas().await?;
+    let overridden = need_of(tx, &cas, &row, now).await?.blockers;
+    let signing = ca::signing_row(&cas, &row.kind)
+        .cloned()
+        .ok_or_else(|| ApiErr::internal(format!("no active {} CA", row.kind)))?;
+
+    row.active = false;
+    row.retired_at = Some(now);
+    tx.ca_update(&row).await?;
+    // Agents, gateways and clients must learn the new trust list now.
+    space.ca_version = domain::next_config_version(space);
+
+    let mut resigned = Vec::new();
+    let mut manual_servers = Vec::new();
+    for listed in tx.servers().await? {
+        if listed.host_public_key.is_none() {
+            continue;
+        }
+        // Prepared by hand: its files are on the server, only a new
+        // preparation replaces them.
+        if listed.agent_token_hash.is_none() {
+            manual_servers.push(listed.name.clone());
+        }
+        if row.kind != ca::KIND_HOST || listed.ext.host_cert_ca_id.as_deref() == Some(&signing.id) {
+            continue;
+        }
+        let Some(mut server) = tx.server_get(&listed.id).await? else {
+            continue;
+        };
+        domain::issue_host_cert_for_rotation(state, tx, space, &mut server, now).await?;
+        tx.server_update(&server).await?;
+        resigned.push(server.name);
+    }
+    if row.kind == ca::KIND_HOST {
+        resigned.extend(renew_gateway_host_certs(tx, &row, now).await?);
+    }
+
+    notify::clear_flag(tx, &format!("ca-retirable:{}", row.id)).await?;
+    let details = json!({
+        "kind": row.kind,
+        "caId": row.id,
+        "fingerprint": row.fingerprint,
+        "signingFingerprint": signing.fingerprint,
+        "reason": reason,
+        "overridden": overridden,
+        "manualServers": manual_servers,
+        "resigned": resigned,
+    });
+    let record = audit::append(
+        tx,
+        now,
+        AuditDraft::server("ca.retire.emergency")
+            .details(details.clone())
+            .by(actor),
+    )
+    .await?;
+    notify::raise(
+        tx,
+        now,
+        Notice::new(
+            "ca.retired.emergency",
+            SEVERITY_CRITICAL,
+            format!(
+                "The previous {} CA was retired in an emergency by {}: {}",
+                row.kind, actor.login, reason
+            ),
+        )
+        .member(&actor.id)
+        .details(details)
+        .audit(&record),
+    )
+    .await?;
+    Ok(CaEmergencyRetired {
+        cas: list(tx, now).await?,
+        overridden,
+        manual_servers,
+        resigned,
+    })
 }
