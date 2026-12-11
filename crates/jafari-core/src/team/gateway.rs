@@ -13,6 +13,12 @@
 //! The gateway is verified like any team host: its host certificate must be
 //! signed by the space's host CA for the gateway's own address (no trust on
 //! first use). Whether the session is recorded comes from the route.
+//!
+//! Every connection through a gateway takes a one-time connection ticket
+//! from the Team Server first (TD-042, ADR-0042), for exactly the server,
+//! OS user and gateway decided here; the SSH engine answers the gateway's
+//! ticket prompt with it. So the decision needs the Team Server online,
+//! which the gateway needs anyway.
 
 use jafari_storage::TeamServerRecord;
 use jafari_team_proto::gateway::{GatewayRoute, ServerAccess};
@@ -74,6 +80,8 @@ impl CachedGateway {
 pub(crate) struct GatewayDial {
     /// The gateway's name (shown in the UI).
     pub gateway: String,
+    /// Its id, for the connection ticket (empty from an older Team Server).
+    pub gateway_id: String,
     pub host: String,
     pub port: u16,
     /// `<os user>%<server>` as the route gives it.
@@ -171,6 +179,7 @@ pub(crate) fn resolve(
     };
     Ok(Some(GatewayDial {
         gateway: endpoint.name.clone(),
+        gateway_id: endpoint.id.clone(),
         host,
         port,
         username: username.clone(),
@@ -231,6 +240,7 @@ mod tests {
                 dial,
                 GatewayDial {
                     gateway: "gw-1".into(),
+                    gateway_id: "gw-id-1".into(),
                     host: "gw.acme.test".into(),
                     port: 2222,
                     username: "app%web".into(),

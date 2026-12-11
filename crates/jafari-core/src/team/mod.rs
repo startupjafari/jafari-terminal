@@ -189,6 +189,9 @@ pub(crate) struct TeamConnect {
     pub host_cas: Vec<String>,
     /// Phase 3: through this gateway; `None` = directly.
     pub gateway: Option<gateway::GatewayDial>,
+    /// TD-042: the one-time connection ticket for the gateway's prompt
+    /// (`None` directly, or from a Team Server older than tickets).
+    pub gateway_ticket: Option<SecretString>,
 }
 
 #[derive(Clone)]
@@ -1393,12 +1396,53 @@ impl TeamService {
                 "the device key is gone from the system keychain; sign out and in again",
             )
         })?;
+        let gateway_ticket = match &gateway {
+            Some(dial) => self.gateway_ticket(server_id, os_user, dial).await?,
+            None => None,
+        };
         Ok(TeamConnect {
             device_key,
             certificate,
             host_cas,
             gateway,
+            gateway_ticket,
         })
+    }
+
+    /// TD-042: a one-time ticket for this one connection through `dial`'s
+    /// gateway, bound by the Team Server to this member, this device, the
+    /// server, the OS user and the gateway. Asked on every (re)connect.
+    async fn gateway_ticket(
+        &self,
+        server_id: &str,
+        os_user: &str,
+        dial: &gateway::GatewayDial,
+    ) -> CoreResult<Option<SecretString>> {
+        let space = self.signed_in_space().await?;
+        let token = self.token().await?;
+        let client = self.client_for(&space.server_url)?;
+        let request = proto::gateway::GatewayTicketRequest {
+            server_id: server_id.to_owned(),
+            os_user: os_user.to_owned(),
+            gateway_id: (!dial.gateway_id.is_empty()).then(|| dial.gateway_id.clone()),
+        };
+        match self
+            .seen(client.gateway_ticket(&token, &request).await)
+            .await
+        {
+            Ok(t) => Ok(Some(SecretString::new(t.ticket))),
+            // A Team Server older than tickets needs none (TD-042).
+            Err(TeamError::NotFound(_)) => Ok(None),
+            Err(e @ (TeamError::Unauthorized | TeamError::DeviceMismatch)) => Err(e.into()),
+            Err(e) => Err(CoreError::domain_with(
+                "team.gateway_ticket_unavailable",
+                format!(
+                    "a connection through the gateway needs a one-time ticket from the Team Server, \
+                     and it could not be had: {e}"
+                ),
+                serde_json::json!({ "reason": e.code() }),
+            )),
+        }
     }
 
     // ---- reporting: events and presence (team servers only) -----------------------
