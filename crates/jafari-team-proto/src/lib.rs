@@ -738,7 +738,8 @@ pub struct CaInfo {
     pub kind: String,
     pub public_key: String,
     pub fingerprint: String,
-    /// `file` or `pkcs11`.
+    /// `file` (the historical name: the key is sealed with the server
+    /// secret in the database, there is no key file) or `pkcs11` (in an HSM).
     pub signer: String,
     #[ts(type = "number")]
     pub created_at: i64,

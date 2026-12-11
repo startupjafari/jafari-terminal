@@ -6,7 +6,8 @@ export type CaInfo = {
  */
 kind: string, publicKey: string, fingerprint: string, 
 /**
- * `file` or `pkcs11`.
+ * `file` (the historical name: the key is sealed with the server
+ * secret in the database, there is no key file) or `pkcs11` (in an HSM).
  */
 signer: string, createdAt: number, active: boolean, 
 /**

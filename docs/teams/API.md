@@ -516,8 +516,9 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 **`Revocation`** — `id`, `kind`, `target`, `reason`, `byMemberId` (или `null`), `at`,
 `krlVersion` (первая версия списка отзыва, где запись появилась).
 
-**`CaInfo`** — `kind` (`user` или `host`), `publicKey`, `fingerprint`, `signer` (в Ф1 всегда
-`file`: ключ запечатан секретом сервера и лежит в PostgreSQL; `pkcs11` зарезервировано),
+**`CaInfo`** — `kind` (`user` или `host`), `publicKey`, `fingerprint`, `signer` (`file` —
+ключ запечатан секретом сервера и лежит в PostgreSQL, файла с ключом нет, имя значения
+историческое; `pkcs11` — ключ в HSM, с Ф3, §8.1),
 `createdAt`, `active`. Закрытый ключ через API не отдаётся никогда.
 
 **`EnrollmentToken`** — `token` (одноразовый секрет `jte_…`, срок 1 час), `expiresAt`,
@@ -1167,7 +1168,7 @@ chain(n) = hex(SHA-256(chain(n-1) ‖ "\n" ‖ байты куска n))
 
 ### 8.1. Ключи CA в HSM
 
-Маршрутов не добавилось. `CaInfo.signer` — `file` (ключ запечатан в базе) или `pkcs11`
+Маршрутов не добавилось. `CaInfo.signer` — `file` (ключ запечатан секретом сервера в базе, не файл) или `pkcs11`
 (ключ в HSM). Записи `ca.create` и `ca.rotate.start` получили в `details` поле `hsmKey`
 (`token`, `label`, `id` — `CKA_ID` в hex, `alg`) или `null` для запечатанного ключа.
 

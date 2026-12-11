@@ -593,7 +593,7 @@ export const kk: Record<MessageKey, string> = {
   'cas.kind.host': 'Хост CA',
   'cas.active': 'Қол қояды',
   'cas.inactive': 'Тек сенім',
-  'cas.signer.file': 'Кілт файлда',
+  'cas.signer.file': 'Дерекқорда, сервер құпиясымен шифрланған',
   'cas.signer.pkcs11': 'HSM (PKCS#11)',
   'cas.created': 'құрылған: {time}',
   'cas.fingerprint': 'Саусақ ізі',
@@ -601,7 +601,7 @@ export const kk: Record<MessageKey, string> = {
   'cas.copyFingerprint': 'Саусақ ізін көшіру',
   'cas.copyKey': 'Ашық кілтті көшіру',
   'cas.fileWarning':
-    'Бұл CA жабық кілті Team Server-дегі шифрланған файлда сақталады. Жұмыс орнатулары үшін HSM ұсынылады.',
+    'Бұл CA жабық кілті Team Server дерекқорында сервер құпиясымен шифрланып сақталады. Дерекқор көшірмесін де, құпияны да алған адам сертификаттарға қол қоя алады. Жұмыс орнатулары үшін HSM ұсынылады.',
   'cas.sshd.title': 'Серверлердегі сенім',
   'cas.sshd.description':
     'Агент мұны өзі баптайды. Төмендегі жолдар — агентсіз сервер үшін немесе тексеру үшін.',
