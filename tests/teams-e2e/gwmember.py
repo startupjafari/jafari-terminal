@@ -3,14 +3,21 @@
 certificate the way a Terminal does, without the Terminal.
 
   gwmember.py cert <email> <initial-password> <new-password> <dir>
+  gwmember.py ticket <dir> <server> <os-user> [<gateway-id>]
 
 Starts a login (`/api/v1/auth/login/start`), approves it in a "browser"
 (teamctl.py: password change, TOTP enrolment, the code), polls for the
 bearer session, generates a device key with ssh-keygen, registers the
 device, signs the proof with `ssh-keygen -Y sign` and asks for a
-certificate. Writes <dir>/id_ed25519, <dir>/id_ed25519-cert.pub and prints
-the issued certificate's JSON (serial, principals, …). Standard library
-plus OpenSSH's ssh-keygen only.
+certificate. Writes <dir>/id_ed25519, <dir>/id_ed25519-cert.pub, the
+bearer session of that device in <dir>/session (0600) and prints the issued
+certificate's JSON (serial, principals, …).
+
+`ticket` asks the Team Server, with that same device's session, for a
+one-time connection ticket through the gateway (TD-042,
+POST /api/v1/me/gateway-tickets) and prints its JSON: what a person using
+plain `ssh` does before pasting the ticket at the gateway's prompt.
+Standard library plus OpenSSH's ssh-keygen only.
 
 Environment: TEAMCTL_URL, TEAMCTL_STATE (this person's browser state).
 """
@@ -75,6 +82,10 @@ def cmd_cert(email, initial, new, directory):
     if not session:
         die("the login was not approved")
     token = session["token"]
+    session_file = os.path.join(directory, "session")
+    fd = os.open(session_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(token)
     key = os.path.join(directory, "id_ed25519")
     if os.path.exists(key):
         os.remove(key)
@@ -111,10 +122,25 @@ def cmd_cert(email, initial, new, directory):
     print(json.dumps(issued))
 
 
+def cmd_ticket(directory, server, os_user, gateway=None):
+    with open(os.path.join(directory, "session"), encoding="utf-8") as f:
+        token = f.read().strip()
+    body = {"serverId": server, "osUser": os_user}
+    if gateway:
+        body["gatewayId"] = gateway
+    status, ticket = call("POST", "/api/v1/me/gateway-tickets", body, token)
+    if status != 200:
+        die(f"gateway ticket: HTTP {status} {ticket}")
+    print(json.dumps(ticket))
+
+
 def main():
-    if len(sys.argv) != 6 or sys.argv[1] != "cert":
+    if len(sys.argv) == 6 and sys.argv[1] == "cert":
+        cmd_cert(*sys.argv[2:])
+    elif len(sys.argv) in (5, 6) and sys.argv[1] == "ticket":
+        cmd_ticket(*sys.argv[2:])
+    else:
         die(__doc__)
-    cmd_cert(*sys.argv[2:])
 
 
 if __name__ == "__main__":
