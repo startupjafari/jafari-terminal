@@ -84,11 +84,14 @@ impl HsmKeyRef {
 
 /// What the audit log records about where a CA key is.
 pub fn signer_details(row: &CaRow) -> serde_json::Value {
+    // A sealed CA has no key reference: reading one would log a false
+    // internal error (`init` printed two).
+    if row.signer != SIGNER_PKCS11 {
+        return serde_json::Value::Null;
+    }
     match HsmKeyRef::of(row) {
-        Ok(r) if row.signer == SIGNER_PKCS11 => {
-            json!({"token": r.token, "label": r.label, "keyType": r.alg})
-        }
-        _ => serde_json::Value::Null,
+        Ok(r) => json!({"token": r.token, "label": r.label, "keyType": r.alg}),
+        Err(_) => serde_json::Value::Null,
     }
 }
 
