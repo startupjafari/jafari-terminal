@@ -43,9 +43,15 @@ WORKDIR /src
 COPY . .
 # The admin is not embedded in the binary: the server reads it from
 # JAFARI_TEAM_ADMIN_DIR at run time (only its own login page is compiled in).
+# The target cache is shared by every build on this machine (other
+# checkouts, other versions) and cargo decides freshness by mtime: a file
+# copied in with an older mtime than a cached artefact built from different
+# code would be taken as built. Touching the workspace sources makes cargo
+# rebuild the workspace crates every time (dependencies stay cached).
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p jafari-team-server --bin jafari-team-server \
+    find crates -name '*.rs' -exec touch {} + \
+ && cargo build --release --locked -p jafari-team-server --bin jafari-team-server \
  && install -m 0755 target/release/jafari-team-server /usr/local/bin/jafari-team-server
 # What the third-party notices need from the Rust side (ADR-0040): the
 # dependency graph and the crates' own licence files, at the paths the graph
