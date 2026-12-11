@@ -41,14 +41,14 @@ app_pids() { local root=$1; echo "$root"; for c in $(cat /proc/"$root"/task/*/ch
 pss_mib() { # PSS of the app and its WebKit processes, excluding shells (none here: SSH only)
   local t=0; for p in $(app_pids "$1"); do
     [ -r /proc/$p/smaps_rollup ] && t=$((t + $(awk '/^Pss:/{print $2}' /proc/$p/smaps_rollup)))
-  done; echo "scale=1; $t/1024" | bc; }
+  done; awk -v t="$t" 'BEGIN { printf "%.1f", t/1024 }'; }
 cpu_ticks() { local t=0; for p in $(app_pids "$1"); do
     [ -r /proc/$p/stat ] && t=$((t + $(awk '{print $14+$15}' /proc/$p/stat)))
   done; echo $t; }
 cpu_pct() { # average CPU % of one core over $2 seconds
   local a b; a=$(cpu_ticks "$1"); per_proc "$1" >"$WORK/ticks.a"; sleep "$2"
   b=$(cpu_ticks "$1"); per_proc "$1" >"$WORK/ticks.b"
-  echo "scale=2; ($b-$a)*100/($(getconf CLK_TCK)*$2)" | bc; }
+  awk -v d="$((b-a))" -v hz="$(getconf CLK_TCK)" -v s="$2" 'BEGIN { printf "%.2f", d*100/(hz*s) }'; }
 per_proc() { # "<pid> <name> <ticks> <pss KiB>" per process
   for p in $(app_pids "$1"); do
     [ -r /proc/$p/stat ] || continue
@@ -94,7 +94,7 @@ $XD key Return
 T_OPEN=$(date +%s.%N)
 for _ in $(seq 600); do [ "$(conns)" -ge "$N" ] && break; sleep 0.1; done
 CONNECTED=$(conns)
-CONNECT_S=$(echo "$(date +%s.%N) - $T_OPEN" | bc)
+CONNECT_S=$(awk -v a="$T_OPEN" -v b="$(date +%s.%N)" 'BEGIN { printf "%.2f", b-a }')
 sleep 15
 LOAD_PSS=$(pss_mib $PID); LOAD_CPU=$(cpu_pct $PID 30); LOAD_SPLIT=$(split 30)
 
