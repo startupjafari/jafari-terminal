@@ -58,6 +58,29 @@ describe('PrincipalsEditor', () => {
     ).toEqual(['env-prod', 'grp-billing']);
   });
 
+  it('picks principals from the list and says who logs in', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness initial={[{ user: 'deploy', principals: [] }]} onChange={onChange} />);
+
+    await user.click(screen.getByRole('combobox', { name: 'Principals for deploy' }));
+    const list = await screen.findByRole('listbox', { name: 'Principals for deploy' });
+    await user.click(within(list).getByRole('option', { name: /grp-billing/ }));
+    expect(onChange).toHaveBeenLastCalledWith([{ user: 'deploy', principals: ['grp-billing'] }]);
+    expect(within(list).getByRole('option', { name: /grp-billing/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    // Arrows and Enter pick too; a second click takes a principal away.
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith([
+      { user: 'deploy', principals: ['grp-billing', 'env-prod'] },
+    ]);
+    await user.click(within(list).getByRole('option', { name: /grp-billing/ }));
+    expect(onChange).toHaveBeenLastCalledWith([{ user: 'deploy', principals: ['env-prod'] }]);
+    expect(screen.getByText('Members with access to: env-prod')).toBeInTheDocument();
+  });
+
   it('rejects a principal that sshd would not match and keeps the text for fixing', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

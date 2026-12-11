@@ -46,13 +46,7 @@ import { t, type MessageKey } from '../i18n';
 import { enforcementState } from '../lib/enforcement';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
 import { agentHealth } from '../lib/health';
-import {
-  ENV_PRINCIPAL,
-  ENVIRONMENTS,
-  knownPrincipals,
-  normalizeOsUsers,
-  osUsersValid,
-} from '../lib/principals';
+import { ENV_PRINCIPAL, ENVIRONMENTS, normalizeOsUsers, osUsersValid } from '../lib/principals';
 import { useAction } from '../lib/use-action';
 import { useQuery } from '../lib/use-query';
 import { useServerTable } from '../lib/use-server-table';
@@ -763,7 +757,18 @@ function ServerDialog({
           <PrincipalsEditor
             value={osUsers}
             onChange={setOsUsers}
-            suggestions={knownPrincipals(groups)}
+            suggestions={[
+              ...ENVIRONMENTS.map((e) => ({
+                value: ENV_PRINCIPAL[e],
+                hint: t(`env.${e}`),
+                group: t('principals.group.env'),
+              })),
+              ...groups.map((g) => ({
+                value: g.principal,
+                hint: g.name,
+                group: t('principals.group.groups'),
+              })),
+            ]}
             showErrors={tried}
           />
         </FormSection>

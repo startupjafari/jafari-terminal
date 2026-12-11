@@ -6,13 +6,17 @@ import { isValidPrincipal, osUserProblems } from '../lib/principals';
 import { Button } from '../ui/button';
 import { IconButton } from '../ui/icon-button';
 import { Input } from '../ui/input';
-import { ChipsInput } from './chips-input';
+import { ChipsInput, type ChipOption } from './chips-input';
+
+/** The columns of a row: the OS user, its principals, the remove button. */
+const ROW = 'grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_2.5rem] gap-x-2';
 
 /**
  * «OS user → principals» table of a server: which certificate principals may
  * log in as each OS account. The agent writes one AuthorizedPrincipalsFile per
  * row. `suggestions` are the principals that exist in the space (environments
- * and groups); free text is allowed for principals created later.
+ * and groups, with their names in words), picked from a list; free text is
+ * allowed for principals created later. Under each row, in words, who logs in.
  */
 export function PrincipalsEditor({
   value,
@@ -22,10 +26,13 @@ export function PrincipalsEditor({
 }: {
   value: readonly OsUser[];
   onChange: (next: OsUser[]) => void;
-  suggestions: readonly string[];
+  suggestions: readonly (string | ChipOption)[];
   /** Show row problems (after the first save attempt). */
   showErrors?: boolean;
 }) {
+  const hintOf = new Map(
+    suggestions.map((o) => (typeof o === 'string' ? [o, o] : [o.value, o.hint ?? o.value])),
+  );
   const update = (index: number, patch: Partial<OsUser>) =>
     onChange(value.map((row, i) => (i === index ? { ...row, ...patch } : row)));
 
@@ -36,6 +43,15 @@ export function PrincipalsEditor({
           {t('principals.empty')}
         </p>
       )}
+      {value.length > 0 && (
+        <div
+          aria-hidden
+          className={`${ROW} -mb-1.5 text-xs leading-4 font-medium text-muted-foreground`}
+        >
+          <span>{t('principals.col.user')}</span>
+          <span>{t('principals.col.principals')}</span>
+        </div>
+      )}
       {value.map((row, index) => {
         const problems = showErrors ? osUserProblems(value, index) : [];
         const userProblem = problems.find((p) => p !== 'noPrincipals');
@@ -45,13 +61,13 @@ export function PrincipalsEditor({
             key={index}
             role="group"
             aria-label={t('principals.row', { user: rowName })}
-            // Two grid rows: the controls share their bottom line (the chips of the
-            // principals stand above their field), the problems go under them.
-            className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] items-end gap-x-2 gap-y-1.5"
+            // The controls on one line (the chips stand inside their field), the
+            // problems and «who logs in» under them.
+            className={`${ROW} items-start gap-y-1.5`}
           >
             <Input
               value={row.user}
-              placeholder="deploy"
+              placeholder={t('principals.userPlaceholder')}
               aria-label={t('principals.user')}
               aria-invalid={userProblem ? true : undefined}
               autoComplete="off"
@@ -79,10 +95,18 @@ export function PrincipalsEditor({
                 {t(`principals.problem.${userProblem}` as MessageKey)}
               </p>
             )}
-            {problems.includes('noPrincipals') && (
+            {problems.includes('noPrincipals') ? (
               <p role="alert" className="col-start-2 self-start text-xs leading-4 text-destructive">
                 {t('principals.problem.noPrincipals')}
               </p>
+            ) : (
+              row.principals.length > 0 && (
+                <p className="col-start-2 self-start text-xs leading-4 text-muted-foreground">
+                  {t('principals.who', {
+                    list: row.principals.map((p) => hintOf.get(p) ?? p).join(', '),
+                  })}
+                </p>
+              )
             )}
           </div>
         );
