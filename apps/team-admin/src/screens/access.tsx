@@ -342,9 +342,12 @@ export function AccessScreen() {
   ];
   if (manages) historyColumns.push(endAction(setRevoking));
 
-  // The last section takes the rest of the page's height; its table scrolls inside.
+  // Two columns from a 1600 px window (narrower, the half width is too tight for
+  // the tables, and they stand one above the other): what waits for a decision
+  // (and running grants) on the left, the whole history on the right. The last
+  // section of each column takes the rest of its height; its table scrolls inside.
   const showGranted = !manages && grants !== 'no';
-  const last = reads ? 'history' : showGranted ? 'granted' : 'inbox';
+  const last = showGranted ? 'granted' : 'inbox';
   const FILL = 'min-h-64 flex-[1_1_0]!';
   // Focused on a request that is not in this list (and not searched away): the
   // list says it is empty, not that a filter hides everything.
@@ -419,84 +422,88 @@ export function AccessScreen() {
         )
       }
     >
-      <ApprovalsColumn>
-        {focusId && (
-          <FocusNotice
-            text={t('access.focused')}
-            showAllLabel={t('access.focused.showAll')}
-            onShowAll={() => setFocusId('')}
-          />
-        )}
-        <Section
-          title={t('access.inbox.title')}
-          description={t('access.inbox.description')}
-          className={last === 'inbox' ? FILL : undefined}
-        >
-          <QueryView
-            query={inbox.query}
-            fill={last === 'inbox'}
-            skeletonRows={3}
-            skeletonColumns={5}
-            isEmpty={nothingToShow(inbox)}
-            inTable
-            empty={
-              <EmptyState
-                bordered
-                fill={last === 'inbox'}
-                icon={<ClipboardCheck />}
-                title={t('access.inbox.empty')}
-                description={reads ? undefined : t('access.inbox.emptyMember')}
-              />
-            }
-          >
-            {() => sectionTable(inbox, t('access.inbox.title'), inboxColumns, last === 'inbox')}
-          </QueryView>
-        </Section>
-
-        {showGranted && (
+      {focusId && (
+        <FocusNotice
+          text={t('access.focused')}
+          showAllLabel={t('access.focused.showAll')}
+          onShowAll={() => setFocusId('')}
+        />
+      )}
+      <div className="flex min-h-0 flex-[1_1_0]! flex-col gap-(--page-gap) min-[100rem]:flex-row">
+        <ApprovalsColumn>
           <Section
-            title={t('access.granted.title')}
-            description={t('access.granted.description')}
-            className={last === 'granted' ? FILL : undefined}
+            title={t('access.inbox.title')}
+            description={t('access.inbox.description')}
+            className={last === 'inbox' ? FILL : undefined}
           >
             <QueryView
-              query={granted.query}
-              skeletonRows={2}
+              query={inbox.query}
+              fill={last === 'inbox'}
+              skeletonRows={3}
               skeletonColumns={5}
-              isEmpty={nothingToShow(granted)}
+              isEmpty={nothingToShow(inbox)}
               inTable
               empty={
-                <EmptyState bordered icon={<TimerReset />} title={t('access.granted.empty')} />
+                <EmptyState
+                  bordered
+                  fill={last === 'inbox'}
+                  icon={<ClipboardCheck />}
+                  title={t('access.inbox.empty')}
+                  description={reads ? undefined : t('access.inbox.emptyMember')}
+                />
               }
             >
-              {() => sectionTable(granted, t('access.granted.title'), grantedColumns, true)}
+              {() => sectionTable(inbox, t('access.inbox.title'), inboxColumns, last === 'inbox')}
             </QueryView>
           </Section>
-        )}
+
+          {showGranted && (
+            <Section
+              title={t('access.granted.title')}
+              description={t('access.granted.description')}
+              className={last === 'granted' ? FILL : undefined}
+            >
+              <QueryView
+                query={granted.query}
+                skeletonRows={2}
+                skeletonColumns={5}
+                isEmpty={nothingToShow(granted)}
+                inTable
+                empty={
+                  <EmptyState bordered icon={<TimerReset />} title={t('access.granted.empty')} />
+                }
+              >
+                {() => sectionTable(granted, t('access.granted.title'), grantedColumns, true)}
+              </QueryView>
+            </Section>
+          )}
+        </ApprovalsColumn>
 
         {reads && (
-          <Section
-            title={t('access.history.title')}
-            description={t('access.history.description')}
-            className={FILL}
-          >
-            <QueryView
-              query={history.query}
-              skeletonColumns={6}
-              isEmpty={(p) => p.unfiltered === 0}
-              inTable
-              empty={<EmptyState bordered icon={<History />} title={t('access.history.empty')} />}
+          <ApprovalsColumn>
+            <Section
+              title={t('access.history.title')}
+              description={t('access.history.description')}
+              className={FILL}
             >
-              {() =>
-                sectionTable(history, t('access.history.title'), historyColumns, true, () => {
-                  history.reset();
-                  setFocusId('');
-                })
-              }
-            </QueryView>
-          </Section>
+              <QueryView
+                query={history.query}
+                skeletonColumns={6}
+                isEmpty={(p) => p.unfiltered === 0}
+                inTable
+                empty={<EmptyState bordered icon={<History />} title={t('access.history.empty')} />}
+              >
+                {() =>
+                  sectionTable(history, t('access.history.title'), historyColumns, true, () => {
+                    history.reset();
+                    setFocusId('');
+                  })
+                }
+              </QueryView>
+            </Section>
+          </ApprovalsColumn>
         )}
-      </ApprovalsColumn>
+      </div>
 
       {deciding && (
         <DecideDialog
