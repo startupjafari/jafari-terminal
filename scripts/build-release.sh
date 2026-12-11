@@ -12,16 +12,17 @@
 #    with TAURI_SIGNING_PRIVATE_KEY (and _PASSWORD) set, also
 #    tauri.updater.conf.json: every installer gets its updater signature
 #    (`*.sig`, macOS also `.app.tar.gz`) for latest.json (ADR-0036)
-# Output: target/release/bundle/<format>/
+# Output: target/release/bundle/<format>/ (under $CARGO_TARGET_DIR when it is set)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 node scripts/version.mjs check
 node scripts/third-party-notices.mjs
 TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 EXT=""; case "$TRIPLE" in *windows*) EXT=".exe" ;; esac
 cargo build --release --locked -p jafari-terminal-cli
 mkdir -p apps/desktop/src-tauri/binaries
-cp "target/release/jafari$EXT" "apps/desktop/src-tauri/binaries/jafari-$TRIPLE$EXT"
+cp "$TARGET_DIR/release/jafari$EXT" "apps/desktop/src-tauri/binaries/jafari-$TRIPLE$EXT"
 ARGS=(--config src-tauri/tauri.release.conf.json)
 if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
   ARGS+=(--config src-tauri/tauri.updater.conf.json)
@@ -36,4 +37,4 @@ if [ -n "${1:-}" ]; then ARGS+=(--bundles "$1"); else
   esac
 fi
 pnpm --filter @jafari-terminal/desktop tauri build "${ARGS[@]}"
-echo "Installers:"; find target/release/bundle -maxdepth 2 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.sig' \) -print
+echo "Installers:"; find "$TARGET_DIR/release/bundle" -maxdepth 2 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.sig' \) -print

@@ -240,7 +240,11 @@ async fn prepare(core: &Arc<Core>, server_id: &str, words: &[&str]) -> Value {
         });
     }
     let connected = tokio::time::timeout(Duration::from_secs(30), async {
-        let mut trusted = false;
+        // The token trusted once. `reconnect` answers before the actor leaves
+        // the old error (and `trust_host_key` itself publishes an event), so
+        // the same error may still be seen once more: it is stale, not a new
+        // failure — wait for the next state.
+        let mut trusted: Option<String> = None;
         loop {
             let now = match core.sessions().get(&id) {
                 Ok(now) => now,
@@ -262,9 +266,10 @@ async fn prepare(core: &Arc<Core>, server_id: &str, words: &[&str]) -> Value {
                         .and_then(|d| d["token"].as_str())
                         .map(str::to_owned);
                     match token {
-                        Some(token) if !trusted => {
-                            trusted = true;
+                        Some(token) if trusted.as_deref() == Some(token.as_str()) => {}
+                        Some(token) if trusted.is_none() => {
                             core.trust_host_key(&token).await?;
+                            trusted = Some(token);
                             core.sessions()
                                 .reconnect(&id, SshCredentials::default())
                                 .await?;

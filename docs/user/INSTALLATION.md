@@ -18,7 +18,7 @@ Jafari Terminal — это два приложения из одного пак�
 
 | ОС | Минимум | Что должно быть в системе |
 |---|---|---|
-| Linux x86_64 | Ubuntu 22.04 / Debian 12 / Fedora 39 или новее | WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`), GTK 3 — пакеты `.deb`/`.rpm` подтянут их сами |
+| Linux x86_64 | Ubuntu 22.04 / Debian 12 / Fedora 39 или новее (RHEL/Rocky/Alma 9 не поддерживаются) | WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`), GTK 3 — пакеты `.deb`/`.rpm` подтянут их сами |
 | Windows x86_64 | Windows 10 21H2, Windows 11 | Microsoft Edge WebView2 Runtime (в Windows 11 есть; установщик NSIS скачает его при отсутствии) |
 | macOS | не выпускается в 1.0.0 | — |
 
@@ -30,28 +30,35 @@ Jafari Terminal — это два приложения из одного пак�
 ### Debian / Ubuntu (`.deb`)
 
 ```bash
-sudo apt install ./"Jafari Terminal_0.1.0_amd64.deb"
+sudo apt install ./Jafari.Terminal_1.0.0_amd64.deb
 jafari-terminal &          # или «Jafari Terminal» в меню приложений
 jafari --version
 ```
 
 Ставится в `/usr/bin/jafari-terminal`, `/usr/bin/jafari`, ярлык `/usr/share/applications`,
-иконки `hicolor`.
+иконки `hicolor`, тексты лицензий — `/usr/lib/Jafari Terminal/licenses/` (так же в `.rpm`).
 
-### Fedora / RHEL / openSUSE (`.rpm`)
+### Fedora / openSUSE (`.rpm`)
 
 ```bash
-sudo dnf install ./"Jafari Terminal-0.1.0-1.x86_64.rpm"
+sudo dnf install ./Jafari.Terminal-1.0.0-1.x86_64.rpm
 ```
+
+RHEL 9 и совместимые (Rocky, Alma) не поддерживаются: в их репозиториях, даже с EPEL и
+CRB, нет WebKitGTK 4.1 (`libwebkit2gtk-4.1.so.0`, есть только 4.0), а AppImage собран на
+Ubuntu 22.04 и требует glibc 2.35 (в RHEL 9 — 2.34).
 
 ### AppImage (без установки)
 
 ```bash
-chmod +x Jafari_Terminal_0.1.0_amd64.AppImage
-./Jafari_Terminal_0.1.0_amd64.AppImage
+chmod +x Jafari.Terminal_1.0.0_amd64.AppImage
+./Jafari.Terminal_1.0.0_amd64.AppImage
 ```
 
 CLI внутри AppImage не выносится в `PATH`; для CLI используйте пакет или Portable-архив.
+AppImage, как принято, берёт из системы базовые библиотеки рабочего стола (fontconfig,
+freetype, harfbuzz, Mesa GL/EGL/GLES, X11/xcb, wayland-client): на настольной системе они
+есть, в минимальном контейнере или на сервере без графики их нужно поставить.
 
 ## Windows
 
