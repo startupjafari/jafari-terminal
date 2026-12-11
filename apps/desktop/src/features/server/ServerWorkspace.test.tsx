@@ -68,6 +68,12 @@ function setup(opts: { session?: Partial<SessionInfo>; env?: SshProfile['environ
   return render(<Host />);
 }
 
+/**
+ * The Overview section loads lazily: on a loaded CI runner its first render took longer
+ * than the default 1 s wait (CI, 2026-12-11). Waits on it get 5 s, those tests 20 s.
+ */
+const SLOW = { timeout: 5000 };
+
 describe('ServerWorkspace', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -85,26 +91,30 @@ describe('ServerWorkspace', () => {
   });
   afterEach(() => clearMocks());
 
-  it('gives an SSH tab its section bar; Overview shows what the server is', async () => {
-    setup({ env: 'production' });
-    const bar = screen.getByRole('tablist', { name: 'Разделы сервера' });
-    const terminal = within(bar).getByRole('tab', { name: 'Терминал' });
-    expect(terminal).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('img', { name: 'Production' })).toHaveTextContent('PROD');
+  it(
+    'gives an SSH tab its section bar; Overview shows what the server is',
+    { timeout: 20_000 },
+    async () => {
+      setup({ env: 'production' });
+      const bar = screen.getByRole('tablist', { name: 'Разделы сервера' });
+      const terminal = within(bar).getByRole('tab', { name: 'Терминал' });
+      expect(terminal).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('img', { name: 'Production' })).toHaveTextContent('PROD');
 
-    fireEvent.click(within(bar).getByRole('tab', { name: 'Обзор' }));
-    expect(await screen.findByText('Ubuntu 24.04.1 LTS')).toBeInTheDocument();
-    expect(screen.getByText('deploy (uid 1000)')).toBeInTheDocument();
-    expect(screen.getByText('демон 27.3.1')).toBeInTheDocument();
-    expect(screen.getByText('systemd')).toBeInTheDocument();
-    // The terminal is still mounted (its buffer and session live on), just not shown.
-    expect(screen.getByTestId('terminal').parentElement).toHaveClass('invisible');
-    // The choice is the tab's, kept in the layout (saved with workspaces).
-    expect((useLayout.getState().layout.tabs[0] as TerminalTab).server).toEqual({
-      section: 'overview',
-      mode: 'visual',
-    });
-  });
+      fireEvent.click(within(bar).getByRole('tab', { name: 'Обзор' }));
+      expect(await screen.findByText('Ubuntu 24.04.1 LTS', undefined, SLOW)).toBeInTheDocument();
+      expect(screen.getByText('deploy (uid 1000)')).toBeInTheDocument();
+      expect(screen.getByText('демон 27.3.1')).toBeInTheDocument();
+      expect(screen.getByText('systemd')).toBeInTheDocument();
+      // The terminal is still mounted (its buffer and session live on), just not shown.
+      expect(screen.getByTestId('terminal').parentElement).toHaveClass('invisible');
+      // The choice is the tab's, kept in the layout (saved with workspaces).
+      expect((useLayout.getState().layout.tabs[0] as TerminalTab).server).toEqual({
+        section: 'overview',
+        mode: 'visual',
+      });
+    },
+  );
 
   it('classic mode is just the terminal; the connection is untouched', () => {
     setup();
@@ -132,7 +142,7 @@ describe('ServerWorkspace', () => {
     expect(screen.getByText('Сервер не подключён')).toBeInTheDocument();
   });
 
-  it('shows a failed detection with a retry', async () => {
+  it('shows a failed detection with a retry', { timeout: 20_000 }, async () => {
     let fail = true;
     mockIPC((cmd) => {
       if (cmd === 'server_metrics') return fakeMetrics(1);
@@ -144,12 +154,12 @@ describe('ServerWorkspace', () => {
     setup();
     fireEvent.click(screen.getByRole('tab', { name: 'Обзор' }));
     expect(
-      await screen.findByText('Не удалось определить возможности сервера'),
+      await screen.findByText('Не удалось определить возможности сервера', undefined, SLOW),
     ).toBeInTheDocument();
     expect(screen.getByText('Сервер не завершил команду вовремя: 20 s.')).toBeInTheDocument();
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
-    expect(await screen.findByText('Ubuntu 24.04.1 LTS')).toBeInTheDocument();
+    expect(await screen.findByText('Ubuntu 24.04.1 LTS', undefined, SLOW)).toBeInTheDocument();
   });
 
   it('hidden sections move to «Ещё», and the order is the user’s', async () => {
