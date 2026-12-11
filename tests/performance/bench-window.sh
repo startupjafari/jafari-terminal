@@ -106,7 +106,9 @@ AFTER_PSS=$(pss_mib $PID)
 # Close and check leftovers.
 $XD close; for _ in $(seq 100); do kill -0 $PID 2>/dev/null || break; sleep 0.1; done
 sleep 1
-LEFT_PROCS=$(pgrep -f "$WORK/home" | wc -l || true)
+# The app and its WebKit processes carry the seeded home in their environment
+# (not in argv), so look there.
+LEFT_PROCS=$(grep -lsa "JAFARI_TERMINAL_HOME=$WORK/home" /proc/[0-9]*/environ 2>/dev/null | wc -l || true)
 LEFT_CONNS=$(conns)
 
 GL=$( (grep -ho "WebGL renderer: .*" "$WORK"/home/logs/jafari-terminal*.log || echo "not probed") | head -1 | sed 's/"/\x27/g; s/\\//g')
