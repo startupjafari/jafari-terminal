@@ -51,6 +51,7 @@ export const routes = {
   ADMIN_DIAGNOSTICS: '/api/v1/admin/diagnostics',
   ADMIN_CA_ROTATE: '/api/v1/admin/cas/rotate',
   ADMIN_CA_RETIRE: '/api/v1/admin/cas/{id}/retire',
+  ADMIN_CA_EMERGENCY_RETIRE: '/api/v1/admin/cas/{id}/emergency-retire',
   ADMIN_NOTIFICATIONS: '/api/v1/admin/notifications',
   ADMIN_NOTIFICATION_READ: '/api/v1/admin/notifications/{id}/read',
   ADMIN_NOTIFICATIONS_READ_ALL: '/api/v1/admin/notifications/read-all',

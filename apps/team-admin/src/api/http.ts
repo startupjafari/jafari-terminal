@@ -299,6 +299,8 @@ export function createHttpApi(options: HttpOptions = {}): TeamApi {
 
     rotateCa: (kind) => request('POST', routes.ADMIN_CA_ROTATE, { body: { kind } }),
     retireCa: (id) => request('POST', withId(routes.ADMIN_CA_RETIRE, id)),
+    emergencyRetireCa: (id, req) =>
+      gated('POST', withId(routes.ADMIN_CA_EMERGENCY_RETIRE, id), req),
 
     listNotifications: (query) => list(withQuery(routes.ADMIN_NOTIFICATIONS, query)),
     readNotification: (id) => request('POST', withId(routes.ADMIN_NOTIFICATION_READ, id)),

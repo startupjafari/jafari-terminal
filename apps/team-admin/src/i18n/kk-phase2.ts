@@ -163,6 +163,7 @@ export const kkPhase2: Record<keyof typeof ruPhase2, string> = {
   'audit.kindLabel.scim.group.delete': 'SCIM: топ жойылды',
   'audit.kindLabel.ca.rotate.start': 'CA ротациясы басталды',
   'audit.kindLabel.ca.retire': 'Бұрынғы CA қолданыстан шығарылды',
+  'audit.kindLabel.ca.retire.emergency': 'CA бірден шығарылды (кілт жылыстады)',
   'audit.kindLabel.settings.security.update': 'Қауіпсіздік баптаулары өзгертілді',
   'audit.kindLabel.member.login.after_reset': 'Толық қалпына келтіруден кейінгі алғашқы кіру',
   'audit.kindLabel.member.login.lockout': 'Сәтсіз кірулерден кейін есептік жазба бұғатталды',
@@ -276,6 +277,7 @@ export const kkPhase2: Record<keyof typeof ruPhase2, string> = {
   'change.kind.member.role': 'Қатысушы рөлі',
   'change.kind.member.credentials.reset': 'Кіруді қалпына келтіру',
   'change.kind.settings.security': 'Қауіпсіздік баптаулары',
+  'change.kind.ca.emergency_retire': 'CA-ны шұғыл шығару',
   'change.yes': 'иә',
   'change.no': 'жоқ',
   'change.default': 'әдепкі',
@@ -372,6 +374,7 @@ export const kkPhase2: Record<keyof typeof ruPhase2, string> = {
   'notification.kind.ca.rotation.started': 'CA ротациясы басталды',
   'notification.kind.ca.rotation.retirable': 'Бұрынғы CA-ны қолданыстан шығаруға болады',
   'notification.kind.ca.retired': 'Бұрынғы CA қолданыстан шығарылды',
+  'notification.kind.ca.retired.emergency': 'CA бірден шығарылды (кілт жылыстады)',
   'notification.kind.settings.four_eyes': '«Төрт көз» қағидасы ауыстырылды',
 
   // ── security settings, diagnostics ──
@@ -501,6 +504,34 @@ export const kkPhase2: Record<keyof typeof ruPhase2, string> = {
     'барлық жерде сенімнен шығарылады; оның қолтаңбасы бар сертификаттар енді ешқайда қабылданбайды. Бұл әрекетті болдырмау мүмкін емес.',
   'cas.retire.refused': 'Сервер бас тартты: {reason}',
   'cas.retire.done': 'Бұрынғы CA қолданыстан шығарылды',
+  'cas.emergency.action': 'Бірден шығару',
+  'cas.emergency.title': 'Бірден шығару: {kind}',
+  'cas.emergency.description':
+    'Тек бұрынғы CA кілті жылыстаған кезде. CA өзі қол қойған сертификаттардың мерзімі біткенін күтпей-ақ бірден сенімді болудан қалады.',
+  'cas.emergency.effectTitle': 'Не болады',
+  'cas.emergency.effect1':
+    'Агенттер CA-ны келесі сұрауда (әдепкі бойынша 30 секунд) сенімділер тізімінен алып тастайды, шлюздер — баптауларды келесі жаңартқанда.',
+  'cas.emergency.effect2.user':
+    'Осы CA берген қатысушы сертификаттары қабылданбайды; Terminal келесі синхрондауда (5 минутқа дейін) жұмыс істеп тұрған CA-дан жаңасын өзі алады. Оның апаттық сертификаттары жұмыс істемей қалады — жаңаларын шығарыңыз.',
+  'cas.emergency.effect2.host':
+    'Клиенттер осы CA берген хост сертификаты бар серверлерге сенбейді; агенттер мен шлюздер жаңа хост сертификатын өздері алады.',
+  'cas.emergency.effect3':
+    'Агентсіз серверлер қайта дайындалғанша бұрынғы CA-ға сене береді. Мұны болдырмау мүмкін емес.',
+  'cas.emergency.overridden': 'Қалыпты шығару мұны күтер еді',
+  'cas.emergency.reason': 'Себебі',
+  'cas.emergency.reasonHint': 'Мысалы, инцидент нөмірі. Журнал мен хабарламаға жазылады.',
+  'cas.emergency.reasonRequired': 'Себебін көрсетіңіз',
+  'cas.emergency.type': 'Растау үшін {word} деп жазыңыз',
+  'cas.emergency.typeMismatch': '{word} сөзін бас латын әріптерімен жазыңыз',
+  'cas.emergency.confirm': 'Бірден шығару',
+  'cas.emergency.done': 'Бұрынғы CA бірден шығарылды',
+  'cas.emergency.result.title': 'CA шығарылды',
+  'cas.emergency.result.description': 'Бұрынғы CA енді сенімді емес. Не істеу қалды:',
+  'cas.emergency.result.manual': 'Қолмен қайта дайындаңыз (агентсіз серверлер)',
+  'cas.emergency.result.resigned': 'Келесі сұрауда жаңа хост сертификатын алады',
+  'cas.emergency.result.overridden': 'Жұмыс істеуін тоқтатты',
+  'cas.emergency.result.next':
+    '«Серверлер» бөлімінде барлық агент жаңа конфигурацияны қолданғанын тексеріп, әкімші нұсқаулығының 12-бөлімін орындаңыз.',
 
   // ── break-glass ──
   'breakGlass.subtitle': 'Апаттық сертификаттар: Team Server қолжетімсіз болғанда серверлерге кіру',
