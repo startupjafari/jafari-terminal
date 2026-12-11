@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Archive,
   Cpu,
+  FileCode,
   History,
   KeyRound,
   RotateCw,
@@ -20,8 +21,8 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { CodeBlock } from '../components/copy';
 import { DataTable, type Column } from '../components/data-table';
 import { LabelledBlock, MonoValue, StepList } from '../components/infra-bits';
-import { DetailsList, PanelGrid, StatGrid } from '../components/layout';
-import { Page, QueryView, Section } from '../components/page';
+import { DetailsList, StatGrid } from '../components/layout';
+import { Page, QueryView } from '../components/page';
 import { t, type MessageKey } from '../i18n';
 import { caState, isTrusted, openRotation, retireBlockers, type CaKind } from '../lib/ca';
 import { formatTime } from '../lib/format';
@@ -267,7 +268,7 @@ function CaDetailsSheet({
 export function AuthoritiesScreen() {
   const api = useApi();
   const isOwner = useMe().member.role === 'owner';
-  // The rotation panels and the sshd/known_hosts blocks need every CA; the table pages.
+  // The rotation and OpenSSH dialogs need every CA; the table (the page) pages.
   const query = useQuery(() => api.cas(), 'cas');
   const table = useServerTable({
     key: 'cas:table',
@@ -282,6 +283,8 @@ export function AuthoritiesScreen() {
   const [retiring, setRetiring] = useState<CaInfo>();
   const [detailsKey, setDetailsKey] = useState<string>();
   const [refusal, setRefusal] = useState<string>();
+  // The rotation of each kind and the OpenSSH setup open in dialogs from the header.
+  const [panel, setPanel] = useState<'rotation' | 'setup'>();
   const [retireBusy, setRetireBusy] = useState(false);
   const action = useAction();
 
@@ -294,6 +297,7 @@ export function AuthoritiesScreen() {
   const inState = (state: ReturnType<typeof caState>) => table.count(state);
   const trusted = table.count('trusted');
   const details = all?.find((c) => caKey(c) === detailsKey);
+  const rotationOpen = all ? KINDS.some((kind) => openRotation(all, kind)) : false;
 
   const columns: Column<CaInfo>[] = [
     {
@@ -349,7 +353,27 @@ export function AuthoritiesScreen() {
   ];
 
   return (
-    <Page title={t('nav.authorities')} subtitle={t('cas.subtitle')}>
+    <Page
+      title={t('nav.authorities')}
+      subtitle={t('cas.subtitle')}
+      actions={
+        <>
+          <Button variant="outline" disabled={!all} onClick={() => setPanel('setup')}>
+            <FileCode aria-hidden />
+            {t('cas.setup.open')}
+          </Button>
+          <Button variant="outline" disabled={!all} onClick={() => setPanel('rotation')}>
+            <RotateCw aria-hidden />
+            {t('cas.rotation.title')}
+            {rotationOpen && (
+              <Badge variant="warning" className="ml-0.5">
+                {t('cas.rotation.badge.open')}
+              </Badge>
+            )}
+          </Button>
+        </>
+      }
+    >
       <StatGrid>
         <MetricTile
           icon={ShieldCheck}
@@ -385,50 +409,68 @@ export function AuthoritiesScreen() {
       </StatGrid>
 
       <QueryView
-        query={query}
-        isEmpty={(cas) => cas.length === 0}
-        empty={<EmptyState bordered icon={<KeyRound />} title={t('cas.empty')} />}
+        query={table.query}
+        skeletonRows={3}
+        skeletonColumns={3}
+        isEmpty={(p) => p.unfiltered === 0}
+        inTable
+        empty={<EmptyState icon={<KeyRound />} title={t('cas.empty')} />}
       >
-        {(cas) => (
-          <>
-            <Section title={t('cas.rotation.title')} description={t('cas.rotation.description')}>
-              <PanelGrid>
+        {() => (
+          <DataTable
+            fill
+            fixed
+            caption={t('cas.list.title')}
+            columns={columns}
+            rows={table.rows}
+            sort={table.sort}
+            onSortChange={table.onSortChange}
+            pagination={table.pagination}
+            busy={table.query.refreshing}
+            rowKey={caKey}
+            onRowClick={(ca) => setDetailsKey(caKey(ca))}
+            rowLabel={(ca) =>
+              t('cas.details.open', {
+                kind: kindName(ca.kind),
+                state: t(`cas.state.${caState(ca)}` as MessageKey),
+              })
+            }
+          />
+        )}
+      </QueryView>
+
+      {all && (
+        <Dialog open={panel === 'rotation'} onOpenChange={(open) => !open && setPanel(undefined)}>
+          <DialogContent size="xl">
+            <DialogHeader>
+              <DialogTitle>{t('cas.rotation.title')}</DialogTitle>
+              <DialogDescription>{t('cas.rotation.description')}</DialogDescription>
+            </DialogHeader>
+            <DialogBody>
+              <div className="grid min-w-0 gap-4 md:grid-cols-2">
                 {KINDS.map((kind) => (
                   <RotationPanel
                     key={kind}
                     kind={kind}
-                    cas={cas}
+                    cas={all}
                     isOwner={isOwner}
                     onRotate={setRotating}
                   />
                 ))}
-              </PanelGrid>
-            </Section>
-            <Section title={t('cas.list.title')} description={t('cas.list.description')}>
-              <QueryView query={table.query} fill={false} skeletonRows={3} skeletonColumns={3}>
-                {() => (
-                  <DataTable
-                    fixed
-                    caption={t('cas.list.title')}
-                    columns={columns}
-                    rows={table.rows}
-                    sort={table.sort}
-                    onSortChange={table.onSortChange}
-                    pagination={table.pagination}
-                    busy={table.query.refreshing}
-                    rowKey={caKey}
-                    onRowClick={(ca) => setDetailsKey(caKey(ca))}
-                    rowLabel={(ca) =>
-                      t('cas.details.open', {
-                        kind: kindName(ca.kind),
-                        state: t(`cas.state.${caState(ca)}` as MessageKey),
-                      })
-                    }
-                  />
-                )}
-              </QueryView>
-            </Section>
-            <PanelGrid fill>
+              </div>
+            </DialogBody>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {all && (
+        <Dialog open={panel === 'setup'} onOpenChange={(open) => !open && setPanel(undefined)}>
+          <DialogContent size="xl">
+            <DialogHeader>
+              <DialogTitle>{t('cas.setup.title')}</DialogTitle>
+              <DialogDescription>{t('cas.setup.description')}</DialogDescription>
+            </DialogHeader>
+            <DialogBody className="flex flex-col gap-4">
               <SectionPanel title={t('cas.sshd.title')} subtitle={t('cas.sshd.description')}>
                 <div className="flex flex-col gap-4">
                   <LabelledBlock label="/etc/ssh/sshd_config">
@@ -443,19 +485,19 @@ export function AuthoritiesScreen() {
                     label="/etc/ssh/jafari-team/user_ca.pub"
                     hint={t('cas.sshd.reload')}
                   >
-                    <CodeBlock value={userCaFile(cas)} copyLabel={t('cas.sshd.copyUserCa')} />
+                    <CodeBlock value={userCaFile(all)} copyLabel={t('cas.sshd.copyUserCa')} />
                   </LabelledBlock>
                 </div>
               </SectionPanel>
               <SectionPanel title={t('cas.client.title')} subtitle={t('cas.client.description')}>
                 <LabelledBlock label="~/.ssh/known_hosts">
-                  <CodeBlock value={knownHostsLines(cas)} copyLabel={t('cas.client.copy')} />
+                  <CodeBlock value={knownHostsLines(all)} copyLabel={t('cas.client.copy')} />
                 </LabelledBlock>
               </SectionPanel>
-            </PanelGrid>
-          </>
-        )}
-      </QueryView>
+            </DialogBody>
+          </DialogContent>
+        </Dialog>
+      )}
 
       <CaDetailsSheet
         ca={details}

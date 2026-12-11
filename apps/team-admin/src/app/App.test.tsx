@@ -165,7 +165,9 @@ describe('App', () => {
     renderWithApp(<App />, testApi({ signedInAs: 'm-olga' }));
     await screen.findByRole('navigation', { name: 'Sections' });
     act(() => navigate('/authorities'));
-    expect(await screen.findByText('/etc/ssh/sshd_config')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('table', { name: 'Certificate authorities' }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Authorities' })).toHaveAttribute(
       'aria-current',
       'page',

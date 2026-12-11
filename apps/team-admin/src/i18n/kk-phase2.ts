@@ -469,6 +469,10 @@ export const kkPhase2: Record<keyof typeof ruPhase2, string> = {
   'cas.retirable': 'Енді қажет емес: оны қолданыстан шығаруға болады.',
   'cas.ownerOnly': 'Ротацияны тек иесі жүргізеді.',
   'cas.rotation.title': 'Ротация',
+  'cas.setup.open': 'OpenSSH баптауы',
+  'cas.setup.title': 'OpenSSH баптауы',
+  'cas.setup.description':
+    'Серверлер мен клиенттер кеңістіктің куәландырушы орталықтарына сенуі үшін не қою керек.',
   'cas.rotation.description':
     'Жоспарлы (мысалы, жылына бір рет) және шұғыл — CA кілті жария болды деген күдік туғанда. Пайдаланушы және хост CA-лары бөлек ротацияланады.',
   'cas.rotation.none': 'Ротация жүріп жатқан жоқ.',

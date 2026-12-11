@@ -460,6 +460,10 @@ export const enPhase2: Record<keyof typeof ruPhase2, string> = {
   'cas.retirable': 'No longer needed: it can be retired.',
   'cas.ownerOnly': 'Only the owner rotates authorities.',
   'cas.rotation.title': 'Rotation',
+  'cas.setup.open': 'OpenSSH setup',
+  'cas.setup.title': 'OpenSSH setup',
+  'cas.setup.description':
+    'What to put on the servers and the clients so that they trust the space’s certificate authorities.',
   'cas.rotation.description':
     'Planned (say yearly) or immediate — when the CA key may have leaked. User and host CAs rotate separately.',
   'cas.rotation.none': 'No rotation in progress.',
