@@ -305,6 +305,27 @@
     "allow-automation-runs-clear",
     "allow-update-check",
     "allow-update-install",
-    "allow-update-open-releases"
+    "allow-update-open-releases",
+    "allow-team-status",
+    "allow-team-login-start",
+    "allow-team-login-open-browser",
+    "allow-team-login-wait",
+    "allow-team-login-cancel",
+    "allow-team-logout",
+    "allow-team-servers",
+    "allow-team-refresh",
+    "allow-team-renew-certificate",
+    "allow-team-connect",
+    "allow-team-access-requestable",
+    "allow-team-access-requests",
+    "allow-team-access-request",
+    "allow-team-access-cancel",
+    "allow-team-access-inbox",
+    "allow-team-access-decide",
+    "allow-team-access-granted",
+    "allow-team-access-end-grant",
+    "allow-team-prepare-plan",
+    "allow-team-prepare-apply",
+    "allow-team-open-admin"
   ]
 }

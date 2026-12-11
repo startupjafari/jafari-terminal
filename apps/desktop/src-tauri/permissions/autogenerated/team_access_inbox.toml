@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-team-access-inbox"
+description = "Enables the team_access_inbox command without any pre-configured scope."
+commands.allow = ["team_access_inbox"]
+
+[[permission]]
+identifier = "deny-team-access-inbox"
+description = "Denies the team_access_inbox command without any pre-configured scope."
+commands.deny = ["team_access_inbox"]

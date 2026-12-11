@@ -1,0 +1,63 @@
+/**
+ * Kazakh strings for the keys of `ru-rd-people.ts`. The record type keeps the two files
+ * in step: a key missing here, or one the Russian file does not have, fails the build.
+ */
+import type { ruRdPeople } from './ru-rd-people';
+
+export const kkRdPeople: Record<keyof typeof ruRdPeople, string> = {
+  'members.kpi.total': 'Қатысушылар',
+  'members.kpi.totalHint': 'белсенді: {n}',
+  'members.kpi.privileged': 'Әкімшілер',
+  'members.kpi.privilegedHint': 'оның ішінде иелер: {n}',
+  'members.kpi.never': 'Әлі желіде болмаған',
+  'members.kpi.neverHint': 'белсенділер арасында',
+  'members.kpi.inactive': 'Өшірілген',
+  'members.kpi.inactiveHint': 'қолжетімділік алынған',
+  'members.search': 'Аты, логин, пошта немесе топ',
+  'members.filter.allRoles': 'Барлық рөл',
+  'members.count': '{total} ішінен {shown} көрсетілді',
+  'members.groups.all': 'IdP топтары: {list}',
+  'members.details.open': 'Қатысушы мәліметтері: {name}',
+  'members.details.created': 'Қосылған',
+  'members.details.id': 'Идентификатор',
+  'devices.kpi.total': 'Құрылғылар',
+  'devices.kpi.totalHint': 'кеңістіктегі кілттер',
+  'devices.kpi.active': 'Белсенді',
+  'devices.kpi.activeHint': 'сертификат алады',
+  'devices.kpi.pending': 'Растауды күтуде',
+  'devices.kpi.pendingHint': 'әкімшіні күтеді',
+  'devices.kpi.disabled': 'Өшірілген',
+  'devices.kpi.disabledHint': 'кілт қайтарып алу тізімінде',
+  'devices.search': 'Құрылғы, қатысушы, саусақ ізі',
+  'myDevices.search': 'Құрылғы, платформа, саусақ ізі',
+  'devices.count': '{total} ішінен {shown} көрсетілді',
+  'devices.col.certificate': 'Сертификат',
+  'devices.cert.none': 'әлі берілмеген',
+  'devices.registeredAgo': 'қосылды: {time}',
+  'myDevices.guide.title': 'Құрылғы қолжетімділікті қалай алады',
+  'myDevices.guide.subtitle': 'Кіруден сертификатқа дейін үш қадам',
+  'myDevices.guide.signIn.title': 'Jafari Terminal арқылы кіру',
+  'myDevices.guide.signIn.text': 'Құрылғыдан кеңістікке кіргенде, ол тізімде пайда болады.',
+  'myDevices.guide.approve.title': 'Растау',
+  'myDevices.guide.approve.text':
+    'Жаңа құрылғыны кеңістік әкімшісі растайды. Оған дейін құрылғыға сертификат берілмейді.',
+  'myDevices.guide.cert.title': 'Сертификаттар',
+  'myDevices.guide.cert.text':
+    'Белсенді құрылғы команда серверлеріне қосылу үшін сертификат алады.',
+  'myKeys.guide.title': 'Кілттер қалай жұмыс істейді',
+  'myKeys.guide.subtitle': 'Қолданба кодынсыз екінші фактор',
+  'myKeys.guide.signIn.title': 'Кіру',
+  'myKeys.guide.signIn.text':
+    'Құпиясөзден кейін код енгізудің орнына кілтке тиіп өтуге болады. Қолданбадағы код та жұмыс істей береді.',
+  'myKeys.guide.add.title': 'Қосу',
+  'myKeys.guide.add.text': 'Осы браузерде құпиясөзбен кіру және қолданбадағы ағымдағы код керек.',
+  'myKeys.guide.reset.title': 'Тазалау',
+  'myKeys.guide.reset.text': 'Әкімші екінші факторды тазаласа, барлық кілт жойылады.',
+  'myKeys.count': 'Кілттер: {n} / {max}',
+  'scim.kpi.statusOffHint': 'токен жасалмаған',
+  'scim.kpi.usersHint': '«Қатысушы» рөлімен',
+  'scim.kpi.groupsHint': 'саясаттарда қолжетімді',
+  'scim.kpi.neverHint': 'IdP әлі сұрау жібермеген',
+  'devices.details.open': 'Құрылғы мәліметтері: {name}',
+  'scim.setup.subtitle': 'IdP консолінде баптау',
+};

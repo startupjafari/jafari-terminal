@@ -12,6 +12,7 @@ import { describeError } from '../../ipc/errors';
 import { useLayout } from '../../stores/layout';
 import { toast } from '../../stores/toasts';
 import { useUi } from '../../stores/ui';
+import { withoutTeamPanes } from '../team/workspace';
 import { toWorkspaceLayout } from './layout';
 import { Checkbox } from '../../shared/ui/checkbox';
 
@@ -135,7 +136,11 @@ function SaveForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: () => 
         setBusy(true);
         setError(null);
         try {
-          const ws = await api.workspaceSave(name, toWorkspaceLayout(layout), autoConnect);
+          const ws = await api.workspaceSave(
+            name,
+            toWorkspaceLayout(withoutTeamPanes(layout)),
+            autoConnect,
+          );
           toast.success(`Workspace «${ws.name}» сохранён`);
           onSaved();
         } catch (err) {

@@ -32,6 +32,8 @@ import { useCapabilities } from './capabilities';
 import { SmartVizHint } from '../smartviz/SmartVizHint';
 // ── end s7b ──
 import { EnvironmentBadge } from './environment';
+import { teamEnvironmentOf } from '../team/titles';
+import { useTeam } from '../../stores/team';
 import { HYBRID_DEFAULT, HYBRID_FILES, sideSection, tabMode, tabSection } from './mode';
 // ── s7d ──
 import { HybridColumn, HybridFiles } from './HybridPanes';
@@ -226,7 +228,10 @@ function ServerBar({
   const setServerView = useLayout((s) => s.setServerView);
   const entry = useCapabilities((s) => s.bySession[server.id]);
   const profileId = server.kind.type === 'ssh' ? server.kind.profileId : null;
-  const env = useProfiles((s) => s.profiles.find((p) => p.id === profileId)?.environment);
+  const personalEnv = useProfiles((s) => s.profiles.find((p) => p.id === profileId)?.environment);
+  // A team server's environment comes from the space's catalog (the same badge).
+  const teamEnv = useTeam((s) => teamEnvironmentOf(profileId, s.catalog));
+  const env = personalEnv ?? teamEnv;
   const [customizing, setCustomizing] = useState(false);
   const arranged = arrange(prefs);
   // In the hybrid layout the terminal is always there: no button for it.

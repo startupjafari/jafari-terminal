@@ -42,6 +42,8 @@ pub struct AuditEntry {
 pub struct AuditLog {
     path: PathBuf,
     lock: Arc<Mutex<()>>,
+    /// Team mode: actions on team servers are also reported to the space.
+    team: Option<crate::team::TeamService>,
 }
 
 impl AuditLog {
@@ -49,7 +51,26 @@ impl AuditLog {
         Self {
             path,
             lock: Arc::default(),
+            team: None,
         }
+    }
+
+    pub(crate) fn with_team(mut self, team: crate::team::TeamService) -> Self {
+        self.team = Some(team);
+        self
+    }
+
+    /// Writes an action to the local audit log. When it ran on a server of
+    /// the team catalog (`profile_id` says so, never the address), the same
+    /// scrubbed entry is queued for the space's audit log; an action on a
+    /// personal server stays on this machine (threat T18).
+    pub async fn record(&self, profile_id: &str, entry: AuditEntry) -> CoreResult<()> {
+        let entry = Self::sanitize(entry);
+        let written = self.append(entry.clone()).await;
+        if let Some(team) = &self.team {
+            team.report_action(profile_id, &entry).await;
+        }
+        written
     }
 
     pub fn path(&self) -> &std::path::Path {

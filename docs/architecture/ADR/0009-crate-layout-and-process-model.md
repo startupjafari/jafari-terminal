@@ -57,3 +57,22 @@
   обновляются при добавлении crate.
 - Граница «Core без Tauri» позволяет тестировать всю логику без WebView и
   переиспользовать её в CLI.
+
+## Дополнение (2026-12-09, ADR-0041): крейты командного режима
+
+Таблица выше описывает клиентскую часть. Командный режим добавляет в тот же workspace:
+
+| Этап | Crate | Содержимое |
+|---|---|---|
+| Teams Ф0 | `jafari-team-ca` | CA пространства: сертификаты пользователей и хостов, доказательство владения ключом устройства, KRL. Без сети и хранилища |
+| Teams Ф0 | `jafari-team-proto` | Контракт API Team Server: маршруты и типы (`ts-rs` → `packages/shared-types/src/generated/team`) |
+| Teams Ф1 | `jafari-team-server` | Бинарь Team Server (axum, sqlx + PostgreSQL) |
+| Teams Ф1 | `jafari-team-agent` | Бинарь агента для целевых серверов |
+| Teams Ф1 | `apps/team-admin` | Веб-админка (статическая сборка, отдаётся Team Server) |
+
+- Правило зависимостей сохраняется и расширяется: `jafari-*` не зависят от Tauri; **Desktop и
+  CLI не зависят от `jafari-team-server` и `jafari-team-agent`** и не тянут их зависимости
+  (PostgreSQL-драйвер, HTTP-сервер). Общее у клиента и сервера — только `jafari-team-proto` и
+  `jafari-team-ca`.
+- Процессная модель Desktop и CLI не меняется. Team Server и агент — отдельные процессы на
+  других машинах; их модель — в [docs/teams/ARCHITECTURE.md](../../teams/ARCHITECTURE.md).

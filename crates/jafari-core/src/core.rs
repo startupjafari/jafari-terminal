@@ -49,6 +49,9 @@ pub struct CoreOptions {
     /// Mark history rows still "connected" as ended (a crash left them).
     /// Only the Desktop does this: for the CLI they may be live sessions.
     pub recover_history: bool,
+    /// Tests only: keep the team device key in process memory instead of
+    /// the OS keychain (there is none on CI). Never set by the applications.
+    pub team_keys_in_memory: bool,
 }
 
 impl Default for CoreOptions {
@@ -57,6 +60,7 @@ impl Default for CoreOptions {
             use_keychain: std::env::var_os("JAFARI_TERMINAL_NO_KEYCHAIN").is_none(),
             vault_kdf: KdfParams::default(),
             recover_history: true,
+            team_keys_in_memory: false,
         }
     }
 }
@@ -88,6 +92,7 @@ pub struct Core {
     // ── s7c: automation (runbooks) ──
     automation: crate::remote::automation::AutomationState,
     // ── end s7c ──
+    team: crate::team::TeamService,
 }
 
 impl Core {
@@ -122,7 +127,14 @@ impl Core {
             options.vault_kdf,
         ));
         let host_keys = HostKeys::default();
+        let team = crate::team::TeamService::new(
+            storage.clone(),
+            events.clone(),
+            options.use_keychain,
+            options.team_keys_in_memory,
+        );
         let ctx = Ctx {
+            team: team.clone(),
             events: events.clone(),
             streams: streams.clone(),
             storage: storage.clone(),
@@ -134,7 +146,8 @@ impl Core {
         let sessions = SessionManager::new(ctx);
         let remote = crate::remote::RemoteEngine::new(
             crate::remote::ops::OperationQueue::new(events.clone()),
-            crate::remote::audit::AuditLog::new(paths.data_dir.join("audit").join("audit.log")),
+            crate::remote::audit::AuditLog::new(paths.data_dir.join("audit").join("audit.log"))
+                .with_team(team.clone()),
             storage.clone(),
         );
         let files = Arc::new(Files::new(
@@ -142,6 +155,7 @@ impl Core {
             Some(paths.data_dir.join("backups").join("editor")),
         ));
         Self {
+            team,
             remote,
             // ── s7c: automation ──
             automation: Default::default(),
@@ -256,6 +270,79 @@ impl Core {
         self.secrets.clone()
     }
     // ── end st6b ──
+
+    // ---- team mode ---------------------------------------------------------
+
+    /// The team client (docs/teams/ARCHITECTURE.md §0). Idle in personal mode.
+    pub fn team(&self) -> &crate::team::TeamService {
+        &self.team
+    }
+
+    /// Opens a terminal on a server of the team catalog as `os_user`: the
+    /// same session engine as a profile connect, with the team certificate
+    /// and host-certificate trust.
+    pub async fn team_connect(
+        &self,
+        server_id: String,
+        os_user: String,
+        cols: u16,
+        rows: u16,
+        sink: Box<dyn crate::flow::FrameSink>,
+    ) -> CoreResult<crate::SessionInfo> {
+        self.team_connect_via(
+            server_id,
+            os_user,
+            crate::team::TeamVia::Auto,
+            cols,
+            rows,
+            sink,
+        )
+        .await
+    }
+
+    /// [`Self::team_connect`] with the way in picked (phase 3): directly or
+    /// through the team's gateway. A gateway-only server is never dialled
+    /// directly, whatever `via` says (`team.gateway_only`).
+    pub async fn team_connect_via(
+        &self,
+        server_id: String,
+        os_user: String,
+        via: crate::team::TeamVia,
+        cols: u16,
+        rows: u16,
+        sink: Box<dyn crate::flow::FrameSink>,
+    ) -> CoreResult<crate::SessionInfo> {
+        self.sessions
+            .open_team(
+                crate::session::TeamSpawn {
+                    server_id,
+                    os_user,
+                    cols,
+                    rows,
+                    via,
+                },
+                sink,
+            )
+            .await
+    }
+
+    /// Signs out of the team space: closes the sessions of team servers,
+    /// then removes the device key, the certificate, the session and the
+    /// cached catalog. Personal profiles and sessions are not touched.
+    pub async fn team_logout(&self) -> CoreResult<crate::team::TeamStatus> {
+        for s in self.sessions.list() {
+            if matches!(
+                &s.kind,
+                crate::SessionKind::Ssh {
+                    team_server_id: Some(_),
+                    ..
+                }
+            ) {
+                let _ = self.sessions.close(&s.id).await;
+            }
+        }
+        self.team.logout().await
+    }
 
     pub fn paths(&self) -> &Paths {
         &self.paths

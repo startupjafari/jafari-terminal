@@ -1,0 +1,3 @@
+dist-mocked/
+# Screenshots of the mocked console (scripts/shots.mjs)
+.shots/

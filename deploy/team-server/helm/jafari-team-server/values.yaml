@@ -1,0 +1,160 @@
+# Values of the jafari-team-server chart. Guide: docs/teams/ADMIN_GUIDE.md §3.2.
+#
+# Environment names and subcommands are the server's real ones
+# (`jafari-team-server --help`). The chart itself has not been run through
+# `helm lint` / `helm template` yet (docs/teams/OPEN_DETAILS.md D-23).
+
+# -- Number of Team Server pods. Nodes are stateless (TD-011): two or more give
+# high availability. All state is in PostgreSQL.
+replicaCount: 2
+
+image:
+  # -- Image repository. There is no public registry: build the image
+  # (deploy/team-server/Dockerfile) and push it to your own registry.
+  repository: registry.example.com/jafari-team-server
+  # -- Image tag; defaults to the chart's appVersion.
+  tag: ""
+  # -- Pin by digest instead of a tag (recommended in production), e.g. sha256:…
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# -- Names of image pull secrets for a private registry.
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+server:
+  # -- The address employees and agents use, exactly as they type it
+  # (login links and the OIDC redirect URI are built from it). Required.
+  publicUrl: ""          # e.g. https://team.example.com → JAFARI_TEAM_PUBLIC_URL
+  # -- Port the server listens on inside the pod (JAFARI_TEAM_LISTEN=0.0.0.0:<port>).
+  port: 8080
+  # -- Log filter (JAFARI_TEAM_LOG, a `tracing` filter): error, warn, info, debug,
+  # or per target, e.g. "info,sqlx=warn".
+  logLevel: "info,sqlx=warn"
+  # -- Log format (JAFARI_TEAM_LOG_FORMAT): text or json.
+  logFormat: json
+  # -- Reverse proxies in front that append to X-Forwarded-For
+  # (JAFARI_TEAM_TRUSTED_PROXY_HOPS). 1 for a single ingress controller; 0 makes
+  # the server use the socket address (then every client looks like the ingress).
+  trustedProxyHops: 1
+  # -- Extra non-secret environment variables (name → value) added to the ConfigMap.
+  extraEnv: {}
+
+# Secrets. Either point at a Secret you manage yourself (recommended: External
+# Secrets, Vault, sealed-secrets) or let the chart create one from the values below.
+secrets:
+  # -- Name of an existing Secret holding the keys named in `keys`. When set,
+  # the chart creates no Secret and the values under `create` are ignored.
+  existingSecret: ""
+  keys:
+    # -- Key with the PostgreSQL URL (postgres://user:password@host:5432/db?sslmode=verify-full).
+    databaseUrl: database-url        # → JAFARI_TEAM_DATABASE_URL
+    # -- Key with the server secret (at least 32 random characters). It seals
+    # the CA private keys and other secrets stored in PostgreSQL (threat T1);
+    # every pod must get the same value.
+    serverSecret: server-secret      # → JAFARI_TEAM_SECRET
+  create:
+    # -- Database URL; used only when `existingSecret` is empty.
+    databaseUrl: ""
+    # -- Server secret (`openssl rand -base64 48`); used only when `existingSecret` is empty.
+    serverSecret: ""
+
+# There are no CA key files: both CA private keys live in PostgreSQL, sealed
+# with the server secret, so pods need no shared volume.
+
+# Database migrations run as a Helm hook Job before install and before upgrade.
+migrations:
+  enabled: true
+  # -- Arguments of the migration command (`jafari-team-server migrate`).
+  args: ["migrate"]
+  backoffLimit: 1
+  activeDeadlineSeconds: 600
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: team.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  # -- TLS is mandatory for real use (threat T8): clients refuse plain HTTP.
+  tls: []
+  #  - secretName: team-example-com-tls
+  #    hosts: [team.example.com]
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  # -- The server does not call the Kubernetes API.
+  automountServiceAccountToken: false
+
+# Liveness is GET /healthz (the process answers; the database is not touched,
+# so a database outage does not restart healthy pods). Startup and readiness
+# are GET /readyz (200 only while the database answers and its schema is
+# exactly the one this release knows; 503 otherwise — a pod left behind by an
+# upgrade drops out of the Service). Before `init` has run the server exits
+# ("no space yet"), so pods restart until the space exists.
+probes:
+  livenessPath: /healthz
+  readinessPath: /readyz
+  startup:
+    periodSeconds: 3
+    failureThreshold: 40
+  liveness:
+    periodSeconds: 20
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+podDisruptionBudget:
+  # -- Keep at least `minAvailable` pods during node drains. Rendered only when
+  # replicaCount is 2 or more.
+  enabled: true
+  minAvailable: 1
+
+# -- Start with no requests/limits and set them from your own measurements.
+resources: {}
+#  requests:
+#    cpu: 100m
+#    memory: 128Mi
+#  limits:
+#    memory: 512Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+# -- Affinity; when empty the chart spreads pods across nodes (soft anti-affinity).
+affinity: {}
+# -- Spread across zones, e.g. topology.kubernetes.io/zone.
+topologySpreadConstraints: []
+terminationGracePeriodSeconds: 30
+# -- Extra volumes / mounts (for example a private CA bundle for the IdP or the SIEM).
+extraVolumes: []
+extraVolumeMounts: []

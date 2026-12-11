@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-team-login-cancel"
+description = "Enables the team_login_cancel command without any pre-configured scope."
+commands.allow = ["team_login_cancel"]
+
+[[permission]]
+identifier = "deny-team-login-cancel"
+description = "Denies the team_login_cancel command without any pre-configured scope."
+commands.deny = ["team_login_cancel"]

@@ -23,8 +23,12 @@ import { reportToCore } from '../boot';
 import { attachSmartViz, detachSmartViz } from '../features/smartviz/attach';
 // ── end s7b ──
 import { api, type Credentials } from '../ipc/api';
-import { describeError } from '../ipc/errors';
+import { describeError, IpcError } from '../ipc/errors';
+import { teamApi } from '../ipc/team';
+import { PERSONAL_FORBIDDEN } from '../features/team/errors';
+import { parseTeamProfileId, takeVia } from '../features/team/ids';
 import { useSettings } from './settings';
+import { personalServersBlocked } from './team';
 import { toast } from './toasts';
 
 export interface PasteRequest {
@@ -79,7 +83,7 @@ export const useSessions = create<SessionsState>((set, get) => ({
           ? await openLocalShell(spec.shellId, terminal?.defaultShell ?? '', (shellId) =>
               api.sessionOpenLocal(shellId, cols, rows, onOutput),
             )
-          : await api.sessionOpenSsh(spec.profileId, cols, rows, credentials, onOutput);
+          : await openSsh(spec.profileId, cols, rows, credentials, onOutput);
       const handle = createTerm(
         info.id,
         terminalOptions(terminal ?? DEFAULT_TERMINAL, currentTheme()),
@@ -168,6 +172,37 @@ export const useSessions = create<SessionsState>((set, get) => ({
     term?.focus();
   },
 }));
+
+/**
+ * Opens an SSH session: a team server's (`team:<server>:<os user>`, team mode —
+ * no credentials, the core uses the device's certificate) or a saved
+ * profile's. While the team space forbids personal servers the UI enforces it
+ * here, the one place every personal connection starts from.
+ */
+function openSsh(
+  profileId: string,
+  cols: number,
+  rows: number,
+  credentials: Credentials | null,
+  onOutput: (frame: ArrayBuffer) => void,
+): Promise<SessionInfo> {
+  const team = parseTeamProfileId(profileId);
+  if (team)
+    return teamApi.connect(
+      team.serverId,
+      team.osUser,
+      cols,
+      rows,
+      onOutput,
+      // «Через шлюз» asked for this one connection (features/team/connect.ts).
+      takeVia(profileId),
+    );
+  if (personalServersBlocked())
+    return Promise.reject(
+      new IpcError({ code: PERSONAL_FORBIDDEN, message: 'personal servers are not allowed' }),
+    );
+  return api.sessionOpenSsh(profileId, cols, rows, credentials, onOutput);
+}
 
 /**
  * Opens a local shell: the pane's own shell, else the default from the

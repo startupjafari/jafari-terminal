@@ -78,6 +78,11 @@ import { useProfileGroup } from './serverGroup';
 import { tabTitle } from './titles';
 import { WorkspaceMenu } from './WorkspaceMenu';
 import { EnvironmentBadge } from '../server/environment';
+import { sftpBlocked } from '../team/gateway';
+import { isTeamProfileId, teamServerOf } from '../team/ids';
+import { canPrepareServers, openPrepare } from '../team/prepare';
+import { teamEnvironmentOf } from '../team/titles';
+import { useTeam } from '../../stores/team';
 import { activeOn, useOperations } from '../server/operations';
 import { tabMode } from '../server/mode';
 import { t } from '../../shared/i18n';
@@ -172,7 +177,9 @@ function terminalItems(store: Store, tab: TerminalTab): CtxItem[] {
   const targets = layout.tabs.filter((t): t is TerminalTab => isTerminal(t) && t.id !== tab.id);
   const canDuplicate =
     spec?.type === 'local' ||
-    (spec?.type === 'ssh' && useProfiles.getState().profiles.some((p) => p.id === spec.profileId));
+    (spec?.type === 'ssh' &&
+      (isTeamProfileId(spec.profileId) ||
+        useProfiles.getState().profiles.some((p) => p.id === spec.profileId)));
   return [
     canDuplicate && spec && { label: 'Дублировать', action: () => store.newTab(spec) },
     pane &&
@@ -186,10 +193,12 @@ function terminalItems(store: Store, tab: TerminalTab): CtxItem[] {
         label: 'Переподключить',
         action: () => useSessions.getState().reconnect(ssh.id),
       },
-    ssh?.state === 'connected' && {
-      label: 'Открыть SFTP',
-      action: () => openSftpTab({ sessionId: ssh.id }),
-    },
+    // Not offered where the team's gateway does not let files through.
+    ssh?.state === 'connected' &&
+      !sftpBlocked(ssh) && {
+        label: 'Открыть SFTP',
+        action: () => openSftpTab({ sessionId: ssh.id }),
+      },
     // Server Workspace modes (ТЗ §28): the classic terminal has no section bar,
     // so its way back is here. The SSH connection is not touched.
     ssh && {
@@ -202,6 +211,14 @@ function terminalItems(store: Store, tab: TerminalTab): CtxItem[] {
             : { mode: 'classic', section: 'terminal' },
         ),
     },
+    // «Подготовить сервер» (team owner/administrator): over a connected session of a
+    // personal profile — never over a team session, which depends on those files.
+    ssh?.state === 'connected' &&
+      !teamServerOf(ssh) &&
+      canPrepareServers() && {
+        label: t('team.prepare.menu'),
+        action: () => openPrepare({ sessionId: ssh.id }),
+      },
     session && {
       label: session.logging ? 'Остановить запись лога' : 'Записывать лог сессии…',
       action: () => toggleLogging(session.id),
@@ -372,6 +389,8 @@ function TabStrip({ inTitleBar }: { inTitleBar: boolean }) {
   useSessions((s) => s.remoteTitles); // re-render on title changes
   const views = useFiles((s) => s.views);
   const profiles = useProfiles((s) => s.profiles);
+  // Team mode: a team server's environment badge comes from the catalog.
+  const teamCatalog = useTeam((s) => s.catalog);
   const operations = useOperations((s) => s.byId);
   const view = useUi((s) => s.view);
   // The row is on screen in every view: a session tab is the selected one
@@ -595,7 +614,8 @@ function TabStrip({ inTitleBar }: { inTitleBar: boolean }) {
             const busy = activeOn(operations, tabSessions);
             const profileId = tabProfile(tab, pane, session);
             const environment = profileId
-              ? profiles.find((p) => p.id === profileId)?.environment
+              ? (profiles.find((p) => p.id === profileId)?.environment ??
+                teamEnvironmentOf(profileId, teamCatalog))
               : undefined;
             return (
               <div

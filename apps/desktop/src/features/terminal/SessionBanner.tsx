@@ -14,6 +14,8 @@ import { toast } from '../../stores/toasts';
 import { VaultDialog } from '../security/VaultDialog';
 import { getTerm } from './registry';
 import { Checkbox } from '../../shared/ui/checkbox';
+import { t } from '../../shared/i18n';
+import { describeTeamError } from '../team/errors';
 
 type Prompt = 'hostkey' | 'password' | 'passphrase' | 'vault' | null;
 
@@ -53,14 +55,17 @@ export function SessionBanner({ session: info }: { session: SessionInfo }) {
   const shown = useRef<ErrorPayload | null>(null);
   const error = info.error;
   const kind = info.kind.type === 'ssh' ? info.kind : null;
+  // A team server (docs/teams/CLIENT_IPC.md): the core asks the person nothing —
+  // no password, and never «trust this host key?» (THREAT_MODEL T9).
+  const team = !!kind?.teamServerId;
 
   // Open the matching dialog once per new error.
   useEffect(() => {
     if (error && error !== shown.current) {
       shown.current = error;
-      setPromptState(promptFor(error.code));
+      setPromptState(team ? null : promptFor(error.code));
     }
-  }, [error]);
+  }, [error, team]);
 
   if (!kind || info.state === 'connected' || info.state === 'closing') return null;
   const viaJump = error?.details?.viaJump === true;
@@ -76,6 +81,7 @@ export function SessionBanner({ session: info }: { session: SessionInfo }) {
   let text = '';
   let tone = 'border-border bg-card';
   let actions: React.ReactNode = null;
+  let alert = false;
   if (info.state === 'connecting')
     text = `Подключение к ${kind.username}@${kind.host}:${kind.port}…`;
   else if (info.state === 'reconnecting') {
@@ -87,6 +93,25 @@ export function SessionBanner({ session: info }: { session: SessionInfo }) {
     actions = (
       <Button icon={<RotateCw size={16} />} onClick={() => void reconnect(info.id)}>
         Переподключить
+      </Button>
+    );
+  } else if (info.state === 'error' && error && team) {
+    // The host did not prove it belongs to the space: blocked, with the reason and
+    // no way to trust it by hand. Any other failure can be tried again.
+    const untrusted = error.code === 'ssh.team_host_untrusted';
+    alert = untrusted;
+    icon = <ShieldAlert size={16} className={untrusted ? 'text-destructive' : 'text-warning'} />;
+    tone = untrusted
+      ? 'border-destructive/50 bg-destructive/10'
+      : 'border-warning/40 bg-warning/10';
+    text = describeTeamError(error, true) ?? describeError(error);
+    actions = untrusted ? (
+      <span className="max-w-1/2 text-caption text-muted-foreground">
+        {t('team.host.untrustedHint')}
+      </span>
+    ) : (
+      <Button icon={<RotateCw size={16} />} onClick={() => void reconnect(info.id)}>
+        Повторить
       </Button>
     );
   } else if (info.state === 'error' && error) {
@@ -126,14 +151,15 @@ export function SessionBanner({ session: info }: { session: SessionInfo }) {
   return (
     <>
       <div
-        role="status"
+        role={alert ? 'alert' : 'status'}
+        data-team-untrusted={alert || undefined}
         className={`flex min-h-(--h-toolbar) shrink-0 items-center gap-2 border-b px-(--pad-x) py-1 text-body ${tone}`}
       >
         {icon}
         <span className="min-w-0 flex-1">{text}</span>
         {actions}
       </div>
-      {error && (
+      {error && !team && (
         <>
           <HostKeyDialog
             open={prompt === 'hostkey'}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-team-login-open-browser"
+description = "Enables the team_login_open_browser command without any pre-configured scope."
+commands.allow = ["team_login_open_browser"]
+
+[[permission]]
+identifier = "deny-team-login-open-browser"
+description = "Denies the team_login_open_browser command without any pre-configured scope."
+commands.deny = ["team_login_open_browser"]

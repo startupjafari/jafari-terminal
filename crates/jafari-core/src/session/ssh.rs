@@ -75,6 +75,30 @@ pub struct SshSpawn {
     pub creds: SshCredentials,
 }
 
+/// A terminal on a server of the team catalog (docs/teams/ARCHITECTURE.md
+/// §4): no saved profile, no password — the team certificate.
+#[derive(Clone, Debug)]
+pub struct TeamSpawn {
+    pub server_id: String,
+    /// One of the OS users the catalog allows this member.
+    pub os_user: String,
+    pub cols: u16,
+    pub rows: u16,
+    /// Phase 3: directly or through the team's gateway (the catalog
+    /// decides with `Auto`; a gateway-only server is never dialled directly).
+    pub via: crate::team::TeamVia,
+}
+
+/// What ties a session to a server of the team catalog.
+#[derive(Clone, Debug)]
+struct TeamRef {
+    server_id: String,
+    os_user: String,
+    via: crate::team::TeamVia,
+    /// Phase 3: the gateway of the current connection, if any.
+    gateway: Option<crate::team::gateway::GatewayDial>,
+}
+
 pub(crate) fn secret_key(profile_id: &str) -> String {
     format!("ssh-password:{profile_id}")
 }
@@ -98,7 +122,66 @@ pub(crate) async fn start(
         Ok((profile, jump))
     })
     .await??;
+    launch(
+        id,
+        profile,
+        jump,
+        None,
+        spawn.creds,
+        (spawn.cols, spawn.rows),
+        sink,
+        ctx,
+    )
+}
 
+/// Like [`start`] for a server of the team catalog: the "profile" is built
+/// from the catalog entry and exists only for this session.
+pub(crate) async fn start_team(
+    id: String,
+    spawn: TeamSpawn,
+    sink: Box<dyn FrameSink>,
+    ctx: Ctx,
+) -> CoreResult<Started> {
+    jafari_pty::validate_size(spawn.cols, spawn.rows)
+        .map_err(|e| CoreError::invalid("size", e.to_string()))?;
+    let profile = ctx
+        .team
+        .server_profile(&spawn.server_id, &spawn.os_user)
+        .await?;
+    // Decided before anything is dialled, so that the tab says from the
+    // start whether it goes through the gateway and is recorded.
+    let gateway = ctx
+        .team
+        .dial(&spawn.server_id, &spawn.os_user, spawn.via)
+        .await?;
+    launch(
+        id,
+        profile,
+        None,
+        Some(TeamRef {
+            server_id: spawn.server_id,
+            os_user: spawn.os_user,
+            via: spawn.via,
+            gateway,
+        }),
+        SshCredentials::default(),
+        (spawn.cols, spawn.rows),
+        sink,
+        ctx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn launch(
+    id: String,
+    profile: SshProfile,
+    jump: Option<SshProfile>,
+    team: Option<TeamRef>,
+    creds: SshCredentials,
+    size: (u16, u16),
+    sink: Box<dyn FrameSink>,
+    ctx: Ctx,
+) -> CoreResult<Started> {
     let info = SessionInfo {
         id: id.clone(),
         kind: SessionKind::Ssh {
@@ -108,6 +191,15 @@ pub(crate) async fn start(
             port: profile.port,
             username: profile.username.clone(),
             via_jump: jump.is_some(),
+            team_server_id: team.as_ref().map(|t| t.server_id.clone()),
+            team_gateway: team
+                .as_ref()
+                .and_then(|t| t.gateway.as_ref())
+                .map(|g| g.gateway.clone()),
+            team_recorded: team
+                .as_ref()
+                .and_then(|t| t.gateway.as_ref())
+                .is_some_and(|g| g.recorded),
         },
         title: profile.name.clone(),
         state: SessionState::Connecting,
@@ -133,8 +225,9 @@ pub(crate) async fn start(
             id,
             profile,
             jump,
-            creds: spawn.creds,
-            size: (spawn.cols, spawn.rows),
+            team,
+            creds,
+            size,
             commands: cmd_rx,
             pump,
             info: info_tx,
@@ -182,6 +275,8 @@ struct Actor {
     id: String,
     profile: SshProfile,
     jump: Option<SshProfile>,
+    /// Set when the session is a server of the team catalog.
+    team: Option<TeamRef>,
     creds: SshCredentials,
     size: (u16, u16),
     commands: mpsc::Receiver<Command>,
@@ -244,15 +339,25 @@ impl Actor {
                             .notice("переподключено — это новая сессия shell на сервере");
                     }
                     self.on_connected().await;
-                    let row = history_start(
-                        self.ctx.storage.clone(),
-                        self.profile.clone(),
-                        jafari_storage::HistoryStatus::Connected,
-                        None,
-                    )
-                    .await;
+                    // The local connection history is personal: a team
+                    // server leaves no row there (the space has its own log).
+                    let row = match self.team {
+                        Some(_) => None,
+                        None => {
+                            history_start(
+                                self.ctx.storage.clone(),
+                                self.profile.clone(),
+                                jafari_storage::HistoryStatus::Connected,
+                                None,
+                            )
+                            .await
+                        }
+                    };
                     let ended = self.run_connected(conn, shell, requested).await;
                     history_end(self.ctx.storage.clone(), row).await;
+                    if self.team.is_some() {
+                        self.ctx.team.session_closed(&self.id).await;
+                    }
                     match ended {
                         Ended::Close(reply) => break 'session reply,
                         Ended::Exited(exit) => {
@@ -290,7 +395,7 @@ impl Actor {
                     let err = self.error_payload(e);
                     // A prompt (password, passphrase, unknown host key) is not
                     // a failed connection: the user answers and it goes on.
-                    if !WAITS_FOR_USER.contains(&err.code()) {
+                    if !WAITS_FOR_USER.contains(&err.code()) && self.team.is_none() {
                         history_start(
                             self.ctx.storage.clone(),
                             self.profile.clone(),
@@ -421,6 +526,7 @@ impl Actor {
             Ok(p) => p,
             Err(e) => return Ok(Err(e)),
         };
+        self.note_gateway(plan.gateway.clone());
         let ctx = self.ctx.clone();
         let size = self.size;
         let term = self.profile.term_type.clone();
@@ -460,16 +566,70 @@ impl Actor {
     fn plan(
         &self,
     ) -> impl std::future::Future<Output = Result<Plan, ConnectFailure>> + Send + use<> {
-        plan_for(
-            self.ctx.secrets.clone(),
-            self.profile.clone(),
-            self.jump.clone(),
-            self.creds.clone(),
-        )
+        let secrets = self.ctx.secrets.clone();
+        let profile = self.profile.clone();
+        let jump = self.jump.clone();
+        let creds = self.creds.clone();
+        let team = self.team.clone();
+        let service = self.ctx.team.clone();
+        async move {
+            match team {
+                Some(team) => team_plan(service, profile, team).await,
+                None => plan_for(secrets, profile, jump, creds).await,
+            }
+        }
+    }
+
+    /// Phase 3: the way in can change between reconnects (an administrator
+    /// switched the server to the gateway): the tab says it at once.
+    fn note_gateway(&mut self, gateway: Option<crate::team::gateway::GatewayDial>) {
+        let Some(team) = self.team.as_mut() else {
+            return;
+        };
+        if team.gateway == gateway {
+            return;
+        }
+        let name = gateway.as_ref().map(|g| g.gateway.clone());
+        let recorded = gateway.as_ref().is_some_and(|g| g.recorded);
+        team.gateway = gateway;
+        self.update(|i| {
+            if let SessionKind::Ssh {
+                team_gateway,
+                team_recorded,
+                ..
+            } = &mut i.kind
+            {
+                *team_gateway = name;
+                *team_recorded = recorded;
+            }
+        });
+    }
+
+    /// Phase 3: SFTP through the gateway only where the route allows it
+    /// (the gateway refuses it too; this says why, before trying).
+    fn sftp_refused(&self) -> Option<CoreError> {
+        let gateway = self.team.as_ref()?.gateway.as_ref()?;
+        (!gateway.allow_sftp).then(|| {
+            CoreError::domain(
+                "team.sftp_not_allowed",
+                format!(
+                    "file transfer through the gateway {} is not allowed for this server",
+                    gateway.gateway
+                ),
+            )
+        })
     }
 
     async fn on_connected(&mut self) {
         self.set_state(SessionState::Connected);
+        if self.team.is_some() {
+            // Reported to the space; nothing is written to personal data.
+            self.ctx
+                .team
+                .session_opened(&self.id, &self.profile.id)
+                .await;
+            return;
+        }
         let storage = self.ctx.storage.clone();
         let pid = self.profile.id.clone();
         let _ = tokio::task::spawn_blocking(move || storage.touch_profile_connected(&pid)).await;
@@ -546,6 +706,11 @@ impl Actor {
                     }
                     Some(Command::Reconnect { reply, .. }) => {
                         let _ = reply.send(Err(CoreError::Conflict("already connected".into())));
+                    }
+                    Some(Command::Sftp(reply)) if self.sftp_refused().is_some() => {
+                        if let Some(e) = self.sftp_refused() {
+                            let _ = reply.send(Err(e));
+                        }
                     }
                     Some(Command::Sftp(reply)) => {
                         // Opening the channel is quick; done inline so the
@@ -696,6 +861,7 @@ pub(crate) async fn plan_for(
         None => None,
     };
     Ok(Plan {
+        gateway: None,
         target,
         jump,
         options: Options {
@@ -707,6 +873,83 @@ pub(crate) async fn plan_for(
     })
 }
 
+/// Connect plan for a server of the team catalog: the device key with a
+/// valid certificate (renewed on demand) and the space's host CAs. Asked
+/// again on every reconnect, so access removed meanwhile ends here.
+async fn team_plan(
+    team: crate::team::TeamService,
+    profile: SshProfile,
+    target: TeamRef,
+) -> Result<Plan, ConnectFailure> {
+    let material = team
+        .connect_material(&target.server_id, &target.os_user, target.via)
+        .await
+        .map_err(ConnectFailure::Team)?;
+    // Phase 3: through the gateway, the SSH peer is the gateway (its host
+    // certificate is checked against the space's host CA for its own
+    // address) and the username names the server: `<os user>%<server>`.
+    let (host, port, username) = match &material.gateway {
+        Some(g) => (g.host.clone(), g.port, g.username.clone()),
+        None => (profile.host.clone(), profile.port, profile.username.clone()),
+    };
+    Ok(Plan {
+        gateway: material.gateway,
+        target: Target {
+            host,
+            port,
+            username,
+            auth: Auth::TeamCertificate {
+                device_key: material.device_key,
+                certificate: material.certificate,
+                host_cas: material.host_cas,
+            },
+        },
+        jump: None,
+        options: Options {
+            connect_timeout: Duration::from_secs(u64::from(profile.connect_timeout_secs)),
+            keepalive_interval: (profile.keepalive_secs > 0)
+                .then(|| Duration::from_secs(u64::from(profile.keepalive_secs))),
+            keepalive_max: profile.keepalive_max as usize,
+        },
+    })
+}
+
+/// Phase 3 («Подготовить сервер»): one login to a team server on its own
+/// connection — the team certificate, the host certificate checked against
+/// the space's host CA, one `true`, then closed. Returns the gateway it went
+/// through, if any.
+pub(crate) async fn team_probe(
+    ctx: &Ctx,
+    server_id: &str,
+    os_user: &str,
+) -> CoreResult<Option<String>> {
+    let profile = ctx.team.server_profile(server_id, os_user).await?;
+    let target = TeamRef {
+        server_id: server_id.to_owned(),
+        os_user: os_user.to_owned(),
+        via: crate::team::TeamVia::Auto,
+        gateway: None,
+    };
+    let fail = |f: ConnectFailure| failure_error(f, &profile, None, &ctx.host_keys);
+    let plan = team_plan(ctx.team.clone(), profile.clone(), target)
+        .await
+        .map_err(fail)?;
+    let gateway = plan.gateway.as_ref().map(|g| g.gateway.clone());
+    let verifier = Arc::new(StorageVerifier(ctx.storage.clone()));
+    let conn = Connection::open(&plan.target, None, &plan.options, verifier)
+        .await
+        .map_err(|e| fail(ConnectFailure::Ssh(e)))?;
+    let ran = conn.exec("true").await;
+    conn.close().await;
+    match ran.map_err(|e| fail(ConnectFailure::Ssh(e)))? {
+        (_, Some(0)) => Ok(gateway),
+        (_, code) => Err(CoreError::domain(
+            "team.prepare_verify_failed",
+            format!("the test login got in, but a command ended with {code:?}"),
+        )),
+    }
+}
+
 /// Error for the UI, with details for host key and credential prompts.
 pub(crate) fn failure_error(
     failure: ConnectFailure,
@@ -716,6 +959,7 @@ pub(crate) fn failure_error(
 ) -> CoreError {
     match failure {
         ConnectFailure::Secrets(e) => CoreError::domain(e.code(), e.to_string()),
+        ConnectFailure::Team(e) => e,
         ConnectFailure::Ssh(e) => {
             let via_jump = e.via_jump();
             let hop = if via_jump {
@@ -740,6 +984,9 @@ pub(crate) fn failure_error(
                 details["verification"] =
                     serde_json::to_value(&problem.verification).unwrap_or_default();
             }
+            if let SshError::TeamHost { reason, .. } = e.root() {
+                details["reason"] = serde_json::to_value(reason).unwrap_or_default();
+            }
             CoreError::domain_with(e.code(), e.to_string(), details)
         }
     }
@@ -753,6 +1000,14 @@ async fn target_for(
 ) -> Result<Target, ConnectFailure> {
     let auth = match profile.auth_method {
         AuthMethod::Agent => Auth::Agent,
+        // Only a session opened from the team catalog carries a team
+        // certificate (`team_plan`); a saved profile never does.
+        AuthMethod::TeamCertificate => {
+            return Err(ConnectFailure::Team(CoreError::domain(
+                "team.not_a_team_session",
+                "team servers are opened from the team catalog",
+            )));
+        }
         AuthMethod::Key => Auth::Key {
             path: profile.key_path.clone().into(),
             passphrase,
@@ -789,9 +1044,13 @@ pub(crate) struct Plan {
     pub target: Target,
     pub jump: Option<Target>,
     pub options: Options,
+    /// Phase 3: a team session through this gateway.
+    pub gateway: Option<crate::team::gateway::GatewayDial>,
 }
 
 pub(crate) enum ConnectFailure {
     Ssh(SshError),
     Secrets(SecurityError),
+    /// The team client could not provide what the connection needs.
+    Team(CoreError),
 }

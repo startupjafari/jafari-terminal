@@ -1,0 +1,118 @@
+# Jafari Team Server — small production install: one Team Server and PostgreSQL
+# on one machine. Guide: docs/teams/ADMIN_GUIDE.md §3.1.
+#
+#   cp .env.example .env && chmod 600 .env     # fill in the empty values
+#   docker compose up -d postgres
+#   docker compose run --rm team-server init --space acme \
+#       --owner-email admin@example.com      # once; see ADMIN_GUIDE §4
+#   docker compose up -d
+#
+# TLS is expected to end at a reverse proxy in front of JAFARI_TEAM_BIND.
+# For high availability use the Helm chart and an external PostgreSQL.
+
+name: jafari-team
+
+services:
+  postgres:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?set in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+    # Not published: only the Team Server talks to the database.
+
+  # Applies database migrations and exits. Runs before every start of the server.
+  migrate:
+    image: ${JAFARI_TEAM_IMAGE:?set in .env}
+    build:
+      context: ../..
+      dockerfile: deploy/team-server/Dockerfile
+    command: ["migrate"]
+    env_file: [.env]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [internal]
+
+  team-server:
+    image: ${JAFARI_TEAM_IMAGE:?set in .env}
+    command: ["serve"]
+    env_file: [.env]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${JAFARI_TEAM_BIND:-127.0.0.1:8080}:8080"
+    # Readiness: GET /readyz is 200 only while the database answers and its
+    # schema is the one this release knows (liveness is GET /healthz). Plain
+    # bash: there is no curl in the image.
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /readyz HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 &&
+          head -n 1 <&3 | grep -q ' 200'
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    # No volume: the server keeps no files; the sealed CA keys are in PostgreSQL.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    networks: [internal]
+
+  # Optional SSH gateway with session recording (ADMIN_GUIDE §25), started
+  # only with `--profile gateway`. It talks to the Team Server through its
+  # public address (JAFARI_TEAM_PUBLIC_URL), like any other gateway, and
+  # needs its own volume for the host key and the gateway token. Enrol once:
+  #   docker compose --profile gateway run --rm -T team-gateway \
+  #       enroll --server https://team.example.com --token-file - <token.txt
+  team-gateway:
+    profiles: [gateway]
+    image: ${JAFARI_TEAM_GATEWAY_IMAGE:-jafari-team-gateway:local}
+    build:
+      context: ../..
+      dockerfile: deploy/team-gateway/Dockerfile
+    command: ["run"]
+    restart: unless-stopped
+    environment:
+      JAFARI_GATEWAY_LOG: ${JAFARI_GATEWAY_LOG:-info,russh=warn}
+    volumes:
+      - gateway-state:/var/lib/jafari-team-gateway
+    ports:
+      - "${JAFARI_GATEWAY_BIND:-0.0.0.0:2222}:2222"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    networks: [gateway]
+
+volumes:
+  postgres-data:
+  gateway-state:
+
+networks:
+  internal:
+  # The gateway's own network: out to the Team Server and the servers, not
+  # into the database network.
+  gateway:

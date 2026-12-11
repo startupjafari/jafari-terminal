@@ -23,6 +23,7 @@ pub mod platform;
 pub mod remote;
 pub mod session;
 pub mod sshconfig;
+pub mod team;
 pub mod tunnels;
 pub mod update;
 

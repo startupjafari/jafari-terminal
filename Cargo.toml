@@ -8,6 +8,11 @@ members = [
     "crates/jafari-ssh",
     "crates/jafari-sftp",
     "crates/jafari-tunnels",
+    "crates/jafari-team-ca",
+    "crates/jafari-team-proto",
+    "crates/jafari-team-server",
+    "crates/jafari-team-agent",
+    "crates/jafari-team-gateway",
     "apps/desktop/src-tauri",
     "apps/cli",
 ]
@@ -29,6 +34,8 @@ jafari-security = { path = "crates/jafari-security" }
 jafari-ssh = { path = "crates/jafari-ssh" }
 jafari-sftp = { path = "crates/jafari-sftp" }
 jafari-tunnels = { path = "crates/jafari-tunnels" }
+jafari-team-ca = { path = "crates/jafari-team-ca" }
+jafari-team-proto = { path = "crates/jafari-team-proto" }
 
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "net", "fs"] }
 serde = { version = "1.0", features = ["derive"] }

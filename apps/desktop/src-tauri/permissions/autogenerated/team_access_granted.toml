@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-team-access-granted"
+description = "Enables the team_access_granted command without any pre-configured scope."
+commands.allow = ["team_access_granted"]
+
+[[permission]]
+identifier = "deny-team-access-granted"
+description = "Denies the team_access_granted command without any pre-configured scope."
+commands.deny = ["team_access_granted"]

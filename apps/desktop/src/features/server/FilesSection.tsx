@@ -4,6 +4,7 @@ import {
   BookmarkMinus,
   BookmarkPlus,
   Folder,
+  FolderLock,
   FolderOpen,
   FolderSync,
   GitCompareArrows,
@@ -15,6 +16,7 @@ import { openDirectory } from '../../ipc/dialog';
 import { describeError } from '../../ipc/errors';
 import { t } from '../../shared/i18n';
 import { ControlSizeProvider } from '../../shared/ui/control-size-context';
+import { EmptyState } from '../../shared/ui/empty-state';
 import { ErrorState } from '../../shared/ui/error-state';
 import { useFiles } from '../../stores/files';
 import { useLayout } from '../../stores/layout';
@@ -25,6 +27,7 @@ import { FilePanel } from '../files/FilePanel';
 import { FilesPanels } from '../files/FilesPanels';
 import { useOsDropUpload } from '../files/osDrop';
 import { FilesWorkArea } from '../files/TransferList';
+import { useSftpBlocked } from '../team/gateway';
 import { specLabel } from '../workspace/titles';
 import { useBookmarks } from './bookmarks';
 import { editInServer, useServerFiles } from './files';
@@ -67,7 +70,22 @@ async function resolveTarget(
  * (narrow, beside the terminal) only the server's panel is shown and
  * downloads go to the folder named at the bottom.
  */
-export default function FilesSection({ sessionId, tabId, compact }: SectionViewProps) {
+export default function FilesSection(props: SectionViewProps) {
+  // Through the team's gateway without the right to move files: SFTP is not even
+  // tried (the core would answer `team.sftp_not_allowed`), the reason is shown.
+  const blocked = useSftpBlocked(props.sessionId);
+  if (blocked)
+    return (
+      <EmptyState
+        icon={<FolderLock />}
+        title={t('team.gateway.noFiles.title')}
+        description={t('team.error.sftp_not_allowed')}
+      />
+    );
+  return <ServerFiles {...props} />;
+}
+
+function ServerFiles({ sessionId, tabId, compact }: SectionViewProps) {
   const { viewId, view, connected } = useServerFiles(sessionId);
   const spec = useLayout((s) => {
     const pane = Object.values(s.layout.panes).find((p) => p.sessionId === sessionId);

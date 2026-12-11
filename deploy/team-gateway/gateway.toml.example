@@ -1,0 +1,21 @@
+# /etc/jafari-team-gateway/gateway.toml — every key is optional;
+# JAFARI_GATEWAY_<KEY in upper case> overrides it.
+
+# Saved at enrolment; set it only to move to another address of the same
+# Team Server.
+#server = "https://team.example.com"
+
+# Where people connect. Port 22 needs CAP_NET_BIND_SERVICE (see the unit).
+listen = "0.0.0.0:2222"
+
+#state_dir = "/var/lib/jafari-team-gateway"
+
+# Trust only this CA (PEM) for the Team Server's TLS certificate instead
+# of the system roots.
+#ca_file = "/etc/jafari-team-gateway/team-ca.pem"
+
+# Sessions at the same time; further logins are refused.
+max_sessions = 200
+
+# Seconds to reach a server (TCP + SSH handshake + login).
+connect_timeout_secs = 10

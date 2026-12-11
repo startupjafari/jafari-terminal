@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-team-access-end-grant"
+description = "Enables the team_access_end_grant command without any pre-configured scope."
+commands.allow = ["team_access_end_grant"]
+
+[[permission]]
+identifier = "deny-team-access-end-grant"
+description = "Denies the team_access_end_grant command without any pre-configured scope."
+commands.deny = ["team_access_end_grant"]

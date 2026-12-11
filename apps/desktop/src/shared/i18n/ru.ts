@@ -1,3 +1,6 @@
+// ── teams ──
+import { teamRu } from './team.ru';
+// ── end teams ──
 // ── ui4-ds ──
 import { ui4DsRu } from './ui4.ds.ru';
 // ── end ui4-ds ──
@@ -693,6 +696,9 @@ export const ru = {
   // ── ui3-ds ──
   ...ui3DsRu,
   // ── end ui3-ds ──
+  // ── teams ──
+  ...teamRu,
+  // ── end teams ──
 } as const;
 
 export type MessageKey = keyof typeof ru;

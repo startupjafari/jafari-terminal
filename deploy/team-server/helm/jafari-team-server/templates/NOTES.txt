@@ -1,0 +1,23 @@
+Jafari Team Server {{ .Chart.AppVersion }} is installed as "{{ include "jafari-team-server.fullname" . }}".
+
+Public address: {{ .Values.server.publicUrl }}
+{{- if not .Values.ingress.enabled }}
+
+No Ingress was created. Publish the Service "{{ include "jafari-team-server.fullname" . }}"
+(port {{ .Values.service.port }}) through your own HTTPS load balancer.
+{{- end }}
+
+First install only — create the space, its two certificate authorities and the first owner.
+Until this has run the server pods exit with "no space yet" and restart; `init` needs the
+same environment as the server, so run it as a one-off pod (ADMIN_GUIDE §3.2 has the full
+command):
+
+  kubectl -n {{ .Release.Namespace }} run team-init --rm -it --restart=Never \
+    --image={{ include "jafari-team-server.image" . }} \
+    --env=JAFARI_TEAM_PUBLIC_URL={{ .Values.server.publicUrl }} \
+    --env=JAFARI_TEAM_DATABASE_URL=... --env=JAFARI_TEAM_SECRET=... \
+    -- init --space <slug> --owner-email <email>
+
+It prints the owner's initial password once and the two CA public keys.
+Then follow docs/teams/ADMIN_GUIDE.md: back up the database AND the server secret
+(kept apart from each other) BEFORE adding the first server.

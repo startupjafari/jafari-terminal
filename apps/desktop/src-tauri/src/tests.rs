@@ -470,6 +470,125 @@ fn ssh_session_for_missing_profile_is_not_found() {
 }
 
 #[test]
+fn team_mode_over_ipc_is_personal_until_signed_in() {
+    let (_dir, _app, w) = app();
+    let status = invoke(&w, "team_status", json!({})).unwrap();
+    assert_eq!(status["mode"], "personal");
+    assert_eq!(status["state"], "signedOut");
+    assert_eq!(status["personalServersAllowed"], true);
+    assert!(status["space"].is_null() && status["login"].is_null());
+    for (cmd, args, code) in [
+        ("team_servers", json!({}), "team.not_signed_in"),
+        (
+            "team_servers",
+            json!({"refresh": true}),
+            "team.not_signed_in",
+        ),
+        ("team_refresh", json!({}), "team.not_signed_in"),
+        ("team_renew_certificate", json!({}), "team.not_signed_in"),
+        ("team_login_wait", json!({}), "team.login_not_started"),
+        (
+            "team_login_open_browser",
+            json!({}),
+            "team.login_not_started",
+        ),
+        (
+            "team_login_start",
+            json!({"serverUrl": "http://team.example.com"}),
+            "team.insecure_url",
+        ),
+        (
+            "team_login_start",
+            json!({"serverUrl": "not a url"}),
+            "team.invalid_url",
+        ),
+        (
+            "team_connect",
+            json!({"serverId": "s", "osUser": "deploy", "cols": 80, "rows": 24, "onOutput": "__CHANNEL__:3"}),
+            "team.not_signed_in",
+        ),
+        ("team_access_requestable", json!({}), "team.not_signed_in"),
+        ("team_access_requests", json!({}), "team.not_signed_in"),
+        (
+            "team_access_request",
+            json!({"input": {"environment": "staging", "groupId": null, "durationSecs": 3600, "reason": "INC-1"}}),
+            "team.not_signed_in",
+        ),
+        (
+            "team_access_request",
+            json!({"input": {"environment": null, "groupId": null, "durationSecs": 3600, "reason": "x"}}),
+            "validation.invalid",
+        ),
+        (
+            "team_access_cancel",
+            json!({"id": "r-1"}),
+            "team.not_signed_in",
+        ),
+        (
+            "team_access_cancel",
+            json!({"id": ""}),
+            "validation.invalid",
+        ),
+        ("team_access_inbox", json!({}), "team.not_signed_in"),
+        (
+            "team_access_decide",
+            json!({"id": "r-1", "approve": true, "comment": "ok"}),
+            "team.not_signed_in",
+        ),
+        (
+            "team_access_decide",
+            json!({"id": "r-1", "approve": false}),
+            "team.not_signed_in",
+        ),
+        (
+            "team_connect",
+            json!({"serverId": "s", "osUser": "deploy", "via": "gateway", "cols": 80, "rows": 24, "onOutput": "__CHANNEL__:4"}),
+            "team.not_signed_in",
+        ),
+        ("team_access_granted", json!({}), "team.not_signed_in"),
+        (
+            "team_access_end_grant",
+            json!({"id": "r-1", "comment": "INC-1 is over"}),
+            "team.not_signed_in",
+        ),
+        (
+            "team_access_end_grant",
+            json!({"id": ""}),
+            "validation.invalid",
+        ),
+        (
+            "team_prepare_plan",
+            json!({"sessionId": "s-1", "serverId": "srv-1"}),
+            "team.not_signed_in",
+        ),
+        (
+            "team_prepare_plan",
+            json!({"sessionId": "", "serverId": "srv-1"}),
+            "validation.invalid",
+        ),
+        (
+            "team_prepare_apply",
+            json!({"sessionId": "s-1", "serverId": "srv-1", "confirmed": false}),
+            "team.prepare_not_confirmed",
+        ),
+        (
+            "team_prepare_apply",
+            json!({"sessionId": "s-1", "serverId": "srv-1", "sudo": {"mode": "nonInteractive"}, "confirmed": true}),
+            "team.not_signed_in",
+        ),
+        // The IPC test build has no opener: refused before any pass exists.
+        ("team_open_admin", json!({}), "team.browser_unavailable"),
+    ] {
+        let err = invoke(&w, cmd, args).unwrap_err();
+        assert_eq!(err["code"], code, "{cmd}");
+    }
+    invoke(&w, "team_login_cancel", json!({})).unwrap();
+    // Signing out of nothing is harmless and leaves personal mode.
+    let status = invoke(&w, "team_logout", json!({})).unwrap();
+    assert_eq!(status["mode"], "personal");
+}
+
+#[test]
 fn workspace_round_trip_over_ipc() {
     let (_dir, _app, w) = app();
     let layout = json!({
@@ -751,6 +870,12 @@ fn every_command_survives_hostile_arguments() {
         "kind",
         "pane",
         "dark",
+        "serverUrl",
+        "serverId",
+        "osUser",
+        "refresh",
+        "approve",
+        "comment",
     ];
     let mut errors = 0usize;
     for cmd in COMMANDS {

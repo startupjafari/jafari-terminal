@@ -21,6 +21,13 @@ import { toast } from '../../stores/toasts';
 import { useTunnels } from '../../stores/tunnels';
 import { useUi } from '../../stores/ui';
 import { startSnippet } from '../snippets/run';
+// ── teams ──
+import { t } from '../../shared/i18n';
+import { inTeam, personalServersBlocked, useTeam } from '../../stores/team';
+import { connectTeamServer } from '../team/connect';
+import { teamAddress } from '../team/ids';
+import { openTeamSignIn } from '../team/ui';
+// ── end teams ──
 import { usePaletteMode, type PaletteMode } from './mode';
 import { QuickPick, type PickItem } from './QuickPick';
 
@@ -75,6 +82,10 @@ export function CommandPalette() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   // Rows show the current bindings; rebuilt when they change.
   const bindings = useBindings();
+  // ── teams ──
+  const teamStatus = useTeam((s) => s.status);
+  const teamServers = useTeam((s) => s.catalog?.servers);
+  // ── end teams ──
 
   useEffect(() => {
     if (!open) return;
@@ -87,7 +98,10 @@ export function CommandPalette() {
   const items = useMemo<PickItem[]>(() => {
     const out: PickItem[] = [];
     const seen = new Set<string>();
-    for (const h of recent) {
+    // ── teams: the space may forbid personal servers (enforced by the UI) ──
+    const personalOff = personalServersBlocked(teamStatus);
+    // ── end teams ──
+    for (const h of personalOff ? [] : recent) {
       if (!h.profileId || seen.has(h.profileId) || !profiles.some((p) => p.id === h.profileId))
         continue;
       seen.add(h.profileId);
@@ -115,7 +129,38 @@ export function CommandPalette() {
         run: () => void runAction(a.action),
       });
     }
-    for (const p of profiles) {
+    // ── teams: the one quiet way in for the personal mode; the team's servers in team mode ──
+    if (!inTeam(teamStatus))
+      out.push({
+        id: 'team:signIn',
+        label: t('team.signIn.palette'),
+        group: t('team.title'),
+        keywords: 'team sign in login account команда аккаунт вход',
+        icon: <Command className="size-(--icon)" />,
+        run: openTeamSignIn,
+      });
+    else
+      out.push({
+        id: 'team:open',
+        label: `Открыть раздел «${t('team.title')}»`,
+        group: t('team.title'),
+        keywords: 'open section team servers',
+        icon: <Command className="size-(--icon)" />,
+        run: () => useUi.getState().setView('team'),
+      });
+    for (const srv of teamServers ?? []) {
+      out.push({
+        id: `team:${srv.id}`,
+        label: `Подключиться: ${srv.name}`,
+        detail: `${t('team.title')} · ${teamAddress(srv)}`,
+        group: 'Серверы',
+        keywords: 'connect ssh server team команда',
+        icon: <Server className="size-(--icon)" />,
+        run: () => void connectTeamServer(srv),
+      });
+    }
+    // ── end teams ──
+    for (const p of personalOff ? [] : profiles) {
       out.push({
         id: `ssh:${p.id}`,
         label: `Подключиться: ${p.name}`,
@@ -170,7 +215,17 @@ export function CommandPalette() {
     return out;
     // `bindings` is not read: it changes when the chords behind `chordLabel` do.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recent, profiles, snippets, tunnels, statuses, workspaces, bindings]);
+  }, [
+    recent,
+    profiles,
+    snippets,
+    tunnels,
+    statuses,
+    workspaces,
+    bindings,
+    teamStatus,
+    teamServers,
+  ]);
 
   const narrow = mode === 'all' ? null : MODES[mode];
   const shown = useMemo(

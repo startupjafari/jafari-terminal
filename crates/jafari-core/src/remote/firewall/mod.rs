@@ -1120,6 +1120,7 @@ impl Core {
             host,
             port,
             via_jump,
+            team_gateway,
             ..
         } = info.kind
         else {
@@ -1128,7 +1129,9 @@ impl Core {
                 "server tools need an SSH session",
             ));
         };
-        if via_jump {
+        // Through a jump host or the team's gateway the server is not
+        // dialled from here (a gateway-only server must not be).
+        if via_jump || team_gateway.is_some() {
             return Ok(ReachState::NotTestable);
         }
         let connect = tokio::net::TcpStream::connect((host.as_str(), port));

@@ -1,0 +1,38 @@
+[package]
+name = "jafari-team-gateway"
+description = "Jafari Terminal Teams SSH gateway: accepts team user certificates, asks the Team Server to authorise every session, connects to the target with a short per-session certificate and records the session (docs/teams/ARCHITECTURE.md, TD-029…TD-033)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "jafari_team_gateway"
+path = "src/lib.rs"
+
+[[bin]]
+name = "jafari-team-gateway"
+path = "src/main.rs"
+
+[dependencies]
+jafari-team-ca.workspace = true
+jafari-team-proto.workspace = true
+russh = "0.65.4"
+tokio = { workspace = true, features = ["signal"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+sha2.workspace = true
+bytes = "1"
+toml = "1.2"
+# Team Server API: rustls + aws-lc-rs, no OpenSSL (as the Team Server).
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

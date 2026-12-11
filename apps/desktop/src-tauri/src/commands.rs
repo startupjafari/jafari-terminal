@@ -41,6 +41,7 @@ pub use crate::commands_links::*;
 // ── s7c: automation (runbooks) ──
 pub use crate::commands_automation::*;
 // ── end s7c ──
+pub use crate::commands_team::*;
 pub use crate::commands_update::*;
 
 #[tauri::command]
@@ -97,7 +98,7 @@ pub fn ipc_ping(seq: u32) -> u32 {
 }
 
 /// Binary frames over a Channel: they reach JS as `ArrayBuffer`, not JSON arrays.
-struct ChannelSink(Channel<InvokeResponseBody>);
+pub(crate) struct ChannelSink(pub(crate) Channel<InvokeResponseBody>);
 
 impl FrameSink for ChannelSink {
     fn send(&mut self, frame: Vec<u8>) -> Result<(), String> {

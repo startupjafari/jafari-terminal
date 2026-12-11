@@ -1,0 +1,37 @@
+# Development additions: Keycloak as an OIDC provider and PostgreSQL published
+# on the host, so the server can run from `cargo run`.
+#
+#   cp .env.example .env    # dev values are fine here; never reuse them
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres keycloak
+#
+# Keycloak: http://localhost:8081  (admin / admin), realm `jafari-dev`.
+#   issuer         http://localhost:8081/realms/jafari-dev
+#   client id      jafari-team-server
+#   client secret  dev-only-secret-not-for-production
+#   users          alice / alice (group devops), bob / bob (group interns)
+#
+# Running the Team Server in a container too: it must reach Keycloak under the
+# same name as your browser. Add `127.0.0.1 keycloak` to the hosts file and use
+# the issuer http://keycloak:8081/realms/jafari-dev (Keycloak listens on 8081
+# inside the network for exactly this reason).
+#
+# DEVELOPMENT ONLY: start-dev mode, plain HTTP, passwords in the realm file.
+
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${JAFARI_TEAM_DEV_PG_PORT:-55432}:5432"
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HTTP_PORT: "8081"
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./keycloak/jafari-dev-realm.json:/opt/keycloak/data/import/jafari-dev-realm.json:ro
+    ports:
+      - "127.0.0.1:${JAFARI_TEAM_DEV_KEYCLOAK_PORT:-8081}:8081"
+    networks: [internal]

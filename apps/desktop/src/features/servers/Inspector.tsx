@@ -30,6 +30,7 @@ const AUTH: Record<SshProfile['authMethod'], string> = {
   password: 'пароль',
   key: 'файл ключа',
   agent: 'ssh-agent',
+  teamCertificate: 'сертификат команды',
 };
 
 /**

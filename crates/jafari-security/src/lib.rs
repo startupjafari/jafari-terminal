@@ -13,8 +13,10 @@ use ts_rs::TS;
 use zeroize::Zeroizing;
 
 mod keychain;
+pub mod team;
 pub mod vault;
 
+pub use team::TeamSecrets;
 pub use vault::KdfParams;
 
 /// A secret value: zeroed on drop, never printed.

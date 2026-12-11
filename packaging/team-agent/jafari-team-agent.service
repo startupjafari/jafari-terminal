@@ -1,0 +1,106 @@
+# Jafari Terminal Teams agent (docs/teams/ARCHITECTURE.md §2, TD-012).
+#
+# Runs as root. What it does on the server, and therefore what the sandbox
+# below must leave open:
+#   - writes sshd's team files under /etc/ssh and checks them with `sshd -t`
+#     and `sshd -T` (which read the host keys);
+#   - reloads sshd (`systemctl reload`, else SIGHUP to the pid in sshd's pid
+#     file);
+#   - reads sshd's log (journalctl, or /var/log/auth.log | secure);
+#   - reads /proc/<pid>/{stat,status,cmdline} of sshd's processes, to tie a
+#     login to its process;
+#   - ends the sshd process of a session whose certificate was revoked
+#     (SIGTERM, then SIGKILL — the latter also to the session's unprivileged
+#     sshd process, which runs as the logged-in user).
+# It listens on nothing and only makes outgoing HTTPS requests to the Team
+# Server. This unit has not been run on a real systemd by its authors:
+# see docs/teams/OPEN_DETAILS.md.
+[Unit]
+Description=Jafari Terminal Teams agent (sshd trust, revocation, login events)
+Wants=network-online.target
+After=network-online.target ssh.service sshd.service
+# Not enrolled, nothing to do: `jafari-team-agent enroll` creates this file.
+ConditionPathExists=/var/lib/jafari-team-agent/state.json
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/jafari-team-agent run
+# The agent exits 0 after `unenroll`; anything else is restarted.
+Restart=on-failure
+RestartSec=10
+# The agent, its log reader thread, one journalctl and one short-lived
+# helper (sshd -t, systemctl, kill) at a time.
+TasksMax=64
+# Stopping the agent stops its own children (journalctl) only: sshd's
+# sessions are not in this unit's control group.
+KillMode=control-group
+
+# State: enrolment, agent token (0600), event queue with the table of live
+# sessions.
+StateDirectory=jafari-team-agent
+StateDirectoryMode=0700
+
+# File system: read-only except sshd's configuration directory and the
+# state. /run stays read-only, which does not prevent connecting to the
+# sockets of systemd and journald there.
+ProtectSystem=strict
+ReadWritePaths=/etc/ssh
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+# Read-only /proc/sys and /sys: the agent only reads /proc.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+
+# Process table. The agent must see sshd's processes, including the
+# unprivileged one of each session (owned by the logged-in user), and
+# /proc/stat (boot time). So /proc stays as it is: do NOT set
+# ProtectProc=invisible|noaccess or ProcSubset=pid here. (If the host mounts
+# /proc with hidepid, add CAP_SYS_PTRACE to CapabilityBoundingSet in a
+# drop-in: without it a root process with a reduced capability set sees no
+# process but its own, and the agent will report revoked sessions as
+# "not ended" instead of ending them.)
+ProtectProc=default
+ProcSubset=all
+# The agent must be the host's root, in the host's pid namespace: do NOT
+# set PrivateUsers=yes (uid 0 would map to nobody: no write to /etc/ssh, no
+# signal to sshd) or PrivatePIDs=yes.
+PrivateUsers=no
+
+# Privileges. NoNewPrivileges is compatible with everything above: the
+# agent is already root and asks systemd (`systemctl reload`) or signals
+# sshd itself.
+NoNewPrivileges=yes
+#   CAP_KILL             SIGKILL to a session's unprivileged sshd process
+#                        (another uid). Signals to root's sshd processes —
+#                        SIGHUP to the listener, SIGTERM to a session — need
+#                        no capability, but stay possible only with root.
+#   CAP_DAC_OVERRIDE,    write and read sshd's files whatever their mode;
+#   CAP_DAC_READ_SEARCH  read the journal and /var/log/auth.log.
+#   CAP_CHOWN, CAP_FOWNER  give the files it writes to root:root with the
+#                        modes sshd insists on.
+# Not present on purpose: CAP_SYS_PTRACE (see hidepid above), CAP_SYS_ADMIN,
+# CAP_NET_*, CAP_SETUID/SETGID.
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_CHOWN CAP_FOWNER CAP_KILL
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+# @system-service contains @process and @signal: fork/exec of the helpers
+# and kill(2) are allowed. The filter is inherited by the helpers.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+# Network: outgoing TCP to the Team Server; AF_UNIX for systemctl and
+# journalctl, AF_NETLINK for the resolver. No listening socket is opened.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

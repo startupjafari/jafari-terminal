@@ -60,12 +60,22 @@ enum Input {
     Disconnect,
 }
 
-pub async fn run(
-    core: Arc<Core>,
-    profile: SshProfile,
-    jump: Option<SshProfile>,
-    opts: ConnectOptions,
-) -> Result<u8, CliError> {
+/// What `run` connects to.
+pub enum Target {
+    /// A saved personal profile (and its jump host).
+    Profile {
+        profile: Box<SshProfile>,
+        jump: Option<Box<SshProfile>>,
+    },
+    /// A server of the team catalog: the team certificate, no questions.
+    Team {
+        server_id: String,
+        os_user: String,
+        via: jafari_core::team::TeamVia,
+    },
+}
+
+pub async fn run(core: Arc<Core>, target: Target, opts: ConnectOptions) -> Result<u8, CliError> {
     let tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     let mut creds = SshCredentials {
         save_password: opts.save_password,
@@ -103,18 +113,36 @@ pub async fn run(
 
     let mut events = core.events().subscribe();
     let (cols, rows) = terminal_size();
-    let info = core
-        .sessions()
-        .open_ssh(
-            SshSpawn {
-                profile_id: profile.id.clone(),
+    let info = match &target {
+        Target::Profile { profile, .. } => {
+            core.sessions()
+                .open_ssh(
+                    SshSpawn {
+                        profile_id: profile.id.clone(),
+                        cols,
+                        rows,
+                        creds: creds.clone(),
+                    },
+                    Box::new(Sink(out_tx)),
+                )
+                .await?
+        }
+        Target::Team {
+            server_id,
+            os_user,
+            via,
+        } => {
+            core.team_connect_via(
+                server_id.clone(),
+                os_user.clone(),
+                *via,
                 cols,
                 rows,
-                creds: creds.clone(),
-            },
-            Box::new(Sink(out_tx)),
-        )
-        .await?;
+                Box::new(Sink(out_tx)),
+            )
+            .await?
+        }
+    };
     let id = info.id.clone();
     let _ = session_id.set(id.clone());
 
@@ -131,10 +159,16 @@ pub async fn run(
                         message: "connection failed".into(),
                         details: None,
                     });
+                    let Target::Profile { profile, jump } = &target else {
+                        // A team server has nothing to ask: no password, and
+                        // a host that cannot prove itself is never trusted
+                        // by hand.
+                        return Err(CliError::payload(&err));
+                    };
                     on_failure(
                         &core,
-                        &profile,
-                        jump.as_ref(),
+                        profile,
+                        jump.as_deref(),
                         &err,
                         &mut creds,
                         &mut state,
@@ -157,6 +191,88 @@ pub async fn run(
     // The writer ends when the session's sink is dropped.
     let _ = tokio::task::spawn_blocking(move || writer.join()).await;
     result
+}
+
+/// A session to a saved profile without a terminal on it, for commands that
+/// work through server tools (`team prepare`). Questions (password, host
+/// key) are asked as `connect` asks them. Returns the session id once
+/// connected; the caller closes it.
+pub async fn open_quiet(
+    core: &Arc<Core>,
+    profile: &SshProfile,
+    jump: Option<&SshProfile>,
+    opts: &ConnectOptions,
+) -> Result<String, CliError> {
+    let mut creds = SshCredentials {
+        save_password: opts.save_password,
+        ..Default::default()
+    };
+    // The shell's output (a banner, the prompt) is dropped, but acknowledged
+    // so that the core keeps reading the connection.
+    let session_id: Arc<OnceLock<String>> = Arc::default();
+    let (out_tx, out_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    {
+        let core = core.clone();
+        let session_id = session_id.clone();
+        std::thread::spawn(move || {
+            let mut pending = 0u64;
+            for frame in out_rx {
+                pending += frame.len() as u64;
+                if let Some(id) = session_id.get() {
+                    core.ack(id, pending);
+                    pending = 0;
+                }
+            }
+        });
+    }
+    let mut events = core.events().subscribe();
+    let info = core
+        .sessions()
+        .open_ssh(
+            SshSpawn {
+                profile_id: profile.id.clone(),
+                cols: 80,
+                rows: 24,
+                creds: creds.clone(),
+            },
+            Box::new(Sink(out_tx)),
+        )
+        .await?;
+    let id = info.id.clone();
+    let _ = session_id.set(id.clone());
+    let connected = async {
+        let mut state = AuthState::default();
+        loop {
+            let s = next_state(&mut events, &id).await?;
+            match s.state {
+                SessionState::Connected => return Ok(()),
+                SessionState::Error => {
+                    let err = s.error.unwrap_or_else(|| jafari_core::ErrorPayload {
+                        code: "internal".into(),
+                        message: "connection failed".into(),
+                        details: None,
+                    });
+                    on_failure(
+                        core, profile, jump, &err, &mut creds, &mut state, &opts.auth,
+                    )
+                    .await?;
+                    core.sessions().reconnect(&id, creds.clone()).await?;
+                }
+                SessionState::Disconnected => {
+                    return Err(CliError::new(CONNECTION, "the connection closed"));
+                }
+                _ => {}
+            }
+        }
+    }
+    .await;
+    match connected {
+        Ok(()) => Ok(id),
+        Err(e) => {
+            let _ = core.sessions().close(&id).await;
+            Err(e)
+        }
+    }
 }
 
 async fn next_state(

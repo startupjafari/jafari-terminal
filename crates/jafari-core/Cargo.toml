@@ -14,6 +14,8 @@ jafari-security.workspace = true
 jafari-ssh.workspace = true
 jafari-sftp.workspace = true
 jafari-tunnels.workspace = true
+# Teams: wire contract of the Team Server (docs/teams/ARCHITECTURE.md §5).
+jafari-team-proto.workspace = true
 tokio = { workspace = true, features = ["process"] } # st4a: local ping/traceroute
 serde.workspace = true
 serde_json.workspace = true
@@ -43,6 +45,7 @@ sha1.workspace = true
 
 [dev-dependencies]
 jafari-ssh = { workspace = true, features = ["test-server"] }
+jafari-team-ca.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
