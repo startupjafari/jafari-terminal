@@ -190,11 +190,12 @@ async fn send_webhook(
         request = request.bearer_auth(token);
     }
     // `without_url`: the error text is logged, and a webhook URL may carry a
-    // secret in its path or query.
+    // secret in its path or query. The causes are kept: "error sending
+    // request" alone does not say whether TLS or the connection failed.
     let response = request
         .send()
         .await
-        .map_err(|e| format!("request: {}", e.without_url()))?;
+        .map_err(|e| format!("request: {}", error_chain(&e.without_url())))?;
     if response.status().is_success() {
         Ok(())
     } else {
@@ -203,6 +204,22 @@ async fn send_webhook(
             response.status().as_u16()
         ))
     }
+}
+
+/// An error and its causes, `outer: inner: innermost`.
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(c) = cause {
+        let part = c.to_string();
+        // hyper and reqwest sometimes repeat the inner text in the outer one.
+        if !text.contains(&part) {
+            text.push_str(": ");
+            text.push_str(&part);
+        }
+        cause = c.source();
+    }
+    text
 }
 
 /// Sends the next batch, if this node gets the cursor. Returns how many
@@ -333,6 +350,33 @@ mod tests {
         assert_eq!(body["space"], "acme");
         assert_eq!(body["records"][0]["seq"], 42);
         assert_eq!(body["records"][0]["kind"], "member.login");
+    }
+
+    #[test]
+    fn error_chain_keeps_the_causes() {
+        #[derive(Debug)]
+        struct E(&'static str, Option<Box<E>>);
+        impl std::fmt::Display for E {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.0)
+            }
+        }
+        impl std::error::Error for E {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                self.1.as_deref().map(|e| e as _)
+            }
+        }
+        let e = E(
+            "error sending request",
+            Some(Box::new(E(
+                "client error (Connect)",
+                Some(Box::new(E("invalid peer certificate: UnknownIssuer", None))),
+            ))),
+        );
+        assert_eq!(
+            error_chain(&e),
+            "error sending request: client error (Connect): invalid peer certificate: UnknownIssuer"
+        );
     }
 
     #[test]
