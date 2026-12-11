@@ -58,18 +58,31 @@ export function useServerTable<T, F extends object>({
   initialSort?: SortState | null;
   pollMs?: number;
 }): ServerTable<T, F> {
-  const [page, setPage] = useState(1);
+  // The page lives with what it is a page of: a search or filters set to what they
+  // already are keep it. The debounced setters (the search here, the screens'
+  // filter fields) fire once after mount with nothing changed; that used to send a
+  // page opened in the first moment back to the first one.
+  const [view, setView] = useState<{ filters: F; q: string; page: number }>({
+    filters: initialFilters,
+    q: '',
+    page: 1,
+  });
+  const { filters, q, page } = view;
   const [limit, setLimit] = useState<number>(PAGE_SIZES[0]);
   const [sort, setSort] = useState<SortState | null>(initialSort);
   const [search, setSearchNow] = useState('');
-  const [q, setQ] = useState('');
-  const [filters, setFilterState] = useState<F>(initialFilters);
+
+  const setPage = useCallback(
+    (next: number) => setView((v) => (v.page === next ? v : { ...v, page: next })),
+    [],
+  );
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setQ(search.trim());
-      setPage(1);
-    }, SEARCH_DEBOUNCE_MS);
+    const next = search.trim();
+    const timer = setTimeout(
+      () => setView((v) => (v.q === next ? v : { ...v, q: next, page: 1 })),
+      SEARCH_DEBOUNCE_MS,
+    );
     return () => clearTimeout(timer);
   }, [search]);
 
@@ -90,26 +103,34 @@ export function useServerTable<T, F extends object>({
   const data = query.data;
 
   const setFilters = useCallback((patch: Partial<F>) => {
-    setFilterState((f) => ({ ...f, ...patch }));
-    setPage(1);
+    setView((v) => {
+      const next = { ...v.filters, ...patch };
+      return JSON.stringify(next) === JSON.stringify(v.filters)
+        ? v
+        : { ...v, filters: next, page: 1 };
+    });
   }, []);
   const setSearch = useCallback((value: string) => setSearchNow(value), []);
   const reset = useCallback(() => {
-    setFilterState(initialFilters);
+    setView({ filters: initialFilters, q: '', page: 1 });
     setSearchNow('');
-    setQ('');
-    setPage(1);
     // The start values are fixed for the table's life.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const onSortChange = useCallback((next: SortState | null) => {
-    setSort(next);
-    setPage(1);
-  }, []);
-  const onLimitChange = useCallback((next: number) => {
-    setLimit(next);
-    setPage(1);
-  }, []);
+  const onSortChange = useCallback(
+    (next: SortState | null) => {
+      setSort(next);
+      setPage(1);
+    },
+    [setPage],
+  );
+  const onLimitChange = useCallback(
+    (next: number) => {
+      setLimit(next);
+      setPage(1);
+    },
+    [setPage],
+  );
 
   const narrowed =
     q !== '' || JSON.stringify(filters) !== JSON.stringify(initialFilters) || search.trim() !== '';

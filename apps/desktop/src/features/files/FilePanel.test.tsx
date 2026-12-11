@@ -3,9 +3,13 @@ import { mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FileEntry } from '@jafari-terminal/shared-types';
 
+import { onAppKeydown, resetActionEcho } from '../../app/actions';
 import { setConfirmHandlerForTesting, type ConfirmRequest } from '../../app/confirm';
+import { setOsForTesting } from '../../app/platform';
 import { useFiles, type PanelState, type SftpView } from '../../stores/files';
+import { useLayout } from '../../stores/layout';
 import { useToasts } from '../../stores/toasts';
+import { useUi } from '../../stores/ui';
 import { chooseMenuItem, menuLabels, resetMenus, shownMenus } from '../../test/nativeMenu';
 import { FilePanel } from './FilePanel';
 
@@ -319,6 +323,41 @@ describe('file panel table', () => {
     );
     key('F7');
     expect(await screen.findByRole('dialog', { name: 'Новая папка' })).toBeInTheDocument();
+  });
+
+  // Regression: Ctrl+H is also «Домой» on Windows/Linux and Alt+←/→ move the
+  // pane focus; the app's window listener ran them on top of the panel's own.
+  it('keys the panel takes never also run the app shortcut on the same chord', async () => {
+    setOsForTesting('linux');
+    resetActionEcho();
+    useUi.setState({ view: 'terminals' });
+    useFiles.setState({ showHidden: false });
+    const realFocus = useLayout.getState().focusDirection;
+    window.addEventListener('keydown', onAppKeydown);
+    try {
+      renderLocal();
+      key('h', { code: 'KeyH', ctrlKey: true });
+      expect(useFiles.getState().showHidden).toBe(true);
+      expect(useUi.getState().view).toBe('terminals');
+
+      const focusDirection = vi.fn();
+      useLayout.setState({ focusDirection });
+      await act(() => useFiles.getState().navigate(T, 'local', '/home/me/docs'));
+      key('ArrowLeft', { code: 'ArrowLeft', altKey: true });
+      await waitFor(() => expect(v().local.path).toBe('/home/me'));
+      expect(focusDirection).not.toHaveBeenCalled();
+
+      // Outside the panel the same chords are still the app's.
+      fireEvent.keyDown(document.body, { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true });
+      expect(focusDirection).toHaveBeenCalledWith('left');
+      fireEvent.keyDown(document.body, { key: 'h', code: 'KeyH', ctrlKey: true });
+      expect(useUi.getState().view).toBe('home');
+      expect(useFiles.getState().showHidden).toBe(true);
+    } finally {
+      window.removeEventListener('keydown', onAppKeydown);
+      useLayout.setState({ focusDirection: realFocus });
+      setOsForTesting(null);
+    }
   });
 
   it('drags the selection with the panel MIME type; `..` does not drag', () => {

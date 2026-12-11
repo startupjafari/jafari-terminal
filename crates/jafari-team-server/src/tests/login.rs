@@ -110,7 +110,7 @@ async fn terminal_login_with_local_account_and_totp() {
     // The browser page never shows the code the Terminal shows: the person
     // types it on the confirmation screen, after signing in.
     let page = app
-        .call(get(&format!("/login?login={login_id}")))
+        .call(get(&format!("/login?login={login_id}&lang=en")))
         .await
         .expect(StatusCode::OK);
     assert!(!page.text().contains(&started.user_code));
@@ -445,7 +445,9 @@ async fn pending_login_is_approved_or_denied_from_a_browser_session() {
 
     let (started, login_id) = start(&app).await;
     let page = app
-        .call(get(&format!("/login?login={login_id}")).cookie(SESSION_COOKIE, &browser.token))
+        .call(
+            get(&format!("/login?login={login_id}&lang=en")).cookie(SESSION_COOKIE, &browser.token),
+        )
         .await
         .expect(StatusCode::OK);
     assert!(page.text().contains("Approve sign-in to Acme Team?"));
@@ -602,4 +604,80 @@ async fn sessions_expire_and_garbage_is_not_a_session() {
         .value();
     assert_eq!(bad["code"], "invalid");
     assert!(!bad["message"].as_str().unwrap().contains("hunter2"));
+}
+
+#[tokio::test]
+async fn sign_in_page_speaks_the_browsers_language() {
+    let (app, _) = App::new().await;
+    // A space name that needs escaping in every language.
+    {
+        let mut tx = app.state.store.begin().await.unwrap();
+        let mut space = domain::space(tx.as_mut()).await.unwrap();
+        space.name = "<b>R&D</b> \"{email}\"".into();
+        tx.space_update(&space).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    let (_, login_id) = start(&app).await;
+    let page = |query: &str, accept: Option<&str>| {
+        let mut call = get(&format!("/login?login={login_id}{query}"));
+        if let Some(a) = accept {
+            call.extra.push(("accept-language".into(), a.into()));
+        }
+        let app = &app;
+        async move { app.call(call).await.expect(StatusCode::OK) }
+    };
+    let cases = [
+        ("", None, "ru", "Вход в "),
+        (
+            "",
+            Some("kk-KZ,kk;q=0.9,ru;q=0.8"),
+            "kk",
+            " кеңістігіне кіру",
+        ),
+        ("", Some("en-US,en;q=0.9"), "en", "Sign in to "),
+        ("", Some("de-DE,ru;q=0.5"), "ru", "Вход в "),
+        ("", Some("de-DE,fr;q=0.8"), "en", "Sign in to "),
+        ("&lang=kk", Some("en"), "kk", " кеңістігіне кіру"),
+        ("&lang=en", None, "en", "Sign in to "),
+    ];
+    for (query, accept, lang, heading) in cases {
+        let reply = page(query, accept).await;
+        let html = reply.text();
+        assert!(
+            html.contains(&format!("<html lang=\"{lang}\">")),
+            "{query} {accept:?}"
+        );
+        assert!(html.contains(heading), "{query} {accept:?}: {heading}");
+        // The space name is escaped wherever it appears, and is not a template.
+        assert!(!html.contains("<b>R&D"), "{lang}: unescaped space name");
+        assert!(html.contains("&lt;b&gt;R&amp;D&lt;/b&gt; &quot;{email}&quot;"));
+        // The script's messages ride in an escaped attribute, in that language.
+        let msg = html
+            .split("data-msg=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap()
+            .replace("&quot;", "\"")
+            .replace("&amp;", "&");
+        let msg: Value = serde_json::from_str(&msg).unwrap();
+        let l = crate::http::lang::Lang::parse(lang).unwrap();
+        assert_eq!(
+            msg["approvedTitle"],
+            l.t(crate::http::lang::Msg::JsApprovedTitle)
+        );
+        // Still nothing inline.
+        let csp = reply.headers["content-security-policy"].to_str().unwrap();
+        assert!(csp.contains("script-src 'self'") && !csp.contains("unsafe-inline"));
+        assert!(!html.contains("<script>"));
+    }
+
+    // An expired request, in Kazakh.
+    let gone = app
+        .call(get("/login?login=nope&lang=kk"))
+        .await
+        .expect(StatusCode::GONE)
+        .text();
+    assert!(gone.contains("<html lang=\"kk\">") && gone.contains("Кіру сұрауының мерзімі өтті"));
 }

@@ -24,4 +24,15 @@ describe('AuthoritiesScreen', () => {
     const setup = await screen.findByRole('dialog', { name: 'OpenSSH setup' });
     expect(within(setup).getByText('~/.ssh/known_hosts')).toBeInTheDocument();
   });
+
+  it('says a sealed CA key lives in the database, not in a file', async () => {
+    renderScreen(<AuthoritiesScreen />, testApi({ signedInAs: 'm-olga' }));
+
+    const table = await screen.findByRole('table', { name: 'Certificate authorities' });
+    // The seed has two user CAs with `signer = "file"` (the historical name of a sealed key).
+    expect(
+      await within(table).findAllByText('In the database, sealed with the server secret'),
+    ).not.toHaveLength(0);
+    expect(within(table).queryByText(/in a file/i)).not.toBeInTheDocument();
+  });
 });

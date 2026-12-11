@@ -135,7 +135,7 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 | GET | `/api/v1/meta` | — | → `Meta` |
 | POST | `/api/v1/auth/login/start` | — | `LoginStartRequest` → `LoginStartResponse` |
 | POST | `/api/v1/auth/login/poll` | — (секрет — `pollToken`) | `LoginPollRequest` → `LoginPollResponse` |
-| GET | `/login[?login=<loginId>]` | — | Страница входа и подтверждения, которую отдаёт сам сервер (§3.2) |
+| GET | `/login[?login=<loginId>][&lang=ru\|kk\|en]` | — | Страница входа и подтверждения, которую отдаёт сам сервер (§3.2) |
 | POST | `/api/v1/auth/local` | — | `LocalLoginRequest` → `LocalLoginResponse` (200 для любого шага; неверные данные — 401) |
 | POST | `/api/v1/auth/local/password` | — (текущий пароль, при подключённом TOTP — и код) | `LocalPasswordChangeRequest` → 204 |
 | POST | `/api/v1/auth/login/approve` | У, **только сессия браузера (cookie)** | `LoginApproveRequest` → 204; `approve: false` — отказ |
@@ -316,12 +316,16 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 Страница входа и подтверждения **одна** — `/login`, её отдаёт сам Team Server (без
 встроенных скриптов, строгая CSP). Только на неё ведёт `verificationUrl`.
 
-- `/login?login=<loginId>`: показывает, какая программа просит вход (`Program`), с какого
-  адреса (`Requested from`) и когда (`Started`); **кода не показывает**. Без сессии браузера —
+- Язык страницы — русский, казахский или английский: `?lang=ru|kk|en`, иначе лучший из трёх в
+  `Accept-Language` браузера; браузер без этих языков получает английский, запрос без
+  заголовка — русский (как веб-админка). На том же языке сообщения скрипта страницы и
+  страницы единого входа (`/auth/oidc/*`).
+- `/login?login=<loginId>`: показывает, какая программа просит вход («Программа»), с какого
+  адреса («Адрес запроса») и когда («Начат»); **кода не показывает**. Без сессии браузера —
   форма локального входа (со сменой начального пароля и подключением TOTP) и ссылка единого
   входа; после входа или с уже открытой сессией — экран подтверждения: поле для кода из
-  приложения, «Approve» и «Deny». Истёкший или уже отвеченный запрос — страница «This sign-in
-  request has expired» (410).
+  приложения, «Подтвердить» и «Отклонить». Истёкший или уже отвеченный запрос — страница
+  «Срок запроса на вход истёк» (410).
 - `/login` без `?login=`: если сервер отдаёт веб-админку (`JAFARI_TEAM_ADMIN_DIR`) —
   перенаправление на `/`; иначе простая форма входа.
 - Веб-админка (SPA) имеет собственный экран входа в консоль — `/signin`: тот же пошаговый
@@ -560,8 +564,9 @@ Team Server (`crates/jafari-team-server/src/http/mod.rs`) и его обрабо
 **`Revocation`** — `id`, `kind`, `target`, `reason`, `byMemberId` (или `null`), `at`,
 `krlVersion` (первая версия списка отзыва, где запись появилась).
 
-**`CaInfo`** — `kind` (`user` или `host`), `publicKey`, `fingerprint`, `signer` (в Ф1 всегда
-`file`: ключ запечатан секретом сервера и лежит в PostgreSQL; `pkcs11` зарезервировано),
+**`CaInfo`** — `kind` (`user` или `host`), `publicKey`, `fingerprint`, `signer` (`file` —
+ключ запечатан секретом сервера и лежит в PostgreSQL, файла с ключом нет, имя значения
+историческое; `pkcs11` — ключ в HSM, с Ф3, §8.1),
 `createdAt`, `active`. Закрытый ключ через API не отдаётся никогда.
 
 **`EnrollmentToken`** — `token` (одноразовый секрет `jte_…`, срок 1 час), `expiresAt`,
@@ -1213,7 +1218,7 @@ chain(n) = hex(SHA-256(chain(n-1) ‖ "\n" ‖ байты куска n))
 
 ### 8.1. Ключи CA в HSM
 
-Маршрутов не добавилось. `CaInfo.signer` — `file` (ключ запечатан в базе) или `pkcs11`
+Маршрутов не добавилось. `CaInfo.signer` — `file` (ключ запечатан секретом сервера в базе, не файл) или `pkcs11`
 (ключ в HSM). Записи `ca.create` и `ca.rotate.start` получили в `details` поле `hsmKey`
 (`token`, `label`, `id` — `CKA_ID` в hex, `alg`) или `null` для запечатанного ключа.
 

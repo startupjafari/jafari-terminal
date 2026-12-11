@@ -140,7 +140,7 @@ async fn signing_in_never_approves_somebody_elses_pending_login() {
     // The screen names the request, and wants the code that only the
     // attacker's own program shows. The victim has no such code.
     let page = app
-        .call(get(&format!("/login?login={login_id}")))
+        .call(get(&format!("/login?login={login_id}&lang=en")))
         .await
         .expect(StatusCode::OK)
         .text();

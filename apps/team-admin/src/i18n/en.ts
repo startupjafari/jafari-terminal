@@ -580,7 +580,7 @@ export const en: Record<MessageKey, string> = {
   'cas.kind.host': 'Host CA',
   'cas.active': 'Signing',
   'cas.inactive': 'Trust only',
-  'cas.signer.file': 'Key in a file',
+  'cas.signer.file': 'In the database, sealed with the server secret',
   'cas.signer.pkcs11': 'HSM (PKCS#11)',
   'cas.created': 'created {time}',
   'cas.fingerprint': 'Fingerprint',
@@ -588,7 +588,7 @@ export const en: Record<MessageKey, string> = {
   'cas.copyFingerprint': 'Copy fingerprint',
   'cas.copyKey': 'Copy public key',
   'cas.fileWarning':
-    "This CA's private key is kept in an encrypted file on the Team Server. An HSM is recommended for production installations.",
+    "This CA's private key is kept in the Team Server database, sealed with the server secret. Anyone who gets both a copy of the database and the secret can sign certificates. An HSM is recommended for production installations.",
   'cas.sshd.title': 'Trust on servers',
   'cas.sshd.description':
     'The agent sets this up by itself. The lines below are for a server without the agent, or for checking.',

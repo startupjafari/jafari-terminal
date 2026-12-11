@@ -10,6 +10,7 @@ pub mod changes;
 pub mod client3;
 pub mod gateway;
 pub mod handoff;
+pub mod lang;
 pub mod listing;
 pub mod member;
 pub mod oidc;

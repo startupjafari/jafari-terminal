@@ -40,6 +40,7 @@ fn spawn(shell: ShellSpec) -> (Pty, Term) {
             writer,
             out: Vec::new(),
             total: 0,
+            tail: Vec::new(),
         },
     )
 }
@@ -49,9 +50,37 @@ struct Term {
     writer: PtyWriter,
     out: Vec<u8>,
     total: usize,
+    /// The last bytes read, for a query split across two reads.
+    tail: Vec<u8>,
 }
 
+/// The cursor position query and the answer the tests give.
+const CURSOR_QUERY: &[u8] = b"\x1b[6n";
+const CURSOR_AT_HOME: &str = "\x1b[1;1R";
+
 impl Term {
+    /// Answers the cursor position queries in `data`, as a terminal does.
+    /// PSReadLine (pwsh) asks at its prompt and after every key typed, and
+    /// reads nothing more until it is answered: unanswered, `exit` typed into
+    /// pwsh is never run (the shell test used to fail or wait for minutes).
+    async fn answer_queries(&mut self, data: &[u8]) {
+        let mut seen = std::mem::take(&mut self.tail);
+        seen.extend_from_slice(data);
+        let queries = seen
+            .windows(CURSOR_QUERY.len())
+            .filter(|w| *w == CURSOR_QUERY)
+            .count();
+        // Keep only an unfinished query (`ESC[`, `ESC[6`) for the next read.
+        let keep = (1..CURSOR_QUERY.len())
+            .rev()
+            .find(|&k| seen.ends_with(&CURSOR_QUERY[..k]))
+            .unwrap_or(0);
+        self.tail = seen[seen.len() - keep..].to_vec();
+        for _ in 0..queries {
+            self.send(CURSOR_AT_HOME).await;
+        }
+    }
+
     async fn send(&self, s: &str) {
         self.writer.write_all(s.as_bytes()).await.expect("write");
     }
@@ -78,6 +107,7 @@ impl Term {
             assert!(n > 0, "pty closed while waiting for {needle:?}");
             self.total += n;
             self.out.extend_from_slice(&buf[..n]);
+            self.answer_queries(&buf[..n]).await;
             if self.out.len() > 1 << 20 {
                 let cut = self.out.len() - (64 << 10);
                 self.out.drain(..cut);
@@ -99,10 +129,34 @@ async fn wait_exit_reading(pty: &mut Pty, t: &mut Term, limit: Duration) -> Opti
         tokio::select! {
             exit = &mut wait => return Some(exit),
             read = t.reader.read(&mut buf), if open => match read {
-                Ok(n) if n > 0 => t.out.extend_from_slice(&buf[..n]),
+                Ok(n) if n > 0 => {
+                    t.out.extend_from_slice(&buf[..n]);
+                    t.answer_queries(&buf[..n]).await;
+                }
                 _ => open = false,
             },
             () = tokio::time::sleep_until(deadline) => return None,
+        }
+    }
+}
+
+/// Plays the terminal until the shell is quiet (ready for input), answering
+/// its queries: 1.5 s without output after it printed something. PowerShell
+/// on a cold CI runner needs many seconds to start and may drop input typed
+/// before it is ready.
+async fn wait_until_quiet(t: &mut Term) {
+    let mut buf = vec![0u8; READ_CHUNK];
+    let mut printed = false;
+    let start = Instant::now();
+    loop {
+        match tokio::time::timeout(Duration::from_millis(1500), t.reader.read(&mut buf)).await {
+            Ok(Ok(n)) if n > 0 => {
+                printed = true;
+                t.answer_queries(&buf[..n]).await;
+            }
+            Ok(_) => break,
+            Err(_) if printed || start.elapsed() > Duration::from_secs(60) => break,
+            Err(_) => {}
         }
     }
 }
@@ -430,31 +484,42 @@ async fn posix_sh_and_discovered_shells_start() {
     for shell in discover_shells() {
         let id = shell.id.clone();
         let (mut pty, mut t) = spawn(shell);
-        // Play the terminal until the shell is quiet: PSReadLine (pwsh) asks
-        // for the cursor position (`ESC[6n`) and blocks until answered.
-        let mut buf = vec![0u8; READ_CHUNK];
-        let mut seen = Vec::new();
-        let start = Instant::now();
-        loop {
-            match tokio::time::timeout(Duration::from_millis(1500), t.reader.read(&mut buf)).await {
-                Ok(Ok(n)) if n > 0 => {
-                    seen.extend_from_slice(&buf[..n]);
-                    if find(&seen, b"\x1b[6n").is_some() {
-                        seen.clear();
-                        t.send("\x1b[1;1R").await;
-                    }
-                }
-                Ok(_) => break,
-                // Quiet for 1.5 s after printing something: ready for input.
-                Err(_) if !seen.is_empty() || start.elapsed() > Duration::from_secs(60) => break,
-                Err(_) => {}
-            }
-        }
+        wait_until_quiet(&mut t).await;
         t.send("exit\r").await;
         let exit = wait_exit_reading(&mut pty, &mut t, Duration::from_secs(30)).await;
         assert!(exit.is_some(), "{id} did not exit");
         pty.close().await;
     }
+}
+
+/// PowerShell with PSReadLine, as the app starts it: a command runs and
+/// `exit` ends it. Installed on the GitHub runners; skipped elsewhere.
+#[tokio::test]
+async fn pwsh_when_available() {
+    let pwsh = std::env::var_os("PATH").and_then(|path| {
+        std::env::split_paths(&path)
+            .map(|dir| dir.join("pwsh"))
+            .find(|p| p.is_file())
+    });
+    let Some(pwsh) = pwsh else {
+        eprintln!("SKIP: pwsh is not installed on this machine");
+        return;
+    };
+    let (mut pty, mut t) = spawn(ShellSpec {
+        id: "pwsh".into(),
+        name: "PowerShell".into(),
+        program: pwsh,
+        args: vec!["-NoLogo".into(), "-NoProfile".into()],
+    });
+    wait_until_quiet(&mut t).await;
+    // Every key typed makes PSReadLine ask for the cursor again.
+    t.send("echo \"PWSH:$(40+2)\"\r").await;
+    t.expect("PWSH:42", Duration::from_secs(30)).await;
+    wait_until_quiet(&mut t).await;
+    t.send("exit\r").await;
+    let exit = wait_exit_reading(&mut pty, &mut t, Duration::from_secs(30)).await;
+    assert!(exit.is_some(), "pwsh did not exit");
+    pty.close().await;
 }
 
 #[tokio::test]

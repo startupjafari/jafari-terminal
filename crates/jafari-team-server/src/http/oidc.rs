@@ -18,6 +18,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::lang::{Lang, Msg};
 use super::pages::{escape, html_page, message_page};
 use super::{ClientIp, Qs, cookie, session_cookie};
 use crate::audit::{self, AuditDraft};
@@ -59,10 +60,10 @@ pub struct ProviderCache {
 #[derive(Debug)]
 struct Refused {
     code: &'static str,
-    text: &'static str,
+    text: Msg,
 }
 
-fn refused(code: &'static str, text: &'static str) -> Refused {
+fn refused(code: &'static str, text: Msg) -> Refused {
     Refused { code, text }
 }
 
@@ -182,7 +183,12 @@ pub struct StartQuery {
 }
 
 /// `GET /auth/oidc/start[?login=<loginId>]` → redirect to the provider.
-pub async fn start(State(state): State<AppState>, Qs(q): Qs<StartQuery>) -> ApiResult<Response> {
+pub async fn start(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Qs(q): Qs<StartQuery>,
+) -> ApiResult<Response> {
+    let lang = Lang::pick(None, &headers);
     let now = state.now();
     let mut tx = state.store.begin().await?;
     let space = domain::space(tx.as_mut()).await?;
@@ -198,8 +204,9 @@ pub async fn start(State(state): State<AppState>, Qs(q): Qs<StartQuery>) -> ApiR
         if !live {
             return Ok(message_page(
                 StatusCode::GONE,
-                "This sign-in request has expired",
-                "Start signing in again from the app.",
+                lang,
+                lang.t(Msg::RequestExpiredTitle),
+                lang.t(Msg::RequestExpiredText),
             ));
         }
     }
@@ -209,8 +216,9 @@ pub async fn start(State(state): State<AppState>, Qs(q): Qs<StartQuery>) -> ApiR
             tracing::warn!(error = %e, "identity provider unavailable");
             return Ok(message_page(
                 StatusCode::BAD_GATEWAY,
-                "Single sign-on is unavailable",
-                "The identity provider could not be reached. Try again later.",
+                lang,
+                lang.t(Msg::SsoUnavailableTitle),
+                lang.t(Msg::SsoUnavailableText),
             ));
         }
     };
@@ -291,7 +299,7 @@ async fn exchange_code(
         let opened = state
             .secrets
             .open("oidc:client-secret", &oidc.client_secret_sealed)
-            .map_err(|_| refused("configuration", "Single sign-on is misconfigured."))?;
+            .map_err(|_| refused("configuration", Msg::SsoMisconfigured))?;
         Some(String::from_utf8_lossy(&opened).into_owned())
     };
     let redirect = redirect_uri(state);
@@ -321,31 +329,23 @@ async fn exchange_code(
     }
     let response = request.form(&form).send().await.map_err(|e| {
         tracing::warn!(error = %e, "token endpoint unreachable");
-        refused(
-            "provider_unreachable",
-            "The identity provider could not be reached.",
-        )
+        refused("provider_unreachable", Msg::ProviderUnreachable)
     })?;
     if !response.status().is_success() {
         tracing::warn!(
             status = response.status().as_u16(),
             "token endpoint refused the code"
         );
-        return Err(refused(
-            "code_rejected",
-            "The identity provider did not accept the sign-in.",
-        ));
+        return Err(refused("code_rejected", Msg::ProviderRejected));
     }
-    let body: Value = response.json().await.map_err(|_| {
-        refused(
-            "bad_token_response",
-            "The identity provider answered unexpectedly.",
-        )
-    })?;
+    let body: Value = response
+        .json()
+        .await
+        .map_err(|_| refused("bad_token_response", Msg::ProviderOddAnswer))?;
     body.get("id_token")
         .and_then(Value::as_str)
         .map(str::to_owned)
-        .ok_or_else(|| refused("no_id_token", "The identity provider sent no identity."))
+        .ok_or_else(|| refused("no_id_token", Msg::ProviderNoIdentity))
 }
 
 fn verify_id_token(
@@ -354,12 +354,7 @@ fn verify_id_token(
     id_token: &str,
     nonce: &str,
 ) -> Result<Identity, Refused> {
-    let bad = |code| {
-        refused(
-            code,
-            "The identity provider's answer could not be verified.",
-        )
-    };
+    let bad = |code| refused(code, Msg::ProviderUnverified);
     let header = jsonwebtoken::decode_header(id_token).map_err(|_| bad("malformed_token"))?;
     // Asymmetric signatures only: with HS* the "public" client secret would
     // be the signing key.
@@ -420,10 +415,7 @@ fn verify_id_token(
     }
     let email = text("email");
     if email.is_empty() || !email.contains('@') {
-        return Err(refused(
-            "no_email",
-            "The identity provider did not share your email address.",
-        ));
+        return Err(refused("no_email", Msg::ProviderNoEmail));
     }
     // Accounts are matched by email on first sign-in, so an unverified one
     // could claim somebody else's account.
@@ -433,10 +425,7 @@ fn verify_id_token(
         _ => false,
     };
     if unverified {
-        return Err(refused(
-            "email_unverified",
-            "Your email address is not verified at the identity provider.",
-        ));
+        return Err(refused("email_unverified", Msg::EmailUnverified));
     }
     let groups = match claims.get(&oidc.groups_claim) {
         Some(Value::Array(items)) => items
@@ -479,10 +468,7 @@ async fn resolve_member(
                 ..m
             },
             Some(_) => {
-                return Ok(Err(refused(
-                    "email_taken",
-                    "This email address belongs to another single sign-on identity.",
-                )));
+                return Ok(Err(refused("email_taken", Msg::EmailTaken)));
             }
             None if oidc.auto_provision => {
                 let base = match policy::slug(&who.username) {
@@ -521,18 +507,12 @@ async fn resolve_member(
                 }
             }
             None => {
-                return Ok(Err(refused(
-                    "not_invited",
-                    "You have no account in this space. Ask an administrator to add you.",
-                )));
+                return Ok(Err(refused("not_invited", Msg::NotInvited)));
             }
         },
     };
     if !member.active {
-        return Ok(Err(refused(
-            "inactive",
-            "Your account in this space is disabled.",
-        )));
+        return Ok(Err(refused("inactive", Msg::AccountDisabled)));
     }
     // Groups of a SCIM-managed member are what the provider pushed through
     // SCIM; the claim of one sign-in does not replace them.
@@ -572,6 +552,7 @@ async fn fail(
     why: &Refused,
     ip: &str,
     email: Option<&str>,
+    lang: Lang,
 ) -> ApiResult<Response> {
     audit::append(
         tx.as_mut(),
@@ -585,7 +566,12 @@ async fn fail(
     )
     .await?;
     tx.commit().await?;
-    let mut response = message_page(StatusCode::FORBIDDEN, "Sign-in failed", why.text);
+    let mut response = message_page(
+        StatusCode::FORBIDDEN,
+        lang,
+        lang.t(Msg::SignInFailedTitle),
+        lang.t(why.text),
+    );
     response
         .headers_mut()
         .insert(header::SET_COOKIE, state_cookie(state, "", 0));
@@ -599,6 +585,7 @@ pub async fn callback(
     headers: HeaderMap,
     Qs(q): Qs<CallbackQuery>,
 ) -> ApiResult<Response> {
+    let lang = Lang::pick(None, &headers);
     let now = state.now();
     let mut tx = state.store.begin().await?;
     let space = domain::space(tx.as_mut()).await?;
@@ -616,9 +603,10 @@ pub async fn callback(
         return fail(
             &state,
             tx,
-            &refused("state", "This sign-in attempt has expired. Start again."),
+            &refused("state", Msg::AttemptExpired),
             &ip,
             None,
+            lang,
         )
         .await;
     };
@@ -627,28 +615,25 @@ pub async fn callback(
     let tx = state.store.begin().await?;
 
     if q.error.is_some() {
-        let why = refused("provider_error", "The identity provider reported an error.");
-        return fail(&state, tx, &why, &ip, None).await;
+        let why = refused("provider_error", Msg::ProviderError);
+        return fail(&state, tx, &why, &ip, None, lang).await;
     }
     let Some(code) = q.code.filter(|c| !c.is_empty()) else {
-        let why = refused("no_code", "The identity provider sent no sign-in code.");
-        return fail(&state, tx, &why, &ip, None).await;
+        let why = refused("no_code", Msg::ProviderNoCode);
+        return fail(&state, tx, &why, &ip, None, lang).await;
     };
     let provider_now = match provider(&state, &oidc.issuer, false).await {
         Ok(p) => p,
         Err(e) => {
             tracing::warn!(error = %e, "identity provider unavailable");
-            let why = refused(
-                "provider_unreachable",
-                "The identity provider could not be reached.",
-            );
-            return fail(&state, tx, &why, &ip, None).await;
+            let why = refused("provider_unreachable", Msg::ProviderUnreachable);
+            return fail(&state, tx, &why, &ip, None, lang).await;
         }
     };
     let id_token =
         match exchange_code(&state, &oidc, &provider_now, &code, &round_trip.verifier).await {
             Ok(t) => t,
-            Err(why) => return fail(&state, tx, &why, &ip, None).await,
+            Err(why) => return fail(&state, tx, &why, &ip, None, lang).await,
         };
     let mut identity = verify_id_token(&oidc, &provider_now.keys, &id_token, &round_trip.nonce);
     if matches!(&identity, Err(r) if r.code == "unknown_key") {
@@ -659,7 +644,7 @@ pub async fn callback(
     }
     let identity = match identity {
         Ok(i) => i,
-        Err(why) => return fail(&state, tx, &why, &ip, None).await,
+        Err(why) => return fail(&state, tx, &why, &ip, None, lang).await,
     };
 
     let mut tx = tx;
@@ -670,7 +655,7 @@ pub async fn callback(
             // together with the audit record.
             drop(tx);
             let tx = state.store.begin().await?;
-            return fail(&state, tx, &why, &ip, Some(&identity.email)).await;
+            return fail(&state, tx, &why, &ip, Some(&identity.email), lang).await;
         }
     };
     let session = domain::create_session(tx.as_mut(), &space, &member.id, "web", now).await?;
@@ -699,10 +684,13 @@ pub async fn callback(
     // starts a same-site navigation instead.
     let mut response = html_page(
         StatusCode::OK,
-        "Signed in",
+        lang,
+        lang.t(Msg::SignedInTitle),
         &format!("<meta http-equiv=\"refresh\" content=\"0;url={target}\">"),
         &format!(
-            "<main><h1>Signed in</h1><p><a class=\"button\" href=\"{target}\">Continue</a></p></main>"
+            "<main><h1>{}</h1><p><a class=\"button\" href=\"{target}\">{}</a></p></main>",
+            escape(lang.t(Msg::SignedInTitle)),
+            escape(lang.t(Msg::Continue)),
         ),
     );
     let h = response.headers_mut();

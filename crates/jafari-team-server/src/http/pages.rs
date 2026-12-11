@@ -9,6 +9,7 @@ use axum::response::{IntoResponse, Response};
 use jafari_team_proto::{LoginStatus, routes};
 use serde::Deserialize;
 
+use super::lang::{Lang, Msg};
 use super::{CSP_APP, CSP_PAGE, Qs, authenticate};
 use crate::error::{ApiErr, ApiResult};
 use crate::{AppState, domain};
@@ -28,15 +29,23 @@ pub fn escape(s: &str) -> String {
     out
 }
 
-/// A complete HTML document in the login page's style. `head_extra` and
-/// `body` are trusted markup: callers escape every value they interpolate.
-pub fn html_page(status: StatusCode, title: &str, head_extra: &str, body: &str) -> Response {
+/// A complete HTML document in the login page's style, in `lang`.
+/// `head_extra` and `body` are trusted markup: callers escape every value
+/// they interpolate.
+pub fn html_page(
+    status: StatusCode,
+    lang: Lang,
+    title: &str,
+    head_extra: &str,
+    body: &str,
+) -> Response {
     let html = format!(
-        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
+        "<!doctype html>\n<html lang=\"{}\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <meta name=\"robots\" content=\"noindex\">{head_extra}\
          <title>{}</title><link rel=\"stylesheet\" href=\"/login/assets/login.css\"></head>\
          <body>{body}<script src=\"/login/assets/login.js\"></script></body></html>\n",
+        lang.code(),
         escape(title)
     );
     let mut response = (status, html).into_response();
@@ -53,9 +62,10 @@ pub fn html_page(status: StatusCode, title: &str, head_extra: &str, body: &str) 
     response
 }
 
-pub fn message_page(status: StatusCode, title: &str, text: &str) -> Response {
+pub fn message_page(status: StatusCode, lang: Lang, title: &str, text: &str) -> Response {
     html_page(
         status,
+        lang,
         title,
         "",
         &format!(
@@ -69,15 +79,19 @@ pub fn message_page(status: StatusCode, title: &str, text: &str) -> Response {
 #[derive(Debug, Deserialize)]
 pub struct LoginPageQuery {
     login: Option<String>,
+    /// `ru`, `kk` or `en`: overrides `Accept-Language` (lang.rs).
+    lang: Option<String>,
 }
 
-/// `GET /login[?login=<loginId>]`: where a person signs in and, when a
+/// `GET /login[?login=<loginId>][&lang=ru|kk|en]`: where a person signs in and, when a
 /// Terminal/CLI login is pending, sees its code and approves it.
 pub async fn login_page(
     State(state): State<AppState>,
     headers: HeaderMap,
     Qs(q): Qs<LoginPageQuery>,
 ) -> ApiResult<Response> {
+    let lang = Lang::pick(q.lang.as_deref(), &headers);
+    let t = |m: Msg| lang.t(m);
     let now = state.now();
     let mut tx = state.store.begin().await?;
     let space = domain::space(tx.as_mut()).await?;
@@ -87,8 +101,9 @@ pub async fn login_page(
             _ => {
                 return Ok(message_page(
                     StatusCode::GONE,
-                    "This sign-in request has expired",
-                    "Start signing in again from the app.",
+                    lang,
+                    t(Msg::RequestExpiredTitle),
+                    t(Msg::RequestExpiredText),
                 ));
             }
         },
@@ -111,6 +126,11 @@ pub async fn login_page(
         .as_ref()
         .map(|l| format!(" data-login=\"{}\"", escape(&l.id)))
         .unwrap_or_default();
+    // What login.js says, in the page's language (no inline script: CSP).
+    let app_attrs = format!(
+        "{login_attr} data-msg=\"{}\"",
+        escape(&lang.script_messages())
+    );
     let done = "<section id=\"done\" hidden><h1 id=\"done-title\"></h1>\
                 <p id=\"done-text\"></p></section>";
     // The confirmation screen of a pending login. It names who asked (what
@@ -122,57 +142,64 @@ pub async fn login_page(
         pending.as_ref().map(|l| {
             let age = (now - l.created_at).max(0);
             let ago = if age < 90 {
-                "less than a minute ago".to_owned()
+                t(Msg::LessThanMinuteAgo).to_owned()
             } else {
-                format!("about {} minutes ago", (age + 30) / 60)
+                t(Msg::MinutesAgo).replace("{n}", &((age + 30) / 60).to_string())
             };
             format!(
-                "<section id=\"approve\"{}><h1>Approve sign-in to {space_name}?</h1>\
-                 <dl class=\"request\"><dt>Program</dt><dd>{} {}</dd>\
-                 <dt>Requested from</dt><dd>{}</dd><dt>Started</dt><dd>{} ({})</dd></dl>\
-                 <p>{who}Approve only a sign-in <strong>you started yourself, just now</strong>. \
-                 Your app shows a code: type it here. If you did not start a sign-in, or \
-                 somebody sent you this link or a code, choose Deny.</p>\
-                 <form id=\"confirm\" autocomplete=\"off\"><label>Code from your app\
+                "<section id=\"approve\"{}><h1>{}</h1>\
+                 <dl class=\"request\"><dt>{}</dt><dd>{} {}</dd>\
+                 <dt>{}</dt><dd>{}</dd><dt>{}</dt><dd>{} ({})</dd></dl>\
+                 <p>{who}{}<strong>{}</strong>{}</p>\
+                 <form id=\"confirm\" autocomplete=\"off\"><label>{}\
                  <input name=\"code\" id=\"approve-code\" maxlength=\"12\" \
                  autocapitalize=\"characters\" spellcheck=\"false\" placeholder=\"XXXX-XXXX\" \
                  required></label>\
-                 <button id=\"approve-yes\" type=\"submit\">Approve</button>\
-                 <button id=\"approve-no\" type=\"button\" class=\"secondary\">Deny</button>\
+                 <button id=\"approve-yes\" type=\"submit\">{}</button>\
+                 <button id=\"approve-no\" type=\"button\" class=\"secondary\">{}</button>\
                  </form></section>",
                 if hidden { " hidden" } else { "" },
+                escape(t(Msg::ApproveTitle)).replace("{space}", &space_name),
+                escape(t(Msg::Program)),
                 escape(&l.client),
                 escape(&l.client_version),
+                escape(t(Msg::RequestedFrom)),
                 escape(if l.requester_ip.is_empty() {
-                    "an unknown address"
+                    t(Msg::UnknownAddress)
                 } else {
                     &l.requester_ip
                 }),
+                escape(t(Msg::Started)),
                 escape(&ago),
                 escape(&crate::siem::rfc3339(l.created_at)),
+                escape(t(Msg::ApproveOnlyBefore)),
+                escape(t(Msg::ApproveOnlyStrong)),
+                escape(t(Msg::ApproveOnlyAfter)),
+                escape(t(Msg::CodeFromApp)),
+                escape(t(Msg::Approve)),
+                escape(t(Msg::Deny)),
             )
         })
     };
 
+    let signed_in_as =
+        |a: &super::Auth| escape(t(Msg::SignedInAs)).replace("{email}", &escape(&a.member.email));
     let body = match (&auth, pending.is_some()) {
         (Some(a), true) => format!(
-            "<main id=\"app\"{login_attr} data-csrf=\"{}\">{}{done}\
+            "<main id=\"app\"{app_attrs} data-csrf=\"{}\">{}{done}\
              <p id=\"error\" class=\"error\" role=\"alert\"></p></main>",
             escape(&a.csrf),
-            confirm(
-                false,
-                &format!("You are signed in as {}. ", escape(&a.member.email))
-            )
-            .unwrap_or_default(),
+            confirm(false, &format!("{} ", signed_in_as(a))).unwrap_or_default(),
         ),
         (Some(a), false) => {
             format!(
-                "<main id=\"app\" data-csrf=\"{}\"><h1>{space_name}</h1>\
-                 <p>You are signed in as {}.</p>\
-                 <button id=\"signout\" type=\"button\" class=\"secondary\">Sign out</button>\
+                "<main id=\"app\"{app_attrs} data-csrf=\"{}\"><h1>{space_name}</h1>\
+                 <p>{}</p>\
+                 <button id=\"signout\" type=\"button\" class=\"secondary\">{}</button>\
                  <p id=\"error\" class=\"error\" role=\"alert\"></p></main>",
                 escape(&a.csrf),
-                escape(&a.member.email),
+                signed_in_as(a),
+                escape(t(Msg::SignOut)),
             )
         }
         (None, _) => {
@@ -181,54 +208,66 @@ pub async fn login_page(
                     Some(l) => format!("{}?login={}", routes::OIDC_START, escape(&l.id)),
                     None => routes::OIDC_START.to_owned(),
                 };
-                format!("<a class=\"button\" href=\"{target}\">Continue with single sign-on</a>")
+                format!(
+                    "<a class=\"button\" href=\"{target}\">{}</a>",
+                    escape(t(Msg::SignInSso))
+                )
             } else {
                 String::new()
             };
             let local = if state.config.local_login {
                 format!(
                     "<form id=\"signin\" autocomplete=\"on\">\
-                     <label>Email<input name=\"email\" type=\"email\" autocomplete=\"username\" \
+                     <label>{}<input name=\"email\" type=\"email\" autocomplete=\"username\" \
                      required></label>\
-                     <label>Password<input name=\"password\" type=\"password\" \
+                     <label>{}<input name=\"password\" type=\"password\" \
                      autocomplete=\"current-password\" required></label>\
-                     <div id=\"enroll\" hidden><p>Add this key to an authenticator app, then \
-                     enter the 6-digit code it shows.</p><div id=\"enroll-secret\" \
+                     <div id=\"enroll\" hidden><p>{}</p><div id=\"enroll-secret\" \
                      class=\"secret\"></div><p id=\"enroll-url\" class=\"muted secret\"></p></div>\
-                     <div id=\"totp-row\" hidden><label>Authenticator code<input name=\"totp\" \
+                     <div id=\"totp-row\" hidden><label>{}<input name=\"totp\" \
                      inputmode=\"numeric\" autocomplete=\"one-time-code\" maxlength=\"6\">\
                      </label><button id=\"webauthn\" type=\"button\" class=\"secondary\" \
-                     hidden>Use a security key instead</button></div>\
-                     <button type=\"submit\" class=\"{}\">Sign in</button></form>\
-                     <form id=\"newpassword\" hidden><p>Choose a new password (at least 12 \
-                     characters) to replace the initial one.</p>\
-                     <label>New password<input name=\"next\" type=\"password\" \
+                     hidden>{}</button></div>\
+                     <button type=\"submit\" class=\"{}\">{}</button></form>\
+                     <form id=\"newpassword\" hidden><p>{}</p>\
+                     <label>{}<input name=\"next\" type=\"password\" \
                      autocomplete=\"new-password\" minlength=\"12\" required></label>\
-                     <label>Repeat it<input name=\"repeat\" type=\"password\" \
+                     <label>{}<input name=\"repeat\" type=\"password\" \
                      autocomplete=\"new-password\" minlength=\"12\" required></label>\
-                     <button type=\"submit\">Change password</button></form>",
+                     <button type=\"submit\">{}</button></form>",
+                    escape(t(Msg::Email)),
+                    escape(t(Msg::Password)),
+                    escape(t(Msg::EnrollLead)),
+                    escape(t(Msg::TotpCode)),
+                    escape(t(Msg::UseSecurityKey)),
                     if sso.is_empty() { "" } else { "secondary" },
+                    escape(t(Msg::SignIn)),
+                    escape(t(Msg::NewPasswordLead)),
+                    escape(t(Msg::NewPassword)),
+                    escape(t(Msg::RepeatPassword)),
+                    escape(t(Msg::ChangePassword)),
                 )
             } else {
                 String::new()
             };
             let intro = if pending.is_some() {
-                "<p id=\"intro\">An app asks to sign in to this space. Sign in first; you will \
-                 then be asked to confirm the request with the code your app shows.</p>"
+                format!("<p id=\"intro\">{}</p>", escape(t(Msg::Intro)))
             } else {
-                ""
+                String::new()
             };
             format!(
-                "<main id=\"app\"{login_attr}><div id=\"signin-box\"><h1>Sign in to \
-                 {space_name}</h1>{intro}{sso}{local}</div>{}{done}\
+                "<main id=\"app\"{app_attrs}><div id=\"signin-box\"><h1>{}</h1>\
+                 {intro}{sso}{local}</div>{}{done}\
                  <p id=\"error\" class=\"error\" role=\"alert\"></p></main>",
+                escape(t(Msg::SignInTo)).replace("{space}", &space_name),
                 confirm(true, "").unwrap_or_default(),
             )
         }
     };
     Ok(html_page(
         StatusCode::OK,
-        &format!("Sign in · {}", space.name),
+        lang,
+        &t(Msg::TitleSignIn).replace("{space}", &space.name),
         "",
         &body,
     ))

@@ -19,7 +19,7 @@ import { openAuxWindow } from './auxWindows';
 import { markQuit } from './background';
 import { requestQuit } from './closeGuard';
 import { isMac } from './platform';
-import type { ActionDef, AppAction } from './shortcuts';
+import { appShortcutDef, type ActionDef, type AppAction } from './shortcuts';
 import { openNewWindow, useMainWindows } from './windows';
 
 /** Terminal font size bounds, as the core validates them (`terminal.fontSize`). */
@@ -71,6 +71,28 @@ export function runActionFrom(source: ActionSource, def: ActionDef): Promise<voi
     return Promise.resolve();
   lastRun = { id: def.id, source, at: now };
   return runAction(def.action);
+}
+
+/**
+ * The main window's keydown listener for app shortcuts (bubble phase, on
+ * `window`). Taken here (preventDefault), an app chord does not reach the
+ * macOS menu bar as well: WKWebView offers the menu only what the page left
+ * (menu.ts).
+ *
+ * A key the focused element already took (`defaultPrevented`) is that
+ * element's, not the app's: React and CodeMirror handlers run before this
+ * listener, so a file panel's Ctrl+H (dot files) and Alt+←/→ (its history),
+ * a table's Ctrl+A or the editor's Ctrl+F never also open «Домой», move the
+ * pane focus or the terminal search. App chords the terminal lets through
+ * (`setAppChordFilter`) are not prevented by xterm.
+ */
+export function onAppKeydown(e: KeyboardEvent): void {
+  if (e.defaultPrevented) return;
+  const def = appShortcutDef(e);
+  if (!def) return;
+  e.preventDefault();
+  e.stopPropagation();
+  void runActionFrom('keyboard', def);
 }
 
 /** Tests only. */

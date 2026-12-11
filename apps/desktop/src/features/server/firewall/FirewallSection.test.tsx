@@ -30,6 +30,25 @@ const api = vi.mocked(firewallApi);
 const SLOW = { timeout: 5000 };
 const DIALOG_TEST_MS = 20_000;
 
+/**
+ * «Добавить правило» is on the toolbar, disabled, before the rules arrive; a click
+ * then does nothing and the dialog never opens. On a loaded runner `findByRole`
+ * often returned it still disabled (CI, 2026-12-11: «Проверить» never showed up).
+ * Clicks once the button is enabled.
+ */
+async function clickWhenEnabled(name: string) {
+  const button = await waitFor(() => {
+    const b = screen.getByRole('button', { name });
+    expect(b).toBeEnabled();
+    return b;
+  }, SLOW);
+  fireEvent.click(button);
+}
+
+/** The rules arrive a moment after the toolbar shows, as on a real (or busy) machine. */
+const rulesLate = () =>
+  api.rules.mockImplementation(() => new Promise((r) => setTimeout(() => r(ufw), 50)));
+
 const overview: FirewallOverview = {
   backends: [
     { backend: 'ufw', version: '0.36.2', active: true },
@@ -148,9 +167,10 @@ describe('FirewallSection', () => {
     'refuses a change that would cut SSH',
     async () => {
       api.review.mockResolvedValue(review('block'));
+      rulesLate();
       show();
-      fireEvent.click(await screen.findByRole('button', { name: 'Добавить правило' }, SLOW));
-      fireEvent.click(await screen.findByRole('button', { name: 'Проверить' }, SLOW));
+      await clickWhenEnabled('Добавить правило');
+      await clickWhenEnabled('Проверить');
       expect(
         await screen.findByText('Изменение отклонено: оно закроет SSH-доступ', undefined, SLOW),
       ).toBeInTheDocument();
@@ -194,10 +214,11 @@ describe('FirewallSection', () => {
         risk: null,
         commands: [],
       };
+      rulesLate();
       show();
-      fireEvent.click(await screen.findByRole('button', { name: 'Добавить правило' }, SLOW));
-      fireEvent.click(await screen.findByRole('button', { name: 'Проверить' }, SLOW));
-      fireEvent.click(await screen.findByRole('button', { name: 'Применить с откатом' }, SLOW));
+      await clickWhenEnabled('Добавить правило');
+      await clickWhenEnabled('Проверить');
+      await clickWhenEnabled('Применить с откатом');
       const banner = await screen.findByRole(
         'alert',
         { name: 'Изменение ждёт подтверждения' },
