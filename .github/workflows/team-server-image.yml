@@ -126,7 +126,9 @@ jobs:
           USER_ID: ${{ matrix.user }}
         run: |
           test "$(docker inspect --format '{{.Config.User}}' "$IMAGE")" = "$USER_ID"
-          docker run --rm "$IMAGE" version | tee /dev/stderr | grep -qF "$VERSION"
+          out=$(docker run --rm "$IMAGE" version)
+          echo "$out"
+          grep -qF "$VERSION" <<< "$out"
 
       - name: Image carries LICENSE, NOTICE and the third-party notices (D-18)
         run: |
@@ -290,9 +292,9 @@ jobs:
         run: NFPM="$PWD/nfpm" packaging/team-agent/build-release.sh "$VERSION" dist/release
       - name: Packages and archive carry the notices
         run: |
-          dpkg -c dist/release/*.deb | grep -q './usr/share/doc/jafari-team-agent/THIRD_PARTY_NOTICES.md'
-          tar tzf "dist/release/jafari-team-agent-$VERSION-linux-x86_64.tar.gz" |
-            grep -q "^jafari-team-agent-$VERSION/THIRD_PARTY_NOTICES.md$"
+          grep -q './usr/share/doc/jafari-team-agent/THIRD_PARTY_NOTICES.md' <<< "$(dpkg -c dist/release/*.deb)"
+          grep -q "^jafari-team-agent-$VERSION/THIRD_PARTY_NOTICES.md$" \
+            <<< "$(tar tzf "dist/release/jafari-team-agent-$VERSION-linux-x86_64.tar.gz")"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: team-agent-packages

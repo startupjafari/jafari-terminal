@@ -253,7 +253,8 @@ jobs:
       - name: Create the draft
         run: |
           tag="v$VERSION"
-          if gh api "repos/$GH_REPO/releases" --paginate --jq ".[] | select(.tag_name == \"$tag\") | .id" | grep -q .; then
+          existing=$(gh api "repos/$GH_REPO/releases" --paginate --jq ".[] | select(.tag_name == \"$tag\") | .id")
+          if [ -n "$existing" ]; then
             echo "::error::a release for $tag already exists (maybe a draft): delete it to build a new draft"
             exit 1
           fi
@@ -267,4 +268,4 @@ jobs:
           flags=(--draft --verify-tag --title "Jafari Terminal $VERSION" --notes-file notes.md)
           [ "$PRERELEASE" = true ] && flags+=(--prerelease)
           gh release create "$tag" "${flags[@]}" release/*
-          echo "draft release $tag: $(ls release | wc -l) files" >> "$GITHUB_STEP_SUMMARY"
+          echo "draft release $tag: $(find release -type f | wc -l) files" >> "$GITHUB_STEP_SUMMARY"
