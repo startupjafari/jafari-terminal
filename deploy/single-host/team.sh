@@ -15,6 +15,7 @@
 #   team.sh logs [service]   Compose logs (team-server, postgres)
 #   team.sh backup           database dump to $TEAM_BACKUP_DIR, old dumps pruned
 #   team.sh backup-schedule  daily backup from this user's crontab (02:30)
+#   team.sh restore <dump>   replace the database with a backup (asks first)
 #   team.sh upgrade          after `git pull`: back up, rebuild, restart, rebuild the agent files
 #   team.sh renew-tls        new server certificate from the same CA (no restart needed)
 #   team.sh secret           print the server secret, to keep a copy away from this machine
@@ -65,7 +66,7 @@ load_settings() {
   TEAM_IP=${TEAM_IP:-$(hostname -I | awk '{print $1}')}
   TEAM_HTTPS_PORT=${TEAM_HTTPS_PORT:-443}
   TEAM_DISPLAY_NAME=${TEAM_DISPLAY_NAME:-${TEAM_SPACE:-}}
-  TEAM_OWNER_LOGIN=${TEAM_OWNER_LOGIN:-${TEAM_OWNER_EMAIL%@*}}
+  TEAM_OWNER_LOGIN=${TEAM_OWNER_LOGIN:-${TEAM_OWNER_EMAIL:-}}; TEAM_OWNER_LOGIN=${TEAM_OWNER_LOGIN%@*}
   TEAM_OWNER_NAME=${TEAM_OWNER_NAME:-$TEAM_OWNER_LOGIN}
   TEAM_BACKUP_DIR=${TEAM_BACKUP_DIR:-$TEAM_DIR/backups}
   TEAM_BACKUP_KEEP=${TEAM_BACKUP_KEEP:-14}
@@ -93,18 +94,36 @@ check_new_settings() {
   grep -qx "$TEAM_IP" <<<"$(hostname -I | tr ' ' '\n')" || die "$TEAM_IP is not an address of this machine (hostname -I)"
 }
 
+# Before the space exists the settings of this run win: an install that
+# stopped half-way (clock, port, build) starts over with what was given now.
 save_settings() {
   mkdir -p "$TEAM_DIR"
   chmod 700 "$TEAM_DIR"
-  [ -f "$TEAM_DIR/site.env" ] && return 0
-  local k
-  {
+  local k new
+  new=$(
     echo "# Jafari Team Server on this machine — written by team.sh install; do not edit by hand."
     for k in TEAM_NAME TEAM_IP TEAM_HTTPS_PORT TEAM_SPACE TEAM_DISPLAY_NAME TEAM_OWNER_EMAIL \
       TEAM_OWNER_LOGIN TEAM_OWNER_NAME; do
       printf '%s=%q\n' "$k" "${!k}"
     done
-  } >"$TEAM_DIR/site.env"
+  )
+  if [ -f "$TEAM_DIR/site.env" ] && [ "$new" != "$(cat "$TEAM_DIR/site.env")" ]; then
+    note "settings differ from the unfinished install before: making the CA and configuration again"
+    rm -rf "$TEAM_DIR/tls" "$TEAM_DIR/server.env" "$TEAM_DIR/dist"
+  fi
+  printf '%s\n' "$new" >"$TEAM_DIR/site.env"
+}
+
+# install: the values of this run (environment), not an earlier unfinished one.
+new_settings() {
+  TEAM_IP=${TEAM_IP:-$(hostname -I | awk '{print $1}')}
+  TEAM_HTTPS_PORT=${TEAM_HTTPS_PORT:-443}
+  TEAM_DISPLAY_NAME=${TEAM_DISPLAY_NAME:-${TEAM_SPACE:-}}
+  TEAM_OWNER_LOGIN=${TEAM_OWNER_LOGIN:-${TEAM_OWNER_EMAIL:-}}; TEAM_OWNER_LOGIN=${TEAM_OWNER_LOGIN%@*}
+  TEAM_OWNER_NAME=${TEAM_OWNER_NAME:-$TEAM_OWNER_LOGIN}
+  TEAM_BACKUP_DIR=${TEAM_BACKUP_DIR:-$TEAM_DIR/backups}
+  TEAM_BACKUP_KEEP=${TEAM_BACKUP_KEEP:-14}
+  if [ "$TEAM_HTTPS_PORT" = 443 ]; then URL="https://${TEAM_NAME:-}"; else URL="https://${TEAM_NAME:-}:$TEAM_HTTPS_PORT"; fi
 }
 
 # ── checks ──
@@ -318,7 +337,7 @@ cmd_install() {
   if [ -f "$TEAM_DIR/init.txt" ]; then
     die "already installed in $TEAM_DIR: team.sh start / status / upgrade"
   fi
-  load_settings
+  new_settings
   check_new_settings
   save_settings
   check_clock
@@ -437,6 +456,34 @@ cmd_backup() {
   say "backup: $file ($(du -h "$file" | cut -f1)); restore needs the same version ($ver) and the same server secret"
 }
 
+cmd_restore() { # <file.dump>
+  need_installed
+  local file=${1:-} ver img answer
+  [ -n "$file" ] && [ -f "$file" ] || die "usage: team.sh restore <backups/jafari-team-….dump>"
+  file=$(cd "$(dirname "$file")" && pwd)/$(basename "$file")
+  ver=$(basename "$file" .dump)
+  ver=${ver#jafari-team-*-*-}
+  img="jafari-team-server:$ver"
+  docker image inspect "$img" >/dev/null 2>&1 ||
+    die "the backup was made by $img and that image is not here: check out that version and build it (git checkout; team.sh upgrade)"
+  printf 'Replace the whole database with %s?\nEverything after that moment is lost (a backup of the current state is made first). Type «restore»: ' \
+    "$(basename "$file")" >&2
+  read -r answer
+  [ "$answer" = restore ] || die "nothing changed"
+  cmd_backup
+  compose stop team-server
+  # shellcheck disable=SC2016
+  compose exec -T postgres sh -euc '
+    psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres \
+      -c "DROP DATABASE \"$POSTGRES_DB\" WITH (FORCE)" -c "CREATE DATABASE \"$POSTGRES_DB\" OWNER \"$POSTGRES_USER\""
+    pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --exit-on-error' <"$file" ||
+    die "restore failed; the backup made just before is in $TEAM_BACKUP_DIR"
+  set_env JAFARI_TEAM_IMAGE "$img"
+  compose up -d
+  wait_ready || die "the Team Server does not answer after the restore: deploy/single-host/team.sh logs team-server"
+  say "restored $(basename "$file") on $img. Compare the CA public keys in the admin with $TEAM_DIR/init.txt; repeat revocations made after the backup"
+}
+
 cmd_backup_schedule() {
   need_installed
   local line="30 2 * * * TEAM_DIR=$TEAM_DIR $HERE/team.sh backup >>$TEAM_DIR/backup.log 2>&1 # jafari-team backup"
@@ -496,6 +543,7 @@ status) cmd_status ;;
 info) cmd_info ;;
 backup) cmd_backup ;;
 backup-schedule) cmd_backup_schedule ;;
+restore) cmd_restore "${2:-}" ;;
 upgrade) cmd_upgrade ;;
 renew-tls) cmd_renew_tls ;;
 secret) cmd_secret ;;
