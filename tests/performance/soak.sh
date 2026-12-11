@@ -44,4 +44,4 @@ done
 docker exec "$B" rm -f /tmp/nx-soak.on
 $XD close
 for _ in $(seq 100); do kill -0 $PID 2>/dev/null || break; sleep 0.1; done
-echo "left processes: $(pgrep -f "$WORK/home" | wc -l || true)"
+echo "left processes: $(grep -lsa "JAFARI_TERMINAL_HOME=$WORK/home" /proc/[0-9]*/environ 2>/dev/null | wc -l || true)"

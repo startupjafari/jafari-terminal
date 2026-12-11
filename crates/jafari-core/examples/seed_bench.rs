@@ -36,6 +36,9 @@ async fn main() {
         "dom" => TerminalRenderer::Dom,
         _ => TerminalRenderer::Auto,
     };
+    // The bench closes the window with N live sessions and then checks that
+    // nothing is left: the «close N sessions?» question would keep it open.
+    settings.confirm_close_with_sessions = false;
     core.save_settings(settings).await.expect("save settings");
     let imported = core
         .import_known_hosts(Some(keyscan.into()))
