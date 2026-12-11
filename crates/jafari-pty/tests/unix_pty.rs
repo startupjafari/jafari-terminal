@@ -140,6 +140,22 @@ async fn wait_exit_reading(pty: &mut Pty, t: &mut Term, limit: Duration) -> Opti
     }
 }
 
+/// Types `exit` and waits for the shell to end, typing it again every
+/// 10 s: a shell that went quiet may still be loading (PowerShell on a cold
+/// CI runner) and drop what was typed meanwhile. A second `exit` after the
+/// first one worked is never read.
+async fn type_exit(pty: &mut Pty, t: &mut Term, limit: Duration) -> Option<ExitInfo> {
+    let deadline = Instant::now() + limit;
+    loop {
+        t.send("exit\r").await;
+        let left = deadline.saturating_duration_since(Instant::now());
+        let exit = wait_exit_reading(pty, t, left.min(Duration::from_secs(10))).await;
+        if exit.is_some() || Instant::now() >= deadline {
+            return exit;
+        }
+    }
+}
+
 /// Plays the terminal until the shell is quiet (ready for input), answering
 /// its queries: 1.5 s without output after it printed something. PowerShell
 /// on a cold CI runner needs many seconds to start and may drop input typed
@@ -485,8 +501,7 @@ async fn posix_sh_and_discovered_shells_start() {
         let id = shell.id.clone();
         let (mut pty, mut t) = spawn(shell);
         wait_until_quiet(&mut t).await;
-        t.send("exit\r").await;
-        let exit = wait_exit_reading(&mut pty, &mut t, Duration::from_secs(30)).await;
+        let exit = type_exit(&mut pty, &mut t, Duration::from_secs(45)).await;
         assert!(exit.is_some(), "{id} did not exit");
         pty.close().await;
     }
@@ -516,8 +531,7 @@ async fn pwsh_when_available() {
     t.send("echo \"PWSH:$(40+2)\"\r").await;
     t.expect("PWSH:42", Duration::from_secs(30)).await;
     wait_until_quiet(&mut t).await;
-    t.send("exit\r").await;
-    let exit = wait_exit_reading(&mut pty, &mut t, Duration::from_secs(30)).await;
+    let exit = type_exit(&mut pty, &mut t, Duration::from_secs(45)).await;
     assert!(exit.is_some(), "pwsh did not exit");
     pty.close().await;
 }
