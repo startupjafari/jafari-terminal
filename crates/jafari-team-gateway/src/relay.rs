@@ -1,6 +1,13 @@
 //! The SSH server side: certificate login, per-session authorisation by
 //! the Team Server, and the relay of `session` channels to the target.
 //!
+//! Login has two steps (TD-042, ADR-0042). The user certificate is only the
+//! first: when it passes the local checks the gateway answers "partial
+//! success" and asks, with keyboard-interactive, for the one-time connection
+//! ticket the person got from the Team Server. Only then does it ask the
+//! Team Server for the session, with the ticket; the Team Server refuses a
+//! session nobody asked for. The ticket is never logged.
+//!
 //! Only `session` channels exist here. Port forwarding in both directions,
 //! UNIX socket forwarding, agent forwarding and X11 are refused, and every
 //! refusal is reported (`gateway.session.denied_request`). Subsystems: only
@@ -21,12 +28,17 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use bytes::Bytes;
-use jafari_team_proto::gateway::{GatewaySessionEnd, GatewaySessionRequest, GatewaySettings};
+use jafari_team_proto::gateway::{
+    GatewaySessionEnd, GatewaySessionRequest, GatewaySettings, MAX_TICKET_LEN, TICKET_PROMPT_NAME,
+};
 use russh::keys::ssh_key::Fingerprint;
 use russh::keys::ssh_key::certificate::CertType;
 use russh::keys::{Certificate, HashAlg, PublicKey};
 use russh::server::{self, Auth, ChannelOpenHandle, Msg, Session};
-use russh::{Channel, ChannelId, ChannelMsg, ChannelOpenFailure, ChannelWriteHalf, Pty, Sig};
+use russh::{
+    Channel, ChannelId, ChannelMsg, ChannelOpenFailure, ChannelWriteHalf, MethodKind, MethodSet,
+    Pty, Sig,
+};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::api::Api;
@@ -46,6 +58,27 @@ const MAX_CHANNELS: usize = 10;
 const UP_QUEUE: usize = 64;
 /// Login attempts with a certificate per connection.
 const MAX_CERT_ATTEMPTS: u32 = 3;
+/// Answers to the ticket prompt per certificate (a mistyped paste).
+const MAX_TICKET_ATTEMPTS: u32 = 3;
+
+/// The prompt a person using plain `ssh` sees (Terminal answers it itself).
+pub fn ticket_prompt(user: &str) -> String {
+    let user: String = user.chars().filter(|c| !c.is_control()).take(100).collect();
+    format!("Connection ticket for {user}: ")
+}
+
+/// What the person typed at the ticket prompt; `None` for nothing usable.
+pub fn ticket_answer(raw: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(raw).ok()?.trim();
+    (!text.is_empty() && text.len() <= MAX_TICKET_LEN).then(|| text.to_owned())
+}
+
+/// A certificate that passed the local checks, waiting for its ticket.
+struct Pending {
+    user: String,
+    cert: Certificate,
+    tries: u32,
+}
 /// Environment variables passed to the target; others are refused.
 pub fn env_allowed(name: &str) -> bool {
     name == "LANG"
@@ -169,6 +202,7 @@ pub struct Relay {
     shared: Arc<Shared>,
     peer: SocketAddr,
     attempts: u32,
+    pending: Option<Pending>,
     live: Option<Arc<Live>>,
     target: Option<Arc<TargetHandle>>,
     target_gone: Option<oneshot::Receiver<()>>,
@@ -193,6 +227,7 @@ impl Relay {
             shared,
             peer,
             attempts: 0,
+            pending: None,
             live: None,
             target: None,
             target_gone: None,
@@ -239,7 +274,12 @@ impl Relay {
 
     /// Authorises the session with the Team Server and logs in on the
     /// target; `Err` is the reason for the local log.
-    async fn open_session(&mut self, user: &str, cert: &Certificate) -> Result<(), String> {
+    async fn open_session(
+        &mut self,
+        user: &str,
+        cert: &Certificate,
+        ticket: Option<String>,
+    ) -> Result<(), String> {
         let target = username::parse(user)
             .ok_or_else(|| format!("user name {user:?} is not <os-user>%<server>"))?;
         if self.shared.registry.disabled.load(Ordering::Relaxed) {
@@ -260,7 +300,7 @@ impl Relay {
             target: target.server.clone(),
             client_address: self.peer.ip().to_canonical().to_string(),
             session_public_key: key.public_key().to_openssh().map_err(|e| e.to_string())?,
-            ticket: None,
+            ticket,
         };
         let api = &self.shared.api;
         let grant = api.authorize(&request).await.map_err(|e| {
@@ -563,10 +603,56 @@ impl server::Handler for Relay {
         &'a mut self,
         user: &str,
         _submethods: &str,
-        _response: Option<server::Response<'a>>,
+        response: Option<server::Response<'a>>,
     ) -> Result<Auth, Self::Error> {
-        self.refused(user, "keyboard-interactive", "", "");
-        Ok(Auth::reject())
+        // Only the second step after a certificate, for the same user name.
+        let Some(pending) = self.pending.take().filter(|p| p.user == user) else {
+            self.refused(user, "keyboard-interactive", "", "");
+            return Ok(Auth::reject());
+        };
+        let Some(mut response) = response else {
+            let prompt = ticket_prompt(user);
+            self.pending = Some(pending);
+            return Ok(Auth::Partial {
+                name: TICKET_PROMPT_NAME.into(),
+                instructions: "This gateway lets you in with a one-time connection ticket from \
+                               your Team Server. Jafari Terminal answers this by itself; with \
+                               plain ssh, paste the ticket here."
+                    .into(),
+                prompts: vec![(prompt.into(), false)].into(),
+            });
+        };
+        let ticket = response.next().as_deref().and_then(ticket_answer);
+        let Pending {
+            user: pending_user,
+            cert,
+            tries,
+        } = pending;
+        let tries = tries + 1;
+        match self.open_session(user, &cert, ticket).await {
+            Ok(()) => Ok(Auth::Accept),
+            Err(why) => {
+                tracing::info!(peer = %self.peer, user, key_id = cert.key_id(), reason = %why, "login refused");
+                if tries < MAX_TICKET_ATTEMPTS {
+                    self.pending = Some(Pending {
+                        user: pending_user,
+                        cert,
+                        tries,
+                    });
+                    Ok(Auth::Reject {
+                        proceed_with_methods: Some(MethodSet::from(
+                            &[MethodKind::KeyboardInteractive][..],
+                        )),
+                        partial_success: false,
+                    })
+                } else {
+                    Ok(Auth::Reject {
+                        proceed_with_methods: Some(MethodSet::empty()),
+                        partial_success: false,
+                    })
+                }
+            }
+        }
     }
 
     async fn auth_publickey_offered(
@@ -619,16 +705,20 @@ impl server::Handler for Relay {
         }
         self.attempts += 1;
         if let Some(reason) = self.local_refusal(user, certificate) {
+            self.pending = None;
             self.refused(user, reason, &fingerprint(), certificate.key_id());
             return Ok(Auth::reject());
         }
-        match self.open_session(user, certificate).await {
-            Ok(()) => Ok(Auth::Accept),
-            Err(why) => {
-                tracing::info!(peer = %self.peer, user, key_id = certificate.key_id(), reason = %why, "login refused");
-                Ok(Auth::reject())
-            }
-        }
+        // The first step only: the ticket follows (keyboard-interactive).
+        self.pending = Some(Pending {
+            user: user.to_owned(),
+            cert: certificate.clone(),
+            tries: 0,
+        });
+        Ok(Auth::Reject {
+            proceed_with_methods: Some(MethodSet::from(&[MethodKind::KeyboardInteractive][..])),
+            partial_success: true,
+        })
     }
 
     async fn auth_succeeded(&mut self, session: &mut Session) -> Result<(), Self::Error> {
@@ -1076,5 +1166,298 @@ mod tests {
             check_certificate(&host, &trusted, now),
             Err("not a user certificate")
         );
+    }
+
+    #[test]
+    fn ticket_answers_are_trimmed_and_bounded() {
+        assert_eq!(ticket_answer(b"  jgt_abc\n").as_deref(), Some("jgt_abc"));
+        assert_eq!(ticket_answer(b""), None);
+        assert_eq!(ticket_answer(b"   "), None);
+        assert_eq!(ticket_answer(&[0xff, 0xfe]), None);
+        assert_eq!(
+            ticket_answer("x".repeat(MAX_TICKET_LEN + 1).as_bytes()),
+            None
+        );
+        assert_eq!(
+            ticket_prompt("deploy%web\u{1b}[2J"),
+            "Connection ticket for deploy%web[2J: "
+        );
+    }
+
+    /// A Team Server that refuses every session and keeps what it was sent.
+    async fn fake_team_server() -> (String, Arc<Mutex<Vec<serde_json::Value>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let keep = seen.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                let keep = keep.clone();
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    loop {
+                        let n = socket.read(&mut chunk).await.unwrap_or(0);
+                        if n == 0 {
+                            return;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                        let text = String::from_utf8_lossy(&buf).to_string();
+                        let Some(end) = text.find("\r\n\r\n") else {
+                            continue;
+                        };
+                        let length = text[..end]
+                            .lines()
+                            .find_map(|l| {
+                                let (k, v) = l.split_once(':')?;
+                                k.eq_ignore_ascii_case("content-length")
+                                    .then(|| v.trim().parse::<usize>().ok())?
+                            })
+                            .unwrap_or(0);
+                        if buf.len() < end + 4 + length {
+                            continue;
+                        }
+                        let body = &buf[end + 4..end + 4 + length];
+                        keep.lock()
+                            .unwrap()
+                            .push(serde_json::from_slice(body).unwrap_or_default());
+                        let answer = r#"{"code":"no_access","message":"refused in the test"}"#;
+                        let reply = format!(
+                            "HTTP/1.1 403 Forbidden\r\ncontent-type: application/json\r\n\
+                             content-length: {}\r\nconnection: close\r\n\r\n{answer}",
+                            answer.len()
+                        );
+                        let _ = socket.write_all(reply.as_bytes()).await;
+                        return;
+                    }
+                });
+            }
+        });
+        (url, seen)
+    }
+
+    struct AnyHost;
+
+    impl russh::client::Handler for AnyHost {
+        type Error = russh::Error;
+        async fn check_server_key(
+            &mut self,
+            _key: &russh::keys::PublicKeyOrCertificate,
+        ) -> Result<bool, Self::Error> {
+            Ok(true)
+        }
+    }
+
+    /// A gateway on a loopback port in front of `team_server`; returns its
+    /// address, the shared state and the user CA.
+    async fn gateway(team_server: &str) -> (SocketAddr, Arc<Shared>, jafari_team_ca::FileSigner) {
+        let ca = jafari_team_ca::FileSigner::generate("ca").unwrap();
+        let host_key = jafari_team_ca::generate_ed25519("gw").unwrap();
+        let ssh = server::Config {
+            methods: MethodSet::from(&[MethodKind::PublicKey][..]),
+            auth_rejection_time: Duration::from_millis(10),
+            auth_rejection_time_initial: Some(Duration::ZERO),
+            keys: vec![host_key],
+            ..server::Config::default()
+        };
+        let view = View {
+            user_cas: fingerprints(&[jafari_team_ca::CaSigner::public_key(&ca)
+                .to_openssh()
+                .unwrap()]),
+            host_cas: Arc::new(vec![]),
+            settings: GatewaySettings::default(),
+            max_chunk: 4096,
+            ssh: Arc::new(ssh),
+        };
+        let api = Api::new(team_server, None, true)
+            .unwrap()
+            .with_token("jtg_test");
+        let config = Config {
+            server: Some(team_server.to_owned()),
+            listen: "127.0.0.1:0".parse().unwrap(),
+            state_dir: std::env::temp_dir(),
+            ca_file: None,
+            insecure_http: true,
+            max_sessions: 10,
+            connect_timeout: Duration::from_secs(2),
+        };
+        let shared = Arc::new(Shared::new(
+            api,
+            config,
+            Arc::new(Registry::default()),
+            view,
+        ));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let serving = shared.clone();
+        tokio::spawn(async move {
+            while let Ok((socket, peer)) = listener.accept().await {
+                let relay = Relay::new(serving.clone(), peer, Arc::new(AtomicBool::new(false)));
+                let ssh = serving.view().ssh.clone();
+                tokio::spawn(async move {
+                    if let Ok(running) = server::run_stream(ssh, socket, relay).await {
+                        let _ = running.await;
+                    }
+                });
+            }
+        });
+        (address, shared, ca)
+    }
+
+    fn user_certificate(ca: &jafari_team_ca::FileSigner) -> (russh::keys::PrivateKey, Certificate) {
+        let key = jafari_team_ca::generate_ed25519("alice").unwrap();
+        let request = jafari_team_ca::UserCertRequest {
+            serial: 7,
+            key_id: "alice@laptop".into(),
+            principals: vec!["env-test".into()],
+            now: u64::try_from(crate::unix_now()).unwrap(),
+            ttl_secs: 3600,
+            permit_pty: true,
+            permit_port_forwarding: false,
+            permit_agent_forwarding: false,
+            source_addresses: vec![],
+        };
+        let cert = jafari_team_ca::issue_user_certificate(ca, key.public_key(), &request).unwrap();
+        (key, cert)
+    }
+
+    async fn client(address: SocketAddr) -> russh::client::Handle<AnyHost> {
+        let config = Arc::new(russh::client::Config::default());
+        russh::client::connect(config, address, AnyHost)
+            .await
+            .unwrap()
+    }
+
+    /// The certificate is the first step; the ticket the second, handed to
+    /// the Team Server as the person typed it.
+    #[tokio::test]
+    async fn a_certificate_alone_is_a_partial_success_and_the_ticket_goes_to_the_team_server() {
+        use russh::client::{AuthResult, KeyboardInteractiveAuthResponse as Kbd};
+        let (team_server, seen) = fake_team_server().await;
+        let (address, _, ca) = gateway(&team_server).await;
+        let (key, cert) = user_certificate(&ca);
+        let mut c = client(address).await;
+        let first = c
+            .authenticate_openssh_cert("deploy%web", Arc::new(key), cert.clone())
+            .await
+            .unwrap();
+        let AuthResult::Failure {
+            remaining_methods,
+            partial_success,
+        } = first
+        else {
+            panic!("a certificate alone must not open a session");
+        };
+        assert!(partial_success);
+        assert!(remaining_methods.contains(&MethodKind::KeyboardInteractive));
+        assert!(seen.lock().unwrap().is_empty(), "nothing asked yet");
+
+        let Kbd::InfoRequest { name, prompts, .. } = c
+            .authenticate_keyboard_interactive_start("deploy%web", None)
+            .await
+            .unwrap()
+        else {
+            panic!("the gateway asks for the ticket");
+        };
+        assert_eq!(name, TICKET_PROMPT_NAME);
+        assert_eq!(prompts.len(), 1);
+        assert!(!prompts[0].echo, "a ticket is typed like a password");
+        assert!(prompts[0].prompt.contains("deploy%web"));
+        let ticket = format!("jgt_{}", "x".repeat(43));
+        let refused = c
+            .authenticate_keyboard_interactive_respond(vec![format!(" {ticket}\n")])
+            .await
+            .unwrap();
+        // The Team Server said no: another try is allowed (a mistyped paste).
+        let Kbd::Failure {
+            remaining_methods, ..
+        } = refused
+        else {
+            panic!("refused by the Team Server");
+        };
+        assert!(remaining_methods.contains(&MethodKind::KeyboardInteractive));
+        let sent = seen.lock().unwrap().clone();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["ticket"], serde_json::json!(ticket));
+        assert_eq!(sent[0]["osUser"], serde_json::json!("deploy"));
+        assert_eq!(sent[0]["target"], serde_json::json!("web"));
+        assert_eq!(
+            sent[0]["certificate"],
+            serde_json::json!(cert.to_openssh().unwrap())
+        );
+
+        // An empty answer still reaches the Team Server (it audits it), as
+        // a request without a ticket; after three tries the login is over.
+        let Kbd::InfoRequest { .. } = c
+            .authenticate_keyboard_interactive_start("deploy%web", None)
+            .await
+            .unwrap()
+        else {
+            panic!("asked again");
+        };
+        c.authenticate_keyboard_interactive_respond(vec![String::new()])
+            .await
+            .unwrap();
+        assert!(seen.lock().unwrap()[1].get("ticket").is_none());
+        let Kbd::InfoRequest { .. } = c
+            .authenticate_keyboard_interactive_start("deploy%web", None)
+            .await
+            .unwrap()
+        else {
+            panic!("asked a third time");
+        };
+        let last = c
+            .authenticate_keyboard_interactive_respond(vec![ticket.clone()])
+            .await
+            .unwrap();
+        let Kbd::Failure {
+            remaining_methods, ..
+        } = last
+        else {
+            panic!("refused");
+        };
+        assert!(remaining_methods.is_empty(), "no more tries");
+        assert_eq!(seen.lock().unwrap().len(), 3);
+    }
+
+    /// keyboard-interactive is only the second step: alone it is a refusal,
+    /// and the certificate step does not carry over to another user name.
+    #[tokio::test]
+    async fn keyboard_interactive_without_a_certificate_is_refused() {
+        use russh::client::{AuthResult, KeyboardInteractiveAuthResponse as Kbd};
+        let (team_server, seen) = fake_team_server().await;
+        let (address, shared, ca) = gateway(&team_server).await;
+        let mut c = client(address).await;
+        let answer = c
+            .authenticate_keyboard_interactive_start("deploy%web", None)
+            .await
+            .unwrap();
+        assert!(matches!(answer, Kbd::Failure { .. }), "{answer:?}");
+        let refusals = shared.registry.refusals.take();
+        assert_eq!(refusals[0].reason, "keyboard-interactive");
+
+        let (key, cert) = user_certificate(&ca);
+        let mut c = client(address).await;
+        let first = c
+            .authenticate_openssh_cert("deploy%web", Arc::new(key), cert)
+            .await
+            .unwrap();
+        assert!(matches!(
+            first,
+            AuthResult::Failure {
+                partial_success: true,
+                ..
+            }
+        ));
+        let other = c
+            .authenticate_keyboard_interactive_start("root%db", None)
+            .await
+            .unwrap();
+        assert!(matches!(other, Kbd::Failure { .. }), "{other:?}");
+        assert!(seen.lock().unwrap().is_empty());
     }
 }
