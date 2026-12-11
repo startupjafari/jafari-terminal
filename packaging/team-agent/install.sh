@@ -178,8 +178,8 @@ if [ ! -f "$PACKAGED_UNIT" ]; then
 #     (SIGTERM, then SIGKILL — the latter also to the session's unprivileged
 #     sshd process, which runs as the logged-in user).
 # It listens on nothing and only makes outgoing HTTPS requests to the Team
-# Server. This unit has not been run on a real systemd by its authors:
-# see docs/teams/OPEN_DETAILS.md.
+# Server. Run on systemd 252 (Rocky Linux 9, Debian 12): see
+# docs/teams/OPEN_DETAILS.md D-36 for what is still unchecked.
 [Unit]
 Description=Jafari Terminal Teams agent (sshd trust, revocation, login events)
 Wants=network-online.target
