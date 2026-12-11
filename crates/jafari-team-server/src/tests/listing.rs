@@ -1191,7 +1191,9 @@ async fn break_glass_page_counts_states_by_the_server_clock() {
         (Some(&1), Some(&1), Some(&1), None)
     );
     assert_eq!(labels(&page("state=expired").await), ["short"]);
-    assert_eq!(labels(&page("q=drill%20lo").await), ["long"]);
+    // The search also covers the key fingerprint, which is random: a short word
+    // like "lo" matched another key's fingerprint now and then (CI, 2026-12-11).
+    assert_eq!(labels(&page("q=drill%20long").await), ["long"]);
 }
 
 #[tokio::test]
