@@ -1,0 +1,38 @@
+# Single-host overlay for deploy/team-server/docker-compose.yml: one Linux machine
+# of the company network runs the Team Server with its own TLS (a certificate
+# from an internal CA made by team.sh) and PostgreSQL. Used by team.sh only; see
+# deploy/single-host/README.md. Values come from $TEAM_DIR/server.env (--env-file)
+# and from the shell (TEAM_DIR).
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 20m
+    max-file: "5"
+
+services:
+  postgres:
+    logging: *logging
+
+  migrate:
+    env_file: !override ["${TEAM_DIR:?}/server.env"]
+    volumes:
+      - jafari-team-tls:/team-tls:ro
+      - ${TEAM_DIR:?}/server.toml:/team-config/server.toml:ro
+    logging: *logging
+
+  team-server:
+    env_file: !override ["${TEAM_DIR:?}/server.env"]
+    volumes:
+      - jafari-team-tls:/team-tls:ro
+      - ${TEAM_DIR:?}/server.toml:/team-config/server.toml:ro
+    # The stock check speaks plain HTTP; with the server's own TLS it would
+    # always fail. `team.sh status` checks /readyz over HTTPS instead.
+    healthcheck:
+      disable: true
+    logging: *logging
+
+volumes:
+  # The server's TLS pair, owned by its UID (filled by team.sh).
+  jafari-team-tls:
+    external: true

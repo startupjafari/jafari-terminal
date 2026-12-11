@@ -1,0 +1,82 @@
+# Jafari Teams: подготовка компьютера с Windows для @@TEAM_URL@@
+# Сделан deploy/single-host/team.sh. Запуск один раз, от имени администратора:
+#
+#   powershell -ExecutionPolicy Bypass -File windows-setup.ps1
+#   powershell -ExecutionPolicy Bypass -File windows-setup.ps1 -Remove   # убрать всё обратно
+#
+# Что делает:
+#   1. строка «@@TEAM_IP@@ @@TEAM_NAME@@» в файле hosts (пока нет записи в DNS);
+#   2. сертификат внутреннего CA команды в «Доверенные корневые центры» компьютера.
+#      CA ограничен одним именем @@TEAM_NAME@@ и адресом @@TEAM_IP@@: другим сайтам
+#      Windows по нему доверять не станет;
+#   3. проверяет, что адрес открывается по HTTPS и что часы компьютера не отстают.
+[CmdletBinding()]
+param([switch]$Remove)
+
+$ErrorActionPreference = 'Stop'
+$Name = '@@TEAM_NAME@@'
+$Ip = '@@TEAM_IP@@'
+$Url = '@@TEAM_URL@@'
+$CaBase64 = '@@TEAM_CA_B64@@'
+$Marker = '# jafari-team'
+$HostsFile = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
+
+$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Host 'Запустите PowerShell от имени администратора.' -ForegroundColor Red
+    exit 1
+}
+
+$caBytes = [Convert]::FromBase64String($CaBase64)
+$caPath = Join-Path $env:TEMP 'jafari-team-ca.crt'
+[IO.File]::WriteAllBytes($caPath, $caBytes)
+$ca = New-Object Security.Cryptography.X509Certificates.X509Certificate2(, $caPath)
+
+# Строки hosts без нашей прежней строки и без чужих строк с тем же именем.
+$lines = @()
+if (Test-Path $HostsFile) { $lines = @(Get-Content -Path $HostsFile) }
+$escaped = [regex]::Escape($Name)
+$kept = @($lines | Where-Object { -not ($_ -match "^\s*[^#]\S*\s+(.*\s)?$escaped(\s|$)" -or $_.EndsWith($Marker)) })
+
+if ($Remove) {
+    Set-Content -Path $HostsFile -Value $kept -Encoding ASCII
+    Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Thumbprint -eq $ca.Thumbprint } | Remove-Item
+    Remove-Item $caPath -ErrorAction SilentlyContinue
+    ipconfig /flushdns | Out-Null
+    Write-Host "Убрано: строка $Name из hosts и сертификат CA." -ForegroundColor Green
+    exit 0
+}
+
+# 1. hosts
+Set-Content -Path $HostsFile -Value ($kept + "$Ip $Name  $Marker") -Encoding ASCII
+ipconfig /flushdns | Out-Null
+Write-Host "hosts: $Ip $Name"
+
+# 2. CA
+if (Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Thumbprint -eq $ca.Thumbprint }) {
+    Write-Host 'CA уже установлен.'
+} else {
+    Import-Certificate -FilePath $caPath -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+    Write-Host "CA установлен: $($ca.Subject)"
+}
+Remove-Item $caPath -ErrorAction SilentlyContinue
+
+# 3. Проверка
+try {
+    $r = Invoke-WebRequest -Uri "$Url/healthz" -UseBasicParsing -TimeoutSec 10
+    Write-Host "HTTPS: $Url отвечает, сертификат принят." -ForegroundColor Green
+    $remote = [DateTime]::Parse($r.Headers['Date']).ToUniversalTime()
+    $skew = [int]([DateTime]::UtcNow - $remote).TotalSeconds
+    if ([Math]::Abs($skew) -gt 30) {
+        Write-Host "Часы этого компьютера расходятся с Team Server на $skew с. Коды и сертификаты не пройдут: синхронизируйте время (Параметры → Время и язык → Синхронизировать)." -ForegroundColor Red
+    } else {
+        Write-Host "Часы: расхождение $skew с — нормально."
+    }
+} catch {
+    Write-Host "Не удалось открыть $Url/healthz: $($_.Exception.Message)" -ForegroundColor Yellow
+    Write-Host "Проверьте, что компьютер видит $Ip (ping $Ip) и что порт HTTPS не закрыт." -ForegroundColor Yellow
+}
+
+Write-Host ''
+Write-Host "Готово. Перезапустите браузер и Jafari Terminal, затем откройте $Url"
+Write-Host 'Firefox хранит сертификаты отдельно: пользуйтесь Edge или Chrome.'
