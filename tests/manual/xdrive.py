@@ -60,13 +60,19 @@ class XImage(ctypes.Structure):
     ]
 
 
+def titled(line):
+    """The window's title is TITLE, or «<active tab> — TITLE» once a tab is open
+    (apps/desktop/src/app/windowTitle.ts)."""
+    return f'"{TITLE}"' in line or f' \u2014 {TITLE}"' in line
+
+
 def find_window():
     """Returns (id, x, y, w, h) of the largest top-level window titled TITLE."""
     out = subprocess.run(["xwininfo", "-root", "-tree"], capture_output=True, text=True).stdout
     best = None
     for line in out.splitlines():
         line = line.strip()
-        if f'"{TITLE}"' not in line:
+        if not titled(line):
             continue
         wid = int(line.split()[0], 16)
         info = subprocess.run(["xwininfo", "-id", hex(wid)], capture_output=True, text=True).stdout
