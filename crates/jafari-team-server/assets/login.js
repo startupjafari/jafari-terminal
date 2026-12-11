@@ -8,6 +8,18 @@
   // After a local sign-in for a pending login: lets this page answer it once.
   var approvalToken = null;
   var errorBox = document.getElementById("error");
+  // The page's language (the server picks it, http/lang.rs); English when absent.
+  var messages = {};
+  try { messages = JSON.parse(app.dataset.msg || "{}"); } catch (e) { messages = {}; }
+  function m(key, english) { return messages[key] || english; }
+  // An API error in the page's language where its code is known, else the server's text.
+  function apiError(r, key, english, codes) {
+    var code = r.data && r.data.code;
+    if (code === "rate_limited") return m("rateLimited", "Too many attempts. Try again later.");
+    if (codes && codes[code]) return m(codes[code][0], codes[code][1]);
+    return (r.data && r.data.message) || m(key, english);
+  }
+  var SIGN_IN_CODES = { unauthorized: ["badCredentials", "Wrong email, password or code."] };
 
   function show(id) {
     ["signin", "newpassword", "done"].forEach(function (name) {
@@ -81,7 +93,7 @@
         login: loginId,
       }).then(function (r) {
         busy(signin, false);
-        if (!r.ok) return fail((r.data && r.data.message) || "Sign-in failed.");
+        if (!r.ok) return fail(apiError(r, "signInFailed", "Sign-in failed.", SIGN_IN_CODES));
         var status = r.data.status;
         if (status === "confirm_required") {
           // Signed in; nothing is approved yet. Show the confirmation screen.
@@ -110,7 +122,7 @@
           show("newpassword");
           document.getElementById("newpassword").elements.next.focus();
         }
-      }, function () { busy(signin, false); fail("The server cannot be reached."); });
+      }, function () { busy(signin, false); fail(m("unreachable", "The server cannot be reached.")); });
     });
   }
 
@@ -148,7 +160,9 @@
         });
       }).then(function (r) {
         busy(signin, false);
-        if (!r.ok) return fail((r.data && r.data.message) || "The security key was not accepted.");
+        if (!r.ok) {
+          return fail(apiError(r, "keyRejected", "The security key was not accepted.", SIGN_IN_CODES));
+        }
         if (r.data.status === "confirm_required") {
           approvalToken = r.data.approvalToken;
           var box = document.getElementById("signin-box");
@@ -162,7 +176,7 @@
         }
       }, function () {
         busy(signin, false);
-        fail("The security key did not answer. Sign in again, or type the authenticator code.");
+        fail(m("keyNoAnswer", "The security key did not answer. Sign in again, or type the authenticator code."));
       });
     });
   }
@@ -173,7 +187,7 @@
       ev.preventDefault();
       fail("");
       var next = newpassword.elements.next.value;
-      if (next !== newpassword.elements.repeat.value) return fail("The passwords do not match.");
+      if (next !== newpassword.elements.repeat.value) return fail(m("passwordsDiffer", "The passwords do not match."));
       busy(newpassword, true);
       post("/api/v1/auth/local/password", {
         email: signin.elements.email.value.trim(),
@@ -182,11 +196,11 @@
         totp: null,
       }).then(function (r) {
         busy(newpassword, false);
-        if (!r.ok) return fail((r.data && r.data.message) || "The password was not changed.");
+        if (!r.ok) return fail(apiError(r, "passwordNotChanged", "The password was not changed."));
         signin.elements.password.value = next;
         show("signin");
         signin.requestSubmit();
-      }, function () { busy(newpassword, false); fail("The server cannot be reached."); });
+      }, function () { busy(newpassword, false); fail(m("unreachable", "The server cannot be reached.")); });
     });
   }
 
@@ -194,7 +208,7 @@
   function answer(approve) {
     fail("");
     var code = confirmForm ? confirmForm.elements.code.value.trim() : "";
-    if (approve && !code) return fail("Type the code your app shows.");
+    if (approve && !code) return fail(m("typeCode", "Type the code your app shows."));
     var body = { login: loginId, approve: approve, userCode: approve ? code : null };
     var headers = {};
     if (approvalToken) body.approvalToken = approvalToken;
@@ -203,12 +217,19 @@
     post("/api/v1/auth/login/approve", body, headers)
       .then(function (r) {
         if (confirmForm) busy(confirmForm, false);
-        if (!r.ok) return fail((r.data && r.data.message) || "The request could not be answered.");
-        if (approve) done("Approved", "You can close this tab and return to the app.");
-        else done("Denied", "The sign-in request was refused. You can close this tab.");
+        if (!r.ok) {
+          return fail(apiError(r, "answerFailed", "The request could not be answered.", {
+            conflict: ["requestGone", "This sign-in request has expired or was already answered."],
+          }));
+        }
+        if (approve) {
+          done(m("approvedTitle", "Approved"), m("approvedText", "You can close this tab and return to the app."));
+        } else {
+          done(m("deniedTitle", "Denied"), m("deniedText", "The sign-in request was refused. You can close this tab."));
+        }
       }, function () {
         if (confirmForm) busy(confirmForm, false);
-        fail("The server cannot be reached.");
+        fail(m("unreachable", "The server cannot be reached."));
       });
   }
   var deny = document.getElementById("approve-no");

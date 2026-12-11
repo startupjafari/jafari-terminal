@@ -201,16 +201,21 @@ async fn begin(app: &App, idp: &Idp, login: Option<&str>) -> Redirect {
     }
 }
 
+/// The callback, from an English browser (the pages follow `Accept-Language`).
 async fn finish(app: &App, r: &Redirect, code: &str) -> Reply {
-    app.call(
-        get(&format!(
-            "{}?code={code}&state={}",
-            routes::OIDC_CALLBACK,
-            r.state
-        ))
-        .cookie("jts_oidc", &r.cookie),
-    )
-    .await
+    finish_in(app, r, code, "en-US,en;q=0.9").await
+}
+
+async fn finish_in(app: &App, r: &Redirect, code: &str, accept_language: &str) -> Reply {
+    let mut call = get(&format!(
+        "{}?code={code}&state={}",
+        routes::OIDC_CALLBACK,
+        r.state
+    ))
+    .cookie("jts_oidc", &r.cookie);
+    call.extra
+        .push(("accept-language".into(), accept_language.into()));
+    app.call(call).await
 }
 
 #[tokio::test]
@@ -305,7 +310,7 @@ async fn oidc_sign_in_provisions_links_and_refuses() {
     };
     assert_eq!(poll().await.status, LoginStatus::Pending);
     let approve_page = app
-        .call(get(&format!("/login?login={login_id}")).cookie(SESSION_COOKIE, &cookie))
+        .call(get(&format!("/login?login={login_id}&lang=en")).cookie(SESSION_COOKIE, &cookie))
         .await
         .text();
     // Signing in through the provider approves nothing: the page asks for
@@ -396,6 +401,12 @@ async fn oidc_sign_in_provisions_links_and_refuses() {
         &finish(&app, &round, "good-code").await,
         "no account in this space",
     );
+    // The same refusal in a Kazakh browser.
+    let round = begin(&app, &idp, None).await;
+    idp.script.lock().unwrap().claims = claims(&idp, &round.nonce, "sub-eve", "eve@elsewhere.test");
+    let kk = finish_in(&app, &round, "good-code", "kk-KZ,ru;q=0.8").await;
+    refused_with(&kk, "Бұл кеңістікте сіздің есептік жазбаңыз жоқ");
+    assert!(kk.text().contains("<html lang=\"kk\">") && kk.text().contains("Кіру сәтсіз аяқталды"));
     // A state value is good for one callback.
     refused_with(&finish(&app, &round, "good-code").await, "expired");
     // Someone else's callback URL in this browser (no matching cookie).
@@ -408,7 +419,8 @@ async fn oidc_sign_in_provisions_links_and_refuses() {
             round.state
         )))
         .await;
-    refused_with(&foreign, "expired");
+    // No `Accept-Language`: the page is in Russian.
+    refused_with(&foreign, "Срок этой попытки входа истёк");
     // The provider refuses the code.
     let round = begin(&app, &idp, None).await;
     refused_with(&finish(&app, &round, "stolen-code").await, "did not accept");
