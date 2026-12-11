@@ -85,6 +85,15 @@ async fn sealed_backend_is_the_default_and_never_opens_an_hsm_row() {
     assert_eq!(e.status, StatusCode::INTERNAL_SERVER_ERROR);
     // The start-up check passes for sealed keys.
     app.state.signers.check(&app.state.secrets, &cas).unwrap();
+    // With another secret (a restore with the wrong one) it says so.
+    let wrong =
+        crate::crypto::SecretBox::from_secret("not-the-secret-0123456789abcdef0123").unwrap();
+    let e = app.state.signers.check(&wrong, &cas).unwrap_err();
+    assert!(
+        e.message.contains("CA key (SHA256:") && e.message.contains("wrong server secret"),
+        "{}",
+        e.message
+    );
 }
 
 #[tokio::test]

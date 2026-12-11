@@ -337,6 +337,19 @@ impl Signers {
             self.token()?;
         }
         for row in cas.iter().filter(|c| c.active) {
+            // Run at start-up only: the operator reads this message, so it
+            // names the authority and the cause (a wrong server secret after
+            // a restore, ADMIN_GUIDE §12.4).
+            if row.signer == SIGNER_FILE
+                && let Err(e) = secrets.open(&seal_purpose(&row.kind, &row.id), &row.sealed_key)
+            {
+                let mut err = ApiErr::internal(&e);
+                err.message = format!(
+                    "the {} CA key ({}) cannot be opened: {e}",
+                    row.kind, row.fingerprint
+                );
+                return Err(err);
+            }
             self.open_row(secrets, row)?;
         }
         Ok(())
