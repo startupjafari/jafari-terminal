@@ -21,6 +21,7 @@ down() {
   docker rm -f "$BASTION" "$TARGET" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
   if [ -f "$DIR/agent.pid" ]; then kill "$(cat "$DIR/agent.pid")" 2>/dev/null || true; fi
+  if [ -f "$DIR/agent.dir" ]; then rm -rf "$(cat "$DIR/agent.dir")"; fi
   rm -rf "$DIR"
 }
 
@@ -39,9 +40,14 @@ up() {
     cat "$DIR/id_ed25519.pub" "$DIR/agent_key.pub" |
       docker exec -i "$c" sh -c 'cat > /home/tester/.ssh/authorized_keys && chown tester:tester /home/tester/.ssh/authorized_keys'
   done
-  eval "$(ssh-agent -a "$PWD/$DIR/agent.sock" -s)" >/dev/null
+  # The agent socket lives in a short private folder: a Unix socket path is
+  # limited to 108 bytes, and a checkout deep in a worktree exceeds it.
+  SOCK_DIR="$(mktemp -d /tmp/jt-agent.XXXXXX)"
+  echo "$SOCK_DIR" > "$DIR/agent.dir"
+  SOCK="$SOCK_DIR/agent.sock"
+  eval "$(ssh-agent -a "$SOCK" -s)" >/dev/null
   echo "$SSH_AGENT_PID" > "$DIR/agent.pid"
-  SSH_AUTH_SOCK="$PWD/$DIR/agent.sock" ssh-add -q "$DIR/agent_key"
+  SSH_AUTH_SOCK="$SOCK" ssh-add -q "$DIR/agent_key"
   rm -f "$DIR/agent_key"
 
   for _ in $(seq 1 100); do
@@ -64,7 +70,7 @@ export JAFARI_TERMINAL_SSH_KEY_PASSPHRASE=jafari-terminal-test-passphrase
 export JAFARI_TERMINAL_SSH_BASTION_CONTAINER=$BASTION
 export JAFARI_TERMINAL_SSH_TARGET_HOST=jafari-terminal-target
 export JAFARI_TERMINAL_SSH_BASTION_FPS="$FPS"
-export SSH_AUTH_SOCK=$PWD/$DIR/agent.sock
+export SSH_AUTH_SOCK=$SOCK
 ENV
   echo "fixture up: bastion 127.0.0.1:$PORT, env in $DIR/env"
 }
