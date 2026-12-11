@@ -32,14 +32,31 @@ $caPath = Join-Path $env:TEMP 'jafari-team-ca.crt'
 [IO.File]::WriteAllBytes($caPath, $caBytes)
 $ca = New-Object Security.Cryptography.X509Certificates.X509Certificate2(, $caPath)
 
-# Строки hosts без нашей прежней строки и без чужих строк с тем же именем.
-$lines = @()
-if (Test-Path $HostsFile) { $lines = @(Get-Content -Path $HostsFile) }
-$escaped = [regex]::Escape($Name)
-$kept = @($lines | Where-Object { -not ($_ -match "^\s*[^#]\S*\s+(.*\s)?$escaped(\s|$)" -or $_.EndsWith($Marker)) })
+# hosts меняется бережно: сначала копия (один раз, hosts.jafari-team.bak), файл
+# переписывается, только если в нём есть прежняя строка с этим именем, и в той же
+# кодировке (ANSI), в которой Windows его читает; иначе строка просто дописывается.
+function Edit-TeamHosts([string]$Path, [string]$Line) {
+    $lines = @()
+    if (Test-Path $Path) { $lines = @(Get-Content -Path $Path -Encoding Default) }
+    $escaped = [regex]::Escape($Name)
+    $kept = @($lines | Where-Object { -not ($_ -match "^\s*[^#]\S*\s+(.*\s)?$escaped(\s|$)" -or $_.EndsWith($Marker)) })
+    $wanted = if ($Line) { @($kept + $Line) } else { $kept }
+    if (($lines -join "`n") -eq ($wanted -join "`n")) { return 'без изменений' }
+    $backup = "$Path.jafari-team.bak"
+    if ((Test-Path $Path) -and -not (Test-Path $backup)) { Copy-Item $Path $backup }
+    if ($kept.Count -eq $lines.Count -and $Line) {
+        # Нечего убирать: только дописать строку, остальное не трогать.
+        $bytes = if (Test-Path $Path) { [IO.File]::ReadAllBytes($Path) } else { @() }
+        $prefix = if ($bytes.Length -gt 0 -and $bytes[-1] -ne 10) { "`r`n" } else { '' }
+        [IO.File]::AppendAllText($Path, "$prefix$Line`r`n", [Text.Encoding]::Default)
+    } else {
+        Set-Content -Path $Path -Value $wanted -Encoding Default
+    }
+    return 'изменён'
+}
 
 if ($Remove) {
-    Set-Content -Path $HostsFile -Value $kept -Encoding ASCII
+    Edit-TeamHosts $HostsFile '' | Out-Null
     Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Thumbprint -eq $ca.Thumbprint } | Remove-Item
     Remove-Item $caPath -ErrorAction SilentlyContinue
     ipconfig /flushdns | Out-Null
@@ -48,9 +65,9 @@ if ($Remove) {
 }
 
 # 1. hosts
-Set-Content -Path $HostsFile -Value ($kept + "$Ip $Name  $Marker") -Encoding ASCII
+$state = Edit-TeamHosts $HostsFile "$Ip $Name  $Marker"
 ipconfig /flushdns | Out-Null
-Write-Host "hosts: $Ip $Name"
+Write-Host "hosts: $Ip $Name ($state; копия прежнего файла: $HostsFile.jafari-team.bak)"
 
 # 2. CA
 if (Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Thumbprint -eq $ca.Thumbprint }) {
