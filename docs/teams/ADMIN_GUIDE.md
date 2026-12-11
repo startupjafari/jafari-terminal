@@ -222,11 +222,14 @@ install -m 0644 deploy/team-server/jafari-team-server.service /etc/systemd/syste
 читает. Затем:
 
 ```bash
-sudo -u jafari-team env $(grep -v '^#' /etc/jafari-team-server/env | xargs) \
-    jafari-team-server init --space acme --name "Acme" --owner-email admin@example.com
+sudo -u jafari-team sh -c 'set -a; . /etc/jafari-team-server/env; exec jafari-team-server \
+    init --space acme --name "Acme" --owner-email admin@example.com'
 systemctl daemon-reload && systemctl enable --now jafari-team-server
 journalctl -u jafari-team-server -f
 ```
+
+Переменные читаются оболочкой из файла, а не передаются аргументами: так секрет сервера не
+попадает в список процессов (`ps`) и в историю команд.
 
 Юнит запускает службу от отдельного пользователя, без привилегий; перед каждым стартом он
 выполняет `migrate`. Файлов сервер не пишет — всё состояние в PostgreSQL.
