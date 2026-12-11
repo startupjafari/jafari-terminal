@@ -104,24 +104,31 @@ describe('gateways screen', () => {
     expect(within(table).getAllByText('Not enrolled').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Add gateway' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Enrol/ })).not.toBeInTheDocument();
-    expect(await screen.findByRole('switch', { name: 'Record keystrokes' })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Recording and limits' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Recording and session limits' });
+    expect(await within(dialog).findByRole('switch', { name: 'Record keystrokes' })).toBeDisabled();
+    expect(within(dialog).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   });
 
   it('asks the owner to confirm keystroke recording before saving it', async () => {
     const user = userEvent.setup();
     const api = testApi({ signedInAs: 'm-olga' });
     renderScreen(<GatewaysScreen />, api);
-    await user.click(await screen.findByRole('switch', { name: 'Record keystrokes' }));
+    await user.click(await screen.findByRole('button', { name: 'Recording and limits' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Recording and session limits' });
+    await user.click(await within(dialog).findByRole('switch', { name: 'Record keystrokes' }));
     const confirm = await screen.findByRole('alertdialog');
     await user.click(within(confirm).getByRole('button', { name: 'Yes, record keystrokes' }));
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.data.gateway.settings.recordInput).toBe(true));
   });
 
   it('keeps the settings read-only for an admin', async () => {
     const api = testApi({ signedInAs: 'm-timur' });
     renderScreen(<GatewaysScreen />, api);
+    await userEvent
+      .setup()
+      .click(await screen.findByRole('button', { name: 'Recording and limits' }));
     expect(await screen.findByRole('switch', { name: 'Record keystrokes' })).toBeDisabled();
     expect(screen.getByLabelText('Keep recordings, days')).toBeDisabled();
   });

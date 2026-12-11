@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Film,
   Network,
@@ -6,6 +6,7 @@ import {
   Plus,
   RefreshCw,
   SatelliteDish,
+  SlidersHorizontal,
   TerminalSquare,
   Timer,
   Trash2,
@@ -31,8 +32,8 @@ import { DataTable, type Column } from '../components/data-table';
 import { Field, ToggleRow } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
 import { GatewayHealthBadge, useTicker } from '../components/gateway-bits';
-import { FormGrid, PanelGrid, StatGrid } from '../components/layout';
-import { Page, QueryView, Section } from '../components/page';
+import { FormGrid, StatGrid } from '../components/layout';
+import { Page, QueryView } from '../components/page';
 import { t, type MessageKey } from '../i18n';
 import { formatAgo, formatDuration, formatTime } from '../lib/format';
 import {
@@ -84,6 +85,7 @@ export function GatewaysScreen() {
   const [editing, setEditing] = useState<Gateway | 'new'>();
   const [enrolling, setEnrolling] = useState<Gateway>();
   const [deleting, setDeleting] = useState<Gateway>();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const action = useAction();
   const resetFilters = () => {
     table.reset();
@@ -224,6 +226,10 @@ export function GatewaysScreen() {
             busy={query.refreshing}
             onClick={query.reload}
           />
+          <Button variant="outline" onClick={() => setSettingsOpen(true)}>
+            <SlidersHorizontal aria-hidden />
+            {t('gwSettings.open')}
+          </Button>
           {manage && (
             <Button onClick={() => setEditing('new')}>
               <Plus aria-hidden />
@@ -281,7 +287,6 @@ export function GatewaysScreen() {
       )}
       <QueryView
         query={query}
-        fill={false}
         skeletonRows={3}
         skeletonColumns={manage ? 6 : 5}
         isEmpty={(p) => p.unfiltered === 0}
@@ -289,7 +294,6 @@ export function GatewaysScreen() {
         empty={
           <EmptyState
             bordered
-            fill={false}
             icon={<Network />}
             title={t('gateways.empty.title')}
             description={t('gateways.empty.description')}
@@ -306,6 +310,7 @@ export function GatewaysScreen() {
       >
         {() => (
           <DataTable
+            fill
             caption={t('nav.gateways')}
             columns={columns}
             rows={table.rows}
@@ -320,7 +325,7 @@ export function GatewaysScreen() {
         )}
       </QueryView>
 
-      <GatewaySettingsSection />
+      {settingsOpen && <GatewaySettingsDialog onClose={() => setSettingsOpen(false)} />}
 
       {editing && (
         <GatewayDialog
@@ -688,12 +693,11 @@ const RECORDING_FIELDS = NUMBER_FIELDS.slice(0, 2);
 const LIMIT_FIELDS = NUMBER_FIELDS.slice(2);
 
 /**
- * `recordInput`, retention and session limits: the owner edits, admin and auditor
- * read. Two equal panels — what is recorded and kept, when a session is ended —
- * that reach the bottom of the page; Save / Undo stand in the section's heading
- * row and belong to the one form both panels are in.
+ * `recordInput`, retention and session limits, in a dialog opened from the page
+ * header: the owner edits, admin and auditor read (only «Close»). Two blocks side
+ * by side — what is recorded and kept, when a session is ended.
  */
-function GatewaySettingsSection() {
+function GatewaySettingsDialog({ onClose }: { onClose: () => void }) {
   const api = useApi();
   const me = useMe();
   const owner = me.member.role === 'owner';
@@ -702,7 +706,6 @@ function GatewaySettingsSection() {
   const [form, setForm] = useState<SettingsForm>();
   const [confirmInput, setConfirmInput] = useState(false);
   const [tried, setTried] = useState(false);
-  const formId = useId();
 
   const stored = query.data;
   useEffect(() => {
@@ -719,131 +722,101 @@ function GatewaySettingsSection() {
     JSON.stringify(candidate) !== JSON.stringify(stored);
 
   const save = () => {
+    if (!dirty) return onClose();
     setTried(true);
     if (!candidate || bad.length) return;
     void action
       .run(() => api.saveGatewaySettings(candidate), t('gwSettings.saved'))
-      .then((ok) => {
-        if (ok) {
-          setTried(false);
-          query.reload();
-        }
-      });
+      .then((ok) => ok && onClose());
   };
   const errorOf = (f: (typeof NUMBER_FIELDS)[number]) =>
     tried && bad.includes(f.setting) ? t('gwSettings.outOfRange') : undefined;
 
   return (
-    <Section
-      className="flex-[1_0_auto]"
+    <FormDialog
+      open
+      size="xl"
+      onOpenChange={(open) => !open && onClose()}
       title={t('gwSettings.title')}
       description={owner ? t('gwSettings.description') : t('gwSettings.readOnly')}
-      actions={
-        owner &&
-        form && (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!dirty || action.busy}
-              onClick={() => stored && setForm(toForm(stored))}
-            >
-              {t('gwSettings.reset')}
-            </Button>
-            <Button type="submit" form={formId} loading={action.busy} disabled={!dirty}>
-              {t('common.save')}
-            </Button>
-          </>
-        )
-      }
+      submitLabel={t('common.save')}
+      hideSubmit={!owner}
+      busy={action.busy}
+      error={action.error}
+      onSubmit={save}
     >
-      <QueryView query={query} skeletonRows={3}>
+      <QueryView query={query} skeletonRows={3} fill={false}>
         {() =>
           form ? (
-            <form
-              id={formId}
-              className="flex min-w-0 flex-[1_0_auto] flex-col gap-4"
-              onSubmit={(e) => {
-                e.preventDefault();
-                save();
-              }}
-              noValidate
-            >
-              {action.error && (
-                <Alert variant="destructive" className="shrink-0">
-                  <AlertDescription>{action.error}</AlertDescription>
-                </Alert>
-              )}
-              <PanelGrid fill>
-                <SectionPanel
-                  icon={<Film />}
-                  title={t('gwSettings.panel.recording')}
-                  subtitle={t('gwSettings.panel.recordingHint')}
-                  bodyClassName="gap-4"
+            <div className="grid min-w-0 gap-4 md:grid-cols-2">
+              <SectionPanel
+                icon={<Film />}
+                title={t('gwSettings.panel.recording')}
+                subtitle={t('gwSettings.panel.recordingHint')}
+                bodyClassName="gap-4"
+              >
+                <div
+                  className={cn(
+                    'flex flex-col gap-1 rounded-xl border px-4 pt-1 pb-3',
+                    form.recordInput
+                      ? 'border-destructive bg-destructive/10'
+                      : 'border-destructive/30 bg-destructive/5',
+                  )}
                 >
-                  <div
-                    className={cn(
-                      'flex flex-col gap-1 rounded-xl border px-4 pt-1 pb-3',
-                      form.recordInput
-                        ? 'border-destructive bg-destructive/10'
-                        : 'border-destructive/30 bg-destructive/5',
-                    )}
+                  <ToggleRow
+                    htmlFor="gw-record-input"
+                    label={t('gwSettings.recordInput.label')}
+                    description={t('gwSettings.recordInput.description')}
+                    control={
+                      <ToggleSwitch
+                        id="gw-record-input"
+                        checked={form.recordInput}
+                        disabled={!owner}
+                        onChange={(on) =>
+                          on ? setConfirmInput(true) : setForm({ ...form, recordInput: false })
+                        }
+                      />
+                    }
+                  />
+                  <p
+                    role="note"
+                    className="text-xs leading-4 font-medium text-pretty text-destructive"
                   >
-                    <ToggleRow
-                      htmlFor="gw-record-input"
-                      label={t('gwSettings.recordInput.label')}
-                      description={t('gwSettings.recordInput.description')}
-                      control={
-                        <ToggleSwitch
-                          id="gw-record-input"
-                          checked={form.recordInput}
-                          disabled={!owner}
-                          onChange={(on) =>
-                            on ? setConfirmInput(true) : setForm({ ...form, recordInput: false })
-                          }
-                        />
-                      }
+                    {t('gwSettings.recordInput.warning')}
+                  </p>
+                </div>
+                <FormGrid>
+                  {RECORDING_FIELDS.map((f) => (
+                    <NumberField
+                      key={f.key}
+                      field={f}
+                      form={form}
+                      setForm={setForm}
+                      owner={owner}
+                      error={errorOf(f)}
                     />
-                    <p
-                      role="note"
-                      className="text-xs leading-4 font-medium text-pretty text-destructive"
-                    >
-                      {t('gwSettings.recordInput.warning')}
-                    </p>
-                  </div>
-                  <FormGrid>
-                    {RECORDING_FIELDS.map((f) => (
-                      <NumberField
-                        key={f.key}
-                        field={f}
-                        form={form}
-                        setForm={setForm}
-                        owner={owner}
-                        error={errorOf(f)}
-                      />
-                    ))}
-                  </FormGrid>
-                </SectionPanel>
-                <SectionPanel
-                  icon={<Timer />}
-                  title={t('gwSettings.panel.limits')}
-                  subtitle={t('gwSettings.panel.limitsHint')}
-                >
-                  <FormGrid columns={1}>
-                    {LIMIT_FIELDS.map((f) => (
-                      <NumberField
-                        key={f.key}
-                        field={f}
-                        form={form}
-                        setForm={setForm}
-                        owner={owner}
-                        error={errorOf(f)}
-                      />
-                    ))}
-                  </FormGrid>
-                </SectionPanel>
-              </PanelGrid>
-            </form>
+                  ))}
+                </FormGrid>
+              </SectionPanel>
+              <SectionPanel
+                icon={<Timer />}
+                title={t('gwSettings.panel.limits')}
+                subtitle={t('gwSettings.panel.limitsHint')}
+              >
+                <FormGrid columns={1}>
+                  {LIMIT_FIELDS.map((f) => (
+                    <NumberField
+                      key={f.key}
+                      field={f}
+                      form={form}
+                      setForm={setForm}
+                      owner={owner}
+                      error={errorOf(f)}
+                    />
+                  ))}
+                </FormGrid>
+              </SectionPanel>
+            </div>
           ) : null
         }
       </QueryView>
@@ -861,6 +834,6 @@ function GatewaySettingsSection() {
         <p>{t('gwSettings.recordInput.warning')}</p>
         <p>{t('gwSettings.recordInput.confirmBody')}</p>
       </ConfirmDialog>
-    </Section>
+    </FormDialog>
   );
 }

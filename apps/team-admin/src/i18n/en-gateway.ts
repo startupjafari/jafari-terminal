@@ -95,6 +95,7 @@ export const enGateway: Record<keyof typeof ruGateway, string> = {
 
   // ── space gateway settings ──
   'gwSettings.title': 'Recording and session limits',
+  'gwSettings.open': 'Recording and limits',
   'gwSettings.description': 'Applies to every gateway of the space. Only the owner can change it.',
   'gwSettings.readOnly': 'Applies to every gateway. Only the owner of the space can change it.',
   'gwSettings.saved': 'Gateway settings saved',

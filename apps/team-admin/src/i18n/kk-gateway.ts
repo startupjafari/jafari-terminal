@@ -97,6 +97,7 @@ export const kkGateway: Record<keyof typeof ruGateway, string> = {
 
   // ── space gateway settings ──
   'gwSettings.title': 'Жазба және сеанс шектері',
+  'gwSettings.open': 'Жазба және шектеулер',
   'gwSettings.description': 'Кеңістіктің барлық шлюзіне қолданылады. Тек иесі өзгерте алады.',
   'gwSettings.readOnly': 'Барлық шлюзге қолданылады. Тек кеңістік иесі өзгерте алады.',
   'gwSettings.saved': 'Шлюз баптаулары сақталды',

@@ -92,6 +92,7 @@ export const ruGateway = {
 
   // ── space gateway settings ──
   'gwSettings.title': 'Запись и пределы сессий',
+  'gwSettings.open': 'Запись и пределы',
   'gwSettings.description': 'Действует для всех шлюзов пространства. Менять может только владелец.',
   'gwSettings.readOnly': 'Действует для всех шлюзов. Менять может только владелец пространства.',
   'gwSettings.saved': 'Настройки шлюзов сохранены',
