@@ -260,6 +260,7 @@ impl Relay {
             target: target.server.clone(),
             client_address: self.peer.ip().to_canonical().to_string(),
             session_public_key: key.public_key().to_openssh().map_err(|e| e.to_string())?,
+            ticket: None,
         };
         let api = &self.shared.api;
         let grant = api.authorize(&request).await.map_err(|e| {

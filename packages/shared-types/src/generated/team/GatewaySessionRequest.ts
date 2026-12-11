@@ -22,4 +22,12 @@ clientAddress: string,
  * OpenSSH line of the ed25519 key the gateway generated for this
  * session only.
  */
-sessionPublicKey: string, };
+sessionPublicKey: string, 
+/**
+ * The connection ticket the person answered at the gateway's
+ * keyboard-interactive prompt ([`TICKET_PROMPT_NAME`]). Required: a
+ * request without a valid one is refused (`ticket_missing`,
+ * `ticket_unknown`, `ticket_expired`, `ticket_mismatch`). Used up by
+ * the request whatever its outcome.
+ */
+ticket?: string, };

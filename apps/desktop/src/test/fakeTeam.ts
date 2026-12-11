@@ -126,7 +126,7 @@ export function gatewayRoute(
     recorded: server.recorded ?? false,
     osUsers: server.osUsers,
     usernames: server.osUsers.map((u) => `${u}%${server.name}`),
-    gateways: [{ name: 'gw-1', address: 'gw-1.acme.test:2222' }],
+    gateways: [{ id: 'gw-id-1', name: 'gw-1', address: 'gw-1.acme.test:2222' }],
     ...over,
   };
 }

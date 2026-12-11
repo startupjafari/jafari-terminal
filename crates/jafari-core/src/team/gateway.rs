@@ -195,6 +195,7 @@ mod tests {
             os_users: vec!["deploy".into(), "app".into()],
             usernames: vec!["deploy%web".into(), "app%web".into()],
             gateways: vec![GatewayEndpoint {
+                id: "gw-id-1".into(),
                 name: "gw-1".into(),
                 address: "gw.acme.test:2222".into(),
             }],

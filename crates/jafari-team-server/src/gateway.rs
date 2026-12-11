@@ -13,7 +13,7 @@ use std::time::Duration;
 use jafari_team_ca::ssh_key::{Certificate, HashAlg, certificate::CertType};
 use jafari_team_proto::gateway::{
     CHAIN_SEED_PREFIX, GATEWAY_PRINCIPAL_PREFIX, GatewaySessionStatus, GatewaySettings,
-    GatewayTermination, ServerAccess, ServerGatewaySettings,
+    GatewayTermination, MAX_TICKET_LEN, ServerAccess, ServerGatewaySettings, TICKET_PREFIX,
 };
 use jafari_team_proto::{DeviceStatus, OsUser};
 use serde::{Deserialize, Serialize};
@@ -39,6 +39,8 @@ pub const KIND_GATEWAY_ENROLL: &str = "gateway_enroll";
 pub const KIND_GATEWAY_SETTINGS: &str = "gateway_settings";
 /// Server id → [`ServerGatewaySettings`].
 pub const KIND_SERVER_GATEWAY: &str = "server_gateway";
+/// Connection ticket hash → [`TicketRow`] (TD-042).
+pub const KIND_GATEWAY_TICKET: &str = "gateway_ticket";
 const SETTINGS_ID: &str = "space";
 
 pub const GATEWAY_TOKEN_PREFIX: &str = "jtg_";
@@ -90,6 +92,111 @@ impl GatewayRow {
     /// The host part of `address` (the principal of its host certificate).
     pub fn host(&self) -> &str {
         split_address(&self.address).map_or("", |(h, _)| h)
+    }
+}
+
+/// A connection ticket at rest (TD-042, ADR-0042). The record id is the
+/// hash of the ticket; the ticket itself is never stored.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TicketRow {
+    pub id: String,
+    /// Not secret: names the ticket in the audit log.
+    pub ticket_id: String,
+    pub member_id: String,
+    pub device_id: String,
+    /// The bearer session that asked for it.
+    pub session_id: String,
+    pub server_id: String,
+    pub os_user: String,
+    pub gateway_id: String,
+    pub created_at: i64,
+    pub expires_at: i64,
+}
+
+/// What a connection is, as far as its ticket must match.
+#[derive(Clone, Copy, Debug)]
+pub struct TicketUse<'a> {
+    pub member_id: &'a str,
+    pub device_id: &'a str,
+    /// `None`: the requested server does not exist.
+    pub server_id: Option<&'a str>,
+    pub os_user: &'a str,
+    pub gateway_id: &'a str,
+}
+
+/// Why a ticket does not open this connection: the audit reason, and for a
+/// mismatch the first field that differs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TicketRefusal {
+    Missing,
+    Unknown,
+    Expired,
+    Mismatch(&'static str),
+}
+
+impl TicketRefusal {
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Missing => "ticket_missing",
+            Self::Unknown => "ticket_unknown",
+            Self::Expired => "ticket_expired",
+            Self::Mismatch(_) => "ticket_mismatch",
+        }
+    }
+}
+
+/// A string that can be a ticket at all (cheap check before hashing).
+pub fn ticket_shaped(t: &str) -> bool {
+    t.starts_with(TICKET_PREFIX)
+        && t.len() <= MAX_TICKET_LEN
+        && t.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Removes the ticket from the store and returns what it was: a ticket
+/// works at most once, whatever the outcome of the request that brought
+/// it. The read locks the row, so of two requests racing with the same
+/// ticket (two replicas) only one finds it.
+pub async fn take_ticket(tx: &mut dyn Tx, ticket: Option<&str>) -> ApiResult<Option<TicketRow>> {
+    let Some(ticket) = ticket.map(str::trim).filter(|t| ticket_shaped(t)) else {
+        return Ok(None);
+    };
+    let hash = crypto::token_hash(ticket);
+    let row = records::get::<TicketRow>(tx, KIND_GATEWAY_TICKET, &hash).await?;
+    if row.is_some() {
+        tx.record_delete(KIND_GATEWAY_TICKET, &hash).await?;
+    }
+    Ok(row)
+}
+
+/// Whether the ticket (as taken by [`take_ticket`]) opens this connection.
+pub fn check_ticket(
+    brought: bool,
+    row: Option<&TicketRow>,
+    used: &TicketUse<'_>,
+    now: i64,
+) -> Result<(), TicketRefusal> {
+    let Some(row) = row else {
+        return Err(if brought {
+            TicketRefusal::Unknown
+        } else {
+            TicketRefusal::Missing
+        });
+    };
+    if row.expires_at <= now {
+        return Err(TicketRefusal::Expired);
+    }
+    let checks = [
+        ("member", row.member_id == used.member_id),
+        ("device", row.device_id == used.device_id),
+        ("gateway", row.gateway_id == used.gateway_id),
+        ("server", used.server_id == Some(row.server_id.as_str())),
+        ("osUser", row.os_user == used.os_user),
+    ];
+    match checks.iter().find(|(_, ok)| !ok) {
+        Some((field, _)) => Err(TicketRefusal::Mismatch(field)),
+        None => Ok(()),
     }
 }
 
@@ -450,8 +557,20 @@ pub async fn purge_due(state: &AppState) -> ApiResult<usize> {
         )
         .await?;
     }
+    sweep_tickets(tx.as_mut(), now).await?;
     tx.commit().await?;
     Ok(count)
+}
+
+/// Drops expired connection tickets (they are refused anyway; this only
+/// keeps the table small when nobody asks for new ones).
+pub async fn sweep_tickets(tx: &mut dyn Tx, now: i64) -> ApiResult<()> {
+    for row in records::list::<TicketRow>(tx, KIND_GATEWAY_TICKET).await? {
+        if row.expires_at <= now {
+            tx.record_delete(KIND_GATEWAY_TICKET, &row.id).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Background retention of recordings, every ten minutes.

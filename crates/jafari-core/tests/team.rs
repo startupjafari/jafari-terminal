@@ -2063,6 +2063,7 @@ fn gateway_route(
         os_users: vec!["deploy".into()],
         usernames: vec![format!("deploy%{name}")],
         gateways: vec![proto::gateway::GatewayEndpoint {
+            id: "gw-id-1".into(),
             name: "gw-1".into(),
             address: format!("127.0.0.1:{gateway_port}"),
         }],

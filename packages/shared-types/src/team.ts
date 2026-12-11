@@ -52,6 +52,8 @@ export type { GatewaySessionStatus } from './generated/team/GatewaySessionStatus
 export type { GatewaySettings } from './generated/team/GatewaySettings';
 export type { GatewayTarget } from './generated/team/GatewayTarget';
 export type { GatewayTermination } from './generated/team/GatewayTermination';
+export type { GatewayTicket } from './generated/team/GatewayTicket';
+export type { GatewayTicketRequest } from './generated/team/GatewayTicketRequest';
 export type { HandoffTicket } from './generated/team/HandoffTicket';
 export type { Health } from './generated/team/Health';
 export type { HostCertificateIssued } from './generated/team/HostCertificateIssued';

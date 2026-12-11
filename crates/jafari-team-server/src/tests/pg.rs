@@ -527,6 +527,85 @@ async fn pg_concurrent_appends_form_one_chain() {
     db.drop_database().await;
 }
 
+/// A connection ticket (TD-042) taken by two nodes at once: the one that
+/// locked the row first gets it, the other finds nothing once the first
+/// commits; a rolled-back take leaves the ticket usable.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pg_a_gateway_ticket_is_taken_once_across_nodes() {
+    use crate::gateway::{self as gw, KIND_GATEWAY_TICKET, TicketRow};
+    let Some(db) = TestDb::create().await else {
+        return;
+    };
+    let mut url = url::Url::parse(&db.admin_url).unwrap();
+    url.set_path(&db.name);
+    // Two replicas: separate pools over the same database.
+    let node_a: Arc<dyn Store> = Arc::new(db.store.clone());
+    let node_b: Arc<dyn Store> = Arc::new(PgStore::connect(url.as_str(), 2).await.unwrap());
+    let ticket = format!("jgt_{}", "A".repeat(43));
+    let row = TicketRow {
+        id: crate::crypto::token_hash(&ticket),
+        ticket_id: "t1".into(),
+        member_id: "m".into(),
+        device_id: "d".into(),
+        session_id: "s".into(),
+        server_id: "srv".into(),
+        os_user: "deploy".into(),
+        gateway_id: "g".into(),
+        created_at: 1,
+        expires_at: 61,
+    };
+    let mut tx = node_a.begin().await.unwrap();
+    crate::records::put(tx.as_mut(), KIND_GATEWAY_TICKET, &row.id, &row, 1)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    // A take that rolls back gives nothing away.
+    {
+        let mut tx = node_b.begin().await.unwrap();
+        assert!(
+            gw::take_ticket(tx.as_mut(), Some(&ticket))
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+    let mut first = node_a.begin().await.unwrap();
+    assert_eq!(
+        gw::take_ticket(first.as_mut(), Some(&ticket))
+            .await
+            .unwrap()
+            .map(|r| r.ticket_id),
+        Some("t1".into())
+    );
+    let racer = {
+        let node_b = node_b.clone();
+        let ticket = ticket.clone();
+        tokio::spawn(async move {
+            let mut tx = node_b.begin().await.unwrap();
+            let got = gw::take_ticket(tx.as_mut(), Some(&ticket)).await.unwrap();
+            tx.commit().await.unwrap();
+            got
+        })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(
+        !racer.is_finished(),
+        "the second node waits for the row lock"
+    );
+    first.commit().await.unwrap();
+    assert!(racer.await.unwrap().is_none(), "used once");
+    let mut tx = node_b.begin().await.unwrap();
+    assert!(
+        gw::take_ticket(tx.as_mut(), Some(&ticket))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    drop(tx);
+    db.drop_database().await;
+}
+
 /// Phase 2 over PostgreSQL: the additive migration and every new store call,
 /// driven through the API.
 #[tokio::test]

@@ -1027,9 +1027,11 @@ Terminal / ssh ──SSH, сертификат участника──▶ jafar
 ```
 
 1. Шлюз принимает **только** сертификаты пользователей CA пространства (тип, подпись CA,
-   срок). Ключи без сертификата и пароли не принимаются.
-2. На каждое подключение шлюз вызывает `POST /api/v1/gateway/sessions`. Сервер заново
-   проверяет: сертификат выдан этим сервером (серийный номер и `key id` совпадают с выданным),
+   срок). Ключи без сертификата и пароли не принимаются. С TD-042 сертификат — только первый
+   шаг: затем шлюз спрашивает одноразовый **билет подключения**, который участник взял у
+   Team Server (§9.6).
+2. На каждое подключение шлюз вызывает `POST /api/v1/gateway/sessions`. Сервер забирает и
+   сверяет билет (§9.6), затем заново проверяет: сертификат выдан этим сервером (серийный номер и `key id` совпадают с выданным),
    участник активен, устройство его и активно, ключ совпадает, сертификат и устройство не
    отозваны, `source-address` сертификата пускает адрес клиента, сервер найден (по id, затем по
    имени) и доступен через шлюз, пользователь ОС доступен **и по меткам сертификата, и по
@@ -1089,7 +1091,8 @@ Terminal / ssh ──SSH, сертификат участника──▶ jafar
 `not a user certificate`, `not signed by a user CA of this space, or not valid now`,
 `unsupported critical option`, `unknown_certificate`, `member_disabled`, `unknown_device`,
 `key_mismatch`, `device_disabled`, `revoked`, `source_address`, `unknown_server`,
-`direct_only`, `no_policy`, `no_access`, `expiring`.
+`direct_only`, `no_policy`, `no_access`, `expiring`, а с TD-042 — `ticket_missing`,
+`ticket_unknown`, `ticket_expired`, `ticket_mismatch` (§9.6).
 
 ### 7.3. Запись
 
@@ -1173,7 +1176,8 @@ chain(n) = hex(SHA-256(chain(n-1) ‖ "\n" ‖ байты куска n))
 **`GatewayConfig`** — `gatewayId`, `name`, `address`, `hostCertificate`, `userCas`, `hostCas`,
 `settings`, `pollIntervalSecs`, `maxChunkBytes`.
 **`GatewaySessionRequest`** — `certificate` (сертификат участника, как предъявлен), `osUser`,
-`target` (имя или id сервера), `clientAddress`, `sessionPublicKey`.
+`target` (имя или id сервера), `clientAddress`, `sessionPublicKey`, `ticket` (билет
+подключения, §9.6).
 **`GatewayTarget`** — `serverId`, `name`, `host`, `port`, `environment`.
 **`GatewaySessionGrant`** — `sessionId`, `certificate`, `serial`, `principal`, `target`,
 `deadline`, `record`, `recordInput`, `allowSftp`, `permitPty`, `idleTimeoutSecs`,
@@ -1197,7 +1201,7 @@ chain(n) = hex(SHA-256(chain(n-1) ‖ "\n" ‖ байты куска n))
 `started`, счётчик `live`).
 **`TerminateRequest`** — `reason` (до 500 символов).
 **`GatewayRoute`** — `serverId`, `serverName`, `environment`, `access`, `recorded`, `osUsers`,
-`usernames`, `gateways` (`GatewayEndpoint[]`: `name`, `address`; только подключённые шлюзы),
+`usernames`, `gateways` (`GatewayEndpoint[]`: `id`, `name`, `address`; только подключённые шлюзы),
 `allowSftp` (§9.1).
 
 ### 7.6. Журнал Ф3
@@ -1207,7 +1211,8 @@ chain(n) = hex(SHA-256(chain(n-1) ‖ "\n" ‖ байты куска n))
 `server.gateway.update`, `server.host_certificate.sign`, `gateway.session.started`,
 `gateway.session.refused`, `gateway.session.denied_request`,
 `gateway.session.terminate_requested`, `gateway.session.ended`,
-`gateway.session.terminated`, `recording.download`, `recording.purged`. Записи о сессиях
+`gateway.session.terminated`, `recording.download`, `recording.purged`,
+`gateway.ticket.issued` (§9.6). Записи о сессиях
 несут участника, устройство, сервер и окружение в своих полях, а в `details` — `sessionId`,
 `gatewayId`, `osUser` и подробности.
 
@@ -1364,9 +1369,53 @@ clientAddress, username, reason, fingerprint?, keyId?, count }`, не больш
 запись `gateway.login.refused.suppressed` со счётчиком, когда окно закрывается. Ни клиент,
 который долбит шлюз, ни сам шлюз журнал не переполнят.
 
-### 9.6. Доказательство владения ключом на шлюзе — не сделано
+### 9.6. Билет подключения через шлюз (TD-042, ADR-0042)
 
-Шлюз по-прежнему передаёт в `POST /api/v1/gateway/sessions` только сертификат подключившегося.
-Передать подпись клиента из `SSH_MSG_USERAUTH_REQUEST` вместе с подписанными данными нельзя
-без правки russh — см. TD-042 и D-44.
+Шлюз не может доказать Team Server, что владелец сертификата подключается **сейчас**: russh не
+отдаёт обработчику подпись клиента и идентификатор сессии. Поэтому доказывает сам участник —
+напрямую Team Server, своей сессией устройства, а шлюз только передаёт ответ.
+
+| Метод | Путь | Кто | Тело → ответ |
+|---|---|---|---|
+| POST | `/api/v1/me/gateway-tickets` | У (сессия приложения с устройством) | `GatewayTicketRequest` → `GatewayTicket` (`gateway.ticket.issued`) |
+
+1. Перед подключением через шлюз клиент просит билет: `{ serverId, osUser, gatewayId? }`
+   (`serverId` — id или имя сервера; `gatewayId` — `GatewayEndpoint.id` из маршрута, можно не
+   указывать, если подключённый шлюз один). Ответ: `{ ticket, ticketId, gatewayId, gatewayName,
+   gatewayAddress, username, expiresAt, expiresInSecs }`. Билет `jgt_…` — 256 случайных бит,
+   живёт **60 секунд**, годится **один раз**, на сервере хранится только хеш. Привязан к
+   участнику, устройству сессии, серверу, пользователю ОС и шлюзу.
+   - Выдаётся только bearer-сессии приложения, привязанной к устройству (Terminal, CLI или
+     клиент API, зарегистрировавший своё устройство). Браузерная сессия, сессия без устройства →
+     `403`; отключённое устройство → `403 device_disabled`.
+   - Сервер и пользователь ОС должны быть в маршрутах участника сейчас (как в
+     `GET /api/v1/gateway/routes`), иначе `404`. Неизвестный шлюз или несколько шлюзов без
+     `gatewayId` → `400`.
+   - Не больше 120 билетов на участника за 10 минут (`429`); у одной сессии одновременно не
+     больше 10 неиспользованных, лишние старые удаляются.
+2. Шлюз принимает сертификат участника только как первый шаг входа (SSH «частичный успех»,
+   RFC 4252 §5.1) и спрашивает билет через `keyboard-interactive`: имя запроса
+   `jafari-gateway-ticket`, одна строка без эха. Terminal отвечает сам. Обычный `ssh` показывает
+   строку — в неё вставляют билет.
+3. Шлюз передаёт ответ в `GatewaySessionRequest.ticket` (`POST /api/v1/gateway/sessions`).
+   Team Server **сначала** забирает билет (удаляет запись, держа блокировку строки, — из двух
+   одновременных запросов с одним билетом, в том числе на разных репликах, его получит один;
+   билет сгорает при любом исходе запроса) и сверяет его с участником и устройством
+   сертификата, сервером, пользователем ОС и шлюзом. Только потом идут остальные проверки
+   (§7.1). Отказы — `403 no_access` и запись `gateway.session.refused` с причиной:
+
+| `details.reason` | Когда |
+|---|---|
+| `ticket_missing` | билета нет (или пустая строка) |
+| `ticket_unknown` | такого билета нет: выдуман, уже использован или удалён |
+| `ticket_expired` | прошло 60 секунд |
+| `ticket_mismatch` | выдан не на это подключение; `details.ticketMismatch` — `member`, `device`, `gateway`, `server` или `osUser` |
+
+В записях `gateway.ticket.issued`, `gateway.session.started` и отказов есть `ticketId` —
+несекретный номер билета, чтобы связать выдачу с сессией. Сам билет не попадает ни в
+журнал, ни в лог сервера, ни в один ответ, кроме ответа на выдачу.
+
+`GatewayEndpoint` (в `GatewayRoute.gateways`) получил `id`. Запрос сессии без поля `ticket`
+(шлюз до TD-042) отклоняется с `ticket_missing`: обновляйте шлюз вместе с Team Server.
+Настройки «пускать без билета» нет.
 
