@@ -107,7 +107,7 @@ cosign verify ghcr.io/startupjafari/jafari-team-server:X.Y.Z \
 
 Происхождение сборки (SLSA: из какого коммита и каким workflow собран образ) и SBOM (SPDX:
 пакеты Debian образа и крейты Rust сервера) приложены к образу как аттестации GitHub,
-проверка — [GitHub CLI](https://cli.github.com/):
+проверка — [GitHub CLI](https://cli.github.com/) (нужен вход `gh auth login` любой учёткой GitHub):
 
 ```bash
 gh attestation verify oci://ghcr.io/startupjafari/jafari-team-server:X.Y.Z --owner startupjafari
