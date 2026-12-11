@@ -48,6 +48,7 @@ export const kk: Record<MessageKey, string> = {
   'copy.done': 'Көшірілді',
   'copy.failed': 'Браузер көшіруге рұқсат бермеді. Мәтінді белгілеп, қолмен көшіріңіз.',
   'chips.remove': 'Алып тастау: {value}',
+  'guide.open': 'Бұл қалай жұмыс істейді',
   'chips.nothing': 'Ештеңе табылмады',
   'chips.addCustom': '«{value}» қосу',
   'error.unauthorized': 'Сеанс аяқталды. Қайта кіріңіз.',

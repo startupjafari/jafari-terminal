@@ -1,4 +1,5 @@
-import { createContext, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 import { errorDetails, errorMessage } from '../api/errors';
 import type { QueryState } from '../lib/use-query';
@@ -54,6 +55,8 @@ export function Page({
   /** Classes of the content column (rarely needed). */
   className?: string;
 }) {
+  // Where `PageActions` of the content put their buttons: the end of the header's actions.
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   return (
     <main
       data-slot="page"
@@ -63,7 +66,12 @@ export function Page({
       <PageHeader
         title={title}
         subtitle={subtitle}
-        actions={actions}
+        actions={
+          <>
+            {actions}
+            <span ref={setSlot} data-slot="page-actions" className="contents" />
+          </>
+        }
         search={search}
         tabs={tabs}
         onBack={onBack}
@@ -82,10 +90,24 @@ export function Page({
           className,
         )}
       >
-        {children}
+        <PageActionsSlot.Provider value={slot}>{children}</PageActionsSlot.Provider>
       </div>
     </main>
   );
+}
+
+const PageActionsSlot = createContext<HTMLElement | null>(null);
+
+/**
+ * Buttons of a form in the page content (Save, Undo) shown in the page header, after
+ * its actions: the form keeps their state, the header shows them. A submit button
+ * there stands outside the `<form>` element, so it names it (`form={id}`). Outside a
+ * `Page` (a test, a dialog) the buttons stay where they are, aligned to the right.
+ */
+export function PageActions({ children }: { children: ReactNode }) {
+  const slot = useContext(PageActionsSlot);
+  if (slot) return createPortal(children, slot);
+  return <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{children}</div>;
 }
 
 /**

@@ -46,6 +46,7 @@ export const ru = {
   'copy.done': 'Скопировано',
   'copy.failed': 'Браузер не дал скопировать. Выделите текст и скопируйте вручную.',
   'chips.remove': 'Убрать {value}',
+  'guide.open': 'Как это работает',
   'chips.nothing': 'Ничего не найдено',
   'chips.addCustom': 'Добавить «{value}»',
   'error.unauthorized': 'Сессия закончилась. Войдите снова.',

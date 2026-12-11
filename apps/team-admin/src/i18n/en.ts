@@ -44,6 +44,7 @@ export const en: Record<MessageKey, string> = {
   'copy.done': 'Copied',
   'copy.failed': 'The browser refused to copy. Select the text and copy it by hand.',
   'chips.remove': 'Remove {value}',
+  'guide.open': 'How it works',
   'chips.nothing': 'Nothing found',
   'chips.addCustom': 'Add “{value}”',
   'error.unauthorized': 'Your session has ended. Sign in again.',

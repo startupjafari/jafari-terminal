@@ -9,7 +9,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { DataTable, type Column } from '../components/data-table';
 import { Field } from '../components/field';
 import { FormDialog } from '../components/form-dialog';
-import { GuidePanel } from '../components/guide-panel';
+import { GuideButton } from '../components/guide-panel';
 import { Page, QueryView } from '../components/page';
 import { t } from '../i18n';
 import { formatAgo, formatTime, nowUnix } from '../lib/format';
@@ -45,7 +45,6 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
     initialFilters: {},
   });
   const query = table.query;
-  const page = query.data;
   const remove = useAction();
   const [removing, setRemoving] = useState<WebauthnKey>();
   const [adding, setAdding] = useState(false);
@@ -109,8 +108,6 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
     },
   ];
 
-  // The guide takes the free height of the page, except under the empty state.
-  const empty = page?.unfiltered === 0;
   const addButton = supported && (
     <Button onClick={() => setAdding(true)}>
       <Plus aria-hidden />
@@ -119,7 +116,32 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
   );
 
   return (
-    <Page title={t('nav.myKeys')} subtitle={t('myKeys.subtitle')} actions={addButton}>
+    <Page
+      title={t('nav.myKeys')}
+      subtitle={t('myKeys.subtitle')}
+      actions={
+        <>
+          <GuideButton
+            title={t('myKeys.guide.title')}
+            subtitle={t('myKeys.guide.subtitle')}
+            steps={[
+              {
+                icon: Fingerprint,
+                title: t('myKeys.guide.signIn.title'),
+                text: t('myKeys.guide.signIn.text'),
+              },
+              { icon: Plus, title: t('myKeys.guide.add.title'), text: t('myKeys.guide.add.text') },
+              {
+                icon: RotateCcw,
+                title: t('myKeys.guide.reset.title'),
+                text: t('myKeys.guide.reset.text'),
+              },
+            ]}
+          />
+          {addButton}
+        </>
+      }
+    >
       {!supported && (
         <Alert role="status" variant="warning">
           <TriangleAlert aria-hidden />
@@ -128,7 +150,6 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
       )}
       <QueryView
         query={query}
-        fill={false}
         skeletonRows={2}
         skeletonColumns={5}
         isEmpty={(p) => p.unfiltered === 0}
@@ -144,6 +165,7 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
       >
         {() => (
           <DataTable
+            fill
             caption={t('nav.myKeys')}
             columns={columns}
             rows={table.rows}
@@ -155,24 +177,6 @@ export function SecurityKeysScreen({ authenticator: given }: { authenticator?: A
           />
         )}
       </QueryView>
-      <GuidePanel
-        fill={!empty}
-        title={t('myKeys.guide.title')}
-        subtitle={t('myKeys.guide.subtitle')}
-        steps={[
-          {
-            icon: Fingerprint,
-            title: t('myKeys.guide.signIn.title'),
-            text: t('myKeys.guide.signIn.text'),
-          },
-          { icon: Plus, title: t('myKeys.guide.add.title'), text: t('myKeys.guide.add.text') },
-          {
-            icon: RotateCcw,
-            title: t('myKeys.guide.reset.title'),
-            text: t('myKeys.guide.reset.text'),
-          },
-        ]}
-      />
 
       <AddKeyDialog
         open={adding}

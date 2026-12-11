@@ -16,7 +16,7 @@ import { DeviceStatusBadge } from '../components/badges';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { CodeBlock, CopyIconButton } from '../components/copy';
 import { DataTable, type Column } from '../components/data-table';
-import { GuidePanel } from '../components/guide-panel';
+import { GuideButton } from '../components/guide-panel';
 import { DetailsList, StatGrid } from '../components/layout';
 import { countActive, FilterField, FilterPanel } from '../components/filter-panel';
 import { Page, QueryView } from '../components/page';
@@ -374,7 +374,7 @@ export function MyDevicesScreen() {
   const page = query.data;
   const [viewing, setViewing] = useState<Device>();
   const now = nowUnix();
-  // The guide takes the free height of the page, except under the empty state.
+  // An empty list has nothing to search or filter.
   const empty = page?.unfiltered === 0;
   return (
     <Page
@@ -393,12 +393,35 @@ export function MyDevicesScreen() {
       subtitle={t('myDevices.subtitle')}
       className="@container"
       actions={
-        !empty && (
-          <StatusFilterPanel
-            status={table.filters.status}
-            onChange={(next) => table.setFilters({ status: next })}
+        <>
+          <GuideButton
+            title={t('myDevices.guide.title')}
+            subtitle={t('myDevices.guide.subtitle')}
+            steps={[
+              {
+                icon: LogIn,
+                title: t('myDevices.guide.signIn.title'),
+                text: t('myDevices.guide.signIn.text'),
+              },
+              {
+                icon: UserCheck,
+                title: t('myDevices.guide.approve.title'),
+                text: t('myDevices.guide.approve.text'),
+              },
+              {
+                icon: BadgeCheck,
+                title: t('myDevices.guide.cert.title'),
+                text: t('myDevices.guide.cert.text'),
+              },
+            ]}
           />
-        )
+          {!empty && (
+            <StatusFilterPanel
+              status={table.filters.status}
+              onChange={(next) => table.setFilters({ status: next })}
+            />
+          )}
+        </>
       }
     >
       {(table.count('pending') ?? 0) > 0 && (
@@ -408,7 +431,6 @@ export function MyDevicesScreen() {
       )}
       <QueryView
         query={query}
-        fill={false}
         skeletonRows={2}
         isEmpty={(p) => p.unfiltered === 0}
         inTable
@@ -423,6 +445,7 @@ export function MyDevicesScreen() {
       >
         {() => (
           <DataTable
+            fill
             caption={t('nav.myDevices')}
             columns={deviceColumns(now)}
             rows={table.rows}
@@ -437,28 +460,6 @@ export function MyDevicesScreen() {
           />
         )}
       </QueryView>
-      <GuidePanel
-        fill={!empty}
-        title={t('myDevices.guide.title')}
-        subtitle={t('myDevices.guide.subtitle')}
-        steps={[
-          {
-            icon: LogIn,
-            title: t('myDevices.guide.signIn.title'),
-            text: t('myDevices.guide.signIn.text'),
-          },
-          {
-            icon: UserCheck,
-            title: t('myDevices.guide.approve.title'),
-            text: t('myDevices.guide.approve.text'),
-          },
-          {
-            icon: BadgeCheck,
-            title: t('myDevices.guide.cert.title'),
-            text: t('myDevices.guide.cert.text'),
-          },
-        ]}
-      />
       <DeviceSheet device={viewing} now={now} onClose={() => setViewing(undefined)} />
     </Page>
   );

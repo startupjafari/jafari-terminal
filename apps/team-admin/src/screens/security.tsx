@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -16,7 +16,7 @@ import { useCounts } from '../app/counts';
 import { useMe } from '../app/session';
 import { Field, ToggleRow } from '../components/field';
 import { FormGrid, PanelGrid } from '../components/layout';
-import { Page, QueryView } from '../components/page';
+import { Page, PageActions, QueryView } from '../components/page';
 import { PendingChangesNotice, usePendingChanges } from '../components/pending';
 import { t, type MessageKey } from '../i18n';
 import { useAction } from '../lib/use-action';
@@ -211,9 +211,11 @@ export function SecurityForm({
   };
 
   const show = (e: string | undefined) => (tried ? e : undefined);
+  const formId = useId();
 
   return (
     <form
+      id={formId}
       className="flex min-w-0 flex-[1_0_auto] flex-col gap-(--page-gap)"
       noValidate
       onSubmit={(e) => {
@@ -377,11 +379,11 @@ export function SecurityForm({
         </Alert>
       )}
       {!readOnly && (
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-          <Button type="submit" loading={action.busy}>
+        <PageActions>
+          <Button type="submit" form={formId} loading={action.busy}>
             {initial.fourEyes ? t('security.propose') : t('common.save')}
           </Button>
-        </div>
+        </PageActions>
       )}
     </form>
   );
