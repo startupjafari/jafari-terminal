@@ -140,16 +140,54 @@ function loadKnown(): Record<string, KnownHost> {
   }
 }
 
+/**
+ * The Домой cache is written at most this often while a session is probed:
+ * every probe (4 s) changes it, and a write each time kept the WebView's
+ * storage busy for nothing — the page in memory has the live numbers, the
+ * cache only has to survive a restart, and it carries the time of every
+ * snapshot. The first snapshot of a run and a forgotten server are written
+ * within `SAVE_SOON_MS`; a hidden or closing window writes at once.
+ */
+export const SAVE_EVERY_MS = 60_000;
+export const SAVE_SOON_MS = 1000;
+
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
-function saveKnown(known: Record<string, KnownHost>) {
+let unsaved: Record<string, KnownHost> | null = null;
+let lastSaved: number | null = null;
+
+function writeKnown() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try {
-      localStorage.setItem(KNOWN_KEY, JSON.stringify(boundKnown(known)));
-    } catch {
-      // Storage full or unavailable: the Домой page shows less, nothing breaks.
-    }
-  }, 1000);
+  saveTimer = undefined;
+  if (!unsaved) return;
+  const known = unsaved;
+  unsaved = null;
+  lastSaved = Date.now();
+  try {
+    localStorage.setItem(KNOWN_KEY, JSON.stringify(boundKnown(known)));
+  } catch {
+    // Storage full or unavailable: the Домой page shows less, nothing breaks.
+  }
+}
+
+/** Remembers `known` for the next start; `soon`: a server was forgotten. */
+function saveKnown(known: Record<string, KnownHost>, soon = false) {
+  unsaved = known;
+  const wait =
+    soon || lastSaved === null
+      ? SAVE_SOON_MS
+      : Math.max(SAVE_SOON_MS, lastSaved + SAVE_EVERY_MS - Date.now());
+  // A write already planned for earlier takes the newest value with it.
+  if (saveTimer !== undefined && !soon) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(writeKnown, wait);
+}
+
+if (typeof window !== 'undefined') {
+  // Minimised, hidden or closing: nothing more to wait for.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) writeKnown();
+  });
+  window.addEventListener('pagehide', writeKnown);
 }
 
 const EMPTY_METRICS: HostMetrics = {
@@ -511,7 +549,7 @@ export function startMetricsPolling(): () => void {
     const byProfile = { ...known };
     for (const id of removed) delete byProfile[id];
     useMetrics.setState({ byProfile });
-    saveKnown(byProfile);
+    saveKnown(byProfile, true);
   });
   const unLayout = useLayout.subscribe((s, prev) => {
     if (s.layout !== prev.layout) retarget();

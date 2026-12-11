@@ -84,6 +84,7 @@ impl Storage {
             std::fs::create_dir_all(dir).map_err(StorageError::Io)?;
         }
         let existed = path.exists();
+        restrict_files(path, existed)?;
         let mut conn = Connection::open(path)?;
         configure(&conn, true)?;
         let before = migrations::current_version(&conn)?;
@@ -162,6 +163,80 @@ fn configure(conn: &Connection, file: bool) -> StorageResult<()> {
     Ok(())
 }
 
+/// The files SQLite keeps next to the database (WAL mode, rollback journal).
+const SIDE_FILES: [&str; 3] = ["-wal", "-shm", "-journal"];
+
+/// The database describes the user's infrastructure: owner-only (0600) on
+/// Unix, like its 0700 directory. A new file is created 0600 before SQLite
+/// opens it; SQLite then gives its `-wal`/`-shm` files the mode of the
+/// database file. Files of an existing install (made 0644 by older builds)
+/// are tightened on every open.
+#[cfg(unix)]
+fn restrict_files(path: &Path, existed: bool) -> StorageResult<()> {
+    use std::os::unix::fs::PermissionsExt;
+    if !existed {
+        return create_private(path);
+    }
+    let mut files = vec![path.to_path_buf()];
+    for suffix in SIDE_FILES {
+        let mut side = path.as_os_str().to_owned();
+        side.push(suffix);
+        files.push(PathBuf::from(side));
+    }
+    // Copies taken before migrations (`<name>.v<N>.bak`) hold the same data.
+    if let (Some(dir), Some(name)) = (path.parent(), path.file_name()) {
+        let prefix = format!("{}.v", name.to_string_lossy());
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            files.extend(
+                entries
+                    .filter_map(Result::ok)
+                    .map(|e| e.path())
+                    .filter(|p| {
+                        p.file_name()
+                            .map(|n| n.to_string_lossy())
+                            .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".bak"))
+                    }),
+            );
+        }
+    }
+    for file in files {
+        let Ok(meta) = std::fs::metadata(&file) else {
+            continue;
+        };
+        if meta.permissions().mode() & 0o077 != 0 {
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))
+                .map_err(StorageError::Io)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn restrict_files(_path: &Path, _existed: bool) -> StorageResult<()> {
+    // Windows: the per-user profile directories already carry a user-only ACL.
+    Ok(())
+}
+
+/// Creates an empty owner-only file (SQLite treats an empty file as a new
+/// database). Kept as it is when it exists already.
+#[cfg(unix)]
+fn create_private(path: &Path) -> StorageResult<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)
+        .map(drop)
+        .map_err(StorageError::Io)
+}
+
+#[cfg(not(unix))]
+fn create_private(_path: &Path) -> StorageResult<()> {
+    Ok(())
+}
+
 fn backup_before_migration(conn: &Connection, path: &Path, version: u32) -> StorageResult<PathBuf> {
     let file_name = path
         .file_name()
@@ -171,7 +246,9 @@ fn backup_before_migration(conn: &Connection, path: &Path, version: u32) -> Stor
     if backup.exists() {
         std::fs::remove_file(&backup).map_err(StorageError::Io)?;
     }
-    // VACUUM INTO produces a consistent copy even in WAL mode.
+    // VACUUM INTO produces a consistent copy even in WAL mode. The copy is
+    // created empty and owner-only first: SQLite would make it 0644.
+    create_private(&backup)?;
     conn.execute("VACUUM INTO ?1", [backup.to_string_lossy().as_ref()])?;
     tracing::info!(path = %backup.display(), "database backed up before migration");
     Ok(backup)
@@ -180,6 +257,78 @@ fn backup_before_migration(conn: &Connection, path: &Path, version: u32) -> Stor
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    fn mode(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    #[cfg(unix)]
+    fn side(path: &Path, suffix: &str) -> PathBuf {
+        let mut s = path.as_os_str().to_owned();
+        s.push(suffix);
+        PathBuf::from(s)
+    }
+
+    /// A new database and the WAL files SQLite makes next to it are
+    /// owner-only, whatever the umask lets through.
+    #[cfg(unix)]
+    #[test]
+    fn new_database_files_are_owner_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("jafari-terminal.sqlite");
+        let (storage, _) = Storage::open(&path).unwrap();
+        storage
+            .conn()
+            .execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('k', '1', 0)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(mode(&path), 0o600);
+        for suffix in ["-wal", "-shm"] {
+            let f = side(&path, suffix);
+            assert!(f.exists(), "{suffix} expected in WAL mode");
+            assert_eq!(mode(&f), 0o600, "{suffix}");
+        }
+    }
+
+    /// Files an older build left world-readable are tightened on open; the
+    /// backup taken before a migration is owner-only too.
+    #[cfg(unix)]
+    #[test]
+    fn existing_files_are_tightened_on_open() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("jafari-terminal.sqlite");
+        {
+            let mut conn = Connection::open(&path).unwrap();
+            configure(&conn, true).unwrap();
+            migrations::apply_up_to(&mut conn, 1).unwrap();
+        }
+        let old_bak = dir.path().join("jafari-terminal.sqlite.v0.bak");
+        let wal = side(&path, "-wal");
+        std::fs::write(&old_bak, b"").unwrap();
+        std::fs::write(&wal, b"").unwrap();
+        for f in [&path, &old_bak, &wal] {
+            std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        // Kept open: SQLite removes the WAL file when the last connection closes.
+        let (storage, report) = Storage::open(&path).unwrap();
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(&wal), 0o600);
+        assert_eq!(mode(&old_bak), 0o600);
+        let backup = report.backup.expect("v1 → latest takes a backup");
+        assert_eq!(mode(&backup), 0o600);
+        drop(storage);
+        // An unrelated file in the directory is left alone.
+        let other = dir.path().join("notes.txt");
+        std::fs::write(&other, b"x").unwrap();
+        std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o644)).unwrap();
+        drop(Storage::open(&path).unwrap());
+        assert_eq!(mode(&other), 0o644);
+    }
 
     #[test]
     fn opens_file_with_wal_and_foreign_keys() {
