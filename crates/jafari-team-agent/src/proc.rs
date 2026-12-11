@@ -332,6 +332,8 @@ mod tests {
         assert!(check_session(&info, "deploy").is_err());
     }
 
+    // Only Linux has /proc; the crate also builds on macOS (unix), where it is absent.
+    #[cfg(target_os = "linux")]
     #[test]
     fn this_machines_proc_is_readable() {
         let table = ProcFs::new("/proc".into());
