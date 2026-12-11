@@ -314,6 +314,47 @@ describe('status bar', () => {
     );
   });
 
+  it('the session clock ticks only while it can be seen', () => {
+    const observers: { cb: IntersectionObserverCallback; el: Element | null }[] = [];
+    class FakeObserver {
+      constructor(cb: IntersectionObserverCallback) {
+        observers.push({ cb, el: null });
+      }
+      observe(el: Element) {
+        observers[observers.length - 1]!.el = el;
+      }
+      disconnect() {}
+    }
+    vi.stubGlobal('IntersectionObserver', FakeObserver);
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      vi.setSystemTime(42_000);
+      connect({ createdAt: 0 });
+      render(<StatusBar />);
+      const clockOf = () => observers.find((o) => o.el?.textContent?.match(/^\d\d:\d\d$/));
+      const o = clockOf()!;
+      expect(o.el).toHaveTextContent('00:42');
+      const seen = (isIntersecting: boolean) =>
+        act(() =>
+          o.cb([{ isIntersecting } as IntersectionObserverEntry], {} as IntersectionObserver),
+        );
+      act(() => vi.advanceTimersByTime(2000));
+      expect(o.el).toHaveTextContent('00:44');
+      // The bar is too narrow for it (display: none): no more ticks…
+      seen(false);
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(o.el).toHaveTextContent('00:44');
+      // …until it shows again, with the right time at once.
+      seen(true);
+      expect(o.el).toHaveTextContent('00:54');
+      act(() => vi.advanceTimersByTime(1000));
+      expect(o.el).toHaveTextContent('00:55');
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('reconnecting: the bar stays, without chips', () => {
     useSessions.setState({ sessions: { s1: ssh('s1', { state: 'reconnecting' }) } });
     useLayout.setState({ layout: withSession('s1') });
