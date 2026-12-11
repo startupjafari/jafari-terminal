@@ -12,9 +12,10 @@
 // --require names the OSes the feed must cover (default linux,windows: what
 // 1.0.0 ships; macOS is not released yet). The release workflow signs
 // SHA256SUMS.txt and puts everything in <out-dir> into a draft release
-// `v<version>` (docs/release/RELEASE_CHECKLIST.md). GitHub turns spaces in
-// asset names into dots, so the files are renamed that way here and the
-// URLs in latest.json point at those names.
+// `v<version>` (docs/release/RELEASE_CHECKLIST.md). GitHub turns spaces (and
+// other unusual characters) in asset names into dots, so the files are renamed
+// that way here — spaces, and the `~` of a pre-release deb/rpm of the agent —
+// and latest.json and SHA256SUMS.txt name exactly what the release will hold.
 import {
   copyFileSync,
   existsSync,
@@ -46,7 +47,7 @@ export function targetsOf(name, macArch = "aarch64") {
 }
 
 /** The release asset name GitHub will give the file. */
-export const assetName = (name) => name.replace(/ /g, ".");
+export const assetName = (name) => name.replace(/[ ~]/g, ".");
 
 /** The `## [X.Y.Z]` section of CHANGELOG.md, without its heading. */
 export function releaseNotes(changelog, version) {
@@ -114,7 +115,9 @@ export function buildRelease({
     const prefix = OS_TARGET[os];
     if (!prefix) throw new Error(`unknown OS in --require: ${os}`);
     if (!Object.keys(platforms).some((t) => t.startsWith(prefix))) {
-      throw new Error(`latest.json has no ${os} target: its installers or their *.sig are missing`);
+      throw new Error(
+        `latest.json has no ${os} target: its installers or their *.sig are missing`,
+      );
     }
   }
   // Agent packages, SBOMs: release files as they are, not in the feed.
@@ -139,7 +142,9 @@ export function buildRelease({
     .sort()
     .map(
       (n) =>
-        `${createHash("sha256").update(readFileSync(join(out, n))).digest("hex")}  ${n}`,
+        `${createHash("sha256")
+          .update(readFileSync(join(out, n)))
+          .digest("hex")}  ${n}`,
     );
   writeFileSync(join(out, "SHA256SUMS.txt"), `${sums.join("\n")}\n`);
   return manifest;

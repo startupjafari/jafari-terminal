@@ -1,6 +1,12 @@
 // node --test scripts/updater-manifest.test.mjs
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -78,13 +84,20 @@ test("Linux and Windows without macOS: feed, team files and checksums of everyth
   for (const f of TEAM) assert.ok(files.includes(f), f);
   assert.ok(!files.some((f) => f.startsWith("linuxdeploy")));
   assert.ok(!files.some((f) => f.includes(" ")));
-  const sums = readFileSync(join(out, "SHA256SUMS.txt"), "utf8").trim().split("\n");
+  const sums = readFileSync(join(out, "SHA256SUMS.txt"), "utf8")
+    .trim()
+    .split("\n");
   const named = sums.map((l) => l.split("  ")[1]);
-  assert.deepEqual(named, files.filter((f) => f !== "SHA256SUMS.txt"));
+  assert.deepEqual(
+    named,
+    files.filter((f) => f !== "SHA256SUMS.txt"),
+  );
   assert.ok(named.includes("latest.json"));
   for (const line of sums) {
     const [hash, name] = line.split("  ");
-    const actual = createHash("sha256").update(readFileSync(join(out, name))).digest("hex");
+    const actual = createHash("sha256")
+      .update(readFileSync(join(out, name)))
+      .digest("hex");
     assert.equal(hash, actual, name);
   }
 });
@@ -100,7 +113,19 @@ test("unsigned installers are refused", () => {
   assert.throws(() => build(tree(unsigned)), /no signed updater artifacts/);
 });
 
+test("pre-release agent packages get names GitHub keeps", () => {
+  const { out } = build(tree([...LINUX, ...WINDOWS]), {
+    extras: [tree(["jafari-team-agent_1.0.1~rc.1-1_amd64.deb"])],
+  });
+  assert.ok(
+    readdirSync(out).includes("jafari-team-agent_1.0.1.rc.1-1_amd64.deb"),
+  );
+});
+
 test("a team file may not take the name of an installer", () => {
   const clash = tree(["Jafari.Terminal_1.0.0_amd64.deb"]);
-  assert.throws(() => build(tree([...LINUX, ...WINDOWS]), { extras: [clash] }), /two release files/);
+  assert.throws(
+    () => build(tree([...LINUX, ...WINDOWS]), { extras: [clash] }),
+    /two release files/,
+  );
 });
