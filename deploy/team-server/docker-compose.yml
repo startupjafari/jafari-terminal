@@ -2,6 +2,7 @@
 # on one machine. Guide: docs/teams/ADMIN_GUIDE.md §3.1.
 #
 #   cp .env.example .env && chmod 600 .env     # fill in the empty values
+#   docker compose pull                        # the released images from GHCR
 #   docker compose up -d postgres
 #   docker compose run --rm team-server init --space acme \
 #       --owner-email admin@example.com      # once; see ADMIN_GUIDE §4
@@ -33,6 +34,8 @@ services:
     # Not published: only the Team Server talks to the database.
 
   # Applies database migrations and exits. Runs before every start of the server.
+  # Compose pulls JAFARI_TEAM_IMAGE; `docker compose build` (or an image tag
+  # that is in no registry) builds it from this checkout instead.
   migrate:
     image: ${JAFARI_TEAM_IMAGE:?set in .env}
     build:
