@@ -132,11 +132,15 @@ ensure_hosts() {
 make_tls() {
   local d="$LAB_DIR/tls"
   [ -f "$d/server.pem" ] && return 0
+  # The CA is limited to this one name and address (name constraints, honoured
+  # by Windows, browsers and rustls): a computer that trusts it trusts nothing
+  # else signed with it. Its key is not needed after this step.
   say "making a lab CA and a certificate for $LAB_NAME and $LAB_IP"
   mkdir -p "$d"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 \
     -subj "/CN=Jafari Teams lab CA ($(hostname -s))" \
-    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -addext "basicConstraints=critical,CA:TRUE,pathlen:0" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -addext "nameConstraints=critical,permitted;DNS:$LAB_NAME,permitted;IP:$LAB_IP/255.255.255.255" \
     -keyout "$d/ca.key" -out "$d/ca.pem" 2>/dev/null
   openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=$LAB_NAME" \
     -keyout "$d/server.key" -out "$d/server.csr" 2>/dev/null
