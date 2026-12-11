@@ -9,9 +9,15 @@
 #      principal, a host certificate signed through the admin API
 #   -> jafari-team-gateway enroll + run (host process)
 #   -> the member gets a team certificate like a Terminal does and uses
-#      plain OpenSSH `ssh` through the gateway: exec, a shell with a PTY,
-#      the recording, refused forwarding, the direct login that must fail,
-#      revocation ending a live session.
+#      plain OpenSSH `ssh` through the gateway, pasting a one-time connection
+#      ticket from the Team Server at the gateway's prompt (TD-042): exec, a
+#      shell with a PTY, the recording, refused forwarding, the direct login
+#      that must fail, revocation ending a live session;
+#   -> a compromised gateway (its own token, a certificate it has seen) asks
+#      the Team Server for sessions without the member: no ticket, a replayed
+#      ticket, a ticket for another connection — all refused and audited;
+#   -> the Terminal's client core connects through the gateway and answers
+#      the ticket prompt by itself.
 #
 # Debug builds only. Two containers (jafari-terminal-teams-gw-pg and
 # jafari-terminal-teams-gw-sshd), both on 127.0.0.1 only, both removed on
@@ -241,10 +247,32 @@ eq "alice's direct certificate has no gateway principal" \
   "$(jq -r '[.principals[] | select(startswith("gw-"))] | length' <<<"$CERT_JSON")" "0"
 printf '@cert-authority [127.0.0.1]:%s %s\n@cert-authority [127.0.0.1]:%s %s\n' \
   "$GW_PORT" "$HOST_CA" "$SSH_PORT" "$HOST_CA" >"$WORK/known_hosts"
-SSH_OPTS=(-F /dev/null -i "$WORK/alice/id_ed25519" -o CertificateFile="$WORK/alice/id_ed25519-cert.pub"
-  -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes
+# OpenSSH takes the first value of an option: BatchMode is set per use.
+BASE_OPTS=(-F /dev/null -i "$WORK/alice/id_ed25519" -o CertificateFile="$WORK/alice/id_ed25519-cert.pub"
+  -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
   -o UserKnownHostsFile="$WORK/known_hosts" -o ConnectTimeout=10 -o LogLevel=ERROR)
-gw_ssh() { ssh "${SSH_OPTS[@]}" -p "$GW_PORT" -l 'deploy%web-gw' 127.0.0.1 "$@"; }
+SSH_OPTS=("${BASE_OPTS[@]}" -o BatchMode=yes)
+# TD-042: through the gateway a plain `ssh` needs a one-time connection
+# ticket, asked from the Team Server with the session of the device whose
+# certificate it uses, and pasted at the gateway's prompt — SSH_ASKPASS
+# plays the person pasting it (from $WORK/ticket).
+cat >"$WORK/askpass" <<'SH'
+#!/bin/sh
+cat "$JAFARI_E2E_TICKET"
+SH
+chmod 700 "$WORK/askpass"
+TICKET_OPTS=(-o BatchMode=no -o PreferredAuthentications=publickey,keyboard-interactive
+  -o KbdInteractiveAuthentication=yes -o NumberOfPasswordPrompts=1)
+new_ticket() { # [os user] -> $WORK/ticket
+  python3 "$HERE/gwmember.py" ticket "$WORK/alice" web-gw "${1:-deploy}" | jq -r '.ticket' >"$WORK/ticket"
+}
+pasted_ssh() { # ssh with whatever $WORK/ticket holds pasted at the prompt
+  JAFARI_E2E_TICKET="$WORK/ticket" SSH_ASKPASS="$WORK/askpass" SSH_ASKPASS_REQUIRE=force \
+    ssh "${BASE_OPTS[@]}" "${TICKET_OPTS[@]}" "$@"
+}
+ticket_ssh() { new_ticket && pasted_ssh "$@"; }
+gw_ssh() { ticket_ssh -p "$GW_PORT" -l 'deploy%web-gw' 127.0.0.1 "$@"; }
+refused_reason() { audit "kind=gateway.session.refused" | jq -r '.items[0].details.reason'; }
 
 # ── 6. through the gateway ──
 EXEC_OUT="$(gw_ssh 'echo exec-$((40+2)); id -un' 2>"$WORK/exec.err" || true)"
@@ -257,10 +285,80 @@ else
   fail "an interactive shell with a PTY through the gateway: $(head -c 300 <<<"$SHELL_OUT") $(cat "$WORK/shell.err")"
 fi
 eq "the other spelling works too: deploy@web-gw@gateway" \
-  "$(ssh "${SSH_OPTS[@]}" -p "$GW_PORT" 'deploy@web-gw@127.0.0.1' 'id -un' 2>/dev/null || true)" "deploy"
+  "$(ticket_ssh -p "$GW_PORT" 'deploy@web-gw@127.0.0.1' 'id -un' 2>/dev/null || true)" "deploy"
+check "audit: each of those connections got its ticket (gateway.ticket.issued)" \
+  sh -c "test \"\$(python3 '$HERE/teamctl.py' api GET '/api/v1/admin/audit?limit=200&kind=gateway.ticket.issued' | jq -r '.items | length')\" -ge 3"
+STARTED_TICKET="$(audit "kind=gateway.session.started" | jq -r '.items[0].details.ticketId')"
+ISSUED_TICKETS="$(audit "kind=gateway.ticket.issued" | jq -r '[.items[].details.ticketId] | join(" ")')"
+case " $ISSUED_TICKETS " in
+  *" $STARTED_TICKET "*) pass "audit: the session names the ticket it was opened with (ticketId)" ;;
+  *) fail "audit: the session names the ticket it was opened with (got '$STARTED_TICKET')" ;;
+esac
+check "the ticket itself is nowhere in the audit log" \
+  sh -c "! python3 '$HERE/teamctl.py' api GET '/api/v1/admin/audit?limit=200' | grep -qF '$(cat "$WORK/ticket")'"
+check "…nor in the logs of the Team Server and the gateway" \
+  sh -c "! grep -qF '$(cat "$WORK/ticket")' '$WORK/server.log' '$WORK/gateway.log'"
+
+# ── 6a. TD-042: the certificate alone is not enough ──
+if ssh "${SSH_OPTS[@]}" -p "$GW_PORT" -l 'deploy%web-gw' 127.0.0.1 true >/dev/null 2>"$WORK/noticket.err"; then
+  fail "plain ssh with the certificate but no ticket does not get through"
+else
+  pass "plain ssh with the certificate but no ticket does not get through"
+fi
+: >"$WORK/ticket"
+if pasted_ssh -p "$GW_PORT" -l 'deploy%web-gw' 127.0.0.1 true >/dev/null 2>&1; then
+  fail "an empty answer at the ticket prompt is refused"
+else
+  pass "an empty answer at the ticket prompt is refused"
+fi
+eq "audit: ticket_missing" "$(refused_reason)" "ticket_missing"
+new_ticket
+cp "$WORK/ticket" "$WORK/ticket.used"
+eq "plain ssh with a pasted ticket works once…" \
+  "$(pasted_ssh -p "$GW_PORT" -l 'deploy%web-gw' 127.0.0.1 'echo once' 2>/dev/null || true)" "once"
+if pasted_ssh -p "$GW_PORT" -l 'deploy%web-gw' 127.0.0.1 true >/dev/null 2>&1; then
+  fail "…and the same ticket a second time is refused"
+else
+  pass "…and the same ticket a second time is refused"
+fi
+eq "audit: ticket_unknown (used up)" "$(refused_reason)" "ticket_unknown"
+
+# ── 6b. a compromised gateway: its own token, alice's (public) certificate ──
+GW_TOKEN="$(cat "$WORK/gateway-state/token")"
+ssh-keygen -q -t ed25519 -N '' -C evil-session -f "$WORK/evil-session"
+gateway_api() { # <ticket or empty> <os user> -> HTTP status
+  jq -nc --arg c "$(cat "$WORK/alice/id_ed25519-cert.pub")" --arg k "$(cat "$WORK/evil-session.pub")" \
+    --arg t "$1" --arg u "$2" \
+    '{certificate:$c, osUser:$u, target:"web-gw", clientAddress:"127.0.0.1", sessionPublicKey:$k}
+     + (if $t == "" then {} else {ticket:$t} end)' |
+    curl -sS -o "$WORK/evil.json" -w '%{http_code}' -H "Authorization: Bearer $GW_TOKEN" \
+      -H 'Content-Type: application/json' --data-binary @- "$URL/api/v1/gateway/sessions"
+}
+SESSIONS_BEFORE="$(api GET "/api/v1/admin/gateway-sessions?memberId=$ALICE_ID&limit=200" | jq -r '.items | length')"
+eq "compromised gateway: a session for alice without her ticket is refused (403)" "$(gateway_api "" deploy)" "403"
+eq "…audited as ticket_missing, with alice and the gateway named" \
+  "$(audit "kind=gateway.session.refused" | jq -r --arg g "$GATEWAY_ID" '.items[0] | "\(.details.reason) \(.memberLogin) \(.details.gatewayId == $g)"')" \
+  "ticket_missing alice true"
+eq "compromised gateway: replaying a ticket it relayed before is refused (403)" \
+  "$(gateway_api "$(cat "$WORK/ticket.used")" deploy)" "403"
+eq "…audited as ticket_unknown" "$(refused_reason)" "ticket_unknown"
+new_ticket
+cp "$WORK/ticket" "$WORK/ticket.misused"
+eq "compromised gateway: alice's fresh ticket for deploy, used for another OS user, is refused (403)" \
+  "$(gateway_api "$(cat "$WORK/ticket.misused")" root)" "403"
+eq "…audited as ticket_mismatch (osUser)" \
+  "$(audit "kind=gateway.session.refused" | jq -r '.items[0] | "\(.details.reason) \(.details.ticketMismatch)"')" \
+  "ticket_mismatch osUser"
+if pasted_ssh -p "$GW_PORT" -l 'deploy%web-gw' 127.0.0.1 true >/dev/null 2>&1; then
+  fail "…and that misused ticket is burnt: alice's own connection with it is refused too"
+else
+  pass "…and that misused ticket is burnt: alice's own connection with it is refused too"
+fi
+eq "compromised gateway: not one session was opened by these attempts" \
+  "$(api GET "/api/v1/admin/gateway-sessions?memberId=$ALICE_ID&limit=200" | jq -r '.items | length')" "$SESSIONS_BEFORE"
 
 # ── 7. refused: forwarding through the gateway, the direct way around it ──
-if ssh "${SSH_OPTS[@]}" -p "$GW_PORT" -l 'deploy%web-gw' -W 127.0.0.1:"$SSH_PORT" 127.0.0.1 \
+if ticket_ssh -p "$GW_PORT" -l 'deploy%web-gw' -W 127.0.0.1:"$SSH_PORT" 127.0.0.1 \
   </dev/null >/dev/null 2>"$WORK/forward.err"; then
   fail "port forwarding (direct-tcpip, ssh -W) through the gateway is refused"
 else
@@ -343,6 +441,9 @@ eq "Terminal: a session on the gateway-only server through the route (PTY shell,
 [ "$(jq -r '.ok' <<<"$ANSWER")" = true ] || echo "# the client said: $ANSWER"
 eq "Terminal: the session says it goes through the gateway and is recorded" \
   "$(jq -r '"\(.gateway) \(.recorded)"' <<<"$ANSWER")" "gw-e2e true"
+eq "Terminal: it took a connection ticket by itself and answered the gateway's prompt with it" \
+  "$(audit "kind=gateway.session.started" | jq -r '.items[0].details.ticketId')" \
+  "$(audit "kind=gateway.ticket.issued" | jq -r '.items[0].details.ticketId')"
 sleep 2
 eq "the target saw exactly one new login — the gateway's" \
   "$(($(sshd_log | grep -c 'Accepted publickey for deploy' || true) - ACCEPTED_BEFORE))" "1"

@@ -87,6 +87,11 @@ struct State {
     /// Running grants of others this member may end (`scope=granted`).
     granted: Vec<p2::AccessRequest>,
     ended: Vec<(String, String)>,
+    /// TD-042: `POST /me/gateway-tickets` — `None`: 404 (an older Team
+    /// Server), `Some(Err(status))`: that error, `Some(Ok(()))`: tickets.
+    gateway_tickets: Option<Result<(), u16>>,
+    /// Ticket requests seen, with the ticket answered.
+    ticket_requests: Vec<(proto::gateway::GatewayTicketRequest, String)>,
 }
 
 struct Fake {
@@ -147,6 +152,8 @@ impl State {
             approver: None,
             granted: Vec::new(),
             ended: Vec::new(),
+            gateway_tickets: None,
+            ticket_requests: Vec::new(),
         }
     }
 
@@ -470,6 +477,26 @@ impl State {
                     .push((id, decision.approve, decision.comment));
                 ok(&r)
             }
+            ("POST", proto::gateway::routes::MY_GATEWAY_TICKETS) => match self.gateway_tickets {
+                None => api_error(404, "not_found"),
+                Some(Err(status)) => api_error(status, "internal"),
+                Some(Ok(())) => {
+                    let request: proto::gateway::GatewayTicketRequest =
+                        serde_json::from_value(body).unwrap();
+                    let ticket = format!("jgt_ticket-{}", self.ticket_requests.len() + 1);
+                    self.ticket_requests.push((request.clone(), ticket.clone()));
+                    ok(&proto::gateway::GatewayTicket {
+                        ticket,
+                        ticket_id: "t".into(),
+                        gateway_id: request.gateway_id.unwrap_or_default(),
+                        gateway_name: "gw-1".into(),
+                        gateway_address: String::new(),
+                        username: format!("{}%{}", request.os_user, request.server_id),
+                        expires_at: now() + 60,
+                        expires_in_secs: 60,
+                    })
+                }
+            },
             ("POST", proto::handoff::routes::HANDOFF_TICKET) => {
                 if self.handoff_disabled {
                     return api_error(403, "handoff_disabled");
@@ -1268,6 +1295,7 @@ async fn connecting_to_a_team_server_and_reporting_only_team_activity() {
             host_certificate: Some(host_cert),
             user_ca: Some(user_ca.clone()),
             principals: vec![("deploy".into(), vec!["env-prod".into()])],
+            ..TeamSetup::default()
         },
     )
     .await;
@@ -1279,6 +1307,7 @@ async fn connecting_to_a_team_server_and_reporting_only_team_activity() {
             host_certificate: None,
             user_ca: Some(user_ca),
             principals: vec![("deploy".into(), vec!["env-prod".into()])],
+            ..TeamSetup::default()
         },
     )
     .await;
@@ -2063,6 +2092,7 @@ fn gateway_route(
         os_users: vec!["deploy".into()],
         usernames: vec![format!("deploy%{name}")],
         gateways: vec![proto::gateway::GatewayEndpoint {
+            id: "gw-id-1".into(),
             name: "gw-1".into(),
             address: format!("127.0.0.1:{gateway_port}"),
         }],
@@ -2092,6 +2122,7 @@ async fn a_gateway_only_server_is_reached_through_the_gateway_and_never_directly
                 ("deploy%vault".into(), vec!["env-prod".into()]),
                 ("deploy%web-01".into(), vec!["env-prod".into()]),
             ],
+            ..TeamSetup::default()
         },
     )
     .await;
@@ -2105,6 +2136,7 @@ async fn a_gateway_only_server_is_reached_through_the_gateway_and_never_directly
             host_certificate: Some(direct_cert),
             user_ca: Some(user_ca),
             principals: vec![("deploy".into(), vec!["env-prod".into()])],
+            ..TeamSetup::default()
         },
     )
     .await;
@@ -2345,4 +2377,116 @@ async fn approvers_are_known_from_the_server_and_end_grants_early() {
         .await
         .unwrap_err();
     assert_eq!(code(&e), "team.end_grant_unsupported");
+}
+
+/// TD-042: every connection through the gateway takes a fresh one-time
+/// ticket from the Team Server for exactly that server, OS user and
+/// gateway, and the engine answers the gateway's prompt with it. Without a
+/// ticket there is no connection, and the error says why.
+#[tokio::test]
+async fn a_gateway_connection_takes_a_fresh_ticket_and_answers_the_prompt() {
+    use proto::gateway::ServerAccess;
+    let fake = Fake::start().await;
+    let (host_cert, user_ca) = {
+        let st = fake.st();
+        (
+            st.pki.host_certificate(HOST_KEY_1, &["127.0.0.1"]),
+            st.pki.user_ca_line(),
+        )
+    };
+    // A gateway that wants the first ticket the Fake hands out.
+    let gateway = TestServer::start_team(
+        HOST_KEY_1,
+        "unused",
+        TeamSetup {
+            host_certificate: Some(host_cert),
+            user_ca: Some(user_ca),
+            principals: vec![("deploy%vault".into(), vec!["env-prod".into()])],
+            gateway_ticket: Some("jgt_ticket-1".into()),
+            ..TeamSetup::default()
+        },
+    )
+    .await;
+    let (vault_port, vault_hits, vault_task) = tripwire().await;
+    {
+        let mut st = fake.st();
+        let mut vault = server("srv-vault", "vault", vault_port, &["deploy"]);
+        vault.access = ServerAccess::Gateway;
+        st.servers = vec![vault];
+        st.routes = Some(vec![gateway_route(
+            "srv-vault",
+            "vault",
+            ServerAccess::Gateway,
+            gateway.port(),
+        )]);
+        st.gateway_tickets = Some(Ok(()));
+    }
+    let (_dir, core) = core();
+    sign_in(&core, &fake).await;
+    core.team().servers(false).await.unwrap();
+    let mut events = core.events().subscribe();
+
+    let (s, _rx) = sink();
+    let info = core
+        .team_connect("srv-vault".into(), "deploy".into(), 80, 24, s)
+        .await
+        .unwrap();
+    let done = session_state(&core, &mut events, &info.id, |s| {
+        matches!(s.state, SessionState::Connected | SessionState::Error)
+    })
+    .await;
+    assert_eq!(done.state, SessionState::Connected, "{:?}", done.error);
+    assert_eq!(gateway.ticket_answers(), ["jgt_ticket-1"]);
+    {
+        let st = fake.st();
+        assert_eq!(st.ticket_requests.len(), 1);
+        let (request, _) = &st.ticket_requests[0];
+        assert_eq!(request.server_id, "srv-vault");
+        assert_eq!(request.os_user, "deploy");
+        assert_eq!(request.gateway_id.as_deref(), Some("gw-id-1"));
+    }
+    core.sessions().close(&info.id).await.unwrap();
+
+    // The next connection gets a new ticket; this gateway only knows the
+    // first one, so the Team Server's "no" reaches the person in words.
+    let (s, _rx) = sink();
+    let info = core
+        .team_connect("srv-vault".into(), "deploy".into(), 80, 24, s)
+        .await
+        .unwrap();
+    let done = session_state(&core, &mut events, &info.id, |s| {
+        matches!(s.state, SessionState::Connected | SessionState::Error)
+    })
+    .await;
+    assert_eq!(done.state, SessionState::Error);
+    assert_eq!(
+        done.error.as_ref().map(|e| e.code.as_str()),
+        Some("ssh.gateway_ticket_refused")
+    );
+    assert_eq!(gateway.ticket_answers(), ["jgt_ticket-1", "jgt_ticket-2"]);
+    core.sessions().close(&info.id).await.ok();
+
+    // The Team Server cannot give a ticket: nothing is dialled at all.
+    fake.st().gateway_tickets = Some(Err(503));
+    let e = core
+        .team_connect("srv-vault".into(), "deploy".into(), 80, 24, sink().0)
+        .await;
+    let code_of = match &e {
+        Ok(info) => session_state(&core, &mut events, &info.id, |s| {
+            matches!(s.state, SessionState::Connected | SessionState::Error)
+        })
+        .await
+        .error
+        .map(|e| e.code)
+        .unwrap_or_default(),
+        Err(e) => code(e).to_owned(),
+    };
+    assert_eq!(code_of, "team.gateway_ticket_unavailable");
+    assert_eq!(
+        gateway.ticket_answers().len(),
+        2,
+        "the gateway was not asked"
+    );
+    assert_eq!(*vault_hits.lock().unwrap(), 0, "never directly");
+    vault_task.abort();
 }

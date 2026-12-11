@@ -311,6 +311,7 @@ describe('phase 3 errors in plain words', () => {
   const CODES = [
     'team.gateway_only',
     'team.gateway_unavailable',
+    'team.gateway_ticket_unavailable',
     'team.sftp_not_allowed',
     'team.end_grant_unsupported',
     'team.prepare_not_confirmed',
@@ -350,5 +351,14 @@ describe('phase 3 errors in plain words', () => {
     expect(describeTeamError({ code: 'team.gateway_unavailable' })).toMatch(
       /^The gateway cannot be used right now/,
     );
+  });
+
+  it('names a refused connection ticket in plain words (TD-042)', () => {
+    expect(describeTeamError({ code: 'ssh.gateway_ticket_refused' })).toMatch(/билет подключения/);
+    expect(describeTeamError({ code: 'team.gateway_ticket_unavailable' })).toMatch(
+      /одноразовый билет/,
+    );
+    setLocale('en');
+    expect(describeTeamError({ code: 'ssh.gateway_ticket_refused' })).toMatch(/connection ticket/);
   });
 });

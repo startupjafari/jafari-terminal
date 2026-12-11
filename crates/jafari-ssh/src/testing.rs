@@ -33,6 +33,11 @@ pub struct TeamSetup {
     pub user_ca: Option<String>,
     /// `AuthorizedPrincipalsFile`: OS user → principals that may log in as it.
     pub principals: Vec<(String, Vec<String>)>,
+    /// Behave as a team gateway (TD-042): an accepted certificate is only a
+    /// partial success, then keyboard-interactive asks for this ticket.
+    pub gateway_ticket: Option<String>,
+    /// `name` of that request (default: [`crate::GATEWAY_TICKET_PROMPT`]).
+    pub gateway_prompt_name: Option<String>,
 }
 
 /// Parsed [`TeamSetup`], shared by the connections of one server.
@@ -41,6 +46,10 @@ struct TeamAuth {
     principals: Vec<(String, Vec<String>)>,
     /// Key ids of the certificates that logged in.
     logins: Mutex<Vec<String>>,
+    gateway_ticket: Option<String>,
+    gateway_prompt_name: String,
+    /// What clients answered to the ticket prompt.
+    ticket_answers: Mutex<Vec<String>>,
 }
 
 pub struct TestServer {
@@ -74,6 +83,8 @@ struct Handler {
     /// Channels running the toy shell; forwarded channels are not echoed.
     shells: std::collections::HashSet<ChannelId>,
     team: Arc<TeamAuth>,
+    /// Gateway mode: (user, key id) of the certificate that passed.
+    pending: Option<(String, String)>,
 }
 
 impl TestServer {
@@ -103,6 +114,11 @@ impl TestServer {
         self.team.logins.lock().unwrap().clone()
     }
 
+    /// Answers to the gateway ticket prompt, in order.
+    pub fn ticket_answers(&self) -> Vec<String> {
+        self.team.ticket_answers.lock().unwrap().clone()
+    }
+
     async fn start_inner(
         addr: SocketAddr,
         host_key_pem: &str,
@@ -128,6 +144,11 @@ impl TestServer {
                 .map(|k| russh::keys::PublicKey::from_openssh(k).expect("user CA")),
             principals: team.principals,
             logins: Mutex::default(),
+            gateway_ticket: team.gateway_ticket,
+            gateway_prompt_name: team
+                .gateway_prompt_name
+                .unwrap_or_else(|| crate::GATEWAY_TICKET_PROMPT.to_owned()),
+            ticket_answers: Mutex::default(),
         });
         let config = Arc::new(russh::server::Config {
             keys: vec![key],
@@ -154,6 +175,7 @@ impl TestServer {
                         forwards: Arc::default(),
                         shells: Default::default(),
                         team: team.clone(),
+                        pending: None,
                     };
                     let config = config.clone();
                     // russh runs the session on its own task; a proxy in front
@@ -246,12 +268,56 @@ impl russh::server::Handler for Handler {
                 .valid_principals()
                 .iter()
                 .any(|p| allowed.contains(p));
+        if ok && self.team.gateway_ticket.is_some() {
+            self.pending = Some((user.to_owned(), certificate.key_id().to_owned()));
+            return Ok(Auth::Reject {
+                proceed_with_methods: Some(russh::MethodSet::from(
+                    &[russh::MethodKind::KeyboardInteractive][..],
+                )),
+                partial_success: true,
+            });
+        }
         if ok {
             self.team
                 .logins
                 .lock()
                 .unwrap()
                 .push(certificate.key_id().to_owned());
+            Ok(Auth::Accept)
+        } else {
+            Ok(Auth::reject())
+        }
+    }
+
+    /// Gateway mode only: the ticket after the certificate.
+    async fn auth_keyboard_interactive<'a>(
+        &'a mut self,
+        user: &str,
+        _submethods: &str,
+        response: Option<russh::server::Response<'a>>,
+    ) -> Result<Auth, Self::Error> {
+        let Some((cert_user, key_id)) = self.pending.clone().filter(|(u, _)| u == user) else {
+            return Ok(Auth::reject());
+        };
+        let Some(mut response) = response else {
+            return Ok(Auth::Partial {
+                name: self.team.gateway_prompt_name.clone().into(),
+                instructions: "".into(),
+                prompts: vec![(format!("Connection ticket for {cert_user}: ").into(), false)]
+                    .into(),
+            });
+        };
+        let answer = response
+            .next()
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default();
+        self.team
+            .ticket_answers
+            .lock()
+            .unwrap()
+            .push(answer.clone());
+        if self.team.gateway_ticket.as_deref() == Some(answer.as_str()) {
+            self.team.logins.lock().unwrap().push(key_id);
             Ok(Auth::Accept)
         } else {
             Ok(Auth::reject())

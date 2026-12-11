@@ -34,6 +34,7 @@ export function describeTeamError(
   if (code === 'ssh.team_host_untrusted')
     return `${t('team.host.untrusted')} ${t('team.host.reason', { reason: teamHostReason(error.details) })}.`;
   if (code === 'ssh.team_credential_invalid') return t('team.error.credential_invalid');
+  if (code === 'ssh.gateway_ticket_refused') return t('team.error.gateway_ticket_refused');
   if (code === 'ssh.auth_failed') return teamSession ? t('team.error.auth_failed') : null;
   if (code === PERSONAL_FORBIDDEN) return t('team.personal.forbiddenShort');
   if (!code.startsWith('team.')) return null;

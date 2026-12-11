@@ -53,7 +53,9 @@ pub fn for_code(code: &str) -> u8 {
         | "team.os_user_not_allowed"
         | "team.certificate_expired"
         | "team.keychain_unavailable"
-        | "ssh.team_credential_invalid" => AUTH,
+        | "ssh.team_credential_invalid"
+        // The gateway took the certificate but not the connection ticket.
+        | "ssh.gateway_ticket_refused" => AUTH,
         "team.server_not_found" | "team.not_found" => NOT_FOUND,
         "team.invalid_url" | "team.insecure_url" | "team.already_signed_in" => USAGE,
         "team.login_cancelled" => INTERRUPTED,
@@ -63,7 +65,8 @@ pub fn for_code(code: &str) -> u8 {
         | "team.rate_limited"
         | "team.protocol"
         | "team.api_version"
-        | "team.certificate_unavailable" => CONNECTION,
+        | "team.certificate_unavailable"
+        | "team.gateway_ticket_unavailable" => CONNECTION,
         // A team server that cannot prove it belongs to the space.
         "ssh.team_host_untrusted" | "team.no_host_ca" => HOST_KEY,
         c if c.starts_with("ssh.hostkey") => HOST_KEY,
@@ -136,6 +139,8 @@ mod tests {
         assert_eq!(for_code("team.device_pending"), AUTH);
         assert_eq!(for_code("team.certificate_expired"), AUTH);
         assert_eq!(for_code("team.unreachable"), CONNECTION);
+        assert_eq!(for_code("team.gateway_ticket_unavailable"), CONNECTION);
+        assert_eq!(for_code("ssh.gateway_ticket_refused"), AUTH);
         assert_eq!(for_code("team.server_not_found"), NOT_FOUND);
         assert_eq!(for_code("team.insecure_url"), USAGE);
         assert_eq!(for_code("team.login_cancelled"), INTERRUPTED);
