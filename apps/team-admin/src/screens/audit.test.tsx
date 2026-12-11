@@ -115,22 +115,28 @@ describe('AuditScreen', () => {
     const api = testApi({ signedInAs: 'm-aigerim' });
     const audit = vi.spyOn(api, 'pageAudit');
     renderScreen(<AuditScreen />, api);
-    const table = await screen.findByRole('table', { name: 'Audit' });
+    // The table is looked up afresh each time: a page change may render a new
+    // one, and a loaded CI runner needs more than waitFor's default second.
+    const firstRow = () =>
+      within(screen.getByRole('table', { name: 'Audit' })).getAllByRole('row')[1];
+    const slow = { timeout: 5000 };
+    await screen.findByRole('table', { name: 'Audit' });
     const newest = Math.max(...api.data.audit.map((r) => r.seq));
-    expect(within(table).getAllByRole('row')[1]).toHaveTextContent(`#${newest}`);
+    expect(firstRow()).toHaveTextContent(`#${newest}`);
 
     await user.click(screen.getByRole('button', { name: 'Next page' }));
-    await waitFor(() => expect(audit.mock.lastCall?.[0]).toMatchObject({ page: 2 }));
-    await waitFor(() =>
-      expect(within(table).getAllByRole('row')[1]).toHaveTextContent(`#${newest - 25}`),
-    );
+    await waitFor(() => expect(audit.mock.lastCall?.[0]).toMatchObject({ page: 2 }), slow);
+    await waitFor(() => expect(firstRow()).toHaveTextContent(`#${newest - 25}`), slow);
 
     // Oldest first: the time column asks the server, from the first page again.
-    await user.click(within(table).getByRole('button', { name: /Time/ }));
-    await waitFor(() =>
-      expect(audit.mock.lastCall?.[0]).toMatchObject({ page: 1, sort: 'at', dir: 'asc' }),
+    await user.click(
+      within(screen.getByRole('table', { name: 'Audit' })).getByRole('button', { name: /Time/ }),
     );
-    await waitFor(() => expect(within(table).getAllByRole('row')[1]).toHaveTextContent('#1'));
+    await waitFor(
+      () => expect(audit.mock.lastCall?.[0]).toMatchObject({ page: 1, sort: 'at', dir: 'asc' }),
+      slow,
+    );
+    await waitFor(() => expect(firstRow()).toHaveTextContent('#1'), slow);
   });
 
   it('reports a broken chain with the sequence number', async () => {
