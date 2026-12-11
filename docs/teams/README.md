@@ -5,14 +5,13 @@
 коротким SSH-сертификатам, роли, журнал). Team Server ставится у клиента. Рассчитан на
 крупные команды.
 
-**Статус (2026-12-09):** Ф0 закрыт. Код Ф1 написан и слит: Team Server
-(`crates/jafari-team-server`), агент (`crates/jafari-team-agent`), клиент в ядре Terminal и
-CLI, веб-админка (`apps/team-admin`); сквозной прогон настоящими программами —
-`tests/teams-e2e/run.sh`. Интерфейс командного режима в Desktop — в работе. Серверная часть
-Ф2 (SCIM, доступ по запросу, «четыре глаза», ротация CA, уведомления, «разбить стекло») —
-в ветке `teams/server2`, интерфейса для неё ещё нет. **Не сделано:** HSM/PKCS#11,
-собственный TLS в сервере, запись сессий — см. [ROADMAP.md](ROADMAP.md). Командный режим не
-выпущен и не проходил внешний аудит безопасности.
+**Статус (2026-12-11):** командный режим входит в Jafari Terminal 1.0.0 (выпуск ещё не
+опубликован). Слиты этапы Ф1–Ф3: Team Server (`crates/jafari-team-server`), агент
+(`crates/jafari-team-agent`), шлюз SSH с записью сессий (`crates/jafari-team-gateway`),
+клиент в ядре Terminal, CLI и Desktop, веб-админка (`apps/team-admin`), файлы развёртывания
+(`deploy/`) и установка на одну машину (`deploy/single-host/`); сквозные прогоны —
+`tests/teams-e2e/run.sh` и `gateway.sh`. Что сделано и чего нет — CHANGELOG 1.0.0 и
+[OPEN_DETAILS.md](OPEN_DETAILS.md). Внешнего аудита безопасности командный режим не проходил.
 
 ## Документы
 
@@ -29,11 +28,11 @@ CLI, веб-админка (`apps/team-admin`); сквозной прогон н
 | Документ | Что в нём |
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Два режима, компоненты, модель доступа, изменения в Terminal |
-| [THREAT_MODEL.md](THREAT_MODEL.md) | Активы, нарушители, угрозы и защиты |
+| [THREAT_MODEL.md](THREAT_MODEL.md) | Активы, нарушители, угрозы и защиты, тесты по каждой угрозе |
 | [DECISIONS.md](DECISIONS.md) | Технические решения (TD-xxx) |
 | [API.md](API.md) | Справочник API v1: маршруты, типы, ошибки, поток входа, доказательство устройства |
 | [ROADMAP.md](ROADMAP.md) | Этапы, состав, оценки, открытые вопросы |
-| [OPEN_DETAILS.md](OPEN_DETAILS.md) | Что ещё открыто после сверки документации и файлов развёртывания с кодом Ф1 |
+| [OPEN_DETAILS.md](OPEN_DETAILS.md) | Что ещё открыто после сверки документации и файлов развёртывания с кодом |
 | [CLIENT_IPC.md](CLIENT_IPC.md) | IPC клиента: Tauri-команды, события и коды ошибок командного режима |
 
 Связанное: [ADR-0041](../architecture/ADR/0041-teams-one-product-two-modes.md) (один продукт,
