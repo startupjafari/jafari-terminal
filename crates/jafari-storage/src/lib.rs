@@ -164,6 +164,7 @@ fn configure(conn: &Connection, file: bool) -> StorageResult<()> {
 }
 
 /// The files SQLite keeps next to the database (WAL mode, rollback journal).
+#[cfg(unix)]
 const SIDE_FILES: [&str; 3] = ["-wal", "-shm", "-journal"];
 
 /// The database describes the user's infrastructure: owner-only (0600) on
