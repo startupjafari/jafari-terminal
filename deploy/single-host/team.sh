@@ -289,7 +289,21 @@ build_agent() {
       apt-get update -qq && apt-get install -y -qq curl ca-certificates build-essential pkg-config >/dev/null
       [ -x /cache/cargo/bin/rustup ] || curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain none --no-modify-path
       cd /src && cargo build --release --locked -q -p jafari-team-agent
+      cargo metadata --format-version 1 --locked >/target/cargo-metadata.json
       chown -R "$HOST_UID:$HOST_GID" /target'
+}
+
+# LICENSE, NOTICE and THIRD_PARTY_NOTICES.md for the agent archive (ADR-0040):
+# the notices script in a Node container, over the dependency graph the agent
+# build wrote and the crates in the build cache volume (same paths).
+agent_notices() {
+  local out="$TEAM_DIR/build"
+  [ -f "$out/agent-target/cargo-metadata.json" ] || build_agent
+  rm -rf "$out/licenses"
+  mkdir -p "$out/licenses"
+  docker run --rm --user "$(id -u):$(id -g)" -v "$ROOT:/src:ro" -v jafari-team-rust:/cache:ro \
+    -v "$out:/out" node:24-bookworm-slim node /src/scripts/third-party-notices.mjs --target agent \
+    --cargo-metadata /out/agent-target/cargo-metadata.json --out /out/licenses >/dev/null
 }
 
 # dist/: what other machines need. Public files only (the CA certificate, not its key).
@@ -303,6 +317,9 @@ make_dist() {
   install -m 0644 "$ROOT/packaging/team-agent/install.sh" "$b/jafari-team-agent/install.sh"
   install -m 0644 "$HERE/setup-server.sh" "$b/jafari-team-agent/setup-server.sh"
   install -m 0644 "$TEAM_DIR/tls/ca.pem" "$b/jafari-team-agent/team-ca.pem"
+  agent_notices
+  install -m 0644 "$TEAM_DIR/build/licenses/LICENSE" "$TEAM_DIR/build/licenses/NOTICE" \
+    "$TEAM_DIR/build/licenses/THIRD_PARTY_NOTICES.md" "$b/jafari-team-agent/"
   printf 'TEAM_NAME=%s\nTEAM_IP=%s\nTEAM_URL=%s\nTEAM_HTTPS_PORT=%s\n' \
     "$TEAM_NAME" "$TEAM_IP" "$URL" "$TEAM_HTTPS_PORT" >"$b/jafari-team-agent/team.env"
   tar -C "$b" -czf "$d/jafari-team-agent.tar.gz.new" --owner=0 --group=0 jafari-team-agent

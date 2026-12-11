@@ -99,9 +99,8 @@ jobs:
   # The Rust side of Teams (jafari-team-ca, -proto, -server, -agent) needs no
   # job of its own: workspace members are covered by fmt, clippy, tests and
   # cargo-deny in `core` and `supply-chain`.
-  # jafari-team-server's tests run on its in-memory store; the PostgreSQL ones
-  # are skipped unless JAFARI_TEAM_TEST_DATABASE_URL is set, which no job does
-  # yet (docs/teams/OPEN_DETAILS.md D-17).
+  # jafari-team-server's tests run on its in-memory store there; the
+  # PostgreSQL ones run in `team-server-postgres` below.
   team-admin:
     name: Team admin
     runs-on: ubuntu-24.04
@@ -135,6 +134,64 @@ jobs:
       - name: Build
         if: steps.present.outputs.found == 'true'
         run: pnpm --dir apps/team-admin build
+
+  # jafari-team-server's whole test suite with JAFARI_TEAM_TEST_DATABASE_URL
+  # set: the PostgreSQL store, its migrations and the canary test's database
+  # dump (docs/teams/OPEN_DETAILS.md D-17). Two servers: the oldest supported
+  # (ADMIN_GUIDE §2, D-01) and the one Compose ships.
+  team-server-postgres:
+    name: Team Server on PostgreSQL ${{ matrix.postgres }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['13', '17']
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['55432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      JAFARI_TEAM_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:55432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Tests over PostgreSQL (none may be skipped)
+        run: |
+          cargo test -p jafari-team-server --locked --no-fail-fast -- --nocapture 2>&1 | tee test.log
+          ! grep -q 'skipped: set JAFARI_TEAM_TEST_DATABASE_URL' test.log
+
+  # The end-to-end run with the real programs (tests/teams-e2e/run.sh):
+  # PostgreSQL and an OpenSSH target in Docker, server, agent and the
+  # Terminal's client core. Debug builds; a few minutes once they are built.
+  # Not on pull requests (D-17): on main, weekly and by hand.
+  teams-e2e:
+    name: Teams end-to-end
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: tests/teams-e2e/run.sh
+        run: tests/teams-e2e/run.sh
+        env:
+          JAFARI_TEAMS_E2E_KEEP_LOGS: ${{ runner.temp }}/teams-e2e-logs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: teams-e2e-logs
+          path: ${{ runner.temp }}/teams-e2e-logs
+          retention-days: 7
 
   supply-chain:
     name: cargo-deny

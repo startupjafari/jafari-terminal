@@ -5,7 +5,8 @@
 // tauri.release.conf.json bundles. Run by scripts/build-release.sh; generated,
 // not committed (it follows Cargo.lock and pnpm-lock.yaml by itself).
 //
-//   node scripts/third-party-notices.mjs [--target desktop|team] [--out <dir>]
+//   node scripts/third-party-notices.mjs [--target desktop|team|agent] [--out <dir>]
+//                                        [--cargo-metadata <file>]
 //
 // What ships, by target:
 //   desktop (default)  Rust crates the desktop app and the `jafari` CLI link, and
@@ -14,6 +15,12 @@
 //                      link, and the production npm packages of the web admin
 //                      (apps/team-admin) the Team Server image serves. Default
 //                      output: deploy/team-server/licenses/ (generated, not committed).
+//   agent              Rust crates `jafari-team-agent` links (deb/rpm and the
+//                      single-host agent archive); no npm packages. Default
+//                      output: dist/team-agent/licenses/.
+// --cargo-metadata reads `cargo metadata --format-version 1 --locked` from a file
+// instead of running cargo: a build without Rust (a container stage) passes what
+// a Rust stage wrote, with the crates' licence files at the same paths.
 // Rust: normal dependencies, all targets; build scripts and proc-macros run only
 // at build time.
 import { createHash } from "node:crypto";
@@ -43,6 +50,12 @@ const TARGETS = {
     npm: "@jafari-terminal/team-admin",
     out: "deploy/team-server/licenses",
   },
+  agent: {
+    product: "Jafari Team agent",
+    crates: ["jafari-team-agent"],
+    npm: null,
+    out: "dist/team-agent/licenses",
+  },
 };
 const targetArg = process.argv.indexOf("--target");
 const TARGET_NAME = targetArg > 0 ? process.argv[targetArg + 1] : "desktop";
@@ -55,6 +68,8 @@ if (!TARGET) {
 const outArg = process.argv.indexOf("--out");
 const OUT =
   outArg > 0 ? resolve(process.argv[outArg + 1]) : join(ROOT, TARGET.out);
+const metaArg = process.argv.indexOf("--cargo-metadata");
+const CARGO_METADATA = metaArg > 0 ? resolve(process.argv[metaArg + 1]) : null;
 /** Workspace packages that ship as binaries. */
 const SHIPPED_CRATES = TARGET.crates;
 const LICENSE_FILE =
@@ -100,7 +115,9 @@ function licenseTexts(dir, declared) {
 // ── Rust ──────────────────────────────────────────────────────────────────────
 function rustPackages() {
   const meta = JSON.parse(
-    run("cargo", ["metadata", "--format-version", "1", "--locked"]),
+    CARGO_METADATA
+      ? readFileSync(CARGO_METADATA, "utf8")
+      : run("cargo", ["metadata", "--format-version", "1", "--locked"]),
   );
   const byId = new Map(meta.packages.map((p) => [p.id, p]));
   const nodes = new Map(meta.resolve.nodes.map((n) => [n.id, n]));
@@ -140,6 +157,7 @@ function rustPackages() {
 
 // ── JavaScript ────────────────────────────────────────────────────────────────
 function jsPackages() {
+  if (!TARGET.npm) return [];
   const raw = run("pnpm", [
     "--filter",
     TARGET.npm,
