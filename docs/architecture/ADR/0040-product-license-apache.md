@@ -20,8 +20,11 @@ MPL-2.0-крейтов из состава Tauri (ADR-0013).
    зависимостями (все из allowlist ADR-0011), даёт пользователям явную патентную лицензию.
    `LICENSE` — канонический текст apache.org (sha256 `cfc7749b…3d30`), `NOTICE` — атрибуция.
 2. **Метаданные:** `license = "Apache-2.0"` в `[workspace.package]` (наследуют все крейты),
-   поле `license` в `package.json` всех пакетов; `bundle.copyright` выпуска — «© 2026 Jafari.
-   Licensed under the Apache License 2.0.». Лицензия в установщике Windows не показывается
+   поле `license` в `package.json` всех пакетов; `bundle.copyright` выпуска — «© 2026 Mehman Jafari.
+   Licensed under the Apache License 2.0.» (до 14.12.2026 — «© 2026 Jafari»; правообладатель во всех
+   проектах — Mehman Jafari). `bundle.publisher` остаётся «Jafari»: установщик Windows хранит
+   папку установки в `HKCU\Software\<publisher>\Jafari Terminal`, и при смене издателя
+   обновление не нашло бы папку, выбранную пользователем. Лицензия в установщике Windows не показывается
    страницей согласия (`licenseFile` не задан): Apache-2.0 не требует принятия условий.
 3. **Уведомления сторонних лицензий** генерирует `scripts/third-party-notices.mjs` при каждой
    сборке релиза (`scripts/build-release.sh`), а не хранится в git — так файл не отстаёт от
