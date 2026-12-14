@@ -1060,7 +1060,10 @@ async fn certificates_are_cached_renewed_and_work_offline_until_they_expire() {
     {
         let mut st = fake.st();
         st.renew_in = -1;
-        st.valid_for = 3;
+        // Long enough for the offline steps below: on Windows a refused
+        // connection to a stopped local port takes about 2 s (SYN retries),
+        // and a 3 s certificate expired before it was even checked.
+        st.valid_for = 10;
     }
     let status = core.team().renew_certificate().await.unwrap();
     let due = status.certificate.unwrap();
@@ -1075,6 +1078,7 @@ async fn certificates_are_cached_renewed_and_work_offline_until_they_expire() {
     fake.stop().await;
     let offline = core.team().renew_certificate().await.unwrap();
     let cert = offline.certificate.unwrap();
+    let valid_before = cert.valid_before;
     assert_eq!(cert.serial, 1004, "the cached certificate stays");
     assert_eq!(cert.state, TeamCertificateState::Valid);
     assert_eq!(offline.online, Some(false));
@@ -1093,8 +1097,10 @@ async fn certificates_are_cached_renewed_and_work_offline_until_they_expire() {
         "the cached catalog is still served"
     );
 
-    // …until it expires: then the error says exactly that.
-    tokio::time::sleep(Duration::from_millis(3200)).await;
+    // …until it expires: then the error says exactly that. Wait for its own
+    // end (whole seconds) rather than a fixed time.
+    let left = (valid_before - now()).max(0) as u64;
+    tokio::time::sleep(Duration::from_millis(left * 1000 + 1200)).await;
     let e = core.team().renew_certificate().await.unwrap_err();
     assert_eq!(code(&e), "team.certificate_expired");
     assert!(e.to_string().contains("expired"), "{e}");
