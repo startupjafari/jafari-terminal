@@ -142,6 +142,11 @@ async fn security_headers_and_limits() {
     app.call(get("/login/assets/login.css"))
         .await
         .expect(StatusCode::OK);
+    let logo = app
+        .call(get("/login/assets/logo.svg"))
+        .await
+        .expect(StatusCode::OK);
+    assert_eq!(logo.headers["content-type"], "image/svg+xml");
     app.call(get("/login/assets/other"))
         .await
         .expect(StatusCode::NOT_FOUND);
