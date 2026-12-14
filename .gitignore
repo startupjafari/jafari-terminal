@@ -33,3 +33,7 @@ deploy/team-server/licenses/
 
 # Deployment env templates are documentation, not secrets
 !.env.example
+
+# deploy.sh: local state and settings (deploy.env.example is the template)
+.deploy/
+deploy.env

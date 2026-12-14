@@ -5,7 +5,35 @@
 
 ## [Unreleased]
 
+### Добавлено
+
+- **`./deploy.sh` — одна точка входа для разработки и серверной установки** (общий контракт
+  проектов Jafari): `help`, `doctor`, `up` / `down` / `restart` / `status` / `logs`, `reset`,
+  `build` (в том числе `--release` — инсталляторы), `test` (проверки CI), `switch <ref>`,
+  `config`, `seed` / `unseed`, `server install|update|status|logs|down|backup … --host`.
+  Компоненты: `desktop` (по умолчанию), `teams-admin` (веб-админка на демо-данных), `teams`
+  (стенд для ручной проверки командного режима), `cli` (только сборка). Настройки —
+  `deploy.env` (шаблон `deploy.env.example`), только переменные `DEPLOY_*`; состояние — `.deploy/`.
+- **`seed.json`** — все демо-данные в одном файле: стенд Teams (`./deploy.sh seed teams`,
+  `unseed teams` убирает ровно созданное по журналу наполнения) и mock-режим веб-админки
+  (импортирует тот же файл). Данные вымышленные: зарезервированные домены почты,
+  документационные сети IP, только тестовые секреты.
+
+### Удалено
+
+- `deploy/single-host/team.sh` — его команды теперь `./deploy.sh server …` (то же расположение
+  данных, установку, сделанную им, обновляет `./deploy.sh server update`; строку ежедневной
+  копии в crontab `update` переписывает сам).
+- `tests/teams-e2e/stand.sh` и `tests/teams-e2e/stand/seed.sh` — теперь `./deploy.sh up|down|status
+  teams`, `seed teams`, `teams accounts|totp|demo|legacy|wincheck`; содержимое стенда — в
+  `seed.json`.
+
 ### Изменено
+
+- `deploy/single-host/setup-server.sh` (установщик из архива агента для серверов команды)
+  перенесён в `packaging/team-agent/` к `install.sh`; в архиве он лежит по-прежнему как
+  `jafari-team-agent/setup-server.sh`, команда в админке не меняется.
+- `down teams` останавливает контейнеры стенда, а не удаляет их.
 
 - Правообладатель — Mehman Jafari: `NOTICE` и `bundle.copyright` установщиков
   («© 2026 Mehman Jafari») вместо «Jafari». Издатель установщика Windows не меняется (ADR-0040).

@@ -38,7 +38,7 @@ Ubuntu 24.04: «браузер» — `tests/teams-e2e/teamctl.py` и `oidc_brows
 | Docker (хост) | 29.4.1, WSL2, ядро 6.18 |
 | Rust | 1.100.0 |
 | Team Server, агент | 1.0.0 (этот клон) |
-| Агент: сборка | release, Ubuntu 20.04 (glibc 2.31), как в `deploy/single-host/team.sh` |
+| Агент: сборка | release, Ubuntu 20.04 (glibc 2.31), как в `deploy/single-host/team.sh` (теперь `deploy.sh server`) |
 | Пакеты агента | nfpm 2.49.1 по `packaging/team-agent/nfpm.yaml`: `jafari-team-agent_1.0.0-1_amd64.deb`, `jafari-team-agent-1.0.0-1.x86_64.rpm` |
 | Rocky Linux | 9.9, systemd 252, OpenSSH 9.9p1 (`rockylinux/rockylinux:9-ubi-init`) |
 | Debian | 12, systemd 252.39, OpenSSH 9.2p1 |
@@ -253,7 +253,7 @@ Server в контейнере издателя `http://keycloak:8081/…` — �
 - systemd < 247 (Ubuntu 20.04) и Ubuntu 22.04 — не запускались; Debian 12 и Rocky 9 — да.
 - Контейнер с systemd — не ВМ: другие ограничения cgroup и устройств; на обычной ВМ стоит
   повторить хотя бы `agent-systemd.sh`-шаги вручную.
-- `install.sh` и комплект `deploy/single-host` (`setup-server.sh`) — здесь агент ставился
+- `install.sh` и комплект `deploy/single-host` (`setup-server.sh`, теперь в `packaging/team-agent/`) — здесь агент ставился
   пакетом.
 - CLI `jafari team login` без Secret Service; Entra ID и Okta.
 - Kubernetes/Helm-часть §15.

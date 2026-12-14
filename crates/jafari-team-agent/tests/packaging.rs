@@ -124,6 +124,7 @@ fn nfpm_lists_files_that_exist() {
 fn shell_scripts_parse() {
     for script in [
         "install.sh",
+        "setup-server.sh",
         "scripts/postinstall.sh",
         "scripts/preremove.sh",
         "scripts/postremove.sh",

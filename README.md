@@ -25,16 +25,24 @@ Local-first: личный режим работает без аккаунта, �
 
 ## Разработка
 
+Всё запускается одной точкой входа — `./deploy.sh` (Node 24 из `.nvmrc` берёт сам через nvm):
+
 ```bash
-source ~/.nvm/nvm.sh && nvm use   # Node 24
-pnpm install
-pnpm dev                          # Jafari Terminal Desktop в режиме разработки
-cargo test --workspace && pnpm -r test
-scripts/test-ssh-openssh.sh      # SSH против настоящего OpenSSH в Docker
-cargo run -p jafari-terminal-cli -- --help   # Jafari Terminal CLI
-scripts/build-release.sh         # инсталляторы для текущей ОС (target/release/bundle)
-node scripts/version.mjs check   # одна версия во всех манифестах
+./deploy.sh doctor                # инструменты, версии, свободные порты
+./deploy.sh up                    # Jafari Terminal Desktop в режиме разработки (Vite :5174 + окно Tauri)
+./deploy.sh up teams-admin        # веб-админка Teams на демо-данных: http://127.0.0.1:5181
+./deploy.sh up teams && ./deploy.sh seed teams   # стенд Teams с настоящими программами (docs/teams/TEST_STAND.md)
+./deploy.sh status                # что работает и где; down [компонент] — остановить
+./deploy.sh test                  # проверки CI: JS (format, lint, typecheck, test) и Rust (fmt, clippy, test)
+./deploy.sh test ssh              # SSH против настоящего OpenSSH в Docker
+./deploy.sh build cli             # Jafari Terminal CLI (target/debug/jafari)
+./deploy.sh build --release       # инсталляторы для текущей ОС (target/release/bundle)
+./deploy.sh help                  # все команды
 ```
+
+Настройки — `deploy.env` (шаблон `deploy.env.example`); демо-данные всех частей — `seed.json`.
+Team Server на машине компании ставится и обновляется тем же скриптом:
+`./deploy.sh server install|update|status … --host <ssh>` ([deploy/single-host](deploy/single-host/README.md)).
 
 Требования к окружению — [TOOLCHAIN](docs/development/TOOLCHAIN.md).
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Builds installers for the current OS (Phase 10). Nothing is uploaded.
+# Called by .github/workflows/release.yml; by hand: ./deploy.sh build --release [bundle,…]
 #
 #   scripts/build-release.sh [bundle,…]     e.g. deb,appimage  (default: all for this OS)
 #

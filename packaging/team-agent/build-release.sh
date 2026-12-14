@@ -9,7 +9,7 @@
 #   packaging/team-agent/build-release.sh <version> [out-dir]   (default: dist/team-agent-release)
 #
 # The binary is built in an Ubuntu 20.04 container, exactly like
-# deploy/single-host/team.sh does: it needs glibc 2.31 and so runs on Ubuntu
+# `deploy.sh server` does: it needs glibc 2.31 and so runs on Ubuntu
 # 20.04+, Debian 11+ and RHEL 9+ (docs/teams/ADMIN_GUIDE.md §2). A binary built
 # on the CI runner itself (Ubuntu 24.04, glibc 2.39) would not start there.
 # cargo-auditable records the linked crates in the binary (SBOM, scanners).

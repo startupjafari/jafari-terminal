@@ -1,7 +1,8 @@
 #!/bin/sh
 # Installs jafari-team-agent on this Linux server and connects it to the Team
-# Server this bundle was made for (team.env next to this file). Made by
-# deploy/single-host/team.sh; run as root from the unpacked bundle:
+# Server this bundle was made for (team.env next to this file). Packed into
+# dist/jafari-team-agent.tar.gz by `deploy.sh server install|update|files`
+# (deploy/single-host/README.md); run as root from the unpacked bundle:
 #
 #   tar xzf jafari-team-agent.tar.gz
 #   sudo sh jafari-team-agent/setup-server.sh <<'JAFARI_TEAM_ENROLL_TOKEN'
