@@ -5,7 +5,7 @@
     "targets": ["deb", "rpm", "appimage", "nsis", "msi", "app", "dmg"],
     "externalBin": ["binaries/jafari"],
     "publisher": "Jafari",
-    "copyright": "© 2026 Jafari. Licensed under the Apache License 2.0.",
+    "copyright": "© 2026 Mehman Jafari. Licensed under the Apache License 2.0.",
     "resources": {
       "licenses/LICENSE": "licenses/LICENSE",
       "licenses/NOTICE": "licenses/NOTICE",

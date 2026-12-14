@@ -3,6 +3,13 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — SemVer
 (одна версия на Desktop, CLI и Core; ADR-0016).
 
+## [Unreleased]
+
+### Изменено
+
+- Правообладатель — Mehman Jafari: `NOTICE` и `bundle.copyright` установщиков
+  («© 2026 Mehman Jafari») вместо «Jafari». Издатель установщика Windows не меняется (ADR-0040).
+
 ## [1.0.0] — 2026-12-14
 
 ### Добавлено
