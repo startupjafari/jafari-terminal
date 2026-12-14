@@ -327,11 +327,10 @@ pub async fn login_asset(UrlPath(name): UrlPath<String>) -> Response {
             include_str!("../../assets/login.css"),
             "text/css; charset=utf-8",
         ),
-        // The product logo, the same file as the desktop app's and the web admin's.
-        "logo.svg" => (
-            include_str!("../../../../assets/brand/logo.svg"),
-            "image/svg+xml",
-        ),
+        // The product logo: a copy of assets/brand/logo.svg inside the crate,
+        // because the image build context leaves the repository's assets/
+        // out (Dockerfile.dockerignore). A test keeps the two equal.
+        "logo.svg" => (include_str!("../../assets/logo.svg"), "image/svg+xml"),
         _ => return ApiErr::not_found("asset").into_response(),
     };
     (
