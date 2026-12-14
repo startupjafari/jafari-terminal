@@ -117,6 +117,25 @@ async fn terminal_login_with_local_account_and_totp() {
     assert!(page.text().contains("Sign in first"));
     assert!(page.text().contains("terminal 1.0.0"), "names the program");
     assert!(!page.text().contains(&started.poll_token));
+    // The web admin's signed-out layout: the brand half, then the card.
+    let html = page.text();
+    let brand = html.find("id=\"brand\"").expect("the brand panel");
+    let card = html.find("<main id=\"app\"").expect("the card");
+    assert!(brand < card, "brand on the left, form on the right");
+    assert!(html.contains("Server access with SSH certificates"));
+    assert!(html.contains(&format!("Jafari Team Server {}", crate::SERVER_VERSION)));
+    // Every page of the server has it, a message page too.
+    let gone = app
+        .call(get(
+            "/login?login=00000000-0000-0000-0000-000000000000&lang=ru",
+        ))
+        .await
+        .expect(StatusCode::GONE);
+    assert!(gone.text().contains("id=\"brand\""));
+    assert!(
+        gone.text()
+            .contains("Доступ к серверам по SSH-сертификатам")
+    );
     let csp = page.headers["content-security-policy"].to_str().unwrap();
     assert!(csp.contains("script-src 'self'") && !csp.contains("unsafe-inline"));
 

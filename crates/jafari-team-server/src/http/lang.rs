@@ -119,6 +119,28 @@ macro_rules! messages {
 }
 
 messages! {
+    // The brand half of every page (the web admin's sign-in screen has the same).
+    BrandSubtitle => [
+        "Пространство команды: доступ к серверам, устройства участников и журнал событий.",
+        "Команда кеңістігі: серверлерге қолжетімділік, қатысушылардың құрылғылары және оқиғалар \
+         журналы.",
+        "The team's space: server access, members' devices and the audit log.",
+    ],
+    BrandPointCerts => [
+        "Доступ к серверам по SSH-сертификатам",
+        "Серверлерге SSH-сертификаттар арқылы қолжетімділік",
+        "Server access with SSH certificates",
+    ],
+    BrandPointApprovals => [
+        "Запросы доступа и подтверждение изменений",
+        "Қолжетімділік сұраулары және өзгерістерді растау",
+        "Access requests and change approvals",
+    ],
+    BrandPointAudit => [
+        "Журнал событий и записи сессий",
+        "Оқиғалар журналы және сеанс жазбалары",
+        "The audit log and session recordings",
+    ],
     // The sign-in page.
     TitleSignIn => ["Вход · {space}", "Кіру · {space}", "Sign in · {space}"],
     SignInTo => ["Вход в {space}", "{space} кеңістігіне кіру", "Sign in to {space}"],

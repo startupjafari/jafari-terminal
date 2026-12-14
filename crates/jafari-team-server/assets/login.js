@@ -1,4 +1,29 @@
 // Login page of Jafari Team Server. Talks only to this origin's JSON API.
+
+// Every page of the server: the web admin's theme and the brand panel's dots.
+(function () {
+  "use strict";
+  // The theme the person chose in the web admin (same origin, app/theme.ts);
+  // without one the CSS follows the OS.
+  try {
+    var theme = localStorage.getItem("jafari-team-admin.theme");
+    if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+  } catch (e) { /* storage unavailable: the OS preference */ }
+  // The dots light up around the pointer (the web admin's BrandPanel). CSSOM,
+  // not a style attribute: the page's CSP allows no inline style.
+  var brand = document.getElementById("brand");
+  if (!brand) return;
+  function at(x, y) {
+    brand.style.setProperty("--mx", x);
+    brand.style.setProperty("--my", y);
+  }
+  brand.addEventListener("pointermove", function (e) {
+    var r = brand.getBoundingClientRect();
+    at(e.clientX - r.left + "px", e.clientY - r.top + "px");
+  });
+  brand.addEventListener("pointerleave", function () { at("-9999px", "-9999px"); });
+})();
+
 (function () {
   "use strict";
   var app = document.getElementById("app");

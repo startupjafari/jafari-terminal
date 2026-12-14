@@ -29,6 +29,48 @@ pub fn escape(s: &str) -> String {
     out
 }
 
+/// The product name next to the mark, as on the web admin's sign-in screen.
+const PRODUCT: &str = "Jafari Terminal Teams";
+
+/// Lucide icons of the brand panel (key-round, user-check, scroll-text), the
+/// same as the web admin's: inline, so the page needs no icon font or script.
+const ICON_CERTS: &str = "<path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"/><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>";
+const ICON_APPROVALS: &str = "<path d=\"m16 11 2 2 4-4\"/><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/>";
+const ICON_AUDIT: &str = "<path d=\"M15 12h-5\"/><path d=\"M15 8h-5\"/><path d=\"M19 17V5a2 2 0 0 0-2-2H4\"/><path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\"/>";
+
+/// The page around `body` (a `<main>`): the web admin's signed-out layout
+/// (`AuthLayout`). The brand panel on the left half from 1024 px — mark,
+/// product, what the space is for, the server version — and the card centred
+/// in the right half, under a bar with the mark for narrow windows.
+fn shell(lang: Lang, body: &str) -> String {
+    let t = |m: Msg| escape(lang.t(m));
+    let point = |icon: &str, text: Msg| {
+        format!(
+            "<li><span class=\"point-icon\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" \
+             fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" \
+             stroke-linejoin=\"round\">{icon}</svg></span>{}</li>",
+            t(text)
+        )
+    };
+    let mark = "<img class=\"mark\" src=\"/login/assets/logo.svg\" alt=\"\" draggable=\"false\">";
+    let version = format!("Jafari Team Server {}", crate::SERVER_VERSION);
+    format!(
+        "<div class=\"shell\"><aside id=\"brand\" class=\"brand\">\
+         <div class=\"dots\" aria-hidden=\"true\"></div><div class=\"glow\" aria-hidden=\"true\"></div>\
+         <div class=\"shade\" aria-hidden=\"true\"></div>\
+         <div class=\"brand-head\">{mark}<span translate=\"no\">{PRODUCT}</span></div>\
+         <div class=\"brand-body\"><p class=\"brand-title\" translate=\"no\">Jafari Terminal</p>\
+         <p class=\"brand-sub\">{}</p><ul>{}{}{}</ul></div>\
+         <p class=\"brand-foot\" translate=\"no\">{version}</p></aside>\
+         <div class=\"side\"><div class=\"bar\">{mark}<span translate=\"no\">{PRODUCT}</span></div>\
+         <div class=\"center\">{body}</div><p class=\"foot\" translate=\"no\">{version}</p></div></div>",
+        t(Msg::BrandSubtitle),
+        point(ICON_CERTS, Msg::BrandPointCerts),
+        point(ICON_APPROVALS, Msg::BrandPointApprovals),
+        point(ICON_AUDIT, Msg::BrandPointAudit),
+    )
+}
+
 /// A complete HTML document in the login page's style, in `lang`.
 /// `head_extra` and `body` are trusted markup: callers escape every value
 /// they interpolate.
@@ -43,10 +85,12 @@ pub fn html_page(
         "<!doctype html>\n<html lang=\"{}\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <meta name=\"robots\" content=\"noindex\">{head_extra}\
-         <title>{}</title><link rel=\"stylesheet\" href=\"/login/assets/login.css\"></head>\
-         <body>{body}<script src=\"/login/assets/login.js\"></script></body></html>\n",
+         <title>{}</title><link rel=\"icon\" href=\"/login/assets/logo.svg\">\
+         <link rel=\"stylesheet\" href=\"/login/assets/login.css\"></head>\
+         <body>{}<script src=\"/login/assets/login.js\"></script></body></html>\n",
         lang.code(),
-        escape(title)
+        escape(title),
+        shell(lang, body),
     );
     let mut response = (status, html).into_response();
     let h = response.headers_mut();
@@ -282,6 +326,11 @@ pub async fn login_asset(UrlPath(name): UrlPath<String>) -> Response {
         "login.css" => (
             include_str!("../../assets/login.css"),
             "text/css; charset=utf-8",
+        ),
+        // The product logo, the same file as the desktop app's and the web admin's.
+        "logo.svg" => (
+            include_str!("../../../../assets/brand/logo.svg"),
+            "image/svg+xml",
         ),
         _ => return ApiErr::not_found("asset").into_response(),
     };
