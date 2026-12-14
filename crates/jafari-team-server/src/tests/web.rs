@@ -221,3 +221,16 @@ async fn forwarded_addresses_are_trusted_only_as_configured() {
         "two proxies appended; the client's own entry is not used"
     );
 }
+
+/// The login pages' logo is a copy inside the crate (the image build does not
+/// see the repository's assets/): it must stay the product logo.
+#[test]
+fn the_login_logo_is_the_product_logo() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let ours = std::fs::read(root.join("assets/logo.svg")).unwrap();
+    let product = std::fs::read(root.join("../../assets/brand/logo.svg")).unwrap();
+    assert!(
+        ours == product,
+        "crates/jafari-team-server/assets/logo.svg differs from assets/brand/logo.svg: copy it again"
+    );
+}
