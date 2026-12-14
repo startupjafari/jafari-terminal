@@ -91,10 +91,11 @@ Git на машине разработки: remote `git@github-startup:startupja
 ## 6. Команды разработки (Phase 1+)
 
 ```bash
-source ~/.nvm/nvm.sh && nvm use        # Node 24 из .nvmrc
-pnpm install                            # JS-зависимости workspace
-pnpm dev                                # Jafari Terminal Desktop в режиме разработки (Vite :5174 + Tauri)
-pnpm build                              # production-сборка Desktop (без инсталляторов до Phase 10: bundle.active=false)
+./deploy.sh doctor                      # инструменты, версии, свободные порты
+./deploy.sh up                          # Desktop в режиме разработки (Vite :5174 + Tauri); Node 24 из .nvmrc и
+                                        # pnpm install скрипт делает сам
+./deploy.sh build                       # debug-сборка Desktop без инсталляторов; --release — инсталляторы
+./deploy.sh test                        # то же, что CI: JS и Rust (ниже — отдельные команды)
 
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
@@ -136,4 +137,4 @@ source ~/.nvm/nvm.sh && nvm use 24 && npx @tauri-apps/cli@2.13.0 info
 Продукт — Apache-2.0 (ADR-0040). Политика зависимостей — ADR-0011: только permissive-лицензии,
 copyleft запрещён. Конфигурация cargo-deny — `deny.toml` в корне (исключения MPL-2.0 — ADR-0013).
 Тексты лицензий сторонних компонентов для установщиков: `node scripts/third-party-notices.mjs`
-(вызывается из `scripts/build-release.sh`; результат в `apps/desktop/src-tauri/licenses/`, не в git).
+(вызывается при `./deploy.sh build --release`; результат в `apps/desktop/src-tauri/licenses/`, не в git).

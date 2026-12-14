@@ -1,4 +1,4 @@
-# OpenSSH target of the manual test stand (tests/teams-e2e/stand.sh).
+# OpenSSH target of the manual test stand (`./deploy.sh up teams`).
 # Test fixture only: the password below is a documented test value.
 #
 # Like tests/teams-e2e/docker (Ubuntu, sshd logging through rsyslog to

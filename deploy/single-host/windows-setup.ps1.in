@@ -1,5 +1,5 @@
 # Jafari Teams: подготовка компьютера с Windows для @@TEAM_URL@@
-# Сделан deploy/single-host/team.sh. Запуск один раз, от имени администратора:
+# Сделан `deploy.sh server` (deploy/single-host/README.md). Запуск один раз, от имени администратора:
 #
 #   powershell -ExecutionPolicy Bypass -File windows-setup.ps1
 #   powershell -ExecutionPolicy Bypass -File windows-setup.ps1 -Remove   # убрать всё обратно

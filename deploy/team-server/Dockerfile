@@ -31,6 +31,10 @@ COPY apps/desktop/package.json apps/desktop/package.json
 # bare imports (tailwindcss, tw-animate-css, @fontsource-variable/inter) must
 # resolve from apps/desktop, hence the symlink after the install.
 COPY apps/desktop/src/styles apps/desktop/src/styles
+# The admin's mock mode imports its demo data from the repository's seed.json.
+# A normal build leaves the mock out of the bundle, but `tsc -b` still checks
+# src/mock, so the file has to be there.
+COPY seed.json ./
 # Path filter: the admin and the workspace packages it depends on, nothing else.
 RUN pnpm install --frozen-lockfile --filter "./apps/team-admin..." \
  && ln -s ../team-admin/node_modules apps/desktop/node_modules

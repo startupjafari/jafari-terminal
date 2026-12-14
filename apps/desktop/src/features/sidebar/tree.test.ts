@@ -12,7 +12,7 @@ const base = (over: Partial<TreeInput> = {}): TreeInput => ({
     profile({ id: 'laptop' }),
   ],
   groups: [group({ id: 'prod', name: 'Production' }), group({ id: 'dev', name: 'Dev' })],
-  tunnels: [tunnel({ id: 'pg', name: 'Postgres', targetHost: 'pg.internal' })],
+  tunnels: [tunnel({ id: 'pg', name: 'Postgres', targetHost: 'pg.internal.example' })],
   recent: [],
   sessionStates: {},
   tunnelStates: {},

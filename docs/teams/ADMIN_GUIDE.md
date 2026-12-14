@@ -127,7 +127,7 @@ docker build -f deploy/team-server/Dockerfile -t jafari-team-server:X.Y.Z .
 и укажите этот тег вместо `ghcr.io/…` ниже (`JAFARI_TEAM_IMAGE`, `image.repository`).
 
 Для небольшой команды есть готовая установка на одну Linux-машину внутренней сети —
-`deploy/single-host/team.sh` (Team Server и PostgreSQL в Docker, собственный TLS от
+`./deploy.sh server install` (Team Server и PostgreSQL в Docker, собственный TLS от
 внутреннего CA, резервные копии, файлы для компьютеров сотрудников и серверов); её порядок —
 в `deploy/single-host/README.md`. Ниже — общие способы.
 
@@ -1109,7 +1109,7 @@ bearer-токен.
 | Что | Где лежит | Как копировать | Где хранить |
 |---|---|---|---|
 | **База PostgreSQL** | Том `postgres-data` (Compose), ваша СУБД (Helm, systemd), `~/jafari-team/backups` (комплект одной машины) | `pg_dump -Fc` (ниже) или непрерывное архивирование вашей СУБД | Обычное хранилище копий, **в зашифрованном виде** |
-| **Секрет сервера** `JAFARI_TEAM_SECRET` | Compose — строка в `.env`; systemd — `/etc/jafari-team-server/env`; Helm — ключ `server-secret` секрета Kubernetes; либо файл из `JAFARI_TEAM_SECRET_FILE`; комплект одной машины — `~/jafari-team/server.env` (`team.sh secret`) | Переписать значение один раз после установки и после каждой смены (§21) | **Отдельно от копий базы**, офлайн: менеджер паролей, бумага в сейфе |
+| **Секрет сервера** `JAFARI_TEAM_SECRET` | Compose — строка в `.env`; systemd — `/etc/jafari-team-server/env`; Helm — ключ `server-secret` секрета Kubernetes; либо файл из `JAFARI_TEAM_SECRET_FILE`; комплект одной машины — `~/jafari-team/server.env` (`deploy.sh server secret`) | Переписать значение один раз после установки и после каждой смены (§21) | **Отдельно от копий базы**, офлайн: менеджер паролей, бумага в сейфе |
 | Версия сервера | `JAFARI_TEAM_IMAGE` в `.env`, `image.tag` в Helm; комплект одной машины пишет её в имя копии | Записать рядом с копией | Рядом с копией |
 | Открытые ключи CA | Вывод `init`, админка → «Центры сертификации» | Записать один раз и после каждой ротации (§20) | Где угодно: они открытые |
 | Только комплект одной машины: CA внутреннего TLS | `~/jafari-team/tls/ca.key`, `ca.pem`; `site.env` | Скопировать один раз после `install` | Как секрет сервера. Без него придётся заново раздать `windows-setup.ps1` всем компьютерам |
@@ -1140,9 +1140,9 @@ webhook уведомлений (в том числе внутри изменен
 **Комплект одной машины** (`deploy/single-host`):
 
 ```bash
-deploy/single-host/team.sh backup            # копия в ~/jafari-team/backups/jafari-team-<время>-<версия>.dump
-deploy/single-host/team.sh backup-schedule   # ежедневно в 02:30
-deploy/single-host/team.sh secret            # секрет сервера: переписать один раз, хранить отдельно
+./deploy.sh server backup --host …            # копия в ~/jafari-team/backups/jafari-team-<время>-<версия>.dump
+./deploy.sh server backup-schedule --host …   # ежедневно в 02:30
+./deploy.sh server secret --host …            # секрет сервера: переписать один раз, хранить отдельно
 ```
 
 **Compose** (`deploy/team-server`):
@@ -1221,17 +1221,18 @@ Terminal и агенты.
    откатились назад, агенты сообщат об ошибке, пока любое новое изменение (отзыв, правка
    сервера) не поднимет версии выше прежних.
 
-**Комплект одной машины на новой машине.** `team.sh restore` работает поверх установки,
+**Комплект одной машины на новой машине.** `deploy.sh server restore` работает поверх установки,
 поэтому сначала установка, потом замена базы:
 
-1. Клонируйте репозиторий и переключитесь на версию из имени копии (`git checkout <версия>`).
+1. Клонируйте репозиторий в `~/jafari-terminal` и переключитесь на версию из имени копии
+   (`git checkout <версия>`).
 2. Если у машины прежние имя и адрес, положите сохранённые `tls/ca.key`, `tls/ca.pem` в
    `~/jafari-team/tls/` (компьютерам не придётся заново доверять CA).
-3. `TEAM_NAME=… TEAM_SPACE=… TEAM_OWNER_EMAIL=… deploy/single-host/team.sh install` —
+3. `DEPLOY_TEAM_NAME=… DEPLOY_TEAM_SPACE=… DEPLOY_TEAM_OWNER_EMAIL=… ./deploy.sh server install --host local` —
    создаёт временное пространство, его заменит копия.
 4. В `~/jafari-team/server.env` замените значение `JAFARI_TEAM_SECRET=` на сохранённое.
-5. `deploy/single-host/team.sh restore <копия>.dump` (спросит подтверждение), затем шаги 5–7
-   выше; `team.sh logs team-server` покажет ошибку секрета, если она есть.
+5. `./deploy.sh server restore <копия>.dump --host local` (спросит подтверждение), затем шаги 5–7
+   выше; `./deploy.sh server logs team-server --host local` покажет ошибку секрета, если она есть.
 
 **Helm:** восстановите копию в пустую базу (`pg_restore --no-owner --exit-on-error -d …`),
 создайте секрет с прежним `server-secret`, `helm install` той же версии; Job миграций ничего не

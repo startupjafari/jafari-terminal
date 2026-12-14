@@ -6,7 +6,7 @@
 #
 # /etc/ssh, /home and /var/lib/jafari-team-agent are volumes: the host key,
 # what the agent or «Подготовить сервер» wrote and the agent's enrolment
-# survive `stand.sh down` / `up`.
+# survive `./deploy.sh down teams` / `up teams`.
 #
 #   SSH_PORT        required
 #   STAND_PASSWORDS yes — password logins allowed (the agentless target)

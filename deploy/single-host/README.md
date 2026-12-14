@@ -5,8 +5,13 @@
 для подготовки компьютеров сотрудников и серверов. Пространство пустое — наполняете его вы
 через админку.
 
-Отличие от `deploy/lab`: там тестовые серверы, тестовые значения и всё можно стереть. Здесь —
-настоящие владельцы, ключи CA, которым будут доверять ваши серверы, и резервные копии. Шлюза
+Всё делает `./deploy.sh server …` из корня репозитория: на самой машине (`--host local`) или с
+вашего компьютера по SSH (`--host <пользователь@машина>` или `DEPLOY_HOST` в `deploy.env`) —
+тогда команда выполняется в копии репозитория на машине (`~/jafari-terminal`,
+`DEPLOY_TEAM_CHECKOUT`). Без явно заданного хоста ни одна команда `server` не выполняется.
+
+Отличие от стенда для ручной проверки (`./deploy.sh up teams`, docs/teams/TEST_STAND.md): там
+тестовые серверы, тестовые значения и всё можно стереть. Здесь — настоящие владельцы, ключи CA, которым будут доверять ваши серверы, и резервные копии. Шлюза
 SSH в этой установке нет; добавить его можно позже (`docs/teams/ADMIN_GUIDE.md` §25), ничего
 не переустанавливая.
 
@@ -14,14 +19,14 @@ SSH в этой установке нет; добавить его можно п
 
 - Linux x86_64 с systemd; Docker с Compose v2; `openssl`, `curl`, `git`; выход в интернет по
   HTTPS (образы Docker; для сборки из исходников ещё crates.io и npm). С
-  `TEAM_FROM=release` желателен [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+  `DEPLOY_TEAM_FROM=release` желателен [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
   3.x — тогда подписи образа и файлов выпуска проверяются; без него — только контрольная сумма
   агента.
 - Пользователь в группе `docker`. `sudo` не нужен.
 - Свободный порт 443 на адресе машины.
-- **Точное время** (см. «Время»). `team.sh` не ставит сервер, если часы расходятся с внешними
+- **Точное время** (см. «Время»). `deploy.sh server install` не ставит сервер, если часы расходятся с внешними
   больше чем на 30 секунд.
-- Место: около 10 ГБ под кэш сборки Rust и образы (с `TEAM_FROM=release` — около 1 ГБ).
+- Место: около 10 ГБ под кэш сборки Rust и образы (с `DEPLOY_TEAM_FROM=release` — около 1 ГБ).
 
 > **Кто может управлять Docker на этой машине, тот может всё.** Секрет сервера и база лежат
 > здесь, а вместе они дают вход на любой сервер команды. В группе `docker` и в `sudo` на этой
@@ -29,69 +34,89 @@ SSH в этой установке нет; добавить его можно п
 
 ## Установка
 
+С вашего компьютера (нужен вход по SSH на машину; копию репозитория там `install` сделает сам):
+
+```bash
+DEPLOY_TEAM_NAME=team.example.local \
+DEPLOY_TEAM_SPACE=example \
+DEPLOY_TEAM_DISPLAY_NAME="Example" \
+DEPLOY_TEAM_OWNER_EMAIL=owner@example.com \
+DEPLOY_TEAM_OWNER_NAME="Имя Фамилия" \
+  ./deploy.sh server install --host admin@team-host
+```
+
+Или на самой машине:
+
 ```bash
 git clone https://github.com/startupjafari/jafari-terminal ~/jafari-terminal
 cd ~/jafari-terminal
-TEAM_NAME=team.example.local \
-TEAM_SPACE=example \
-TEAM_DISPLAY_NAME="Example" \
-TEAM_OWNER_EMAIL=owner@example.com \
-TEAM_OWNER_NAME="Имя Фамилия" \
-  deploy/single-host/team.sh install
+DEPLOY_TEAM_NAME=team.example.local DEPLOY_TEAM_SPACE=example DEPLOY_TEAM_OWNER_EMAIL=owner@example.com \
+  ./deploy.sh server install --host local
 ```
+
+Значения можно не набирать каждый раз, а положить в `deploy.env` (шаблон —
+`deploy.env.example`; файл не попадает в git, значения компании в репозиторий не уходят).
 
 | Значение | Смысл |
 |---|---|
-| `TEAM_NAME` | Адрес, который вводят сотрудники. Он же — единственное имя, для которого действует CA |
-| `TEAM_SPACE` | Короткое имя пространства, входит в каждый сертификат. **Сменить потом нельзя** |
-| `TEAM_DISPLAY_NAME` | Название для людей, меняется в настройках |
-| `TEAM_OWNER_EMAIL`, `TEAM_OWNER_NAME` | Первый владелец. Логин — часть почты до `@` (`TEAM_OWNER_LOGIN`, чтобы задать другой) |
-| `TEAM_IP` | Адрес машины, по умолчанию первый из `hostname -I` |
-| `TEAM_DIR` | Где хранить настройки и ключи, по умолчанию `~/jafari-team` |
-| `TEAM_FROM` | `build` (по умолчанию) — собрать образ и агент из этой копии репозитория; `release` — взять опубликованные: образ `ghcr.io/startupjafari/jafari-team-server:<версия>` и архив агента из релиза на GitHub той же версии, что в `Cargo.toml` этой копии |
+| `DEPLOY_TEAM_NAME` | Адрес, который вводят сотрудники. Он же — единственное имя, для которого действует CA |
+| `DEPLOY_TEAM_SPACE` | Короткое имя пространства, входит в каждый сертификат. **Сменить потом нельзя** |
+| `DEPLOY_TEAM_DISPLAY_NAME` | Название для людей, меняется в настройках |
+| `DEPLOY_TEAM_OWNER_EMAIL`, `DEPLOY_TEAM_OWNER_NAME` | Первый владелец. Логин — часть почты до `@` (`DEPLOY_TEAM_OWNER_LOGIN`, чтобы задать другой) |
+| `DEPLOY_TEAM_IP` | Адрес машины, по умолчанию первый из `hostname -I` |
+| `DEPLOY_PORT_TEAM_HTTPS` | Порт HTTPS, по умолчанию 443 |
+| `DEPLOY_TEAM_DIR` | Где хранить настройки и ключи, по умолчанию `~/jafari-team` |
+| `DEPLOY_TEAM_FROM` | `build` (по умолчанию) — собрать образ и агент из этой копии репозитория; `release` — взять опубликованные: образ `ghcr.io/startupjafari/jafari-team-server:<версия>` и архив агента из релиза на GitHub той же версии, что в `Cargo.toml` этой копии |
 
 **Готовые файлы выпуска вместо сборки.** Переключите копию на тег выпуска и добавьте
-`TEAM_FROM=release`:
+`DEPLOY_TEAM_FROM=release`:
 
 ```bash
 git -C ~/jafari-terminal checkout v1.0.0
-TEAM_FROM=release TEAM_NAME=team.example.local … deploy/single-host/team.sh install
+DEPLOY_TEAM_FROM=release DEPLOY_TEAM_NAME=team.example.local … ./deploy.sh server install --host local
 ```
 
-`team.sh` скачивает образ (`docker pull`) и архив агента, сверяет архив с `SHA256SUMS.txt`
+`deploy.sh server` скачивает образ (`docker pull`) и архив агента, сверяет архив с `SHA256SUMS.txt`
 выпуска и, если установлен `cosign`, проверяет подписи образа и `SHA256SUMS.txt` (ADMIN_GUIDE
 §3, `docs/user/VERIFY.md`); при несовпадении останавливается. `upgrade` дальше сам берёт тот же
-путь, что и работающий образ (`TEAM_FROM` можно задать явно). Зеркало файлов релиза внутри сети —
-`TEAM_RELEASE_URL` (адрес, под которым лежат каталоги `v<версия>/`).
+путь, что и работающий образ (`DEPLOY_TEAM_FROM` можно задать явно). Зеркало файлов релиза внутри
+сети — `DEPLOY_TEAM_RELEASE_URL` (адрес, под которым лежат каталоги `v<версия>/`).
 
-Первый `install` идёт 20–40 минут (с `TEAM_FROM=release` — несколько минут): собирает образ сервера и агент, затем создаёт CA,
+Первый `install` идёт 20–40 минут (с `DEPLOY_TEAM_FROM=release` — несколько минут): собирает образ сервера и агент, затем создаёт CA,
 пространство и владельца, запускает сервер и сразу делает первую резервную копию. В конце
 печатает адрес и начальный пароль владельца.
 
 Сразу после установки:
 
-1. `deploy/single-host/team.sh secret` — сохраните секрет сервера **не на этой машине**:
+Дальше в примерах `--host …` — ваш хост или `local`.
+
+1. `./deploy.sh server secret --host …` — сохраните секрет сервера **не на этой машине**:
    в менеджере паролей владельца или на бумаге в сейфе. Без него резервная копия бесполезна.
-2. `deploy/single-host/team.sh backup-schedule` — ежедневная копия в 02:30.
+2. `./deploy.sh server backup-schedule --host …` — ежедневная копия в 02:30.
 3. Подготовьте свой компьютер (ниже), войдите владельцем, смените пароль и подключите TOTP.
 4. «Участники» → добавить **второго владельца**. Без него вам некому будет сбросить пароль
    или второй фактор, если потеряете телефон.
 
 ## Команды
 
-| Команда | Что делает |
+Все — `./deploy.sh server <действие> --host <хост|local>`:
+
+| Действие | Что делает |
 |---|---|
-| `team.sh status` | Сервер, база, срок сертификата, свежесть копии (код 1, если что-то не так) |
-| `team.sh info` | Адрес, вход владельца, где файлы для компьютеров и серверов |
-| `team.sh start` / `stop` | Запустить / остановить; данные остаются. После перезагрузки машины Docker запускает всё сам |
-| `team.sh logs [team-server\|postgres]` | Журналы |
-| `team.sh backup` | Копия базы в `~/jafari-team/backups`, старше 14 дней удаляются |
-| `team.sh backup-schedule` | Ежедневная копия из crontab этого пользователя |
-| `team.sh restore <копия>` | Заменить базу копией (спрашивает подтверждение) |
-| `team.sh upgrade` | После `git pull` (или `git checkout` нового тега): копия, сборка или загрузка новой версии, перезапуск, новые файлы агента |
-| `team.sh renew-tls` | Новый сертификат сервера от того же CA; сервер подхватит за минуту |
-| `team.sh files` | Записать `dist/` заново: файлы для компьютеров и серверов (после `git pull`) |
-| `team.sh secret` | Показать секрет сервера |
+| `install` | Первая установка (значения `DEPLOY_TEAM_*` выше) |
+| `status` | Сервер, база, срок сертификата, свежесть копии, ежедневная копия (код 1, если что-то не так) |
+| `info` | Адрес, вход владельца, где файлы для компьютеров и серверов |
+| `up` / `down` | Запустить / остановить; данные остаются. После перезагрузки машины Docker запускает всё сам |
+| `logs [team-server\|postgres]` | Журналы (`--no-follow` — без слежения) |
+| `backup` | Копия базы в `~/jafari-team/backups`, старше 14 дней удаляются |
+| `backup-schedule` | Ежедневная копия из crontab этого пользователя |
+| `restore <копия>` | Заменить базу копией (спрашивает подтверждение; путь — на машине) |
+| `update [ветка\|тег\|версия]` | `git pull` (или переход на тег: `update 1.1.0` = `v1.1.0`), копия, сборка или загрузка новой версии, перезапуск, новые файлы агента. Копию с локальными изменениями не трогает |
+| `renew-tls` | Новый сертификат сервера от того же CA; сервер подхватит за минуту |
+| `files` | Записать `dist/` заново: файлы для компьютеров и серверов |
+| `secret` | Показать секрет сервера |
+
+`--dry-run` печатает, что будет выполнено на машине, ничего не запуская.
 
 ## Что лежит в `~/jafari-team`
 
@@ -127,7 +152,7 @@ powershell -ExecutionPolicy Bypass -File windows-setup.ps1
 обратно: тот же скрипт с `-Remove`. Firefox хранит сертификаты отдельно, пользуйтесь Edge или
 Chrome. Если `hosts` помечен «только для чтения», скрипт снимет и вернёт атрибут сам. Если запись
 запрещает антивирус или политика, скрипт скажет об этом и всё равно поставит CA: добавьте
-строку вручную (её печатает и скрипт, и `team.sh info`) и запустите скрипт ещё раз. Если браузеры ходят через прокси, добавьте имя Team Server в исключения прокси:
+строку вручную (её печатает и скрипт, и `deploy.sh server info`) и запустите скрипт ещё раз. Если браузеры ходят через прокси, добавьте имя Team Server в исключения прокси:
 иначе имя будет искать прокси, а не `hosts`.
 
 Когда появится запись в DNS, удалите из `hosts` строку с пометкой `# jafari-team`; CA оставьте.
@@ -150,7 +175,7 @@ Chrome. Если `hosts` помечен «только для чтения», с
 установщик скажет об этом; добавить её: `sudo sh jafari-team-agent/setup-server.sh
 --add-include`.
 
-Обновить агента после `team.sh upgrade`: новый архив на сервер, затем
+Обновить агента после `deploy.sh server update`: новый архив на сервер, затем
 `sudo sh jafari-team-agent/setup-server.sh`. Подключение сохраняется, токен не нужен.
 
 ## Время
@@ -177,14 +202,14 @@ timedatectl timesync-status
 Восстановление:
 
 ```bash
-deploy/single-host/team.sh restore ~/jafari-team/backups/jafari-team-<время>-<версия>.dump
+./deploy.sh server restore ~/jafari-team/backups/jafari-team-<время>-<версия>.dump --host …
 ```
 
 Команда спрашивает подтверждение, сначала делает копию текущего состояния, затем заменяет базу
 копией и запускает сервер на образе той версии, что в имени копии. Если этого образа нет,
-переключитесь на ту версию (`git checkout`) и соберите её — или скачайте
+переключитесь на ту версию (`deploy.sh server update <версия>`) — или скачайте
 (`docker pull ghcr.io/startupjafari/jafari-team-server:<версия>`), если ставили с
-`TEAM_FROM=release`. После восстановления сверьте
+`DEPLOY_TEAM_FROM=release`. После восстановления сверьте
 открытые ключи CA в админке с `init.txt` и повторите отзывы, сделанные после момента копии.
 
 На новую машину переносится вся папка `~/jafari-team` (кроме `backups/`, их можно
@@ -195,9 +220,26 @@ deploy/single-host/team.sh restore ~/jafari-team/backups/jafari-team-<время
 ## Обновление
 
 ```bash
-cd ~/jafari-terminal && git pull          # с TEAM_FROM=release: git fetch --tags && git checkout vX.Y.Z
-deploy/single-host/team.sh upgrade
+./deploy.sh server update --host …          # git pull в копии на машине, затем всё остальное
+./deploy.sh server update 1.1.0 --host …    # на выпуск v1.1.0 (с DEPLOY_TEAM_FROM=release — его готовые файлы)
 ```
 
-`upgrade` сначала делает копию. Если новая версия не стартует, он печатает, как вернуть
+`update` сначала делает копию. Если новая версия не стартует, он печатает, как вернуть
 прежний образ. Обратных миграций нет: откат — это прежний образ плюс копия базы.
+
+### Установка, сделанная прежним `team.sh`
+
+До `deploy.sh` комплект запускался скриптом `deploy/single-host/team.sh`; его больше нет.
+Расположение данных то же (`~/jafari-team`, проект Compose `jafari-team`, тома
+`jafari-team-tls` и `jafari-team-rust`, `site.env`, `server.env`, `server.toml`), поэтому
+переустановка и перенос не нужны — достаточно одного обновления:
+
+```bash
+./deploy.sh server update --host <пользователь@машина>   # с вашего компьютера
+# или на самой машине, в копии репозитория:
+cd ~/jafari-terminal && git pull --ff-only && ./deploy.sh server update --host local
+```
+
+`update` заодно переписывает строку ежедневной копии в crontab (`# jafari-team backup`): она
+вызывала `team.sh` и теперь вызывает `deploy.sh server backup`. `status` предупреждает, пока
+строка старая.

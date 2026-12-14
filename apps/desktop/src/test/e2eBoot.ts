@@ -38,7 +38,7 @@ function storedSettings(): Settings {
 /** What «Импорт из ~/.ssh/config» finds: two concrete `Host` entries. */
 const SSH_CONFIG_HOSTS: Partial<SshProfileInput>[] = [
   { name: 'web1', host: 'web1.example.com', username: 'deploy' },
-  { name: 'db1', host: '10.0.0.5', port: 2222, username: 'postgres', authMethod: 'key' },
+  { name: 'db1', host: '192.0.2.5', port: 2222, username: 'postgres', authMethod: 'key' },
 ];
 
 /** The core's import: new hosts become profiles, ones already saved (same name) are skipped. */

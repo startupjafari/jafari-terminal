@@ -18,7 +18,7 @@ const RESULT: DiagResult = {
   toolUsed: 'ping',
   failure: null,
   ping: {
-    address: '93.184.216.34',
+    address: '203.0.113.34',
     transmitted: 4,
     received: 4,
     lossPercent: 0,

@@ -16,7 +16,7 @@ const pod = (over: Partial<K8sPodRow> = {}): K8sPodRow => ({
   total: 1,
   restarts: 0,
   node: 'n1',
-  ip: '10.0.0.5',
+  ip: '192.0.2.5',
   containers: ['nginx'],
   initContainers: [],
   owner: 'ReplicaSet/web-5cd8',

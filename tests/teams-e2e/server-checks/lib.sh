@@ -79,7 +79,7 @@ ensure_server_image() {
   (cd "$ROOT" && heavy docker build -f deploy/team-server/Dockerfile -t "$IMAGE" .)
 }
 
-# The agent as team.sh builds it: release, on Ubuntu 20.04 (glibc 2.31), so
+# The agent as `deploy.sh server` builds it: release, on Ubuntu 20.04 (glibc 2.31), so
 # that one binary runs on Ubuntu 20.04+, Debian 11+ and RHEL 9+.
 AGENT_BIN="$DIR/agent-target/release/jafari-team-agent"
 ensure_agent_build() {

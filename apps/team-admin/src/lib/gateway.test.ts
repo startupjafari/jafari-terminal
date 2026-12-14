@@ -15,15 +15,21 @@ import {
 
 describe('addresses', () => {
   it('accepts IP addresses and CIDRs like the server', () => {
-    for (const ok of ['10.0.5.10', '10.30.0.0/28', '0.0.0.0/0', '2001:db8::1', '2001:db8::/48']) {
+    for (const ok of [
+      '192.0.2.10',
+      '198.51.100.0/28',
+      '0.0.0.0/0',
+      '2001:db8::1',
+      '2001:db8::/48',
+    ]) {
       expect(isIpOrCidr(ok), ok).toBe(true);
     }
     for (const bad of [
-      '10.0.5',
-      '10.0.5.256',
-      '10.0.0.0/33',
+      '192.0.2',
+      '192.0.2.256',
+      '192.0.2.0/33',
       'gw.example',
-      '01.2.3.4',
+      '192.0.02.1',
       '::/129',
       '',
     ]) {
@@ -32,7 +38,12 @@ describe('addresses', () => {
   });
 
   it('accepts host[:port] gateway addresses', () => {
-    for (const ok of ['gw.example.com', 'gw.example.com:22', '10.0.0.5:2222', '[2001:db8::5]:22']) {
+    for (const ok of [
+      'gw.example.com',
+      'gw.example.com:22',
+      '192.0.2.5:2222',
+      '[2001:db8::5]:22',
+    ]) {
       expect(isGatewayAddress(ok), ok).toBe(true);
     }
     for (const bad of ['', 'gw example', 'gw.example.com:0', 'gw.example.com:70000', 'a:b:c']) {
@@ -69,7 +80,7 @@ describe('gateway health', () => {
     id: 'g',
     name: 'g',
     address: 'g',
-    egressAddresses: ['10.0.0.1'],
+    egressAddresses: ['192.0.2.1'],
     enrolled: true,
     hostCertificate: true,
     createdAt: 0,

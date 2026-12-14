@@ -36,7 +36,7 @@ const SERVERS: AccessibleServer[] = [
     id: 'db',
     name: 'billing-db',
     group: 'Billing',
-    host: '10.0.0.5',
+    host: '192.0.2.5',
     port: 2222,
     environment: 'testing',
     osUsers: ['postgres', 'root'],
@@ -91,7 +91,7 @@ describe('«Команда»: the team servers', () => {
     expect(within(row('web-1')).getByRole('img', { name: 'Production' })).toHaveTextContent('PROD');
     expect(within(row('web-2')).getByRole('img', { name: 'Staging' })).toHaveTextContent('STAGE');
     expect(within(row('billing-db')).getByRole('img', { name: 'Test' })).toHaveTextContent('TEST');
-    expect(within(row('billing-db')).getByText('10.0.0.5:2222')).toBeInTheDocument();
+    expect(within(row('billing-db')).getByText('192.0.2.5:2222')).toBeInTheDocument();
     expect(within(panel).getByText('Серверов: 4')).toBeInTheDocument();
     // Read-only: nothing edits, duplicates or deletes.
     expect(within(panel).getByText(/здесь его изменить нельзя/)).toBeInTheDocument();
@@ -180,7 +180,7 @@ describe('«Команда»: the team servers', () => {
     await waitFor(() => expect(menuLabels()).toContain('Сведения'));
     await chooseMenuItem('Сведения');
     const dialog = await screen.findByRole('dialog', { name: 'Сервер команды «billing-db»' });
-    expect(within(dialog).getByText('10.0.0.5:2222')).toBeInTheDocument();
+    expect(within(dialog).getByText('192.0.2.5:2222')).toBeInTheDocument();
     expect(within(dialog).getByText('postgres, root')).toBeInTheDocument();
     expect(within(dialog).getByText('Только чтение в рабочее время')).toBeInTheDocument();
     expect(

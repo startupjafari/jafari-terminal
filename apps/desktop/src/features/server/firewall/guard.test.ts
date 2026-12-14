@@ -68,10 +68,10 @@ describe('firewall rule in words', () => {
   it('describes a blocking rule with ports, source and interface', () => {
     expect(
       describeRule(
-        rule({ action: 'reject', ports: '80,443', source: '10.0.0.0/8', interface: 'eth0' }),
+        rule({ action: 'reject', ports: '80,443', source: '192.0.2.0/24', interface: 'eth0' }),
         t,
       ),
-    ).toBe('Отклонить с ответом входящие TCP на порты 80,443 с 10.0.0.0/8 через eth0');
+    ).toBe('Отклонить с ответом входящие TCP на порты 80,443 с 192.0.2.0/24 через eth0');
   });
   it('tells allow from block', () => {
     expect(effectOf('allow')).toBe('allow');
@@ -86,7 +86,7 @@ describe('SSH guard', () => {
   it('matches sources and CIDRs', () => {
     expect(sourceCovers(null, '203.0.113.7')).toBe(true);
     expect(sourceCovers('203.0.113.0/24', '203.0.113.7')).toBe(true);
-    expect(sourceCovers('10.0.0.0/8', '203.0.113.7')).toBe(false);
+    expect(sourceCovers('192.0.2.0/24', '203.0.113.7')).toBe(false);
     expect(sourceCovers('2001:db8::/32', '203.0.113.7')).toBeNull();
   });
   it('marks rules that bear on the current SSH connection', () => {
@@ -98,7 +98,7 @@ describe('SSH guard', () => {
     expect(sshTouch(rule({ ports: '80' }), SSH)).toBeNull();
     expect(sshTouch(rule({ protocol: 'udp' }), SSH)).toBeNull();
     expect(sshTouch(rule({ direction: 'out' }), SSH)).toBeNull();
-    expect(sshTouch(rule({ source: '10.0.0.0/8' }), SSH)).toBeNull();
+    expect(sshTouch(rule({ source: '192.0.2.0/24' }), SSH)).toBeNull();
     expect(sshTouch(rule({ establishedOnly: true }), SSH)).toBeNull();
     expect(sshTouch(rule({ source: 'office.example' }), SSH)).toEqual({
       effect: 'allow',

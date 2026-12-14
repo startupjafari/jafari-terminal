@@ -20,7 +20,7 @@ const tunnel = (id: string, over: Partial<TunnelProfile> = {}): TunnelProfile =>
   kind: 'local',
   bindHost: '127.0.0.1',
   bindPort: 15432,
-  targetHost: '10.0.0.5',
+  targetHost: '192.0.2.5',
   targetPort: 5432,
   autoStart: false,
   createdAt: 0,
@@ -35,7 +35,7 @@ describe('tunnelRoute', () => {
     expect(nodes[0]?.detail).toBe('слушает 127.0.0.1:15432');
     expect(nodes[1]?.detail).toBe('deploy@bastion.example.com:2222');
     expect(nodes[2]?.detail).toBe('deploy@db.example.com');
-    expect(nodes[3]?.detail).toBe('10.0.0.5:5432');
+    expect(nodes[3]?.detail).toBe('192.0.2.5:5432');
   });
 
   it('draws remote forwarding from the server back to this computer', () => {
@@ -85,7 +85,7 @@ describe('portConflict', () => {
 
   it('ignores the tunnel itself, other addresses and the other side', () => {
     expect(portConflict(tunnel('pg'), saved, 'pg')).toBeNull();
-    expect(portConflict({ ...tunnel('x'), bindHost: '192.168.1.5' }, saved, 'x')).toBeNull();
+    expect(portConflict({ ...tunnel('x'), bindHost: '198.51.100.5' }, saved, 'x')).toBeNull();
     // Remote listens on the server: a local 8080 does not collide with it.
     expect(portConflict({ ...tunnel('x'), bindPort: 8080 }, saved, 'x')).toBeNull();
   });

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Helper of tests/teams-e2e/stand.sh (the manual test stand).
+"""Helper of the manual test stand (`./deploy.sh … teams`, docs/teams/TEST_STAND.md).
 
   standctl.py totp <state.json> <email>
       The current TOTP code of somebody the stand's "browser" enrolled, the
@@ -12,13 +12,21 @@
       device key from ssh-keygen, proof of possession), for plain OpenSSH.
       Writes <dir>/id_ed25519 and <dir>/id_ed25519-cert.pub; the key is kept
       and the device reused on a later call. Prints the certificate's JSON.
+      Keeps the device-bound session in <dir>/session.json for `ticket`.
       Environment: TEAMCTL_URL, TEAMCTL_STATE (that person's browser state).
+
+  standctl.py ticket <dir> <server> <os-user>
+      A one-time connection ticket for the gateway (POST
+      /api/v1/me/gateway-tickets with the session `cert` kept), printed alone:
+      plain ssh asks for it after the certificate. Environment: TEAMCTL_URL.
 
   standctl.py typed <cols> <rows> <program> [args…]
       Runs the program on a pseudo-terminal of that size and types the lines
       of standard input into it the way a person would (key by key, a pause
       after each line), then `exit`. For a recorded SSH session that is
-      worth watching. Exits with the program's status.
+      worth watching. STANDCTL_SECRET, when set, is typed first without
+      the pauses (an answer to a prompt before the session, such as the
+      gateway ticket). Exits with the program's status.
 
 Standard library, OpenSSH's ssh-keygen and ../teamctl.py only.
 """
@@ -106,6 +114,9 @@ def cmd_cert(email, password, directory, device_name):
     if not session:
         die("the login was not approved")
     token = session["token"]
+    fd = os.open(os.path.join(directory, "session.json"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump({"token": token}, f)
     key = os.path.join(directory, "id_ed25519")
     if not os.path.exists(key):
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", email, "-f", key], check=True)
@@ -140,6 +151,23 @@ def cmd_cert(email, password, directory, device_name):
     print(json.dumps(issued))
 
 
+def cmd_ticket(directory, server, os_user):
+    with open(os.path.join(directory, "session.json"), encoding="utf-8") as f:
+        token = json.load(f)["token"]
+    body = json.dumps({"serverId": server, "osUser": os_user}).encode()
+    req = urllib.request.Request(
+        os.environ["TEAMCTL_URL"].rstrip("/") + "/api/v1/me/gateway-tickets",
+        data=body,
+        method="POST",
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            print(json.loads(resp.read())["ticket"])
+    except urllib.error.HTTPError as e:
+        die(f"gateway ticket: HTTP {e.code} {e.read().decode(errors='replace')}")
+
+
 def cmd_typed(cols, rows, argv):
     import fcntl
     import pty
@@ -169,6 +197,10 @@ def cmd_typed(cols, rows, argv):
                     return False
 
     alive = drain(2.5)
+    secret = os.environ.get("STANDCTL_SECRET")
+    if secret and alive:
+        os.write(fd, secret.encode() + b"\r")
+        alive = drain(2.5)
     for line in lines + ["exit"]:
         if not alive:
             break
@@ -190,6 +222,8 @@ def main():
         cmd_totp(*sys.argv[2:])
     elif len(sys.argv) == 6 and sys.argv[1] == "cert":
         cmd_cert(*sys.argv[2:])
+    elif len(sys.argv) == 5 and sys.argv[1] == "ticket":
+        cmd_ticket(*sys.argv[2:])
     else:
         die(__doc__)
 

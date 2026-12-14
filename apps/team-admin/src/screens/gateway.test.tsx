@@ -140,7 +140,7 @@ describe('session terminate', () => {
     const api = testApi({ signedInAs: 'm-aigerim' });
     renderScreen(<SessionsScreen />, api);
     expect(await screen.findByText('Gateway session')).toBeInTheDocument();
-    await screen.findByText('10.8.1.4');
+    await screen.findByText('198.51.100.14');
     expect(screen.queryByRole('button', { name: 'Terminate session' })).not.toBeInTheDocument();
   });
 

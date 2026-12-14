@@ -571,7 +571,7 @@ export function fakeInventory(): ServerInventory {
         pct: 93,
       },
     ],
-    users: [{ name: 'deploy', tty: 'pts/0', since: '2026-12-07 10:00 (10.0.0.5)' }],
+    users: [{ name: 'deploy', tty: 'pts/0', since: '2026-12-07 10:00 (198.51.100.14)' }],
     services: { total: 48, running: 31, failed: 1, failedUnits: ['backup.service'] },
     containers: { total: 5, running: 4 },
   };

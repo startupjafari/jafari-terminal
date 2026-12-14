@@ -398,7 +398,7 @@ export function createGatewayMock(ctx: MockGatewayCtx, wait: () => Promise<void>
           expiresAt,
           // The server's template (http/gateway.rs INSTALL_COMMAND): the token on stdin.
           installCommand: [
-            "sudo jafari-team-gateway enroll --server https://team.acme.example --token-file /dev/stdin <<'JAFARI_TEAM_GATEWAY_TOKEN' && sudo systemctl enable --now jafari-team-gateway",
+            `sudo jafari-team-gateway enroll --server ${data.space.publicUrl} --token-file /dev/stdin <<'JAFARI_TEAM_GATEWAY_TOKEN' && sudo systemctl enable --now jafari-team-gateway`,
             token,
             'JAFARI_TEAM_GATEWAY_TOKEN',
           ].join('\n'),
