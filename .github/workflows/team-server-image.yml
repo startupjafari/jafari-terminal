@@ -137,6 +137,11 @@ jobs:
             test -s LICENSE && test -s NOTICE &&
             grep -q "^# Third-party notices" THIRD_PARTY_NOTICES.md'
 
+      # sbom-action writes output-file as given and does not create its
+      # folder (a dry run of «Release build» failed here with ENOENT).
+      - name: SBOM folder
+        run: mkdir -p sbom
+
       # Debian packages of the image and, through cargo-auditable, the Rust
       # crates linked into the binary.
       - name: SBOM (SPDX, syft)
