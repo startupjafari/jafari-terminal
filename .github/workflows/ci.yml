@@ -2,11 +2,11 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
   schedule:
     # Weekly: new RustSec advisories appear without code changes (ADR-0011).
-    - cron: '17 4 * * 1'
+    - cron: "17 4 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -148,13 +148,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        postgres: ['13', '17']
+        postgres: ["13", "17"]
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}-alpine
         env:
           POSTGRES_PASSWORD: test
-        ports: ['55432:5432']
+        ports: ["55432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 20
