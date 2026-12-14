@@ -152,10 +152,10 @@
 `gateway.sh` и `ca-leak.sh` — сквозные прогоны в `tests/teams-e2e/` (в кавычках — текст
 проверки).
 
-**Что не запускается в CI** (на 2026-12-11): тесты на PostgreSQL (`srv/pg.rs`) — только с
-`JAFARI_TEAM_TEST_DATABASE_URL` (D-17); тесты с HSM — только при установленном SoftHSM;
-`agent/tests/sshd_e2e.rs` — только с `JAFARI_TEAM_AGENT_SSHD_E2E=1`; `run.sh` и `gateway.sh`
-— вручную (нужен Docker). Всё, что помечено ниже как проверенное только ими, в CI не
+**Что не запускается в CI** (на 2026-12-14): тесты с HSM — только при установленном SoftHSM;
+`agent/tests/sshd_e2e.rs` — только с `JAFARI_TEAM_AGENT_SSHD_E2E=1`; `gateway.sh` — вручную
+(нужен Docker). С 2026-12-11 в CI идут тесты на PostgreSQL 13 и 17 (`srv/pg.rs` и весь набор
+сервера, D-17), `run.sh` и `ca-leak.sh` (задание «Teams end-to-end»). Всё, что помечено ниже как проверенное только ими, в CI не
 проверяется.
 
 | # | Тесты | Сквозной прогон / вручную | Пробел |
@@ -175,7 +175,7 @@
 | T13 | `core/tests/team.rs::certificates_are_cached_renewed_and_work_offline_until_they_expire`; `srv/control.rs::break_glass_certificates_are_issued_once_used_loudly_and_revoked`; `srv/client3.rs::break_glass_says_why_and_the_reason_is_kept` | Чек-лист §5.4: «Helm, 2 пода; один под удалён…» | Отказоустойчивость (несколько узлов) автотестом не проверяется |
 | T14 | `srv/login.rs::terminal_login_with_local_account_and_totp`, `::wrong_passwords_lock_the_account`; `srv-src/password.rs::totp_window_and_replay`, `::password_hash_round_trip`; `srv/oidc.rs::oidc_sign_in_provisions_links_and_refuses`; WebAuthn — T35 | Чек-лист §5.4: вход OIDC (Entra ID, Keycloak, Okta), локальная учётка со вторым фактором | Живые IdP — вручную |
 | T15 | CI: `cargo deny`, `cargo test --locked`, `scripts/check-js-licenses.mjs`; `team-server-image.yml`: SBOM содержит крейты Rust, подпись проверяется командой ADMIN_GUIDE §3 сразу после публикации; `release.yml`: `cosign verify-blob` списка `SHA256SUMS.txt` | Чек-лист §3: `cosign verify`, `gh attestation verify` образов, `docs/user/VERIFY.md` | Сборка не воспроизводима побайтно; deb/rpm без собственной подписи пакета (только через подписанный `SHA256SUMS.txt`); подпись без ключа проверена только на GitHub (D-22) |
-| T16 | `srv/handoff.rs::the_ticket_never_reaches_the_log`; `srv/access.rs::settings_keep_secrets_write_only`; `agent/src/http.rs::the_token_is_not_in_debug_output_and_a_bad_ca_file_is_an_error`; `gw/api.rs::the_token_stays_out_of_debug_and_errors` | `run.sh`: «the server log has no token, password or TOTP secret» | Что журнал запросов сервера не пишет строку запроса и заголовки, проверено только для маршрута пропуска (код — `common_layer` в `srv-src/http/mod.rs`); проверки с canary-значением для ключа CA (чек-лист §5.1) нет |
+| T16 | `srv/handoff.rs::the_ticket_never_reaches_the_log`; `srv/access.rs::settings_keep_secrets_write_only`; `agent/src/http.rs::the_token_is_not_in_debug_output_and_a_bad_ca_file_is_an_error`; `gw/api.rs::the_token_stays_out_of_debug_and_errors` | `run.sh`: «the server log has no token, password or TOTP secret» | Что журнал запросов сервера не пишет строку запроса и заголовки, проверено только для маршрута пропуска (код — `common_layer` в `srv-src/http/mod.rs`); проверка с canary-значением для ключей CA, токенов и секретов — `srv/canary.rs` (логи, ответы API, журнал, дамп базы; 2026-12-11) |
 | T17 | `srv/control.rs::user_ca_rotation_trusts_both_signs_with_the_new_and_retires_the_old`, `::host_ca_rotation_waits_for_every_enrolled_server`, `::the_server_secret_is_rotated_in_one_step`; `srv/ca_leak.rs::a_host_rotation_waits_for_gateways_and_has_them_signed_again`; `agent/src/krl.rs::reads_serials_key_ids_and_keys_of_two_cas` | `ca-leak.sh`: «during the rotation the agent trusts both user CAs» | — |
 | T18 | `core/tests/team.rs::sign_out_wipes_the_team_and_only_the_team`, `::personal_mode_contacts_nobody_and_reports_nothing`, `::connecting_to_a_team_server_and_reporting_only_team_activity`; `desktop/session.test.tsx` «team panes are left out of saved layouts…» | Чек-лист §5.4: «без аккаунта» — ни одного запроса (проверить по сети) | — |
 | T19 | `srv/hardening.rs::signing_in_never_approves_somebody_elses_pending_login`, `::approvals_are_rate_limited_per_member`; `srv/login.rs::pending_login_is_approved_or_denied_from_a_browser_session` | `run.sh`: «a signed-in browser cannot approve without the code…» | Жертва, которую убедили ввести код, — принятый риск |

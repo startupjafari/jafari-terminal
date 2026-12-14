@@ -3,6 +3,10 @@
 Выпуск версии `X.Y.Z`. Ничего не публикуется без явного решения владельца продукта.
 Отмечайте пункты в issue/PR релиза; «—» в колонке ОС значит «неприменимо».
 
+**Состояние 1.0.0 на 14.12.2026** (`main` @ `6fffe43`): отметки ниже поставлены только там, где
+есть отчёт, прогон CI или проверка настроек репозитория; источник указан у пункта. Сводка того,
+что осталось, — в [`RELEASE_READINESS.md`](../../RELEASE_READINESS.md).
+
 **1.0.0 выходит для Windows и Linux** (решение владельца 12.12.2026). macOS не выпускается:
 нужны Apple Developer ID и нотаризация; сборка и тесты на macOS в CI остаются, колонки macOS
 ниже помечены «не в 1.0.0».
@@ -17,16 +21,36 @@
 ## 1. Подготовка
 
 - [ ] Ветка релиза от `main`, CI зелёный на трёх ОС (Rust + desktop, frontend, cargo-deny).
-- [ ] `node scripts/version.mjs set X.Y.Z` → `cargo update -w` → `node scripts/version.mjs check`.
+      *14.12: на `main` @ `6fffe43` красный только «Rust + desktop (windows-latest)» —
+      `jafari-storage` не собирается (`SIDE_FILES` вне Unix); исправление — PR #35, его CI
+      зелёный на трёх ОС.*
+- [x] `node scripts/version.mjs set X.Y.Z` → `cargo update -w` → `node scripts/version.mjs check`.
+      *14.12: `version 1.0.0: consistent in 9 files` (включая `appVersion` чарта и
+      `apps/team-admin`).*
 - [ ] `CHANGELOG.md`: раздел `X.Y.Z` с датой; известные ограничения перенесены.
-- [ ] `cargo deny check advisories bans licenses sources` и `pnpm audit --prod` — без находок.
+      *Раздел `[1.0.0]` есть, вместо даты — «не опубликована»: дату ставят перед тегом.*
+- [x] `cargo deny check advisories bans licenses sources` и `pnpm audit --prod` — без находок.
+      *14.12: задание `cargo-deny` на `main` @ `6fffe43` зелёное; `pnpm audit --prod` —
+      «No known vulnerabilities found».*
 - [ ] `node scripts/third-party-notices.mjs` проходит (ни одного пакета без текста лицензии);
       в установщике есть `licenses/LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` (ADR-0040).
-- [ ] `scripts/test-ssh-openssh.sh` (OpenSSH в Docker) — всё зелёное.
+      *14.12: сценарий проходит (705 пакетов; 47 без файла лицензии получают стандартный
+      текст). В deb, rpm и AppImage три файла есть (отчёт
+      [`2026-12-11-linux-release-checks.md`](../testing/2026-12-11-linux-release-checks.md)
+      §3). В установщиках Windows не проверено — смотреть в артефакте пробного прогона.*
+- [x] `scripts/test-ssh-openssh.sh` (OpenSSH в Docker) — всё зелёное.
+      *11.12: 42 / 42 (`2026-12-11-linux-release-checks.md` §2); OpenSSH-интеграция на Linux
+      идёт и в каждом CI.*
 - [ ] Бенчмарк окна на Linux: `tests/performance/bench-window.sh 10` и `30` — нет регрессии
       к последнему отчёту в `docs/testing/benchmarks/`.
-- [ ] В секретах репозитория есть `TAURI_SIGNING_PRIVATE_KEY` и
+      *Прогон есть, регрессия разобрана
+      ([`2026-12-12-window-regression-linux.md`](../testing/benchmarks/2026-12-12-window-regression-linux.md)):
+      CPU исправлен в #33, память +60–77 MiB — цена функций, утечки нет. Ждёт решения
+      владельца о новом ориентире §6 (≤320 / 380 / 430 MiB).*
+- [x] В секретах репозитория есть `TAURI_SIGNING_PRIVATE_KEY` и
       `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (ключ подписи обновлений, ADR-0036).
+      *С 11.12 (`gh secret list`); ключ `FB1E0B4A92ADBEE3` совпадает с открытым в
+      `tauri.conf.json`.*
 - [ ] До тега: пробный прогон «Release build» вручную (`platforms: release`) зелёный, в
       артефакте `jafari-terminal-release-v<версия>`: установщики Windows и Linux, `*.sig`,
       пакеты агента (`jafari-team-agent_*.deb`, `*.rpm`, `*-linux-x86_64.tar.gz`), SBOM
@@ -35,6 +59,9 @@
 - [ ] В `latest.json` версия `X.Y.Z`, заметки из CHANGELOG и цели Windows и Linux
       (`linux-x86_64-*`, `windows-x86_64-*`); `darwin-*` в 1.0.0 нет и не нужно
       (`scripts/updater-manifest.mjs` требует только Windows и Linux).
+
+*14.12: пробный «Release build» после слияния #29 (GHCR, cosign, SBOM, `SHA256SUMS.txt`) ещё
+не запускался; последний прогон — 11.12 на ветке до этих изменений.*
 
 ## 2. Проверка пакетов (на чистой машине/VM каждой ОС)
 
@@ -54,11 +81,20 @@
 | Portable: `jafari-terminal-portable` рядом → всё в `jafari-terminal-data/`, в профиле ОС ничего нового, keychain не тронут | [ ] | — | [ ] | [ ] (zip) | — | — |
 | Память/CPU: простой и 10 SSH-сессий записаны в бенчмарк ОС | [ ] | — | — | [ ] | — | — |
 
+*Что уже сделано без живого окна (11.12, `2026-12-11-linux-release-checks.md` §3): deb на
+Debian 12, Ubuntu 22.04 и 24.04, rpm на Fedora 41, AppImage на Ubuntu 24.04, Debian 12 и
+Fedora 41 — установка, зависимости, тексты лицензий, `jafari --version`, окно под Xvfb доходит
+до «ui ready» за 0.3–0.4 с, каталог данных `700`, удаление без следов при сохранённых данных.
+Rocky Linux / RHEL 9 не поддерживаются (нет WebKitGTK 4.1). Строки таблицы — проверка руками
+на машине с рабочим столом — этим не закрыты. Windows: установлено и работало у владельца
+(0.2.x, 09.12), по таблице не проверялось.*
+
 ## 3. Подпись и публикация (только с разрешения владельца)
 
 - [ ] Windows: подпись Authenticode `.exe`/`.msi` (сертификат владельца). Её нужно встроить в
       сборку **до** подписи обновлений: подписанный после сборки файл не совпадёт ни с `.sig`,
-      ни с `SHA256SUMS.txt`. Пока не сделано.
+      ни с `SHA256SUMS.txt`. Пока не сделано: сертификата нет (14.12); выпускать без подписи
+      (предупреждение SmartScreen) или ждать сертификат — решение владельца.
 - macOS: Developer ID + нотаризация + staple — не в 1.0.0.
 - [ ] Подписанные контрольные суммы: в черновике есть `SHA256SUMS.txt` (суммы **всех**
       файлов выпуска) и `SHA256SUMS.txt.sigstore.json` (cosign без ключа, подписывает
@@ -70,6 +106,8 @@
       Packages → пакет → Package settings) сделаны **Public** и связаны с репозиторием
       (связь ставит метка `org.opencontainers.image.source`; проверить, что пакет виден на
       странице репозитория). Без этого `docker pull` без входа не работает.
+      *14.12: пакетов `jafari-team-server` и `jafari-team-gateway` в GHCR ещё нет — их
+      создаст первый прогон на теге.*
 - [ ] Лицензия на месте: Apache-2.0 (ADR-0040) — `LICENSE` и `NOTICE` в корне тега, а в каждом
       установщике `licenses/LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`.
 - [ ] Тег `vX.Y.Z` отправлен (`git push origin vX.Y.Z`), «Release build» на теге зелёный,
@@ -100,42 +138,62 @@
       высокой и критической важности закрыты, остальные записаны с решением. Задание для
       исполнителя — [`docs/security/PENTEST_SCOPE.md`](../security/PENTEST_SCOPE.md)
       (англ. — `PENTEST_SCOPE.en.md`).
+      *14.12: задание готово (PR #26), пентест не проводился.*
 - [x] Модель угроз (`docs/teams/THREAT_MODEL.md`) пересмотрена по фактическому коду; для каждой
       угрозы этапа Ф1 указан тест или ручная проверка (§10, 2026-12-11; пробелы названы там
       же: T6 не сделана, T33 не закрыта, T39 без автоматических проверок, часть проверок не
       идёт в CI). T33 закрыта 2026-12-12 одноразовым билетом подключения (ADR-0042).
-- [ ] **Процедура для ключей CA** описана командами и проверена на стенде: создание,
+- [x] **Процедура для ключей CA** описана командами и проверена на стенде: создание,
       резервная копия, восстановление на чистой машине, действия при утрате и при утечке
       (`docs/teams/ADMIN_GUIDE.md` §12).
-- [ ] Закрытый ключ CA и токены не попадают в логи, ответы API и резервную копию базы в
+      *11.12: копия и восстановление на чистой машине командами §12 — 20 / 20
+      ([`2026-12-11-teams-backup-restore.md`](../testing/2026-12-11-teams-backup-restore.md));
+      аварийный вывод утёкшего CA (D-46) — PR #32, сценарий `tests/teams-e2e/ca-leak.sh`.*
+- [x] Закрытый ключ CA и токены не попадают в логи, ответы API и резервную копию базы в
       открытом виде (тест с canary-значением, как для секретов Terminal).
-- [ ] Порядок приёма сообщений об уязвимостях опубликован (`docs/teams/SECURITY.md` §8).
-      Текст есть (и `SECURITY.md` в корне); осталось включить Private vulnerability reporting
-      в Settings → Code security репозитория — без этого кнопки «Report a vulnerability» нет.
-- [ ] `cargo deny check` чист для `jafari-team-server` и `jafari-team-agent`.
+      *`crates/jafari-team-server/src/tests/canary.rs`: хранилище в памяти и PostgreSQL с
+      `pg_dump` (PR #28); в копии из `pg_dump` ключей и секретов нет и по отчёту
+      backup-restore.*
+- [x] Порядок приёма сообщений об уязвимостях опубликован (`docs/teams/SECURITY.md` §8).
+      Текст есть (и `SECURITY.md` в корне); Private vulnerability reporting включён
+      владельцем 11.12 (14.12 API репозитория: `{"enabled":true}`).
+- [x] `cargo deny check` чист для `jafari-team-server` и `jafari-team-agent`.
+      *Крейты — члены workspace; задание `cargo-deny` на `main` @ `6fffe43` зелёное.*
 
 ### 5.2. Документация и файлы развёртывания
 
 - [ ] В `docs/teams/OPEN_DETAILS.md` не осталось пунктов, мешающих выпуску (D-17, D-18, D-22,
       D-23 закрыты или осознанно перенесены); пометок `TODO(reconcile)` нет
       (`grep -rn "TODO(reconcile)" deploy docs/teams .github`).
-- [ ] Сквозной прогон `tests/teams-e2e/run.sh` проходит (нужен Docker).
+      *14.12: D-17, D-18, D-22, D-23 закрыты, D-44 и D-46 тоже; `grep` находит только фразу в
+      самом `OPEN_DETAILS.md`. Что из оставшихся в §1 ограничений (D-28, D-31…D-45) мешает
+      выпуску — не решено; пока все они записаны как известные ограничения.*
+- [x] Сквозной прогон `tests/teams-e2e/run.sh` проходит (нужен Docker).
+      *11.12 локально 114 / 114, `gateway.sh` 45 / 45; задание «Teams end-to-end» на `main`
+      @ `6fffe43` зелёное.*
 - [x] `docs/teams/API.md` соответствует `jafari-team-proto`; HTTP-методы подтверждены (сверено
       вручную с маршрутизатором 2026-12-11; что каждый маршрут контракта назван в API.md,
       проверяет тест `cargo test -p jafari-team-proto --test api_doc`).
 - [ ] `helm lint` и `helm template` проходят; образы собраны, проверены и опубликованы
       workflow «Team Server image» (его вызывает «Release build» на теге); чарт по умолчанию
       берёт `ghcr.io/startupjafari/jafari-team-server:<appVersion>`.
-- [ ] В образе Team Server и пакетах агента есть `LICENSE`, `NOTICE` и уведомления сторонних
+      *11.12: `helm lint --strict` и `helm template` (Helm 3.22.2 и 4.3.3), образ собран и
+      проверен, установка на kind 25 / 25 (`2026-12-11-linux-release-checks.md` §4). Не
+      опубликован — это делает прогон на теге.*
+- [x] В образе Team Server и пакетах агента есть `LICENSE`, `NOTICE` и уведомления сторонних
       лицензий (ADR-0040).
-- [ ] Версия Team Server, агента, веб-админки и чарта (`appVersion`) совпадает с версией
+      *D-18 закрыт в PR #28.*
+- [x] Версия Team Server, агента, веб-админки и чарта (`appVersion`) совпадает с версией
       продукта (`node scripts/version.mjs check`).
+      *14.12: 1.0.0 в 9 файлах.*
 
 ### 5.3. Обновление
 
-- [ ] **Путь обновления** с предыдущей выпущенной версии Team Server проверен: резервная
+- **Путь обновления** с предыдущей выпущенной версии Team Server проверен: резервная
       копия → новый образ → миграции → вход и выпуск сертификата работают; откат через
-      восстановление копии проверен.
+      восстановление копии проверен. *Неприменимо к 1.0.0: Team Server выпускается впервые.
+      `helm upgrade` с миграцией перед обновлением проверен на kind 11.12, восстановление
+      копии — отчётом backup-restore.*
 - [x] Совместимость версий записана в CHANGELOG: какой Terminal и какой агент работают с
       каким Team Server (`Meta.apiVersion`) — раздел «Совместимость версий» выпуска 1.0.0.
 - [ ] Terminal прошлой версии с личным режимом обновляется до новой без изменений в данных и
@@ -159,19 +217,19 @@
 
 | Проверка на стороне сервера | Результат |
 |---|---|
-| Установка по ADMIN_GUIDE с нуля: Compose | [ ] |
-| Установка по ADMIN_GUIDE с нуля: Helm, 2 пода; один под удалён — вход и выпуск работают | [ ] |
-| Установка по ADMIN_GUIDE с нуля: бинарник и systemd | [ ] |
-| Установка без интернета (образ из архива) | [ ] |
-| Агент: установка по команде из админки на Debian/Ubuntu и на RHEL-подобной системе; `sshd -t` проходит | [ ] |
-| Ручная подготовка сервера без агента по ADMIN_GUIDE §9.2 | [ ] |
-| Отключение участника: новый вход на сервер отклонён в пределах интервала опроса агента | [ ] |
+| Установка по ADMIN_GUIDE с нуля: Compose | [x] 11.12, без интернета по §3.1 ([server-side-checks](../testing/2026-12-11-server-side-checks.md) п. 46 A) |
+| Установка по ADMIN_GUIDE с нуля: Helm, 2 пода; один под удалён — вход и выпуск работают | [x] 11.12, kind 25 / 25 ([linux-release-checks](../testing/2026-12-11-linux-release-checks.md) §4.3) |
+| Установка по ADMIN_GUIDE с нуля: бинарник и systemd | [x] 11.12, Debian 12, 23 / 23; §3.3 исправлен (server-side-checks п. 43) |
+| Установка без интернета (образ из архива) | [x] 11.12, 19 / 19 (server-side-checks п. 46) |
+| Агент: установка по команде из админки на Debian/Ubuntu и на RHEL-подобной системе; `sshd -t` проходит | [x] 11.12, Rocky 9.9 и Debian 12 под systemd, 47 / 47; SELinux enforcing не проверен — нужна ВМ (server-side-checks п. 42) |
+| Ручная подготовка сервера без агента по ADMIN_GUIDE §9.2 | [x] 11.12, Debian 12; §9.2 шаг 3 исправлен (server-side-checks п. 46 B) |
+| Отключение участника: новый вход на сервер отклонён в пределах интервала опроса агента | [x] 11.12, отказ через 3–4 с при опросе 5 с, открытые сессии разорваны (server-side-checks п. 42) |
 | Отзыв устройства и отзыв одного сертификата; другой участник не затронут | [ ] |
-| OIDC: Microsoft Entra ID, Keycloak, Okta — вход и группы приходят (по шагам ADMIN_GUIDE §6) | [ ] |
-| Журнал: вход, выпуск, отзыв, вход на сервер (`sshd`) и операция Terminal записаны с верным источником | [ ] |
-| Проверка цепочки журнала проходит; правка записи в базе обнаруживается | [ ] |
-| Экспорт в SIEM: syslog по TLS и webhook получают записи | [ ] |
-| Резервная копия и восстановление на чистой машине: отпечатки CA совпадают, вход работает | [ ] |
+| OIDC: Microsoft Entra ID, Keycloak, Okta — вход и группы приходят (по шагам ADMIN_GUIDE §6) | частично: Keycloak 26 — 16 / 16 (server-side-checks п. 40); Entra ID и Okta не проверены |
+| Журнал: вход, выпуск, отзыв, вход на сервер (`sshd`) и операция Terminal записаны с верным источником | [x] авто: `tests/teams-e2e/run.sh` (источник `agent` и `client`) |
+| Проверка цепочки журнала проходит; правка записи в базе обнаруживается | [x] авто: `run.sh` («the hash chain verifies»), `audit_chain_detects_tampering` |
+| Экспорт в SIEM: syslog по TLS и webhook получают записи | [x] 11.12, 21 / 21 (server-side-checks п. 45) |
+| Резервная копия и восстановление на чистой машине: отпечатки CA совпадают, вход работает | [x] 11.12, 20 / 20 ([teams-backup-restore](../testing/2026-12-11-teams-backup-restore.md)) |
 
 ## Что уже проверено автоматически (каждый CI)
 
