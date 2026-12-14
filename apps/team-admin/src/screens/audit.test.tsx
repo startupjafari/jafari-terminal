@@ -79,7 +79,9 @@ describe('AuditScreen', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.getByRole('button', { name: 'Filters, 1 set' })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(3));
+    // Header + every seeded client action (they are fewer than a page).
+    const actions = api.data.audit.filter((r) => r.kind === 'action').length;
+    await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(actions + 1));
 
     const [, firstRow] = screen.getAllByRole('row');
     await user.click(firstRow!);

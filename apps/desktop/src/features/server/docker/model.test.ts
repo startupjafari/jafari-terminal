@@ -139,13 +139,13 @@ describe('docker model', () => {
     expect(validImageRef('nginx@sha256:abc')).toBe(true);
     expect(validImageRef('nginx latest')).toBe(false);
     expect(validImageRef('$(id)')).toBe(false);
-    expect(validCidr('10.20.0.0/16')).toBe(true);
-    expect(validCidr('10.20.0.0/33')).toBe(false);
+    expect(validCidr('192.0.2.0/24')).toBe(true);
+    expect(validCidr('192.0.2.0/33')).toBe(false);
     expect(validCidr('300.1.1.1/8')).toBe(false);
     expect(validCidr('fd00::/64')).toBe(true);
-    expect(validCidr('10.0.0.0')).toBe(false);
-    expect(validIp('10.20.0.1')).toBe(true);
-    expect(validIp('10.20.0')).toBe(false);
+    expect(validCidr('192.0.2.0')).toBe(false);
+    expect(validIp('192.0.2.1')).toBe(true);
+    expect(validIp('192.0.2')).toBe(false);
   });
 
   it('walks paths inside a container', () => {

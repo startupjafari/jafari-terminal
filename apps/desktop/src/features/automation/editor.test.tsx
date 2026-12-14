@@ -164,7 +164,7 @@ describe('runbook editor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Развернуть все' }));
     const second = step(2, 'Проверить порты');
     fireEvent.change(within(second).getByRole('textbox', { name: 'Хост' }), {
-      target: { value: '10.0.0.1' },
+      target: { value: '192.0.2.1' },
     });
     fireEvent.change(within(second).getByRole('spinbutton', { name: 'Тайм-аут, мс' }), {
       target: { value: '500' },
@@ -182,7 +182,7 @@ describe('runbook editor', () => {
       ...want.steps[1]!,
       fields: {
         ...want.steps[1]!.fields,
-        host: { type: 'value', value: '10.0.0.1' },
+        host: { type: 'value', value: '192.0.2.1' },
         timeoutMs: { type: 'value', value: 500 },
       },
       continueOnFailure: false,

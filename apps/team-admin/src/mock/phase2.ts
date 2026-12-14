@@ -899,7 +899,7 @@ export function createPhase2(ctx: MockContext) {
       const fresh: CaInfo = {
         id: ctx.id(`ca-${kind}`),
         kind,
-        publicKey: `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${kind}${n}Rot${String(now()).slice(-6)}Mock jafari-team ${kind} CA acme rotation ${n}`,
+        publicKey: `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${kind}${n}Rot${String(now()).slice(-6)}Mock jafari-team ${kind} CA ${data.space.slug} rotation ${n}`,
         fingerprint: `SHA256:${btoa(`${kind}-ca-${n}-${now()}`).replace(/=+$/, '')}`,
         signer: previous.signer,
         createdAt: Math.max(now(), previous.createdAt + 1),
@@ -1087,7 +1087,7 @@ export function createPhase2(ctx: MockContext) {
       const info = {
         id: ctx.id('bg'),
         serial,
-        keyId: `break-glass@acme/${label}/${serial}`,
+        keyId: `break-glass@${data.space.slug}/${label}/${serial}`,
         label,
         fingerprint: `SHA256:${btoa(key.split(' ')[1] ?? key)
           .replace(/=+$/, '')
@@ -1154,7 +1154,7 @@ export function createPhase2(ctx: MockContext) {
       ctx.admin();
       return {
         enabled: p2.scim.tokenCreatedAt !== null,
-        baseUrl: 'https://team.acme.example/scim/v2',
+        baseUrl: `${data.space.publicUrl}/scim/v2`,
         tokenCreatedAt: p2.scim.tokenCreatedAt,
         tokenLastUsedAt: p2.scim.tokenLastUsedAt,
         users: p2.scim.users,
@@ -1175,7 +1175,7 @@ export function createPhase2(ctx: MockContext) {
       ).join('');
       return {
         token: `jtscim_${random}`,
-        baseUrl: 'https://team.acme.example/scim/v2',
+        baseUrl: `${data.space.publicUrl}/scim/v2`,
         createdAt: now(),
       };
     },

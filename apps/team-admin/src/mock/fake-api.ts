@@ -609,8 +609,8 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
       call(() => ({
         apiVersion: 1,
         serverVersion: '1.0.0',
-        spaceId: 'sp-acme',
-        space: 'acme',
+        spaceId: data.space.id,
+        space: data.space.slug,
         spaceName: data.settings.spaceName,
         oidcEnabled: data.settings.oidc !== null,
         localLoginEnabled: true,
@@ -1279,7 +1279,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeTeamApi {
           // The server's default template since phase 2: the token goes to the
           // agent on standard input, never on a command line (`ps`, shell history).
           installCommand: [
-            `sudo jafari-team-agent enroll --server https://team.acme.example --token-stdin <<'JAFARI_TEAM_TOKEN'`,
+            `sudo jafari-team-agent enroll --server ${data.space.publicUrl} --token-stdin <<'JAFARI_TEAM_TOKEN'`,
             token,
             'JAFARI_TEAM_TOKEN',
             'sudo systemctl enable --now jafari-team-agent',

@@ -2,10 +2,44 @@
  * asciicast v2 recordings generated in code for mock mode: a shell session
  * with colours, `ls`, a `top`-like full-screen redraw, a long idle gap, a
  * `sudo` password prompt (with keystrokes when input is recorded), a resize,
- * markers. Deterministic for a given seed, so tests can rely on them.
+ * markers. What is typed and printed comes from `teamAdmin.casts` of
+ * seed.json (a list of steps per script); this file only plays the steps.
+ * Deterministic for a given seed, so tests can rely on them.
  */
 
-export type CastScript = 'ops' | 'qa' | 'sftp' | 'exec' | 'short';
+import { SEED_FILE } from './seed-file';
+
+/** A script name: a key of `teamAdmin.casts` (`ops`, `qa`, `sftp`, `exec`, `short`). */
+export type CastScript = string;
+
+/**
+ * One step of a script. Text may carry colour markup: `{1;32|text}` is
+ * `ESC[1;32m text ESC[0m`.
+ */
+export interface CastStep {
+  /** Output, after `delay` seconds. */
+  out?: string;
+  delay?: number;
+  /** The shell prompt `user@host:<cwd>$ `. */
+  prompt?: string;
+  /** A command typed key by key (echoed), Enter at the end. */
+  type?: string;
+  /** Output lines, `step` seconds apart (default 0.01). */
+  lines?: string[];
+  step?: number;
+  wait?: number;
+  /** `<cols>x<rows>` */
+  resize?: string;
+  marker?: string;
+  /** Keys typed without echo (a password), `after` seconds after the prompt. */
+  secret?: string;
+  after?: number;
+  /** A `top`-like full-screen view redrawn `frames` times. */
+  top?: { frames: number; user: string; procs: string[] };
+  /** A progress bar counting to `progress`, `width` cells wide. */
+  progress?: number;
+  width?: number;
+}
 
 export interface CastSpec {
   script: CastScript;
@@ -21,6 +55,8 @@ export interface CastSpec {
 const ESC = '\x1b';
 const RESET = `${ESC}[0m`;
 const color = (code: string, text: string) => `${ESC}[${code}m${text}${RESET}`;
+/** `{1;32|text}` → coloured text. */
+const markup = (text: string) => text.replace(/\{([0-9;]+)\|([^{}]*)\}/g, (_, c, t) => color(c, t));
 
 /** A tiny deterministic generator (mulberry32) seeded by a string. */
 function random(seed: string) {
@@ -78,8 +114,8 @@ class CastWriter {
     return this;
   }
 
-  resize(cols: number, rows: number) {
-    this.push('r', `${cols}x${rows}`);
+  resize(size: string) {
+    this.push('r', size);
     return this;
   }
 
@@ -108,6 +144,16 @@ class CastWriter {
     return this.out('\r\n');
   }
 
+  /** Keys that the terminal does not echo: only in the input track. */
+  secret(keys: string, after: number) {
+    this.wait(after);
+    for (const ch of keys) {
+      this.wait(0.08 + this.rnd() * 0.1);
+      this.input(ch);
+    }
+    return this.input('\r');
+  }
+
   lines_(text: string[], step = 0.01) {
     for (const line of text) this.out(`${line}\r\n`, step);
     return this;
@@ -118,32 +164,16 @@ class CastWriter {
   }
 }
 
-function ls(w: CastWriter) {
-  w.type('ls -la --color=auto');
-  w.lines_([
-    'total 48',
-    `drwxr-x--- 6 ${'deploy'} deploy 4096 Dec  9 11:02 ${color('1;34', '.')}`,
-    `drwxr-xr-x 5 root   root   4096 Oct  2 08:17 ${color('1;34', '..')}`,
-    `-rw------- 1 deploy deploy 2211 Dec  9 18:40 .bash_history`,
-    `-rw-r--r-- 1 deploy deploy 3771 Oct  2 08:17 .bashrc`,
-    `drwxrwxr-x 3 deploy deploy 4096 Nov 14 10:21 ${color('1;34', 'releases')}`,
-    `lrwxrwxrwx 1 deploy deploy   31 Dec  9 11:02 ${color('1;36', 'current')} -> releases/2026.12.09-1`,
-    `-rwxr-xr-x 1 deploy deploy 1204 Nov 14 10:21 ${color('1;32', 'deploy.sh')}`,
-    `-rw-r--r-- 1 deploy deploy  611 Nov 14 10:21 ${color('0;33', 'worker.env')}`,
-  ]);
-}
-
-function top(w: CastWriter, frames: number) {
+function top(w: CastWriter, { frames, user, procs }: NonNullable<CastStep['top']>) {
   w.type('top');
   w.out(`${ESC}[?1049h${ESC}[?25l`, 0.1);
-  const procs = ['billing-worker', 'postgres', 'nginx', 'node', 'redis-server', 'sshd', 'systemd'];
   for (let f = 0; f < frames; f += 1) {
     const load = (0.3 + w.rnd() * 0.5).toFixed(2);
     const rows = procs.map((name, i) => {
       const cpu = (w.rnd() * (i === 0 ? 60 : 8)).toFixed(1).padStart(5);
       const mem = (1 + w.rnd() * 9).toFixed(1).padStart(5);
       const pid = String(1200 + i * 337).padStart(5);
-      const line = `${pid} deploy    20   0  ${String(800 + i * 91).padStart(6)}m ${String(120 + i * 13).padStart(6)}m ${cpu} ${mem}   ${String(12 + i).padStart(3)}:${String(f * 7 + i).padStart(2, '0')}.4 ${name}`;
+      const line = `${pid} ${user.padEnd(8)}  20   0  ${String(800 + i * 91).padStart(6)}m ${String(120 + i * 13).padStart(6)}m ${cpu} ${mem}   ${String(12 + i).padStart(3)}:${String(f * 7 + i).padStart(2, '0')}.4 ${name}`;
       return i === 0 && Number(cpu) > 30 ? color('1', line) : line;
     });
     w.out(
@@ -164,124 +194,32 @@ function top(w: CastWriter, frames: number) {
   w.out(`${ESC}[?25h${ESC}[?1049l`, 0.05);
 }
 
-function opsScript(w: CastWriter) {
-  w.out(`Last login: Wed Dec  9 09:12:44 2026 from 10.20.0.5\r\n`, 0.3);
-  w.prompt();
-  ls(w);
-  w.prompt();
-  w.type('cat current/VERSION');
-  w.lines_([color('1;33', '2026.12.09-1 (commit 4f1c2ab)')]);
-  w.prompt();
-  top(w, 8);
-  w.prompt();
-  // A long pause: the person read something elsewhere.
-  w.wait(95);
-  w.resize(120, 32);
-  w.out('\r\n', 0.2);
-  w.prompt();
-  w.type('sudo systemctl restart billing-worker');
-  w.out(`[sudo] password for ${'deploy'}: `, 0.1);
-  // Not echoed, so not in the output — only in the input track.
-  w.wait(1.2);
-  for (const ch of 'Winter-2026!') {
-    w.wait(0.08 + w.rnd() * 0.1);
-    w.input(ch);
+function progress(w: CastWriter, total: number, width: number) {
+  for (let i = 1; i <= total; i += 1) {
+    const bar = '#'.repeat(Math.round((i / total) * width)).padEnd(width, '.');
+    w.out(`\r[${bar}] ${String(i).padStart(2)}/${total}`, 0.15 + w.rnd() * 0.3);
   }
-  w.input('\r');
-  w.out('\r\n', 0.3);
-  w.prompt();
-  w.type('journalctl -u billing-worker -n 6 --no-pager');
-  w.lines_(
-    [
-      'Dec 09 14:05:01 billing-1 systemd[1]: Stopping billing-worker.service...',
-      'Dec 09 14:05:02 billing-1 billing-worker[48122]: draining 3 jobs',
-      'Dec 09 14:05:03 billing-1 systemd[1]: billing-worker.service: Deactivated successfully.',
-      'Dec 09 14:05:03 billing-1 systemd[1]: Started billing-worker.service.',
-      color(
-        '1;31',
-        'Dec 09 14:05:04 billing-1 billing-worker[48190]: ERROR invoice 88213: gateway timeout',
-      ),
-      'Dec 09 14:05:05 billing-1 billing-worker[48190]: retrying invoice 88213 in 30s',
-    ],
-    0.05,
-  );
-  w.prompt();
-  w.type('exit');
-  w.out('logout\r\n', 0.1);
 }
 
-function qaScript(w: CastWriter) {
-  w.prompt();
-  w.type('cd ~/suite && ./run-tests.sh --smoke');
-  w.out(`${color('1', 'Running 24 smoke tests')}\r\n`, 0.3);
-  for (let i = 1; i <= 24; i += 1) {
-    const bar = '#'.repeat(Math.round((i / 24) * 30)).padEnd(30, '.');
-    w.out(`\r[${bar}] ${String(i).padStart(2)}/24`, 0.15 + w.rnd() * 0.3);
-  }
-  w.out('\r\n');
-  const names = ['login', 'checkout', 'refund', 'invoice-pdf', 'search', 'export-csv'];
-  for (const name of names) {
-    const ok = name !== 'refund';
-    w.out(`${ok ? color('1;32', ' PASS ') : color('1;37;41', ' FAIL ')} ${name}\r\n`, 0.08);
-  }
-  w.out(`\r\n${color('1;31', '1 failed')}, ${color('1;32', '23 passed')} in 9.42s\r\n`, 0.1);
-  w.prompt('~/suite');
-  // Went for coffee.
-  w.wait(140);
-  w.type('grep -n refund report.txt');
-  w.lines_([
-    `${color('35', '41')}:${color('32', 'refund')}: expected status 200, got 502 (upstream ${color('1;31', 'billing-prod-1')})`,
-  ]);
-  w.prompt('~/suite');
-  w.type('exit');
-  w.out('logout\r\n', 0.1);
-}
-
-function sftpScript(w: CastWriter) {
-  w.marker('sftp started');
-  w.wait(14.2);
-  w.marker('sftp ended: 18432 bytes from the target');
-}
-
-function execScript(w: CastWriter) {
-  w.marker('exec: df -h /var/lib/postgresql');
-  w.lines_(
-    [
-      'Filesystem      Size  Used Avail Use% Mounted on',
-      `/dev/nvme1n1    500G  ${color('1;31', '461G')}   39G  93% /var/lib/postgresql`,
-    ],
-    0.2,
-  );
-}
-
-function shortScript(w: CastWriter) {
-  w.prompt();
-  w.type('uptime');
-  w.lines_([' 10:44:12 up 41 days,  1:02,  1 user,  load average: 0.08, 0.11, 0.09']);
-  w.prompt();
-  w.type('tail -n 3 /var/log/nginx/error.log');
-  w.lines_([
-    color(
-      '33',
-      '2026/12/09 10:41:07 [warn] 811#811: upstream response is buffered to a temporary file',
-    ),
-    color('31', '2026/12/09 10:42:55 [error] 811#811: connect() failed (111: Connection refused)'),
-    color('33', '2026/12/09 10:43:30 [warn] 811#811: an upstream response is buffered'),
-  ]);
-  w.prompt();
+function play(w: CastWriter, step: CastStep) {
+  if (step.out !== undefined) w.out(markup(step.out), step.delay ?? 0);
+  else if (step.prompt !== undefined) w.prompt(step.prompt);
+  else if (step.type !== undefined) w.type(step.type);
+  else if (step.lines !== undefined) w.lines_(step.lines.map(markup), step.step);
+  else if (step.wait !== undefined) w.wait(step.wait);
+  else if (step.resize !== undefined) w.resize(step.resize);
+  else if (step.marker !== undefined) w.marker(step.marker);
+  else if (step.secret !== undefined) w.secret(step.secret, step.after ?? 0);
+  else if (step.top !== undefined) top(w, step.top);
+  else if (step.progress !== undefined) progress(w, step.progress, step.width ?? 30);
 }
 
 /** A generated cast: the file text and its duration in seconds. */
 export function generateCast(spec: CastSpec): { text: string; duration: number } {
+  const steps = SEED_FILE.casts[spec.script];
+  if (!steps) throw new Error(`seed.json: no cast script «${spec.script}»`);
   const w = new CastWriter(spec);
-  const scripts: Record<CastScript, (w: CastWriter) => void> = {
-    ops: opsScript,
-    qa: qaScript,
-    sftp: sftpScript,
-    exec: execScript,
-    short: shortScript,
-  };
-  scripts[spec.script](w);
+  for (const step of steps) play(w, step);
   const text = w.text();
   const last = text.trimEnd().split('\n').pop() ?? '[0]';
   const duration = Number((JSON.parse(last) as [number])[0]) || 0;

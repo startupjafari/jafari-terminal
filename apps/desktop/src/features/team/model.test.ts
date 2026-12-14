@@ -75,7 +75,7 @@ describe('team catalog lists', () => {
   const servers = [
     teamServer({ id: 'web2', name: 'web-2', group: 'Web' }),
     teamServer({ id: 'web1', name: 'web-1', group: 'Web' }),
-    teamServer({ id: 'db', name: 'db', group: 'Billing', host: '10.0.0.5' }),
+    teamServer({ id: 'db', name: 'db', group: 'Billing', host: '192.0.2.5' }),
     teamServer({ id: 'lone', name: 'lone' }),
   ];
 
@@ -91,7 +91,7 @@ describe('team catalog lists', () => {
     const ids = (q: string) =>
       groupTeamServers(servers, q).flatMap((g) => g.servers.map((s) => s.id));
     expect(ids('WEB-1')).toEqual(['web1']);
-    expect(ids('10.0.0')).toEqual(['db']);
+    expect(ids('192.0.2')).toEqual(['db']);
     expect(ids('billing')).toEqual(['db']);
     expect(ids('deploy')).toHaveLength(4);
     expect(ids('nothing')).toEqual([]);

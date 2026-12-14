@@ -128,9 +128,9 @@ describe('pending changes: before/after', () => {
   it('shows the snapshot column for a change decided long ago, and the diff where it is decided', async () => {
     const user = userEvent.setup();
     const api = testApi({ signedInAs: 'm-olga' });
-    open('/changes?id=pc-3');
+    open('/changes?id=pc-6');
     renderScreen(<ChangesScreen />, api);
-    // pc-3 was approved days ago: today's server already has the new value.
+    // pc-6 was approved days ago: today's server already has the new value.
     const applied = await screen.findByRole('table', {
       name: /What changes: server billing-prod-1/,
     });
@@ -156,9 +156,9 @@ describe('pending changes: before/after', () => {
 
   it('falls back to today’s values, and says so, when the server sent no snapshot', async () => {
     const api = testApi({ signedInAs: 'm-olga' });
-    const change = api.data.phase2.changes.find((c) => c.id === 'pc-4')!;
+    const change = api.data.phase2.changes.find((c) => c.id === 'pc-7')!;
     expect(change.before).toBeUndefined();
-    open('/changes?id=pc-4');
+    open('/changes?id=pc-7');
     renderScreen(<ChangesScreen />, api);
     const card = await screen.findByRole('article', { name: /policy DevOps/ });
     expect(within(card).getByRole('columnheader', { name: 'Now' })).toBeInTheDocument();
@@ -252,11 +252,11 @@ describe('access requests: group name and ending a grant early', () => {
     await user.click(within(row).getByRole('button', { name: 'End' }));
     const dialog = await screen.findByRole('dialog', { name: /End the grant of alice/ });
     // Nothing is ended until it is confirmed.
-    expect(api.data.phase2.accessRequests.find((r) => r.id === 'ar-5')!.status).toBe('approved');
+    expect(api.data.phase2.accessRequests.find((r) => r.id === 'ar-19')!.status).toBe('approved');
     await user.type(within(dialog).getByLabelText('Comment'), 'incident closed');
     await user.click(within(dialog).getByRole('button', { name: 'End the grant' }));
     expect(await screen.findByText('Grant of alice ended')).toBeInTheDocument();
-    expect(api.data.phase2.accessRequests.find((r) => r.id === 'ar-5')).toMatchObject({
+    expect(api.data.phase2.accessRequests.find((r) => r.id === 'ar-19')).toMatchObject({
       status: 'revoked',
       comment: 'incident closed',
     });

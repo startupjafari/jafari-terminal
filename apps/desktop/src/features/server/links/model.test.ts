@@ -77,7 +77,7 @@ describe('link rules (ADR-0030)', () => {
     expect(portOf(':::5432')).toBe(5432);
     expect(portOf('*:80')).toBe(80);
     expect(portOf('/run/docker.sock')).toBe(null);
-    expect(portOf('1.2.3.4:0')).toBe(null);
+    expect(portOf('192.0.2.4:0')).toBe(null);
   });
 
   it('finds the Docker container of a process from its cgroup', () => {

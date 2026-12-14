@@ -32,7 +32,7 @@ describe('mock gateway API: role gates like the server', () => {
     expect((await api.listRecordings()).items.every((s) => s.recorded)).toBe(true);
 
     await expectError(
-      api.createGateway({ name: 'x', address: 'x.example', egressAddresses: ['10.0.0.1'] }),
+      api.createGateway({ name: 'x', address: 'x.example', egressAddresses: ['192.0.2.1'] }),
       403,
     );
     await expectError(api.terminateGatewaySession('gs-live-ops', 'why'), 403);
@@ -71,7 +71,7 @@ describe('mock gateways', () => {
   it('validates the input as the server does', async () => {
     const api = testApi({ signedInAs: 'm-timur' });
     await expectError(
-      api.createGateway({ name: 'gw-x', address: 'bad host', egressAddresses: ['10.0.0.1'] }),
+      api.createGateway({ name: 'gw-x', address: 'bad host', egressAddresses: ['192.0.2.1'] }),
       400,
       /host\[:port\]/,
     );
@@ -81,21 +81,25 @@ describe('mock gateways', () => {
       /1–32 egress/,
     );
     await expectError(
-      api.createGateway({ name: 'gw-x', address: 'gw-x.example', egressAddresses: ['10.0.0.300'] }),
+      api.createGateway({
+        name: 'gw-x',
+        address: 'gw-x.example',
+        egressAddresses: ['192.0.2.300'],
+      }),
       400,
     );
     await expectError(
       api.createGateway({
         name: 'gw-fra-1',
         address: 'gw-x.example',
-        egressAddresses: ['10.0.0.1'],
+        egressAddresses: ['192.0.2.1'],
       }),
       409,
     );
     const g = await api.createGateway({
       name: 'gw-x',
       address: 'gw-x.example:2222',
-      egressAddresses: ['10.0.0.1', '10.1.0.0/24'],
+      egressAddresses: ['192.0.2.1', '198.51.100.0/24'],
     });
     expect(g).toMatchObject({ enrolled: false, hostCertificate: false, liveSessions: 0 });
   });

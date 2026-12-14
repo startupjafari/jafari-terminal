@@ -135,7 +135,7 @@ describe('network model', () => {
       toolUsed: 'ping',
       failure: null,
       ping: {
-        address: '1.1.1.1',
+        address: '203.0.113.1',
         transmitted: 2,
         received: 2,
         lossPercent: 0,
@@ -172,15 +172,15 @@ describe('network model', () => {
     expect(bindScope('127.0.0.53')).toBe('loopback');
     expect(bindScope('::1')).toBe('loopback');
     expect(bindScope('fe80::1%eth0')).toBe('specific');
-    expect(bindScope('10.0.0.5')).toBe('specific');
+    expect(bindScope('192.0.2.5')).toBe('specific');
   });
 
   it('filters listening sockets and open connections', () => {
     const list = [
       socket({ state: 'LISTEN' }),
       socket({ protocol: 'udp', state: 'UNCONN', localPort: 53 }),
-      socket({ state: 'ESTAB', remoteAddress: '10.0.0.2', remotePort: 51000 }),
-      socket({ state: 'ESTABLISHED', remoteAddress: '10.0.0.3', remotePort: 51001 }),
+      socket({ state: 'ESTAB', remoteAddress: '198.51.100.2', remotePort: 51000 }),
+      socket({ state: 'ESTABLISHED', remoteAddress: '198.51.100.3', remotePort: 51001 }),
       socket({ state: 'TIME-WAIT' }),
     ];
     expect(filterByKind(list, 'listening')).toHaveLength(2);

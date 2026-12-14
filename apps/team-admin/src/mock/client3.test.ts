@@ -63,34 +63,34 @@ describe('fake approver routes (TD-040)', () => {
   it('lets a named approver end a running grant of somebody else, with via = approver', async () => {
     const api = testApi({ signedInAs: 'm-daniyar' });
     const granted = await api.accessGrantsToEnd();
-    expect(granted.map((r) => r.id)).toEqual(['ar-5']);
-    const ended = await api.endAccessGrant('ar-5', 'incident closed');
+    expect(granted.map((r) => r.id)).toEqual(['ar-19']);
+    const ended = await api.endAccessGrant('ar-19', 'incident closed');
     expect(ended).toMatchObject({ status: 'revoked', comment: 'incident closed' });
     const record = api.data.audit[api.data.audit.length - 1]!;
     expect(record).toMatchObject({ kind: 'access.request.revoked', memberLogin: 'daniyar' });
     expect(record.details.via).toBe('approver');
     expect(await api.accessGrantsToEnd()).toEqual([]);
     // No longer running.
-    await expect(api.endAccessGrant('ar-5', '')).rejects.toMatchObject({ status: 409 });
+    await expect(api.endAccessGrant('ar-19', '')).rejects.toMatchObject({ status: 409 });
   });
 
   it('refuses the requester with 403 and an outsider with 404', async () => {
     const alice = testApi({ signedInAs: 'm-alice' });
     expect(await alice.accessGrantsToEnd()).toEqual([]);
-    await expect(alice.endAccessGrant('ar-5', '')).rejects.toMatchObject({
+    await expect(alice.endAccessGrant('ar-19', '')).rejects.toMatchObject({
       status: 403,
       code: 'forbidden',
     });
     // The auditor is no approver of the policy: the request "does not exist".
     await expect(
-      testApi({ signedInAs: 'm-aigerim' }).endAccessGrant('ar-5', ''),
+      testApi({ signedInAs: 'm-aigerim' }).endAccessGrant('ar-19', ''),
     ).rejects.toMatchObject({ status: 404 });
-    expect(alice.data.phase2.accessRequests.find((r) => r.id === 'ar-5')!.status).toBe('approved');
+    expect(alice.data.phase2.accessRequests.find((r) => r.id === 'ar-19')!.status).toBe('approved');
   });
 
   it('writes via = admin for the administrators’ revoke', async () => {
     const api = testApi({ signedInAs: 'm-timur' });
-    await api.revokeAccessGrant('ar-5', '');
+    await api.revokeAccessGrant('ar-19', '');
     expect(api.data.audit[api.data.audit.length - 1]!.details.via).toBe('admin');
   });
 });

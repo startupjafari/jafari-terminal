@@ -227,7 +227,7 @@ describe('prefixes, pipes and lists', () => {
 
 describe('docker', () => {
   it('refuses another daemon', () => {
-    expect(m('docker -H tcp://10.0.0.2:2375 ps')).toBeNull();
+    expect(m('docker -H tcp://192.0.2.2:2375 ps')).toBeNull();
     expect(m('docker --host=unix:///x ps')).toBeNull();
     expect(m('docker --context prod ps')).toBeNull();
     expect(m('docker -c prod images')).toBeNull();
@@ -369,7 +369,7 @@ describe('network', () => {
       'ip link',
       'ip ro',
       'ip -c route show',
-      'ip r get 1.1.1.1',
+      'ip r get 203.0.113.1',
       'ifconfig',
       'ifconfig eth0',
     ])
@@ -378,7 +378,7 @@ describe('network', () => {
       'ip netns exec x ip a',
       'ip -n blue a',
       'ip neigh',
-      'ip addr add 10.0.0.2/24 dev eth0',
+      'ip addr add 192.0.2.2/24 dev eth0',
       'ip link set eth0 down',
       'ifconfig eth0 up',
       'ip',
@@ -483,9 +483,9 @@ describe('git, certificates, kubernetes, cron, firewall, packages', () => {
       section: 'certs',
       path: '/etc/ssl/cert.pem',
     });
-    expect(m('openssl x509 -noout -text -in /etc/letsencrypt/live/a.kz/cert.pem')?.detail).toBe(
-      '/etc/letsencrypt/live/a.kz/cert.pem',
-    );
+    expect(
+      m('openssl x509 -noout -text -in /etc/letsencrypt/live/shop.example/cert.pem')?.detail,
+    ).toBe('/etc/letsencrypt/live/shop.example/cert.pem');
     expect(m('openssl x509 -in cert.pem')).toBeNull();
     expect(m('openssl x509 -in /a.pem -out /b.der -outform DER')).toBeNull();
     expect(m('openssl x509 -req -in a.csr -signkey k.pem', '/x')).toBeNull();

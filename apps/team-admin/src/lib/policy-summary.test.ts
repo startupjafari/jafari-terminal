@@ -36,13 +36,13 @@ describe('policy summary line', () => {
         environments: ['staging', 'production'],
         groupIds: ['g-billing'],
         ttlSecs: 2 * 3600,
-        sourceAddresses: ['10.0.0.0/8'],
+        sourceAddresses: ['198.51.100.0/24'],
       },
       ctx,
     );
     expect(text).toBe(
       'Access for: admins, alice, and IdP group «devops». To: PROD and STAGE environments and server groups «Billing». ' +
-        'Certificate lifetime: 2 h. No port or agent forwarding. Connections are accepted only from 10.0.0.0/8.',
+        'Certificate lifetime: 2 h. No port or agent forwarding. Connections are accepted only from 198.51.100.0/24.',
     );
   });
 
@@ -131,10 +131,10 @@ describe('policy field checks', () => {
   });
 
   it('recognises addresses and CIDRs', () => {
-    for (const ok of ['10.0.0.0/8', '192.168.1.7', '2001:db8::/32', 'fe80::1']) {
+    for (const ok of ['198.51.100.0/24', '203.0.113.7', '2001:db8::/32', 'fe80::1']) {
       expect(isCidr(ok), ok).toBe(true);
     }
-    for (const bad of ['10.0.0.0/33', '300.1.1.1', 'office', '10.0.0/8', '']) {
+    for (const bad of ['198.51.100.0/33', '300.1.1.1', 'office', '198.51.100/24', '']) {
       expect(isCidr(bad), bad).toBe(false);
     }
   });
