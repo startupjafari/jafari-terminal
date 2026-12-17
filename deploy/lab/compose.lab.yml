@@ -1,0 +1,39 @@
+# Lab overlay for deploy/team-server/docker-compose.yml: one LAN machine runs the
+# Team Server (own TLS from a lab CA) and the SSH gateway. Used by lab.sh only;
+# see deploy/lab/README.md. Values come from $LAB_DIR/server.env (--env-file)
+# and from the shell (LAB_DIR).
+
+services:
+  migrate:
+    env_file: !override ["${LAB_DIR:?}/server.env"]
+    volumes:
+      - jafari-lab-tls:/lab-tls:ro
+
+  team-server:
+    env_file: !override ["${LAB_DIR:?}/server.env"]
+    volumes:
+      - jafari-lab-tls:/lab-tls:ro
+    # The stock check speaks plain HTTP; with the server's own TLS it would
+    # always fail. `lab.sh status` checks /readyz over HTTPS instead.
+    healthcheck:
+      disable: true
+
+  team-gateway:
+    # The host's network: the gateway reaches the targets and the Team Server
+    # from the machine's own LAN address, which is what goes into the session
+    # certificates as source-address (egress address of the gateway).
+    network_mode: host
+    networks: !reset []
+    ports: !reset []
+    extra_hosts:
+      - "${LAB_NAME:?}:${LAB_IP:?}"
+    environment:
+      JAFARI_GATEWAY_CA_FILE: /lab-tls/ca.pem
+      JAFARI_GATEWAY_LISTEN: 0.0.0.0:${LAB_GATEWAY_PORT:-2222}
+    volumes:
+      - ${LAB_DIR:?}/tls/ca.pem:/lab-tls/ca.pem:ro
+
+volumes:
+  # The server's TLS pair, owned by its UID (filled by lab.sh).
+  jafari-lab-tls:
+    external: true
